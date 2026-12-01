@@ -231,6 +231,39 @@ const SEND_WITHIN: Duration = Duration::from_secs(10);
 const CLOSE_SIGNED_OUT: u16 = 4401;
 /// …and: this person opened more than [`PER_PERSON`], and this was the oldest. The page polls rather than coming back.
 const CLOSE_REPLACED: u16 = 4429;
+/// …and: the page sent more than [`MESSAGES_PER_S`] allows (a policy violation).
+const CLOSE_TOO_FAST: u16 = 1008;
+/// What a page may send, on average and at once. `live.js` sends two messages when a tab is shown or hidden and at most
+/// four when it changes page; each message is work for the server, and a script sending them as fast as it could kept a
+/// core busy for as long as it liked.
+const MESSAGES_PER_S: f64 = 20.0;
+const MESSAGES_AT_ONCE: f64 = 40.0;
+/// What a page's own messages ask for (a subscription, a tab shown again) is worked out at most this often; what they
+/// ask for in between is answered together at the end of it. Being shown again reads now playing afresh.
+const ANSWER_PAGE_EVERY: Duration = Duration::from_secs(1);
+
+/// The page's messages as a bucket of [`MESSAGES_AT_ONCE`], filled at [`MESSAGES_PER_S`].
+struct Pace {
+    left: f64,
+    at: Instant,
+}
+
+impl Pace {
+    fn new() -> Pace {
+        Pace { left: MESSAGES_AT_ONCE, at: Instant::now() }
+    }
+
+    /// Whether one more message may come now.
+    fn allows(&mut self, now: Instant) -> bool {
+        self.left = (self.left + now.saturating_duration_since(self.at).as_secs_f64() * MESSAGES_PER_S).min(MESSAGES_AT_ONCE);
+        self.at = now;
+        if self.left < 1.0 {
+            return false;
+        }
+        self.left -= 1.0;
+        true
+    }
+}
 
 /// What changed, by topic: a latest value, never a queue, so a slow page only ever gets the newest state.
 pub struct Feed {
@@ -542,20 +575,32 @@ async fn serve(app: App, mut socket: WebSocket, user: AuthUser, (presented, judg
     };
     let (mut ping, mut resolve, mut backstop, mut stamp) = (every(PING_EVERY), every(RESOLVE_EVERY), every(SUMMARY_EVERY), every(STAMP_EVERY));
     let mut heard = Instant::now();
+    let mut pace = Pace::new();
+    // What the page's messages asked for while they were being held to [`ANSWER_PAGE_EVERY`], and when they were last answered.
+    let (mut owed, mut owed_fresh, mut owing, mut answered): (Vec<&'static str>, bool, bool, Option<tokio::time::Instant>) = (vec![], false, false, None);
+    let catch_up = tokio::time::sleep(Duration::ZERO);
+    tokio::pin!(catch_up);
     loop {
         // What to send this time round, worked out after the select so the socket is free to send it.
         let mut due: Vec<&'static str> = vec![];
-        let (mut recheck, mut fresh) = (false, false);
+        let (mut recheck, mut fresh, mut by_page) = (false, false, false);
         tokio::select! {
             msg = socket.recv() => {
                 let Some(Ok(msg)) = msg else { break };
                 heard = Instant::now();
+                if !pace.allows(heard) {
+                    app.live_feed.noted("a page sent messages faster than any page does and was closed");
+                    let bye = CloseFrame { code: CLOSE_TOO_FAST, reason: "too many messages".into() };
+                    let _ = send(&mut socket, Message::Close(Some(bye))).await;
+                    break;
+                }
                 match msg {
                     Message::Close(_) => break,
                     Message::Text(text) => match serde_json::from_str::<ClientMsg>(&text) {
                         Ok(ClientMsg::Subscribe { topics }) => {
                             let (granted, denied) = tab.subscribe(&topics);
                             fresh |= !granted.is_empty();
+                            by_page = true;
                             due.extend(granted);
                             for t in denied {
                                 let denied = json!({ "type": "denied", "v": FRAME_V, "topic": t }).to_string();
@@ -583,6 +628,7 @@ async fn serve(app: App, mut socket: WebSocket, user: AuthUser, (presented, judg
                                     fresh = true;
                                 }
                                 due.extend(["now_playing", "summary"]);
+                                by_page = true;
                             }
                             tab.visible = visible;
                             if stamps(tab.topics.contains("downloads"), tab.visible) {
@@ -593,6 +639,12 @@ async fn serve(app: App, mut socket: WebSocket, user: AuthUser, (presented, judg
                     },
                     _ => {}
                 }
+            }
+            _ = &mut catch_up, if owing => {
+                owing = false;
+                due.append(&mut owed);
+                fresh = std::mem::take(&mut owed_fresh);
+                by_page = true;
             }
             Ok(()) = np.changed() => due.push("now_playing"),
             Ok(()) = dl.changed() => due.push("downloads"),
@@ -645,6 +697,23 @@ async fn serve(app: App, mut socket: WebSocket, user: AuthUser, (presented, judg
                     let _ = send(&mut socket, Message::Close(Some(bye))).await;
                     break;
                 }
+            }
+        }
+        // What the page asked for again within a second of the last time waits for the end of that second. A message
+        // that asks for nothing it is subscribed to (a tab shown before it subscribed) is no work, and does not count.
+        if by_page && due.iter().any(|t| tab.topics.contains(t)) {
+            let now = tokio::time::Instant::now();
+            match answered {
+                Some(at) if now < at + ANSWER_PAGE_EVERY => {
+                    owed.append(&mut due);
+                    owed_fresh |= fresh;
+                    if !owing {
+                        catch_up.as_mut().reset(at + ANSWER_PAGE_EVERY);
+                        owing = true;
+                    }
+                    continue;
+                }
+                _ => answered = Some(now),
             }
         }
         // A subscription or a re-read is answered from a fresh reading: while nobody listened the watcher kept nothing.
@@ -859,5 +928,106 @@ mod tests {
         }
         seats.leave("u2", other.id);
         assert_eq!(seats.open(), 0, "every seat given back: nothing left behind");
+    }
+
+    type Client = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+    /// A live connection for alice, handed over as `connect` hands one over, past its hello.
+    async fn alice_live() -> Client {
+        use futures_util::StreamExt;
+        let app = crate::state::test_app();
+        let route = axum::Router::new().route(
+            "/ws",
+            axum::routing::get(move |ws: WebSocketUpgrade| {
+                let app = app.clone();
+                async move {
+                    let user = tab(false).user;
+                    let ticket = app.live_feed.seats.take(&user.id, None);
+                    let seat = Seat { app: app.clone(), user_id: user.id.clone(), id: ticket.id };
+                    let auth = app.live_feed.auth.subscribe();
+                    let presented = (crate::auth::Presented::Cookie("session".into()), None);
+                    bounded(ws).on_upgrade(move |socket| serve(app, socket, user, presented, seat, (ticket.gone, ticket.recheck), auth))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, route).await });
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws")).await.unwrap();
+        let hello = ws.next().await.unwrap().unwrap();
+        assert!(hello.to_text().unwrap().contains("hello"), "{hello:?}");
+        ws
+    }
+
+    async fn say(ws: &mut Client, msg: Value) {
+        use futures_util::SinkExt;
+        ws.send(tokio_tungstenite::tungstenite::Message::text(msg.to_string())).await.unwrap();
+    }
+
+    /// What the server says for `within`: its frames' types, and the close code if it closed.
+    async fn heard(ws: &mut Client, within: Duration) -> (Vec<String>, Option<u16>) {
+        use futures_util::StreamExt;
+        use tokio_tungstenite::tungstenite::Message as M;
+        let until = tokio::time::Instant::now() + within;
+        let mut types = vec![];
+        loop {
+            match tokio::time::timeout_at(until, ws.next()).await {
+                Err(_) | Ok(None) | Ok(Some(Err(_))) => return (types, None),
+                Ok(Some(Ok(M::Close(frame)))) => return (types, Some(frame.map_or(1005, |f| u16::from(f.code)))),
+                Ok(Some(Ok(M::Text(t)))) => types.push(serde_json::from_str::<Value>(&t).unwrap()["type"].as_str().unwrap_or_default().to_string()),
+                Ok(Some(Ok(_))) => {}
+            }
+        }
+    }
+
+    /// A page sends a few messages when it is shown or changes page. One sending far faster than any page does is
+    /// closed with 1008: each message was work for the server, and a script sending them as fast as it could kept a
+    /// core busy for as long as it liked.
+    #[tokio::test]
+    async fn a_page_sending_faster_than_any_page_does_is_closed() {
+        let mut ws = alice_live().await;
+        for _ in 0..200 {
+            say(&mut ws, json!({ "type": "ping" })).await;
+        }
+        let (_, closed) = heard(&mut ws, Duration::from_secs(3)).await;
+        assert_eq!(closed, Some(1008), "two hundred messages at once were all answered");
+    }
+
+    /// The real page is never cut off: shown, subscribed, then changing page four times a second (two topics given up,
+    /// two taken) and hidden and shown again between, for three seconds.
+    #[tokio::test]
+    async fn a_page_used_as_people_use_it_is_never_cut_off() {
+        let mut ws = alice_live().await;
+        say(&mut ws, json!({ "type": "visible", "visible": true })).await;
+        say(&mut ws, json!({ "type": "subscribe", "topics": ["summary", "now_playing"] })).await;
+        for _ in 0..12 {
+            say(&mut ws, json!({ "type": "unsubscribe", "topics": ["now_playing"] })).await;
+            say(&mut ws, json!({ "type": "unsubscribe", "topics": ["downloads"] })).await;
+            say(&mut ws, json!({ "type": "subscribe", "topics": ["now_playing"] })).await;
+            say(&mut ws, json!({ "type": "subscribe", "topics": ["downloads"] })).await;
+            say(&mut ws, json!({ "type": "visible", "visible": false })).await;
+            say(&mut ws, json!({ "type": "visible", "visible": true })).await;
+            say(&mut ws, json!({ "type": "ping" })).await;
+            let (_, closed) = heard(&mut ws, Duration::from_millis(250)).await;
+            assert_eq!(closed, None, "a page used as people use it was closed");
+        }
+    }
+
+    /// Being shown again reads now playing afresh, which is the costliest thing a page can ask for: a tab hidden and
+    /// shown over and over is answered from a fresh reading at most once a second, the last state always sent.
+    #[tokio::test]
+    async fn a_tab_shown_over_and_over_reads_afresh_at_most_once_a_second() {
+        let mut ws = alice_live().await;
+        say(&mut ws, json!({ "type": "visible", "visible": true })).await;
+        say(&mut ws, json!({ "type": "subscribe", "topics": ["now_playing"] })).await;
+        let (first, _) = heard(&mut ws, Duration::from_millis(300)).await;
+        assert!(first.iter().any(|t| t == "now_playing"), "{first:?}");
+        for _ in 0..5 {
+            say(&mut ws, json!({ "type": "visible", "visible": false })).await;
+            say(&mut ws, json!({ "type": "visible", "visible": true })).await;
+        }
+        let (soon, closed) = heard(&mut ws, Duration::from_millis(1500)).await;
+        assert_eq!(closed, None);
+        assert_eq!(soon.iter().filter(|t| *t == "now_playing").count(), 1, "shown five times in an instant: {soon:?}");
     }
 }
