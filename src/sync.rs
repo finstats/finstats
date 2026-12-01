@@ -783,7 +783,7 @@ async fn sync_libraries(app: &App, jf: &Jellyfin) -> Result<String> {
             let items = match jf.people_page(&lib_id, people_at, PAGE).await {
                 Ok(items) => items,
                 Err(e) => {
-                    tracing::warn!("reading cast and crew of {lib_name} failed: {e:#}");
+                    tracing::warn!("reading cast and crew of {} failed: {e:#}", crate::collector::for_log(&lib_name));
                     break;
                 }
             };

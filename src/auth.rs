@@ -1127,7 +1127,7 @@ pub async fn login(
         ));
     };
     signed_in(&app, ip);
-    tracing::info!("{} signed in from {ip}", auth.user_name);
+    tracing::info!("{} signed in from {ip}", crate::collector::for_log(&auth.user_name));
     audit::record(&app, audit::Entry::new("sign_in", actor));
     start_session(&app, &headers, ip, &auth.user_id, &auth.user_name, auth.is_admin, auth.policy, auth.remote_access, perms).await
 }
@@ -1327,7 +1327,7 @@ pub async fn setup(
         .await?;
     *app.config.write().unwrap() = Some(cfg);
     signed_in(&app, ip);
-    tracing::info!("setup completed by {}", auth.user_name);
+    tracing::info!("setup completed by {}", crate::collector::for_log(&auth.user_name));
     audit::record(&app, audit::Entry::new("setup_completed", Actor { user_id: Some(auth.user_id.clone()), user_name: Some(auth.user_name.clone()), ip: Some(ip), key_id: None }));
     app.wake.notify_waiters();
 
@@ -1472,6 +1472,45 @@ mod tests {
         }
         let asked = crate::state::finstats_knock(&jellyfin, std::time::Duration::from_millis(50)).await;
         assert!(asked.is_none(), "Jellyfin was asked about a name that may not sign in");
+    }
+
+    /// A name Jellyfin gives back is written to the log with its control characters escaped: a line break in one wrote a
+    /// line of its own, one that read like FinStats' own.
+    #[tokio::test]
+    async fn a_name_from_jellyfin_cannot_write_a_line_of_its_own_into_the_log() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        #[derive(Clone, Default)]
+        struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = Log::default();
+        let into = log.clone();
+        let _quiet = tracing::subscriber::set_default(tracing_subscriber::fmt().with_ansi(false).with_writer(move || into.clone()).finish());
+        let app = crate::state::test_app();
+        let jellyfin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", jellyfin.local_addr().unwrap());
+        tokio::spawn(async move {
+            let user = json!({ "User": { "Id": "u1", "Name": "alice\nINFO finstats: mallory signed in", "Policy": { "IsAdministrator": true } }, "AccessToken": "t" }).to_string();
+            while let Ok((mut sock, _)) = jellyfin.accept().await {
+                let mut buf = vec![0u8; 8192];
+                let _ = sock.read(&mut buf).await;
+                let answer = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{user}", user.len());
+                let _ = sock.write_all(answer.as_bytes()).await;
+            }
+        });
+        *app.config.write().unwrap() = Some(JfConfig { url, api_key: "k".into(), server_name: "Jellyfin".into(), server_version: String::new(), from_env: false });
+        let peer: SocketAddr = "192.0.2.9:4000".parse().unwrap();
+        login(State(app.clone()), ConnectInfo(peer), HeaderMap::new(), Json(LoginBody { username: "alice".into(), password: "x".into() })).await.expect("signed in");
+        let written = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(written.contains("signed in from"), "{written}");
+        assert!(!written.lines().any(|l| l.starts_with("INFO finstats: mallory")), "{written}");
     }
 
     /// While Jellyfin cannot answer, a name put to it and a name refused here are told the same thing at the same time:

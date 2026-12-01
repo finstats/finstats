@@ -902,7 +902,7 @@ impl Decide {
 /// Who started watching again, for the line in the log.
 /// A name somebody chose, as it may go into the log: a control character is written as its escape, so a line break in a
 /// device's name cannot start a line of its own.
-fn for_log(s: &str) -> String {
+pub(crate) fn for_log(s: &str) -> String {
     s.chars().map(|c| if c.is_control() { c.escape_default().to_string() } else { c.to_string() }).collect()
 }
 
