@@ -418,10 +418,30 @@ fn sessions_sql(t: &Connection) -> Result<String> {
     let info = if have.iter().any(|(a, _)| a == "i") { "LEFT JOIN session_history_media_info i ON i.id = h.id" } else { "LEFT JOIN (SELECT NULL AS id) i ON 0" };
     Ok(format!(
         "SELECT {} FROM session_history h LEFT JOIN session_history_metadata m ON m.id = h.id {info}
-         WHERE h.reference_id IS NOT NULL AND h.started IS NOT NULL AND h.stopped IS NOT NULL
+         WHERE {SESSION_ROWS} AND {WIRED} AND {FILM_OR_EPISODE}
          ORDER BY h.reference_id, h.media_type, h.rating_key, h.started, h.id",
         picked.join(", ")
     ))
+}
+
+/// The rows of `session_history` that are a viewing at all.
+const SESSION_ROWS: &str = "h.reference_id IS NOT NULL AND h.started IS NOT NULL AND h.stopped IS NOT NULL";
+/// A row of somebody wired, given the wired Plex user ids as a JSON array in `?1`. The user id is read as `num` reads it.
+const WIRED: &str = "(typeof(h.user_id) IN ('integer', 'real', 'text') AND CAST(h.user_id AS INTEGER) IN (SELECT value FROM json_each(?1)))";
+/// A row of a film or an episode, the only media an import takes.
+const FILM_OR_EPISODE: &str = "TRIM(COALESCE(h.media_type, '')) IN ('movie', 'episode')";
+
+/// How many viewings the import leaves out without reading them: (of people nobody wired, of wired people's other media).
+fn left_out(t: &Connection, wired_ids: &str) -> Result<(u64, u64)> {
+    Ok(t.query_row(
+        &format!(
+            "SELECT COALESCE(SUM(NOT w), 0), COALESCE(SUM(w AND NOT film), 0) FROM (
+                SELECT {WIRED} AS w, {FILM_OR_EPISODE} AS film FROM session_history h WHERE {SESSION_ROWS}
+                GROUP BY h.reference_id, h.media_type, h.rating_key)"
+        ),
+        [wired_ids],
+        |r| Ok((r.get::<_, i64>(0)?.max(0) as u64, r.get::<_, i64>(1)?.max(0) as u64)),
+    )?)
 }
 
 /// A number as Tautulli keeps it: an integer, or text (an empty string where it has none, and some numbers written
@@ -571,6 +591,27 @@ fn record(rows: &[Session], user: (&str, &str)) -> PlayRecord {
     }
 }
 
+/// The viewings of films and episodes by the `wired` Plex users, each the rows of one reference and one title in the
+/// order they were played. Nothing else in the backup is held: the rows are chosen as they are read.
+fn read_viewings(t: &Connection, wired: &HashMap<i64, String>) -> Result<Vec<Vec<Session>>> {
+    let mut viewings: Vec<Vec<Session>> = vec![];
+    let mut stmt = t.prepare(&sessions_sql(t)?)?;
+    let mut rows = stmt.query([wired_ids(wired)?])?;
+    while let Some(r) = rows.next()? {
+        let s = session_of(r)?;
+        match viewings.last_mut() {
+            Some(v) if (v[0].reference_id, &v[0].media_type, v[0].rating_key) == (s.reference_id, &s.media_type, s.rating_key) => v.push(s),
+            _ => viewings.push(vec![s]),
+        }
+    }
+    Ok(viewings)
+}
+
+/// The wired Plex user ids, as the JSON array `WIRED` reads.
+fn wired_ids(wired: &HashMap<i64, String>) -> Result<String> {
+    Ok(serde_json::to_string(&wired.keys().collect::<Vec<_>>())?)
+}
+
 /// Blocking. Imports the viewings of the wired Plex users in one transaction, so a failed import leaves the database
 /// exactly as it was.
 pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Result<ImportResult> {
@@ -591,18 +632,8 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
     // The backup is read whole before the write lock is taken: it is somebody else's file, and however long reading it
     // takes, nobody else's write should wait on it. One viewing is one reference and one title: Plex plays a show's
     // theme while the show is open, and Tautulli chains the episode that follows onto it.
-    let mut viewings: Vec<Vec<Session>> = vec![];
-    {
-        let mut stmt = t.prepare(&sessions_sql(&t)?)?;
-        let mut rows = stmt.query([])?;
-        while let Some(r) = rows.next()? {
-            let s = session_of(r)?;
-            match viewings.last_mut() {
-                Some(v) if (v[0].reference_id, &v[0].media_type, v[0].rating_key) == (s.reference_id, &s.media_type, s.rating_key) => v.push(s),
-                _ => viewings.push(vec![s]),
-            }
-        }
-    }
+    let viewings = read_viewings(&t, &map)?;
+    (res.not_wired, res.other_media) = left_out(&t, &wired_ids(&map)?)?;
     drop(t);
 
     // Immediate: the import will write, so it takes the write lock before its first read rather than failing to
@@ -921,6 +952,33 @@ mod tests {
         assert_eq!((p.0.as_str(), p.1.as_str()), ("ja", "alice"), "the play is the Jellyfin user's, by their Jellyfin name");
         assert_eq!((p.7, p.8, p.9, p.10), (T0 + 1000, T0 + 2150, 550, 100), "first start to last stop; the time it ran, without the pause");
         assert_eq!((p.11, p.12), (Some(540), Some(600)), "stopped where the last sitting left off, in a film of ten minutes");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Only the rows that can come in are held while the backup is read: a file is mostly other people's history, and
+    /// music and the like, and the import held every row of it at once before it looked at whose it was.
+    #[test]
+    fn only_the_rows_of_wired_people_and_of_films_and_episodes_are_held() {
+        let dir = temp("held");
+        let path = backup(&dir);
+        {
+            let c = Connection::open(&path).unwrap();
+            let first = session(&c, 0, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 1000, 1500, 0, 400_000, 600_000, "direct play");
+            session(&c, first, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 2000, 2150, 0, 540_000, 600_000, "direct play");
+            session(&c, 0, 101, "episode", 11, "Pilot", Some(("Low Orbit", 10, 1, 1)), Some(2021), 2500, 2800, 0, 0, 1_800_000, "direct play");
+            for i in 0..50 {
+                session(&c, 0, 101, "track", 9, "A Song", None, None, 3000 + i, 3001 + i, 0, 0, 200_000, "direct play");
+                session(&c, 0, 103, "movie", 1, "Big Buck Bunny", None, Some(2008), 4000 + i, 4600 + i, 0, 600_000, 600_000, "direct play");
+            }
+        }
+        let t = open(&path).unwrap();
+        let viewings = read_viewings(&t, &HashMap::from([(101, "ja".to_string())])).unwrap();
+        let held: Vec<(i64, &str, usize)> = viewings.iter().map(|v| (v[0].user_id, v[0].media_type.as_str(), v.len())).collect();
+        assert_eq!(held, vec![(101, "movie", 2), (101, "episode", 1)]);
+        drop(t);
+        let db = finstats(&dir);
+        let res = run(&db, &path, &[wire(101, "ja")], None).unwrap();
+        assert_eq!((res.plays_imported, res.not_wired, res.other_media), (2, 50, 50), "what was left out is still counted");
         let _ = std::fs::remove_dir_all(dir);
     }
 
