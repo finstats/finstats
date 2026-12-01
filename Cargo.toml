@@ -17,7 +17,7 @@ futures-util = { version = "0.3", default-features = false }
 hex = "0.4"
 mime_guess = "2"
 r2d2 = "0.8"
-r2d2_sqlite = { version = "0.35", features = ["bundled"] }
+r2d2_sqlite = { version = "0.38", features = ["bundled"] }
 rand = "0.9"
 # gzip + brotli: every read asks for `Accept-Encoding: gzip, br` and is decoded transparently. Jellyfin,
 # Sonarr, Radarr and Seerr all answer JSON, which is most of what finstats ever reads.

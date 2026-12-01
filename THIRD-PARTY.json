@@ -741,16 +741,6 @@
   },
   {
    "name": "hashbrown",
-   "version": "0.16.1",
-   "license": "MIT OR Apache-2.0",
-   "repository": "https://github.com/rust-lang/hashbrown",
-   "notices": [
-    11,
-    74
-   ]
-  },
-  {
-   "name": "hashbrown",
    "version": "0.17.2",
    "license": "MIT OR Apache-2.0",
    "repository": "https://github.com/rust-lang/hashbrown",
@@ -1078,7 +1068,7 @@
   },
   {
    "name": "libsqlite3-sys",
-   "version": "0.38.2",
+   "version": "0.40.0",
    "license": "MIT",
    "repository": "https://github.com/rusqlite/rusqlite",
    "notices": [
@@ -1496,7 +1486,7 @@
   },
   {
    "name": "r2d2_sqlite",
-   "version": "0.35.0",
+   "version": "0.38.0",
    "license": "MIT",
    "repository": "https://github.com/ivanceras/r2d2-sqlite",
    "notices": [
@@ -1678,14 +1668,14 @@
   },
   {
    "name": "rsqlite-vfs",
-   "version": "0.1.1",
+   "version": "0.2.0",
    "license": "MIT",
-   "repository": "",
+   "repository": "https://github.com/Spxg/sqlite-wasm-rs",
    "notices": []
   },
   {
    "name": "rusqlite",
-   "version": "0.40.2",
+   "version": "0.43.0",
    "license": "MIT",
    "repository": "https://github.com/rusqlite/rusqlite",
    "notices": [
@@ -2029,7 +2019,7 @@
   },
   {
    "name": "sqlite-wasm-rs",
-   "version": "0.5.5",
+   "version": "0.6.3",
    "license": "MIT",
    "repository": "https://github.com/Spxg/sqlite-wasm-rs",
    "notices": [
