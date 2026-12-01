@@ -621,8 +621,14 @@ fn set_session(resp: &mut Response, token: &str, max_age: i64, secure: bool) {
 /// Whether a session begun by this request is an https one (a Secure `__Host-` cookie, a token marked `h`): its page
 /// is on https, a proxy says so, or it was asked for at FinStats' public address and that is https.
 fn is_https(app: &App, headers: &HeaderMap) -> bool {
-    let said = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_ascii_lowercase);
-    said("x-forwarded-proto").is_some_and(|v| v == "https") || said("origin").is_some_and(|v| v.starts_with("https://")) || at_public_https(app, headers)
+    let origin = headers.get("origin").and_then(|v| v.to_str().ok()).map(str::to_ascii_lowercase);
+    proxy_says_https(headers) || origin.is_some_and(|v| v.starts_with("https://")) || at_public_https(app, headers)
+}
+
+/// Whether `X-Forwarded-Proto` says https, as the first proxy (the one the browser reached) wrote it. The same reading
+/// for where a session begins and for which cookie name is taken, or a session begun as a plain one was refused.
+fn proxy_says_https(headers: &HeaderMap) -> bool {
+    headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).and_then(|v| v.split(',').next()).is_some_and(|v| v.trim().eq_ignore_ascii_case("https"))
 }
 
 /// Whether the request was asked for at FinStats' public address (its `Host`) and that address is https. Only then: the
@@ -636,13 +642,13 @@ fn at_public_https(app: &App, headers: &HeaderMap) -> bool {
     !host.is_empty() && asked.is_some_and(|a| a == host || a.strip_suffix(":443") == Some(host))
 }
 
-/// Whether FinStats knows this request reached it by https: a proxy it believes says so, or it was asked for at the
-/// public address and that is https. Then the plain cookie name, which any host of the domain may set, is never taken
-/// ([`cookie_token`]).
-pub(crate) fn reached_by_https(app: &App, headers: &HeaderMap, peer: Option<SocketAddr>) -> bool {
-    let proxied = peer.is_some_and(|p| app.trust_proxy.trusts(canonical(p.ip())))
-        && headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).and_then(|v| v.split(',').next()).is_some_and(|v| v.trim().eq_ignore_ascii_case("https"));
-    proxied || at_public_https(app, headers)
+/// Whether FinStats knows this request reached it by https: a proxy says so, or it was asked for at the public address
+/// and that is https. Then the plain cookie name, which any host of the domain may set, is never taken ([`cookie_token`]).
+/// A proxy's word needs no trust, whichever peer sends it (`_peer` is no longer asked): it can only ever make the rule
+/// stricter, as for [`is_https`], and a proxy not named in FINSTATS_TRUST_PROXY that passed on a `Host` of its own let
+/// the plain name be taken on an https page. A browser on plain http in the house sends no such header.
+pub(crate) fn reached_by_https(app: &App, headers: &HeaderMap, _peer: Option<SocketAddr>) -> bool {
+    proxy_says_https(headers) || at_public_https(app, headers)
 }
 
 async fn user_json(app: &App, id: &str, name: &str, is_admin: bool, perms: Perms) -> Value {
@@ -1606,7 +1612,16 @@ mod tests {
         assert_eq!(cookie_token(&h, false).as_deref(), Some("p0123abcd"), "on plain http it is the only name there is");
         assert!(!reached_by_https(&app, &h, Some(peer)));
         h.insert("x-forwarded-proto", "https".parse().unwrap());
-        assert!(!reached_by_https(&app, &h, Some(peer)), "a proxy nobody named");
+        // Saying https can only make the rule stricter, as for `is_https`: a proxy that passes on a Host of its own and is
+        // not named in FINSTATS_TRUST_PROXY still serves the page on https, where a plain cookie is a sibling's.
+        assert!(reached_by_https(&app, &h, Some(peer)), "a proxy nobody named says so");
+        assert!(reached_by_https(&app, &h, None), "and without a peer to judge");
+        let mut chain = HeaderMap::new();
+        chain.insert("x-forwarded-proto", "https, http".parse().unwrap());
+        assert!(reached_by_https(&app, &chain, Some(peer)) && is_https(&app, &chain), "the first proxy's word, the browser's side, for both");
+        let mut said_http = HeaderMap::new();
+        said_http.insert("x-forwarded-proto", "http".parse().unwrap());
+        assert!(!reached_by_https(&app, &said_http, Some(peer)) && !is_https(&app, &said_http));
         std::sync::Arc::get_mut(&mut app).unwrap().trust_proxy = Proxies::parse("10.0.0.2").unwrap();
         assert!(reached_by_https(&app, &h, Some(peer)), "a believed proxy says so");
         let plain = HeaderMap::new();
