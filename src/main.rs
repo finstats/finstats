@@ -430,7 +430,7 @@ struct Limits {
     /// A request's head must have arrived this long after the connection began waiting for it: on a new connection, and
     /// between two requests on one kept alive, which is how long an idle connection is kept.
     head_within: std::time::Duration,
-    /// The most connections served at once; the next waits in the listen queue until one closes.
+    /// The most connections served at once; the next waits until one closes, idle ones being asked to give way first.
     connections: usize,
     /// How long a request's body may take before it must keep up `body_rate`.
     body_grace: std::time::Duration,
@@ -438,6 +438,8 @@ struct Limits {
     body_rate: u64,
     /// The most connections one address (an IPv6 /64) holds at once, a trusted proxy's apart.
     per_peer: usize,
+    /// The most connections one IPv6 /48 holds at once, all its /64s together: one site is given a /56 or a /48.
+    per_site: usize,
     /// How long one write may wait for the client to read.
     write_within: std::time::Duration,
 }
@@ -447,38 +449,139 @@ impl Default for Limits {
     /// idle one was closed. Five hundred connections is a household's tabs many times over, and well inside the open
     /// files a container is given (1,024 at the least), leaving room for the database and every outbound read.
     fn default() -> Self {
-        Limits { head_within: std::time::Duration::from_secs(15), connections: 512, body_grace: std::time::Duration::from_secs(15), body_rate: 1024, per_peer: 64, write_within: std::time::Duration::from_secs(30) }
+        Limits { head_within: std::time::Duration::from_secs(15), connections: 512, body_grace: std::time::Duration::from_secs(15), body_rate: 1024, per_peer: 64, per_site: 128, write_within: std::time::Duration::from_secs(30) }
     }
 }
 
-/// One connection's place in its address's share ([`Limits::per_peer`]), given back when the connection ends.
+/// How many connections each public address (an IPv6 /64) and each IPv6 site (a /48) holds.
+#[derive(Default)]
+struct ShareCounts {
+    peers: HashMap<std::net::IpAddr, usize>,
+    sites: HashMap<std::net::IpAddr, usize>,
+}
+
+type Shares = Arc<Mutex<ShareCounts>>;
+
+/// The IPv6 /48 a share key is in; an IPv4 address has none.
+fn site_of(key: std::net::IpAddr) -> Option<std::net::IpAddr> {
+    match key {
+        std::net::IpAddr::V6(v6) => Some(std::net::IpAddr::V6(std::net::Ipv6Addr::from(u128::from(v6) & !((1u128 << 80) - 1)))),
+        std::net::IpAddr::V4(_) => None,
+    }
+}
+
+/// One connection's place in its address's share ([`Limits::per_peer`]) and its site's ([`Limits::per_site`]), given
+/// back when the connection ends.
 struct PeerShare {
-    shares: Arc<Mutex<HashMap<std::net::IpAddr, usize>>>,
+    shares: Shares,
     key: std::net::IpAddr,
+    site: Option<std::net::IpAddr>,
 }
 
 impl PeerShare {
-    /// A place for one more connection from `ip` (an IPv6 address counts as its /64), or `None` when it holds `most`.
-    fn take(shares: &Arc<Mutex<HashMap<std::net::IpAddr, usize>>>, ip: std::net::IpAddr, most: usize) -> Option<PeerShare> {
+    /// A place for one more connection from `ip` (an IPv6 address counts as its /64), or `None` when it holds `most`, or
+    /// its /48 holds `per_site`.
+    fn take(shares: &Shares, ip: std::net::IpAddr, most: usize, per_site: usize) -> Option<PeerShare> {
         let key = auth::attempt_bucket(ip);
+        let site = site_of(key);
         let mut held = shares.lock().unwrap();
-        let count = held.entry(key).or_default();
-        if *count >= most {
+        if held.peers.get(&key).is_some_and(|n| *n >= most) || site.is_some_and(|s| held.sites.get(&s).is_some_and(|n| *n >= per_site)) {
             return None;
         }
-        *count += 1;
-        Some(PeerShare { shares: shares.clone(), key })
+        *held.peers.entry(key).or_default() += 1;
+        if let Some(s) = site {
+            *held.sites.entry(s).or_default() += 1;
+        }
+        Some(PeerShare { shares: shares.clone(), key, site })
+    }
+}
+
+/// One fewer under `key`, and the key forgotten at none.
+fn give_back(map: &mut HashMap<std::net::IpAddr, usize>, key: std::net::IpAddr) {
+    if let Some(count) = map.get_mut(&key) {
+        *count -= 1;
+        if *count == 0 {
+            map.remove(&key);
+        }
     }
 }
 
 impl Drop for PeerShare {
     fn drop(&mut self) {
         let mut held = self.shares.lock().unwrap();
-        if let Some(count) = held.get_mut(&self.key) {
-            *count -= 1;
-            if *count == 0 {
-                held.remove(&self.key);
-            }
+        give_back(&mut held.peers, self.key);
+        if let Some(s) = self.site {
+            give_back(&mut held.sites, s);
+        }
+    }
+}
+
+/// The connections being served, so that when none is left one can be asked to give way.
+#[derive(Default)]
+struct Served {
+    next: u64,
+    open: HashMap<u64, Open>,
+}
+
+struct Open {
+    /// The address it came from (an IPv6 /64).
+    from: std::net::IpAddr,
+    /// Told to close once it is between requests.
+    give_way: Arc<Notify>,
+    asked: bool,
+}
+
+impl Served {
+    /// Ask the oldest connection of the address holding the most to close once it is between requests (hyper closes an
+    /// idle one at once, and lets one under way finish its answer). `false` when every one has been asked already.
+    fn ask_one(&mut self) -> bool {
+        let mut held: HashMap<std::net::IpAddr, (usize, u64)> = HashMap::new();
+        for (id, o) in self.open.iter().filter(|(_, o)| !o.asked) {
+            let e = held.entry(o.from).or_insert((0, u64::MAX));
+            e.0 += 1;
+            e.1 = e.1.min(*id);
+        }
+        let Some((_, oldest)) = held.values().max_by_key(|(count, oldest)| (*count, std::cmp::Reverse(*oldest))) else { return false };
+        let o = self.open.get_mut(oldest).expect("an open connection");
+        o.asked = true;
+        o.give_way.notify_one();
+        true
+    }
+}
+
+/// A connection's entry in [`Served`], taken out when it ends.
+struct Place {
+    served: Arc<Mutex<Served>>,
+    id: u64,
+}
+
+impl Place {
+    fn new(served: &Arc<Mutex<Served>>, from: std::net::IpAddr) -> (Place, Arc<Notify>) {
+        let give_way = Arc::new(Notify::new());
+        let mut s = served.lock().unwrap();
+        let id = s.next;
+        s.next += 1;
+        s.open.insert(id, Open { from: auth::attempt_bucket(from), give_way: give_way.clone(), asked: false });
+        (Place { served: served.clone(), id }, give_way)
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.served.lock().unwrap().open.remove(&self.id);
+    }
+}
+
+/// A permit to serve one more connection. When none is left, connections are asked one at a time, a second apart, to
+/// give way: an idle one closes at once, so a few hosts holding connections open and silent cannot keep a newcomer out.
+async fn room_for_one(permits: &Arc<tokio::sync::Semaphore>, served: &Arc<Mutex<Served>>) -> tokio::sync::OwnedSemaphorePermit {
+    loop {
+        if let Ok(p) = permits.clone().try_acquire_owned() {
+            return p;
+        }
+        served.lock().unwrap().ask_one();
+        if let Ok(p) = tokio::time::timeout(std::time::Duration::from_secs(1), permits.clone().acquire_owned()).await {
+            return p.expect("the semaphore is never closed");
         }
     }
 }
@@ -609,16 +712,13 @@ const DRAIN_WITHIN: std::time::Duration = std::time::Duration::from_secs(20);
 async fn serve_http(listener: tokio::net::TcpListener, app: axum::Router, limits: Limits, trusted: impl Fn(std::net::IpAddr) -> bool, shutdown: impl std::future::Future<Output = ()>) {
     use hyper_util::rt::{TokioIo, TokioTimer};
     let permits = Arc::new(tokio::sync::Semaphore::new(limits.connections));
-    let shares: Arc<Mutex<HashMap<std::net::IpAddr, usize>>> = Default::default();
+    let shares: Shares = Default::default();
+    let served: Arc<Mutex<Served>> = Default::default();
     let (stop, stopping) = tokio::sync::watch::channel(false);
     let mut builder = hyper::server::conn::http1::Builder::new();
     builder.timer(TokioTimer::new()).header_read_timeout(limits.head_within);
     tokio::pin!(shutdown);
     loop {
-        let permit = tokio::select! {
-            p = permits.clone().acquire_owned() => p.expect("the semaphore is never closed"),
-            _ = &mut shutdown => break,
-        };
         let (stream, peer) = tokio::select! {
             accepted = listener.accept() => match accepted {
                 Ok(a) => a,
@@ -634,11 +734,16 @@ async fn serve_http(listener: tokio::net::TcpListener, app: axum::Router, limits
         // A trusted proxy carries everybody's connections; anybody else past their share is closed at once.
         let share = match trusted(peer.ip()) {
             true => None,
-            false => match PeerShare::take(&shares, peer.ip(), limits.per_peer) {
+            false => match PeerShare::take(&shares, peer.ip(), limits.per_peer, limits.per_site) {
                 Some(share) => Some(share),
                 None => continue,
             },
         };
+        let permit = tokio::select! {
+            p = room_for_one(&permits, &served) => p,
+            _ = &mut shutdown => break,
+        };
+        let (place, give_way) = Place::new(&served, peer.ip());
         let app = app.clone();
         let service = hyper::service::service_fn(move |mut req: axum::http::Request<hyper::body::Incoming>| {
             req.extensions_mut().insert(axum::extract::ConnectInfo(peer));
@@ -651,10 +756,12 @@ async fn serve_http(listener: tokio::net::TcpListener, app: axum::Router, limits
         tokio::spawn(async move {
             let _permit = permit;
             let _share = share;
+            let _place = place;
             tokio::pin!(conn);
             tokio::select! {
                 _ = conn.as_mut() => return,
                 _ = stopping.wait_for(|s| *s) => conn.as_mut().graceful_shutdown(),
+                _ = give_way.notified() => conn.as_mut().graceful_shutdown(),
             }
             let _ = conn.await;
         });
@@ -693,7 +800,7 @@ mod tests {
     /// Limits for a test: short enough to see in a second or two.
     fn quick() -> Limits {
         let ms = std::time::Duration::from_millis;
-        Limits { head_within: ms(300), connections: 8, body_grace: ms(300), body_rate: 1024, per_peer: 8, write_within: ms(300) }
+        Limits { head_within: ms(300), connections: 8, body_grace: ms(300), body_rate: 1024, per_peer: 8, per_site: 16, write_within: ms(300) }
     }
 
     /// A connection to `addr` from `from`, a loopback address of the test's choosing.
@@ -780,6 +887,57 @@ mod tests {
         assert!(String::from_utf8_lossy(&buf).ends_with("ok 127.0.0.2"), "{}", String::from_utf8_lossy(&buf));
     }
 
+    /// The /64s of one IPv6 site together hold no more than the site's share: a household given a /56 has 256 /64s, and
+    /// eight of them held all 512 connections. Another site is still let in.
+    #[test]
+    fn one_ipv6_site_holds_no_more_than_its_share() {
+        let shares = Default::default();
+        let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+        let mut held = vec![];
+        for n in 0..3 {
+            held.push(PeerShare::take(&shares, ip(&format!("2001:db8:1:{n}::1")), 2, 3).expect("a /64 of the site within its share was refused"));
+        }
+        assert!(PeerShare::take(&shares, ip("2001:db8:1:7::1"), 2, 3).is_none(), "a fourth /64 of one /48 was let in past the site's share");
+        assert!(PeerShare::take(&shares, ip("2001:db8:2::1"), 2, 3).is_some(), "another site was refused");
+        held.pop();
+        assert!(PeerShare::take(&shares, ip("2001:db8:1:7::1"), 2, 3).is_some(), "a place given back was not taken again");
+        assert!(PeerShare::take(&shares, ip("10.0.0.1"), 2, 3).is_some() && PeerShare::take(&shares, ip("10.0.0.2"), 2, 3).is_some(), "IPv4 addresses have no site");
+    }
+
+    /// When every connection is taken, an idle one kept alive gives way to a newcomer, rather than the newcomer waiting
+    /// until one times out: a few hosts opening connections and sending nothing kept everybody else out.
+    #[tokio::test]
+    async fn an_idle_connection_gives_way_when_none_is_left() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let addr = listening(Limits { head_within: std::time::Duration::from_secs(10), connections: 2, ..quick() }).await;
+        let _a = connect_from("127.0.0.1", addr).await;
+        let _b = connect_from("127.0.0.1", addr).await;
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let mut other = connect_from("127.0.0.2", addr).await;
+        other.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
+        let mut buf = vec![];
+        tokio::time::timeout(std::time::Duration::from_secs(3), other.read_to_end(&mut buf)).await.expect("the newcomer waited for an idle connection to time out").unwrap();
+        assert!(String::from_utf8_lossy(&buf).ends_with("ok 127.0.0.2"), "{}", String::from_utf8_lossy(&buf));
+    }
+
+    /// The connection that gives way is the oldest of the address holding the most, not somebody else's only one.
+    #[tokio::test]
+    async fn the_address_holding_the_most_gives_way_first() {
+        use tokio::io::AsyncWriteExt;
+        let addr = listening(Limits { head_within: std::time::Duration::from_secs(10), connections: 4, ..quick() }).await;
+        let mut lone = connect_from("127.0.0.2", addr).await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let mut many = vec![];
+        for _ in 0..3 {
+            many.push(connect_from("127.0.0.1", addr).await);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let mut newcomer = connect_from("127.0.0.3", addr).await;
+        newcomer.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
+        assert!(closed_within(&mut many[0], std::time::Duration::from_secs(2)).await, "the oldest of the address holding the most was kept");
+        assert!(!closed_within(&mut lone, std::time::Duration::from_millis(300)).await, "another address's only connection gave way");
+    }
+
     /// A trusted proxy carries everybody's connections, so it is not held to one address's share.
     #[tokio::test]
     async fn a_trusted_proxy_is_not_held_to_one_share() {
@@ -813,14 +971,19 @@ mod tests {
         assert!(total < 64 << 20, "the whole answer was still being written after the client stopped reading");
     }
 
-    /// Past the most connections served at once the next waits for one to close, rather than each taking a file until
-    /// none is left for anything else.
+    /// Past the most connections served at once, while every one is busy, the next waits for one to close, rather than
+    /// each taking a file until none is left for anything else.
     #[tokio::test]
     async fn no_more_connections_are_served_at_once_than_the_limit() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let addr = listening(Limits { head_within: std::time::Duration::from_secs(10), connections: 2, ..quick() }).await;
-        let first = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let _second = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let ten = std::time::Duration::from_secs(10);
+        let addr = listening(Limits { head_within: ten, body_grace: ten, connections: 2, ..quick() }).await;
+        let mut first = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut second = tokio::net::TcpStream::connect(addr).await.unwrap();
+        for busy in [&mut first, &mut second] {
+            busy.write_all(b"POST /body HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n{").await.unwrap();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let mut third = tokio::net::TcpStream::connect(addr).await.unwrap();
         third.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
         let mut buf = vec![];
