@@ -24,6 +24,9 @@ rand = "0.10"
 # rustls with ring, as everything else here; the certificates trusted are the system's (`ca-certificates` in the image).
 # `ring` is installed as the process's provider by `services::Http::new`.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# The Mozilla set built in, merged with the system's so that a system with none still reaches a public service
+# (`services::built_in_roots`); rustls-platform-verifier's own dependency already.
+webpki-root-certs = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls-no-provider", "gzip", "brotli"] }
 rust-embed = { version = "8", features = ["interpolate-folder-path"] }
 serde = { version = "1", features = ["derive"] }

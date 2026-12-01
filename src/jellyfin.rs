@@ -61,6 +61,7 @@ pub fn http_client() -> Client {
     crate::services::use_ring();
     Client::builder()
         .default_headers(headers)
+        .tls_certs_merge(crate::services::built_in_roots())
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(60))
         .pool_max_idle_per_host(2)

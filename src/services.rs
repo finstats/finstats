@@ -200,6 +200,13 @@ pub fn use_ring() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
+/// The certificate authorities trusted beside the system's: the Mozilla set built in, as every version before 2.3.3
+/// trusted. A system with none (a minimal image, or `SSL_CERT_DIR` pointed at an empty folder) would otherwise stop
+/// FinStats at start, and an authority added to the system is still trusted.
+pub fn built_in_roots() -> Vec<reqwest::Certificate> {
+    webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter().filter_map(|c| reqwest::Certificate::from_der(c).ok()).collect()
+}
+
 pub struct Http {
     strict: reqwest::Client,
     /// For connections whose owner switched certificate checks off: a self-signed service on the LAN.
@@ -222,6 +229,7 @@ impl Http {
                 .timeout(Duration::from_secs(15))
                 .pool_max_idle_per_host(2)
                 .user_agent(concat!("finstats/", env!("CARGO_PKG_VERSION")))
+                .tls_certs_merge(built_in_roots())
                 .danger_accept_invalid_certs(lax);
             if public {
                 // A proxy would do its own lookup, and connect wherever that one says.
@@ -922,6 +930,39 @@ async fn changed(app: &App) -> Result<()> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A system with no certificate authorities at all (a minimal image, or `SSL_CERT_DIR` pointed at an empty folder)
+    /// once stopped FinStats at start: building a client failed, and that was a panic. The built-in set is always there.
+    #[test]
+    fn a_system_without_certificate_authorities_still_builds_every_client() {
+        let empty = std::env::temp_dir().join(format!("finstats-no-cas-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let file = empty.join("none.pem");
+        std::fs::write(&file, b"").unwrap();
+        let before = (std::env::var_os("SSL_CERT_FILE"), std::env::var_os("SSL_CERT_DIR"));
+        // SAFETY: a test of its own; any client another test builds meanwhile only gains the built-in set as well.
+        unsafe {
+            std::env::set_var("SSL_CERT_FILE", &file);
+            std::env::set_var("SSL_CERT_DIR", &empty);
+        }
+        let built = std::panic::catch_unwind(|| {
+            let _ = Http::new();
+            let _ = crate::jellyfin::http_client();
+        });
+        // SAFETY: as above.
+        unsafe {
+            match before.0 {
+                Some(v) => std::env::set_var("SSL_CERT_FILE", v),
+                None => std::env::remove_var("SSL_CERT_FILE"),
+            }
+            match before.1 {
+                Some(v) => std::env::set_var("SSL_CERT_DIR", v),
+                None => std::env::remove_var("SSL_CERT_DIR"),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&empty);
+        assert!(built.is_ok(), "a client could not be built without the system's certificate authorities");
+    }
 
     /// What a service calls itself is quoted in its connection's last error, which is stored and shown: as much of it as
     /// names an application, on one line.

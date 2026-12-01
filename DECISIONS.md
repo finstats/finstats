@@ -1732,9 +1732,12 @@ Learned from real exports; also documented at the top of `import.rs`.
    before a new base image carries it (zlib 1.4-r0 against CVE-2026-4738 while `alpine:3.22.8` still shipped 1.3.2-r1),
    and a tag build has no cache, so every release takes every fix there is. `qa/run.sh docker` fails while any package in
    the image has a newer version on its branch (`apk list -u`).
-9. **TLS trusts the system's certificate authorities** (reqwest 0.13, 2.3.3): `ca-certificates` in the image, rustls
-   with ring as the one provider (`services::use_ring`, called before any client is built). The live socket and mail
-   still carry webpki-roots. A certificate authority added to the container is trusted too.
+9. **TLS trusts the system's certificate authorities and the built-in set** (reqwest 0.13, 2.3.3): `ca-certificates`
+   in the image, merged with the Mozilla set built in (`services::built_in_roots`), with rustls and ring as the one
+   provider (`services::use_ring`, called before any client is built). A system with no authorities at all (a minimal
+   image, `SSL_CERT_DIR` pointed at an empty folder) would otherwise stop FinStats at start, which no version before
+   2.3.3 could. A certificate authority added to the container is trusted too. The live socket and mail carry
+   webpki-roots.
 10. **The final build touches `src/main.rs` and checks `finstats --version`** (2.3.3): the dependency step's placeholder
     `main.rs` is newer than the copied sources, so a warm target cache could otherwise ship the placeholder binary.
 
