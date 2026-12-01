@@ -27,9 +27,13 @@ COPY fonts ./fonts
 COPY CHANGELOG.md LICENSE THIRD-PARTY.json ./
 # The Patch notes in every other language, compiled in beside CHANGELOG.md.
 COPY changelog ./changelog
+# The copied sources are older than the dependency step's placeholder `main.rs`, so on a warm target cache cargo could
+# take the placeholder for up to date: `touch` makes finstats itself build, and the version check refuses an image
+# whose binary is not this finstats.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=finstats-registry \
     --mount=type=cache,target=/src/target,id=finstats-target \
-    cargo build --release --locked && cp target/release/finstats /finstats
+    touch src/main.rs && cargo build --release --locked && cp target/release/finstats /finstats \
+    && /finstats --version | grep -qx "FinStats $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 
 FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 # Ties the published image to its source; the release workflow adds version, revision and date.
