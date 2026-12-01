@@ -131,10 +131,29 @@ const JSON_MAX: usize = 256 << 20;
 /// The most a picture may be.
 const IMAGE_MAX: usize = 20 << 20;
 
-/// An answer's JSON, read no further than `JSON_MAX` (`services::body_at_most`).
-async fn json_of<T: serde::de::DeserializeOwned>(resp: reqwest::Response) -> Result<T> {
-    let body = crate::services::body_at_most(resp, JSON_MAX).await?.ok_or_else(|| anyhow!("the answer is larger than {} MB", JSON_MAX >> 20))?;
-    Ok(serde_json::from_slice(&body)?)
+use crate::services::Limits;
+
+/// What any of Jellyfin's answers may hold. Bytes alone bound nothing: `{}` is two bytes and a value of its own, so a
+/// little gzip under the byte cap was millions of values and gigabytes of memory. No list is cut short (`items`): a
+/// list read in part would be taken for the whole; an answer past its values is refused instead.
+const READ: Limits = Limits { bytes: JSON_MAX, items: usize::MAX, nodes: 2_000_000 };
+/// The sessions: a few kilobytes a person, read every few seconds.
+const SESSIONS: Limits = Limits { bytes: 8 << 20, items: usize::MAX, nodes: 1_000_000 };
+/// The values one item of a page may hold on average, each key counted: a film in two versions of forty streams each,
+/// with a hundred people, holds about 7,500, and an episode a tenth of that.
+const PER_ITEM: usize = 10_000;
+
+/// A page of `limit` items, paid for by the items it asked for.
+fn page_of(limit: usize) -> Limits {
+    Limits { nodes: limit.saturating_mul(PER_ITEM).saturating_add(10_000), ..READ }
+}
+
+/// An answer's JSON, read no further than `limits` allow (`services::body_at_most`, `services::parse_within`), and
+/// parsed off the threads that serve requests.
+async fn json_of<T: serde::de::DeserializeOwned>(resp: reqwest::Response, limits: Limits) -> Result<T> {
+    let body = crate::services::body_at_most(resp, limits.bytes).await?.ok_or_else(|| anyhow!("the answer is larger than {} MB", limits.bytes >> 20))?;
+    let value = tokio::task::spawn_blocking(move || crate::services::parse_within(&body, limits)).await??;
+    Ok(serde_json::from_value(value)?)
 }
 
 impl Jellyfin {
@@ -179,12 +198,16 @@ impl Jellyfin {
     }
 
     async fn get_json(&self, path: &str, query: &[(&str, String)]) -> Result<Value> {
+        self.get_json_within(path, query, READ).await
+    }
+
+    async fn get_json_within(&self, path: &str, query: &[(&str, String)], limits: Limits) -> Result<Value> {
         let resp = self.get(path).query(query).send().await.with_context(|| format!("GET {path}"))?;
         let status = resp.status();
         if !status.is_success() {
             bail!(i18n::t("server.jellyfin.answered_for", &[("status", status.to_string().into()), ("path", path.into())]));
         }
-        json_of(resp).await.with_context(|| format!("decoding {path}"))
+        json_of(resp, limits).await.with_context(|| format!("decoding {path}"))
     }
 
     pub async fn public_info(&self) -> Result<PublicInfo> {
@@ -207,7 +230,7 @@ impl Jellyfin {
             bail!(i18n::t("server.jellyfin.not_jellyfin_status", &[("address", self.base.as_str().into()), ("status", resp.status().to_string().into())]));
         }
         let info: PublicInfo =
-            json_of(resp).await.map_err(|_| anyhow!(i18n::t("server.jellyfin.not_jellyfin", &[("address", self.base.as_str().into())])))?;
+            json_of(resp, READ).await.map_err(|_| anyhow!(i18n::t("server.jellyfin.not_jellyfin", &[("address", self.base.as_str().into())])))?;
         if info.id.is_none() && info.version.is_none() {
             bail!(i18n::t("server.jellyfin.not_jellyfin", &[("address", self.base.as_str().into())]));
         }
@@ -228,7 +251,7 @@ impl Jellyfin {
             s if !s.is_success() => return Err(AuthError::Other(anyhow!(i18n::t("server.jellyfin.answered", &[("status", s.to_string().into())])))),
             _ => {}
         }
-        let v: Value = json_of(resp).await.map_err(AuthError::Other)?;
+        let v: Value = json_of(resp, READ).await.map_err(AuthError::Other)?;
         let user = &v["User"];
         Ok(AuthResult {
             user_id: crate::db::norm_id(user["Id"].as_str().unwrap_or_default()),
@@ -271,7 +294,7 @@ impl Jellyfin {
             if !r.status().is_success() {
                 bail!(i18n::t("server.jellyfin.keys_list_refused", &[("status", r.status().to_string().into())]));
             }
-            json_of::<Value>(r).await
+            json_of::<Value>(r, READ).await
         };
         if let Some(k) = find(&list().await?) {
             return Ok(k);
@@ -303,7 +326,7 @@ impl Jellyfin {
         if !resp.status().is_success() {
             bail!(i18n::t("server.jellyfin.answered_for", &[("status", resp.status().to_string().into()), ("path", "/Sessions".into())]));
         }
-        json_of(resp).await
+        json_of(resp, SESSIONS).await
     }
 
     pub async fn users(&self) -> Result<Vec<Value>> {
@@ -322,7 +345,7 @@ impl Jellyfin {
 
     /// One page of what Jellyfin saved in a library since a moment (`changed_query`).
     pub async fn changed_page(&self, library_id: &str, since: i64, start: usize, limit: usize) -> Result<Vec<Value>> {
-        let mut v = self.get_json("/Items", &changed_query(library_id, since, start, limit)).await?;
+        let mut v = self.get_json_within("/Items", &changed_query(library_id, since, start, limit), page_of(limit)).await?;
         Ok(match v["Items"].take() {
             Value::Array(a) => a,
             _ => vec![],
@@ -332,14 +355,14 @@ impl Jellyfin {
     /// The ids of one page of what one person may see in a library (`visible_query`). An answer FinStats cannot read is
     /// an error, never an empty page: an empty list would hide everything, and a wrong one is worse.
     pub async fn visible_page(&self, library_id: &str, user_id: &str, start: usize, limit: usize) -> Result<Vec<String>> {
-        let v = self.get_json("/Items", &visible_query(library_id, user_id, start, limit)).await?;
+        let v = self.get_json_within("/Items", &visible_query(library_id, user_id, start, limit), page_of(limit)).await?;
         let Some(items) = v["Items"].as_array() else { bail!("unexpected /Items response") };
         Ok(items.iter().filter_map(|i| i["Id"].as_str()).map(crate::db::norm_id).collect())
     }
 
     /// One page of the people Jellyfin saved since a moment (`people_changed_query`).
     pub async fn changed_people_page(&self, since: i64, start: usize, limit: usize) -> Result<Vec<Value>> {
-        let mut v = self.get_json("/Items", &people_changed_query(since, start, limit)).await?;
+        let mut v = self.get_json_within("/Items", &people_changed_query(since, start, limit), page_of(limit)).await?;
         Ok(match v["Items"].take() {
             Value::Array(a) => a,
             _ => vec![],
@@ -353,7 +376,7 @@ impl Jellyfin {
         if !resp.status().is_success() {
             bail!(i18n::t("server.jellyfin.answered_for", &[("status", resp.status().to_string().into()), ("path", "/Items".into())]));
         }
-        let mut v: Value = json_of(resp).await?;
+        let mut v: Value = json_of(resp, page_of(limit)).await?;
         let total = v["TotalRecordCount"].as_u64().unwrap_or(0) as usize;
         let items = match v["Items"].take() {
             Value::Array(a) => a,
@@ -372,7 +395,7 @@ impl Jellyfin {
         if !resp.status().is_success() {
             bail!(i18n::t("server.jellyfin.answered_for", &[("status", resp.status().to_string().into()), ("path", "/Items".into())]));
         }
-        let mut v: Value = json_of(resp).await?;
+        let mut v: Value = json_of(resp, page_of(ids.len())).await?;
         Ok(match v["Items"].take() {
             Value::Array(a) => a,
             _ => vec![],
@@ -401,7 +424,7 @@ impl Jellyfin {
         if !resp.status().is_success() {
             bail!(i18n::t("server.jellyfin.answered_for", &[("status", resp.status().to_string().into()), ("path", "/Items".into())]));
         }
-        let mut v: Value = json_of(resp).await?;
+        let mut v: Value = json_of(resp, page_of(limit)).await?;
         Ok(match v["Items"].take() {
             Value::Array(a) => a,
             _ => vec![],
@@ -459,7 +482,7 @@ impl Jellyfin {
         if !resp.status().is_success() {
             bail!(i18n::t("server.jellyfin.answered_for_user_items", &[("status", resp.status().to_string().into())]));
         }
-        let mut v: Value = json_of(resp).await?;
+        let mut v: Value = json_of(resp, page_of(limit)).await?;
         Ok(match v["Items"].take() {
             Value::Array(a) => a,
             _ => vec![],
@@ -471,7 +494,7 @@ impl Jellyfin {
         if let Some(d) = min_date {
             q.push(("minDate", d.to_string()));
         }
-        let mut v = self.get_json("/System/ActivityLog/Entries", &q).await?;
+        let mut v = self.get_json_within("/System/ActivityLog/Entries", &q, page_of(limit)).await?;
         let total = v["TotalRecordCount"].as_u64().unwrap_or(0) as usize;
         let items = match v["Items"].take() {
             Value::Array(a) => a,
@@ -675,5 +698,64 @@ mod tests {
     fn the_key_in_a_query_is_encoded() {
         assert_eq!(urlencode("abc123"), "abc123");
         assert_eq!(urlencode("a b&c=d"), "a%20b%26c%3Dd");
+    }
+
+    /// A Jellyfin on a free port answering every GET with `body`, as JSON.
+    async fn answering(body: Vec<u8>) -> Jellyfin {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = axum::body::Bytes::from(body);
+        let app = axum::Router::new().fallback(move || {
+            let body = body.clone();
+            async move { ([("content-type", "application/json")], body) }
+        });
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        Jellyfin::new(Client::new(), &format!("http://{addr}"), Some("key".into()), "test")
+    }
+
+    /// `n` empty objects in a list, the cheapest values JSON can hold: a few kilobytes of gzip become millions of them.
+    fn empties(n: usize, wrap: bool) -> Vec<u8> {
+        let list = format!("[{}{{}}]", "{},".repeat(n - 1));
+        match wrap {
+            true => format!("{{\"Items\":{list},\"TotalRecordCount\":{n}}}").into_bytes(),
+            false => list.into_bytes(),
+        }
+    }
+
+    /// The sessions are a few kilobytes a person; an answer of megabytes of empty sessions is refused, not built into
+    /// gigabytes of memory.
+    #[tokio::test]
+    async fn a_flood_of_sessions_is_refused() {
+        let jf = answering(empties(3_000_000, false)).await;
+        assert!(jf.sessions().await.is_err(), "nine megabytes of empty sessions were read");
+    }
+
+    /// A page of the library is paid for by the items it asked for: a page of one item holding a million values is
+    /// refused, whichever read asked for it.
+    #[tokio::test]
+    async fn a_library_page_holding_more_than_its_items_can_is_refused() {
+        let jf = answering(empties(1_000_000, true)).await;
+        assert!(jf.items_page("lib", 0, 1).await.is_err(), "a page of one item held a million");
+        assert!(jf.changed_page("lib", 0, 0, 1).await.is_err(), "a page of one changed item held a million");
+        assert!(jf.people_page("lib", 0, 1).await.is_err(), "a page of one person held a million");
+    }
+
+    /// Any other read is refused past a few million values: no list of users, devices or tasks comes near.
+    #[tokio::test]
+    async fn any_read_holding_millions_of_values_is_refused() {
+        let jf = answering(empties(5_000_000, false)).await;
+        assert!(jf.users().await.is_err(), "five million empty users were read");
+    }
+
+    /// A real page of the library, items with every stream and version a large file has, still reads whole.
+    #[tokio::test]
+    async fn a_real_page_of_a_large_library_still_reads() {
+        let stream: serde_json::Map<String, Value> = (0..40).map(|i| (format!("Field{i}"), json!("value"))).collect();
+        let source = json!({ "Id": "s", "MediaStreams": vec![Value::Object(stream); 40] });
+        let item = json!({ "Id": "i", "Name": "A film", "MediaSources": [source.clone(), source], "People": vec![json!({ "Name": "A", "Id": "p", "Role": "r", "Type": "Actor" }); 100] });
+        let page = serde_json::to_vec(&json!({ "Items": vec![item; 500], "TotalRecordCount": 500 })).unwrap();
+        let jf = answering(page).await;
+        let (items, total) = jf.items_page("lib", 0, 500).await.expect("a real page was refused");
+        assert_eq!((items.len(), total), (500, 500));
     }
 }
