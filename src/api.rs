@@ -1725,6 +1725,10 @@ async fn tautulli_upload(State(app): State<App>, Manager(user): Manager, req: Re
         }
         placed?;
         let board = crate::tautulli::board(&db, &path);
+        // A backup with no board is refused, and holds every Plex user's tokens: it goes now, not when it is swept.
+        if board.is_err() {
+            let _ = std::fs::remove_file(&path);
+        }
         drop(turn);
         board
     })
@@ -2210,6 +2214,49 @@ mod tests {
         assert!(TautulliArriving::take().is_none(), "two arrived at once");
         drop(first);
         assert!(TautulliArriving::take().is_some(), "an upload that ended, however it ended, gave its turn back");
+    }
+
+    /// A backup that passed every check but whose board could not be drawn is refused, and nothing of it stays: it holds
+    /// every Plex user's tokens, and nothing would ever ask for it again.
+    #[tokio::test]
+    async fn a_tautulli_backup_whose_board_fails_is_not_kept() {
+        let dir = std::env::temp_dir().join(format!("finstats-tautulli-board-fails-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let backup = dir.join("source.db");
+        crate::db::rusqlite::Connection::open(&backup)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE users (id INTEGER PRIMARY KEY, user_id INTEGER, user_token TEXT);
+                 INSERT INTO users(user_id, user_token) VALUES (101, 'SECRET-TOKEN');
+                 CREATE TABLE session_history (id INTEGER PRIMARY KEY, reference_id INTEGER, started INTEGER, stopped INTEGER, user_id INTEGER, user TEXT, media_type TEXT);
+                 CREATE TABLE session_history_metadata (id INTEGER PRIMARY KEY, title TEXT);",
+            )
+            .unwrap();
+        let bytes = std::fs::read(&backup).unwrap();
+        std::fs::remove_file(&backup).unwrap();
+        let mut app = crate::state::test_app();
+        std::sync::Arc::get_mut(&mut app).unwrap().data_dir = dir.clone();
+        let manager = AuthUser {
+            id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
+            perms: crate::auth::Perms { manage: true, see_everyone: true, ..Default::default() },
+        };
+        // Another test may hold the one upload's turn for a moment.
+        let mut answer = None;
+        for _ in 0..100 {
+            let got = tautulli_upload(State(app.clone()), Manager(manager.clone()), axum::extract::Request::new(axum::body::Body::from(bytes.clone()))).await;
+            match got {
+                Err(ref e) if e.0 == StatusCode::CONFLICT => tokio::time::sleep(std::time::Duration::from_millis(20)).await,
+                other => {
+                    answer = Some(other);
+                    break;
+                }
+            }
+        }
+        assert_eq!(answer.expect("the upload had its turn").err().map(|e| e.0), Some(StatusCode::BAD_REQUEST));
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// An import writes other people's history (their stats, their recap, a day later their public profile), and the

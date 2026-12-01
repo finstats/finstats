@@ -269,7 +269,7 @@ const PLEX_USERS_SQL: &str = "WITH h AS MATERIALIZED (
         SELECT user_id, MAX(user) AS user, COUNT(DISTINCT CASE WHEN media_type IN ('movie', 'episode') THEN reference_id END) AS plays,
                MIN(started) AS first_at, MAX(stopped) AS last_at
         FROM session_history WHERE user_id IS NOT NULL GROUP BY user_id),
-    people AS (SELECT user_id FROM users UNION SELECT user_id FROM h)
+    people AS (SELECT user_id FROM users WHERE user_id IS NOT NULL UNION SELECT user_id FROM h)
     SELECT CAST(p.user_id AS INTEGER),
            substr(COALESCE(NULLIF(TRIM(u.friendly_name), ''), NULLIF(TRIM(u.username), ''), h.user, 'Plex user ' || p.user_id), 1, 1000) AS name,
            COALESCE(h.plays, 0), h.first_at, h.last_at
@@ -277,12 +277,22 @@ const PLEX_USERS_SQL: &str = "WITH h AS MATERIALIZED (
     ORDER BY name COLLATE NOCASE, p.user_id";
 
 /// Every Plex user the backup knows, with how many viewings of theirs would come in. Never a token or an address.
+/// A row is read as leniently as a session (`num`): one with no user id is left off, and a name that is not text is the
+/// name the board gives anybody without one.
 pub fn plex_users(t: &Connection) -> Result<Vec<PlexUser>> {
-    let rows = t
+    use rusqlite::types::ValueRef;
+    let rows: Vec<Option<PlexUser>> = t
         .prepare(PLEX_USERS_SQL)?
-        .query_map([], |r| Ok(PlexUser { id: r.get(0)?, name: r.get(1)?, plays: r.get(2)?, first_at: r.get(3)?, last_at: r.get(4)? }))?
+        .query_map([], |r| {
+            let Some(id) = num(r, 0)? else { return Ok(None) };
+            let name = match r.get_ref(1)? {
+                ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+                _ => format!("Plex user {id}"),
+            };
+            Ok(Some(PlexUser { id, name, plays: num(r, 2)?.unwrap_or(0), first_at: num(r, 3)?, last_at: num(r, 4)? }))
+        })?
         .collect::<Result<_, _>>()?;
-    Ok(rows)
+    Ok(rows.into_iter().flatten().collect())
 }
 
 /// The wires as a map from Plex user to Jellyfin user, or what is wrong with them.
@@ -916,6 +926,31 @@ mod tests {
         for secret in ["SECRET", "SERVER-TOKEN", "@example.com"] {
             assert!(!said.contains(secret), "the board said {secret}");
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A user row with no user id, or with a name or a time no Tautulli writes, is somebody the board cannot show: it is
+    /// left off, and the board still comes for everybody else.
+    #[test]
+    fn a_user_row_that_cannot_be_read_is_left_off_the_board() {
+        let dir = temp("unreadable-user");
+        let path = backup(&dir);
+        {
+            let c = Connection::open(&path).unwrap();
+            session(&c, 0, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 1000, 1600, 0, 600_000, 600_000, "direct play");
+            c.execute_batch(
+                "INSERT INTO users(user_id, username, friendly_name) VALUES (NULL, 'nobody', 'Nobody');
+                 UPDATE users SET friendly_name = x'00ff', username = x'00ff' WHERE user_id = 103;",
+            )
+            .unwrap();
+            c.execute("INSERT INTO session_history(reference_id, started, stopped, user_id, user, media_type) VALUES (77, 'soon', 'later', 104, x'00ff', 'movie')", []).unwrap();
+        }
+        let users = plex_users(&open(&path).unwrap()).unwrap();
+        let ids: Vec<i64> = users.iter().map(|u| u.id).collect();
+        assert_eq!(ids.iter().filter(|id| [101, 102].contains(id)).count(), 2, "{users:?}");
+        assert!(users.iter().all(|u| u.name != "Nobody"), "{users:?}");
+        let db = finstats(&dir);
+        assert!(board(&db, &path).is_ok());
         let _ = std::fs::remove_dir_all(dir);
     }
 
