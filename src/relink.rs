@@ -93,30 +93,51 @@ fn pick(mut hits: Vec<(String, Option<i64>)>, year: Option<i64>) -> Option<Strin
     }
 }
 
-/// Every live title of a type by `title_key`, of its name and of its original title, read once per re-link and only
-/// when a name as written found nothing.
+/// Every live title of a type, read once per re-link the first time an orphan of that type is looked up, so that each
+/// orphan is a few look-ups in memory and never a search of the library: by provider id, by name or original title as
+/// written, and by `title_key`.
 #[derive(Default)]
-struct Keys(HashMap<String, ByKey>);
+struct Keys(HashMap<String, Titles>);
 
 /// Titles (id, year) by `title_key`.
 type ByKey = HashMap<String, Vec<(String, Option<i64>)>>;
 
+/// One type's live titles, found every way `find_current` looks.
+#[derive(Default)]
+struct Titles {
+    /// Ids by (provider, id there), for the providers `parse_name` reads from a name. Only an id written as text, as
+    /// Jellyfin writes them.
+    by_provider: HashMap<(&'static str, String), Vec<String>>,
+    /// (id, year) by name and by original title, folded as SQLite's `NOCASE` folds them: ASCII letters only.
+    by_name: ByKey,
+    by_key: ByKey,
+}
+
 impl Keys {
-    fn of(&mut self, conn: &Connection, item_type: &str) -> Result<&ByKey> {
+    fn of(&mut self, conn: &Connection, item_type: &str) -> Result<&Titles> {
         if !self.0.contains_key(item_type) {
-            let mut map = ByKey::new();
-            let rows: Vec<(String, String, Option<String>, Option<i64>)> = conn
-                .prepare_cached("SELECT id, name, original_title, production_year FROM items WHERE removed = 0 AND type = ?1")?
-                .query_map([item_type], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-                .collect::<Result<_, _>>()?;
-            for (id, name, original, year) in rows {
-                for key in std::iter::once(title_key(&name)).chain(original.as_deref().map(title_key)) {
+            let mut titles = Titles::default();
+            let mut stmt = conn.prepare_cached("SELECT id, name, original_title, production_year, provider_ids FROM items WHERE removed = 0 AND type = ?1")?;
+            let mut rows = stmt.query([item_type])?;
+            while let Some(r) = rows.next()? {
+                let (id, name, original, year, providers): (String, String, Option<String>, Option<i64>, Option<String>) =
+                    (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+                if let Some(Ok(serde_json::Value::Object(ids))) = providers.as_deref().map(serde_json::from_str::<serde_json::Value>) {
+                    for key in ["Tmdb", "Imdb", "Tvdb"] {
+                        if let Some(value) = ids.get(key).and_then(|v| v.as_str()) {
+                            titles.by_provider.entry((key, value.to_string())).or_default().push(id.clone());
+                        }
+                    }
+                }
+                for written in std::iter::once(&name).chain(original.as_ref()) {
+                    titles.by_name.entry(written.to_ascii_lowercase()).or_default().push((id.clone(), year));
+                    let key = title_key(written);
                     if !key.is_empty() {
-                        map.entry(key).or_default().push((id.clone(), year));
+                        titles.by_key.entry(key).or_default().push((id.clone(), year));
                     }
                 }
             }
-            self.0.insert(item_type.to_string(), map);
+            self.0.insert(item_type.to_string(), titles);
         }
         Ok(&self.0[item_type])
     }
@@ -127,13 +148,10 @@ impl Keys {
 /// the name cleaned of what two catalogues write differently.
 fn find_current(conn: &Connection, keys: &mut Keys, item_type: &str, raw_name: &str, known_year: Option<i64>) -> Result<Option<String>> {
     let parsed = parse_name(raw_name);
+    let titles = keys.of(conn, item_type)?;
     for (key, value) in &parsed.provider_ids {
-        let hits: Vec<String> = conn
-            .prepare_cached("SELECT id FROM items WHERE removed = 0 AND type = ?1 AND json_extract(provider_ids, '$.' || ?2) = ?3 LIMIT 2")?
-            .query_map(params![item_type, key, value], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
-        if hits.len() == 1 {
-            return Ok(hits.into_iter().next());
+        if let Some([id]) = titles.by_provider.get(&(*key, value.clone())).map(Vec::as_slice) {
+            return Ok(Some(id.clone()));
         }
     }
     // A year, when we have one, must agree within one: remakes share titles.
@@ -142,11 +160,7 @@ fn find_current(conn: &Connection, keys: &mut Keys, item_type: &str, raw_name: &
         if name.is_empty() {
             continue;
         }
-        let hits: Vec<(String, Option<i64>)> = conn
-            .prepare_cached("SELECT id, production_year FROM items WHERE removed = 0 AND type = ?1 AND (name = ?2 COLLATE NOCASE OR original_title = ?2 COLLATE NOCASE)")?
-            .query_map(params![item_type, name], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<_, _>>()?;
-        if let Some(id) = pick(hits, year) {
+        if let Some(id) = pick(titles.by_name.get(&name.to_ascii_lowercase()).cloned().unwrap_or_default(), year) {
             return Ok(Some(id));
         }
     }
@@ -154,7 +168,7 @@ fn find_current(conn: &Connection, keys: &mut Keys, item_type: &str, raw_name: &
     if key.is_empty() {
         return Ok(None);
     }
-    Ok(pick(keys.of(conn, item_type)?.get(&key).cloned().unwrap_or_default(), year))
+    Ok(pick(titles.by_key.get(&key).cloned().unwrap_or_default(), year))
 }
 
 #[derive(Debug, Default)]
@@ -502,6 +516,33 @@ mod tests {
         relink_orphans(&c, 600).unwrap();
         assert_eq!(now_at(&c, "Squid Game"), "squid21");
         assert_eq!(now_at(&c, "All Quiet on the Western Front"), "quiet");
+    }
+
+    /// Each orphan is looked up in what one read of the library found, not by asking the library again: a search there for
+    /// every orphan, by a provider id or an original title no index has, made thousands of orphans and thousands of titles
+    /// their product, held inside an import's write lock and at every start.
+    #[test]
+    fn many_orphans_among_many_titles_are_relinked_in_one_read_of_the_library() {
+        let c = migrated();
+        c.execute_batch(
+            "WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 3000)
+             INSERT INTO items(id, type, name, original_title, production_year, provider_ids, updated_at)
+             SELECT 'film' || i, 'Movie', 'Film ' || i, 'Originalfilm ' || i, 2000, '{\"Tmdb\":\"' || i || '\"}', 1 FROM k;
+             WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 3000)
+             INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s)
+             SELECT 'jellystat', 'u', 'u', 'gone' || i, 'Lost ' || i || ' (2000) [tmdbid-x' || i || ']', 'Movie', i, i + 10, 10 FROM k;",
+        )
+        .unwrap();
+        orphan_film(&c, "Something [tmdbid-17]");
+        orphan_film(&c, "ORIGINALFILM 18 (2000)");
+        orphan_film(&c, "film 19");
+        let started = std::time::Instant::now();
+        let r = relink_orphans(&c, 600).unwrap();
+        let took = started.elapsed();
+        assert_eq!((now_at(&c, "Film 17"), now_at(&c, "Film 18"), now_at(&c, "Film 19")), ("film17".into(), "film18".into(), "film19".into()));
+        assert_eq!((r.titles, r.names_cleaned), (3, 3000));
+        // A second here, and two minutes as it was: the bound leaves room for a busy machine.
+        assert!(took < std::time::Duration::from_secs(20), "{took:?} for 3,000 orphans among 3,000 titles");
     }
 
     /// A year is the server's or an import's to say: one no film could have is compared without a wrap or a panic, and
