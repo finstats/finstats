@@ -13,7 +13,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use rand::RngCore;
+use rand::Rng;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -972,7 +972,7 @@ fn kept_home(remote_access: bool, local: Option<bool>) -> bool {
 /// name refused here or one Jellyfin turned down, is answered at one deadline from the start of the request, or how soon
 /// it came would tell which names are somebody.
 async fn refuse_no_sooner(began: tokio::time::Instant, typical: std::time::Duration) {
-    let jitter = rand::Rng::random_range(&mut rand::rng(), 0.85..1.15);
+    let jitter = rand::RngExt::random_range(&mut rand::rng(), 0.85..1.15);
     tokio::time::sleep_until(began + typical.mul_f64(jitter)).await;
 }
 
@@ -1150,7 +1150,7 @@ const SETUP_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 /// administrator, or use the test to look around the network; the log is the owner's alone.
 pub fn new_setup_code() -> String {
     let mut rng = rand::rng();
-    let pick = |rng: &mut rand::rngs::ThreadRng| SETUP_ALPHABET[rand::Rng::random_range(rng, 0..SETUP_ALPHABET.len())] as char;
+    let pick = |rng: &mut rand::rngs::ThreadRng| SETUP_ALPHABET[rand::RngExt::random_range(rng, 0..SETUP_ALPHABET.len())] as char;
     let half = |rng: &mut rand::rngs::ThreadRng| (0..4).map(|_| pick(rng)).collect::<String>();
     format!("{}-{}", half(&mut rng), half(&mut rng))
 }

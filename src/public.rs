@@ -174,7 +174,7 @@ fn looks_like_token(t: &str) -> bool {
 const TOKEN_LEN: usize = 22; // base62: about 131 bits
 
 fn new_token() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     rand::rng().sample_iter(rand::distr::Alphanumeric).take(TOKEN_LEN).map(char::from).collect()
 }
 

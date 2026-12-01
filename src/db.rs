@@ -1189,7 +1189,7 @@ mod tests {
             h.update(m.as_bytes());
             h.update([0]);
         }
-        assert_eq!(format!("{:x}", h.finalize()), HASH, "a migration a release already ran was edited; add a new one instead");
+        assert_eq!(hex::encode(h.finalize()), HASH, "a migration a release already ran was edited; add a new one instead");
     }
 
     /// A play in the trash is out of every reading of history (the view) and still there for identity (the table).

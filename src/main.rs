@@ -63,7 +63,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::{Context, Result, bail};
-use rand::RngCore;
+use rand::Rng;
 use tokio::sync::Notify;
 
 use state::{AppState, CollectorStatus, JfConfig, Settings, Tasks};
