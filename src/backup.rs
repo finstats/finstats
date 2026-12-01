@@ -395,13 +395,25 @@ fn narrow_grants(conn: &Connection, row: &Map<String, Value>, defaults: &[String
     Ok(true)
 }
 
+/// Jobs whose triggers a restore never takes from the file: the backups and the location download (a schedule of their
+/// own outranks the switches `narrow_settings` narrows), and the users read and the activity log, which are how a
+/// disable in Jellyfin and a stranger's sign-in reach FinStats. Only an administrator schedules them.
+const KEPT_SCHEDULES: [&str; 4] = ["backup", "geoip", "sync_users", "sync_events"];
+
 /// The settings a restore brings back, never opening FinStats wider than `here` has it: who may sign in, what everyone
 /// is given and whether anything may be read without an account are what both say; the addresses FinStats sends people
 /// to (and puts in "Open in Jellyfin") stay this install's, and are the backup's only where this install has none.
 /// A connection to the outside (the public-address lookup, the location database) is on only where both have it on,
 /// and backups are kept no fewer and written no less often than here: `backup_keep: 1` in a file pruned every other
-/// backup at the next run. Everything else is the backup's.
+/// backup at the next run. The jobs in [`KEPT_SCHEDULES`] keep this install's triggers, or its defaults where it has
+/// none, so the file's own schedules can neither stop them nor start the download. Everything else is the backup's.
 fn narrow_settings(here: &Settings, mut theirs: Settings) -> Settings {
+    for job in KEPT_SCHEDULES {
+        match here.schedules.get(job) {
+            Some(mine) => theirs.schedules.insert(job.to_string(), mine.clone()),
+            None => theirs.schedules.remove(job),
+        };
+    }
     theirs.public_ip_lookup &= here.public_ip_lookup;
     theirs.geoip_download &= here.geoip_download;
     theirs.backup_keep = theirs.backup_keep.max(here.backup_keep);
@@ -1452,6 +1464,29 @@ mod tests {
         let on = Settings { public_ip_lookup: true, geoip_download: true, backup_keep: 3, ..Settings::default() };
         let got = narrow_settings(&on, Settings { public_ip_lookup: true, geoip_download: false, backup_keep: 20, ..Settings::default() });
         assert_eq!((got.public_ip_lookup, got.geoip_download, got.backup_keep), (true, false, 20), "what both have on, and more kept is the file's");
+    }
+
+    /// The jobs that reach out, write the backups or watch over access keep this install's triggers through a restore:
+    /// the switches were narrowed, but a backup's own schedules stopped the backups and started the location download.
+    #[test]
+    fn a_restore_keeps_this_install_s_schedules_for_what_reaches_out_or_watches() {
+        use crate::schedule::{Trigger, When};
+        let daily = vec![Trigger::new(When::Daily { at_min: 120 })];
+        let here = Settings { schedules: [("sync_users".to_string(), daily.clone())].into(), ..Settings::default() };
+        let mut theirs = Settings::default();
+        for job in ["backup", "sync_users", "sync_events"] {
+            theirs.schedules.insert(job.into(), vec![]);
+        }
+        theirs.schedules.insert("geoip".into(), vec![Trigger::new(When::Interval { every_s: 3600 })]);
+        theirs.schedules.insert("sync_libraries".into(), daily.clone());
+        let got = narrow_settings(&here, theirs);
+        assert_eq!(got.schedules.get("sync_users"), Some(&daily), "this install's own list stands");
+        for job in ["backup", "geoip", "sync_events"] {
+            assert_eq!(got.schedules.get(job), None, "{job}: the file's list replaced this install's defaults");
+        }
+        assert!(crate::schedule::effective("geoip", &got).is_empty(), "the download was switched on");
+        assert!(!crate::schedule::effective("backup", &got).is_empty(), "the backups were stopped");
+        assert_eq!(got.schedules.get("sync_libraries"), Some(&daily), "an ordinary job's schedule is the backup's");
     }
 
     /// Settings brought back from a backup never open FinStats wider than it is: who may sign in, what everyone may see
