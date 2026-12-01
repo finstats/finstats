@@ -333,6 +333,30 @@ mod tests {
         assert!(sent < 8 << 20, "{sent} bytes were read of one reply");
     }
 
+    /// A mail server of somebody's own choosing (a personal destination's) answers `EHLO` with a line of nothing but
+    /// spaces. That is a refusal, never a panic: the sender that would panic is the one every notification goes through.
+    #[tokio::test]
+    async fn a_greeting_line_of_only_spaces_is_a_refusal_not_a_panic() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            s.write_all(b"220 mail.invalid\r\n").await.unwrap();
+            let mut buf = [0u8; 512];
+            let _ = s.read(&mut buf).await;
+            let _ = s.write_all(b"250-mail.invalid\r\n250  \r\n").await;
+            let _ = s.read(&mut buf).await;
+        });
+        let url = format!("smtp://mail.invalid:{port}");
+        let sending = tokio::spawn(async move {
+            let acct = Account { url: &url, from: "finstats@example.com", to: "alice@example.com", username: "", password: "", lax: false, connect_to: Some("127.0.0.1".parse().unwrap()) };
+            deliver(acct, &msg()).await.is_err()
+        });
+        let refused = tokio::time::timeout(Duration::from_secs(5), sending).await.expect("still talking after 5 s");
+        assert!(refused.expect("sending a letter panicked"), "a greeting of only spaces was taken for a server");
+    }
+
     /// Text in a letter comes from a library and from people's device names. A lone carriage return is a line's end to
     /// some mail servers, and lettre doubles a dot only after a whole CRLF, so "\r.\r" could end the letter early and
     /// what followed would be read as commands. A letter's text holds no lone carriage return.
