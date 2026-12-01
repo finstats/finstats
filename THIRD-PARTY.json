@@ -2330,6 +2330,15 @@
    ]
   },
   {
+   "name": "tower-http",
+   "version": "0.7.1",
+   "license": "MIT",
+   "repository": "https://github.com/tower-rs/tower-http",
+   "notices": [
+    184
+   ]
+  },
+  {
    "name": "tower-layer",
    "version": "0.3.3",
    "license": "MIT",
