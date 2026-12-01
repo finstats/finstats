@@ -748,6 +748,11 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE users ADD COLUMN remote_access INTEGER NOT NULL DEFAULT 1;
     "#,
+    // user_version 43: A restore looks for a double of each audit row by all it compares (`backup::AUDIT_DOUBLE`), not
+    //      by its moment alone: a file of rows sharing one moment, restored a second time, read every one of them for each.
+    r#"
+    CREATE INDEX idx_audit_double ON audit(at, kind, COALESCE(user_id, ''), COALESCE(target, ''), detail);
+    "#,
 ];
 
 /// One look at the file before anything opens it for real. The pool retries a connection that fails for its whole

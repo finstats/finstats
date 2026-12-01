@@ -692,7 +692,9 @@ fn restore_within(db: &Db, path: &Path, with_settings: bool, tasks: Option<(&Tas
 
 /// Whether an audit row is already written down, among the rows this install had before the restore (`?7` is where the
 /// restore's own begin): a row with the same moment was otherwise compared with every one the restore had written, and a
-/// file of rows sharing one moment made each check longer than the last. The restore's own are known by hash.
+/// file of rows sharing one moment made each check longer than the last. The restore's own are known by hash. It is
+/// read through `idx_audit_double`, which holds every value it compares: through the moment alone, the same file restored
+/// a second time read every row of that moment for each.
 const AUDIT_DOUBLE: &str = "SELECT COUNT(*) FROM audit WHERE at = ?1 AND id < ?7 AND kind = ?2 AND COALESCE(user_id, '') = COALESCE(?3, '')
      AND COALESCE(target, '') = COALESCE(?4, '') AND detail IN (?5, ?6)";
 
@@ -1705,7 +1707,7 @@ mod tests {
         let c = db::Db::open_in_memory().unwrap().conn().unwrap();
         let plan: Vec<String> = c.prepare(&format!("EXPLAIN QUERY PLAN {AUDIT_DOUBLE}")).unwrap().query_map(params_from_iter(std::iter::repeat_n(SqlValue::Null, 7)), |r| r.get::<_, String>(3)).unwrap().map(Result::unwrap).collect();
         let plan = plan.join(" | ");
-        assert!(plan.contains("idx_audit_at (at=? AND rowid<?)"), "{plan}");
+        assert!(plan.contains("idx_audit_double (at=? AND kind=? AND <expr>=? AND <expr>=? AND detail=? AND rowid<?)"), "{plan}");
         let (tmp, target, file) = restoring("backup-audit-doubles", &[
             json!({ "finstats_backup": FORMAT, "app_version": "2.3.1" }),
             json!({ "t": "audit", "r": { "id": 1, "at": 1_700_000_000i64, "kind": "sign_in", "user_id": "u1", "target": "a", "detail": "{}" } }),
@@ -1717,6 +1719,23 @@ mod tests {
         let n: i64 = target.conn().unwrap().query_row("SELECT COUNT(*) FROM audit WHERE kind = 'sign_in'", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 2, "a double in the file, or the same file twice");
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Looking for a double of one audit row reads about that row, however many this install already has at the same
+    /// moment: restoring a file of rows sharing one moment a second time compared each with every one the first wrote.
+    #[test]
+    fn an_audit_double_is_looked_for_without_reading_every_row_of_its_moment() {
+        use crate::db::rusqlite::StatementStatus;
+        let c = db::Db::open_in_memory().unwrap().conn().unwrap();
+        for n in 0..2000 {
+            c.execute("INSERT INTO audit(at, kind, user_id, target, detail) VALUES (1700000000, 'sign_in', 'u1', 'a', ?1)", [format!("{{\"n\":{n}}}")]).unwrap();
+        }
+        let mut stmt = c.prepare(AUDIT_DOUBLE).unwrap();
+        let args = [SqlValue::from(1_700_000_000i64), "sign_in".to_string().into(), "u1".to_string().into(), "a".to_string().into(), r#"{"n":1999}"#.to_string().into(), "{}".to_string().into(), SqlValue::from(i64::MAX)];
+        let found: i64 = stmt.query_row(params_from_iter(args.iter()), |r| r.get(0)).unwrap();
+        assert_eq!(found, 1);
+        let steps = stmt.get_status(StatementStatus::VmStep);
+        assert!(steps < 200, "{steps} steps for one row among 2000 at the same moment");
     }
 
     /// A row of the server log or a device from no time FinStats ran at is not restored: one dated in years to come froze
