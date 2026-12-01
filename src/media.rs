@@ -116,32 +116,46 @@ pub fn language_counts<'a>(episodes: impl IntoIterator<Item = &'a [String]>) -> 
     out.into_iter().map(|(code, n, _)| (code.to_string(), n)).collect()
 }
 
-/// Keep only the useful parts of Jellyfin's `TranscodingInfo`.
+/// The longest value a transcode keeps: longer than any codec, container or reason Jellyfin names.
+const TRANSCODE_TEXT_MAX: usize = 64;
+/// The most reasons a transcode keeps: more than Jellyfin has.
+const TRANSCODE_REASONS_MAX: usize = 32;
+
+/// Keep only the useful parts of Jellyfin's `TranscodingInfo`. It comes from a server or from somebody's import file and
+/// is stored with the play, so it keeps only what a transcode can say: a short text, a number or a yes or no in each
+/// place, and a few short reasons. A value of any other shape or length is not kept.
 pub fn compact_transcode(t: &Value) -> Option<Value> {
     if !t.is_object() {
         return None;
     }
+    let small = |v: &Value| match v {
+        Value::String(x) if x.chars().count() <= TRANSCODE_TEXT_MAX => v.clone(),
+        Value::Number(_) | Value::Bool(_) => v.clone(),
+        _ => Value::Null,
+    };
     Some(json!({
-        "video_codec": t["VideoCodec"],
-        "audio_codec": t["AudioCodec"],
-        "container": t["Container"],
+        "video_codec": small(&t["VideoCodec"]),
+        "audio_codec": small(&t["AudioCodec"]),
+        "container": small(&t["Container"]),
         "is_video_direct": t["IsVideoDirect"].as_bool().unwrap_or(false),
         "is_audio_direct": t["IsAudioDirect"].as_bool().unwrap_or(false),
         // "none" is Jellyfin saying it used no hardware, which is not the same as saying nothing (an older server).
-        "hw_accel": s(&t["HardwareAccelerationType"]).map(|h| if h.eq_ignore_ascii_case("none") { "none".to_string() } else { h }),
+        "hw_accel": s(&small(&t["HardwareAccelerationType"])).map(|h| if h.eq_ignore_ascii_case("none") { "none".to_string() } else { h }),
         "reasons": normalize_reasons(&t["TranscodeReasons"]),
-        "bitrate": t["Bitrate"],
-        "width": t["Width"],
-        "height": t["Height"],
-        "audio_channels": t["AudioChannels"],
+        "bitrate": small(&t["Bitrate"]),
+        "width": small(&t["Width"]),
+        "height": small(&t["Height"]),
+        "audio_channels": small(&t["AudioChannels"]),
     }))
 }
 
-/// `TranscodeReasons` is an array on current servers and a comma separated string on old ones.
+/// `TranscodeReasons` is an array on current servers and a comma separated string on old ones. A reason too long to be
+/// one is left out, and only the first few are kept.
 fn normalize_reasons(v: &Value) -> Vec<String> {
+    let fits = |r: &&str| !r.is_empty() && r.chars().count() <= TRANSCODE_TEXT_MAX;
     match v {
-        Value::Array(a) => a.iter().filter_map(|x| x.as_str()).map(str::to_string).collect(),
-        Value::String(x) => x.split(',').map(str::trim).filter(|r| !r.is_empty()).map(str::to_string).collect(),
+        Value::Array(a) => a.iter().filter_map(|x| x.as_str()).filter(fits).take(TRANSCODE_REASONS_MAX).map(str::to_string).collect(),
+        Value::String(x) => x.split(',').map(str::trim).filter(fits).take(TRANSCODE_REASONS_MAX).map(str::to_string).collect(),
         _ => vec![],
     }
 }
@@ -312,6 +326,31 @@ mod tests {
         assert_eq!(t["reasons"].as_array().unwrap().len(), 2);
         let t = compact_transcode(&json!({"IsVideoDirect": true, "IsAudioDirect": false})).unwrap();
         assert_eq!(effective_play_method(Some("Transcode"), Some(&t)), "Transcode");
+    }
+
+    /// A transcode is stored with every play and read back by every page about it, so what it keeps is bounded whatever a
+    /// server or an import file sends: a value of the wrong shape or length is dropped, and only a few short reasons stay.
+    #[test]
+    fn a_transcode_keeps_only_short_values_and_a_few_short_reasons() {
+        let reasons: Vec<String> = (0..100_000).map(|i| format!("Reason{i}")).collect();
+        let t = compact_transcode(&json!({
+            "VideoCodec": vec![0; 1000], "AudioCodec": "a".repeat(65), "Container": {"nested": [1, 2, 3]},
+            "HardwareAccelerationType": "v".repeat(1000), "Bitrate": "9".repeat(1000), "Width": 1920, "Height": [1080],
+            "AudioChannels": 6, "TranscodeReasons": reasons,
+        }))
+        .unwrap();
+        for k in ["video_codec", "audio_codec", "container", "hw_accel", "bitrate", "height"] {
+            assert_eq!(t[k], Value::Null, "{k}");
+        }
+        assert_eq!((t["width"].as_i64(), t["audio_channels"].as_i64()), (Some(1920), Some(6)));
+        assert!(t["reasons"].as_array().unwrap().len() <= 32);
+        assert!(t.to_string().len() < 2048, "{} bytes", t.to_string().len());
+        let long = compact_transcode(&json!({ "TranscodeReasons": ["x".repeat(65), "VideoCodecNotSupported"] })).unwrap();
+        assert_eq!(long["reasons"], json!(["VideoCodecNotSupported"]));
+        let old = compact_transcode(&json!({ "TranscodeReasons": format!("{},AudioCodecNotSupported", "y".repeat(100_000)) })).unwrap();
+        assert_eq!(old["reasons"], json!(["AudioCodecNotSupported"]));
+        let kept = compact_transcode(&json!({ "VideoCodec": "hevc", "IsVideoDirect": true })).unwrap();
+        assert_eq!((kept["video_codec"].as_str(), kept["is_video_direct"].as_bool()), (Some("hevc"), Some(true)));
     }
 
     #[test]

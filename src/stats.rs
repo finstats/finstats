@@ -574,6 +574,12 @@ fn play_select(see_everyone: bool) -> String {
     if see_everyone { PLAY_SELECT.to_string() } else { PLAY_SELECT.replacen(GROUP_SIZE_ALL, GROUP_SIZE_MET, 1) }
 }
 
+/// `PLAY_SELECT` for a page of plays from `from`, without the transcode: only one play's detail shows it
+/// (`decorate_play`), and a page read and parsed it for every play only to leave it out.
+fn list_select(see_everyone: bool, from: &str) -> String {
+    play_select(see_everyone).replacen(" p.transcode,", "", 1).replacen("FROM visible_playbacks p\n", &format!("FROM {from} p\n"), 1)
+}
+
 const DETAIL_ONLY: [&str; 12] = [
     "device_id", "bitrate", "video_codec", "width", "height", "video_range", "bit_depth", "audio_codec", "audio_channels",
     "audio_language", "subtitle_codec", "subtitle_language",
@@ -795,7 +801,7 @@ fn activity_page(c: &Connection, scope: &Scope, q: ActivityQuery) -> Result<Valu
     // Sorting by address is only for those who are shown addresses.
     let sort = q.sort.as_deref().filter(|k| *k != "ip" || scope.perms.see_network);
     let order = order_by(&ACTIVITY_SORTS, sort, q.dir.as_deref(), if trash { "p.deleted_at DESC, p.id DESC" } else { "p.ended_at DESC, p.id DESC" });
-    let select = play_select(scope.perms.see_everyone).replacen("FROM visible_playbacks p\n", &format!("FROM {from} p\n"), 1);
+    let select = list_select(scope.perms.see_everyone, from);
     let sql = format!("{select} {} ORDER BY {order} LIMIT {per_page} OFFSET {}", cond.sql(), (page - 1) * per_page);
     let rows: Vec<Value> = rows_json(c, &sql, &cond.args)?
         .into_iter()
@@ -3191,6 +3197,30 @@ mod tests {
         let rule = format!(">= {})", crate::groups::MIN_OVERLAP_S);
         assert!(MET_SQL.ends_with(&rule[..rule.len() - 1]) && GROUP_SIZE_MET.contains(&rule), "the SQL meets as grouping does");
         assert!(PLAY_SELECT.contains(GROUP_SIZE_ALL));
+    }
+
+    /// A page of plays never reads their transcodes: only one play's detail shows one, and a page of two hundred read and
+    /// parsed each, whatever its size, to throw it away.
+    #[test]
+    fn a_page_of_plays_reads_no_transcode_and_one_play_does() {
+        for see_everyone in [true, false] {
+            for from in ["visible_playbacks", "trashed_playbacks"] {
+                let sql = list_select(see_everyone, from);
+                assert!(!sql.contains("transcode"), "{sql}");
+                assert!(sql.contains(&format!("FROM {from} p\n")), "{sql}");
+            }
+            assert!(play_select(see_everyone).contains("p.transcode"));
+        }
+        let c = conn();
+        c.execute_batch(
+            "INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, play_method, transcode, started_at, ended_at, duration_s)
+             VALUES (99, 'live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 'Transcode', '{\"video_codec\":\"h264\",\"reasons\":[]}', 5000, 5600, 600);",
+        )
+        .unwrap();
+        let page = activity_page(&c, &everyone(), ActivityQuery::default()).unwrap();
+        assert_eq!(page["rows"][0]["play_method"], "Transcode");
+        assert!(page["rows"][0].get("transcode").is_none());
+        assert_eq!(play_detail(&c, &everyone(), 99).unwrap().unwrap()["transcode"]["video_codec"], "h264");
     }
 
     /// One person's row (a profile, `/stats/spans`) reads that person's plays and nobody else's: the outer `WHERE` does not
