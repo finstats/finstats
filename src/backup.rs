@@ -701,19 +701,39 @@ const GRANTS_HELD: usize = 10_000;
 
 /// Hold one grant row until the settings are in place: one per person, the narrowest of what the rows say for them,
 /// since a restore only ever narrows ([`narrow_grants`]). Every row was held, and applied in the restore's last
-/// transaction, so a file of grant rows held memory and the write lock in proportion.
+/// transaction, so a file of grant rows held memory and the write lock in proportion. Only the person, their grants and
+/// when are held, and of the grants only names FinStats grants, each once: a row was held whole, and a long list of one
+/// name compared name by name with the next.
 fn hold_grant(held: &mut HashMap<String, Map<String, Value>>, row: &Map<String, Value>) {
     let Some(user) = row.get("user_id").and_then(Value::as_str) else { return };
-    let list = |r: &Map<String, Value>| serde_json::from_str::<Vec<String>>(r.get("permissions").and_then(Value::as_str).unwrap_or("[]")).unwrap_or_default();
+    // Names FinStats grants, each once, in the order the row gives them.
+    let list = |r: &Map<String, Value>| {
+        let mut names: Vec<&'static str> = vec![];
+        for p in serde_json::from_str::<Vec<String>>(r.get("permissions").and_then(Value::as_str).unwrap_or("[]")).unwrap_or_default() {
+            if let Some(known) = crate::auth::GRANTABLE.iter().find(|g| **g == p)
+                && !names.contains(known)
+            {
+                names.push(known);
+            }
+        }
+        names
+    };
+    let as_text = |names: &[&str]| json!(serde_json::to_string(names).unwrap_or_else(|_| "[]".into()));
     let room = held.len() < GRANTS_HELD;
     match held.get_mut(user) {
         Some(kept) => {
             let theirs = list(row);
-            let both: Vec<String> = list(kept).into_iter().filter(|p| theirs.contains(p)).collect();
-            kept.insert("permissions".into(), json!(serde_json::to_string(&both).unwrap_or_else(|_| "[]".into())));
+            let both: Vec<&str> = list(kept).into_iter().filter(|p| theirs.contains(p)).collect();
+            kept.insert("permissions".into(), as_text(&both));
         }
         None if room => {
-            held.insert(user.to_string(), row.clone());
+            let mut kept = Map::new();
+            kept.insert("user_id".into(), json!(user));
+            kept.insert("permissions".into(), as_text(&list(row)));
+            if let Some(at) = row.get("updated_at") {
+                kept.insert("updated_at".into(), at.clone());
+            }
+            held.insert(user.to_string(), kept);
         }
         None => {}
     }
@@ -1660,6 +1680,21 @@ mod tests {
             hold_grant(&mut held, &row(&format!("p{n}"), "[]"));
         }
         assert_eq!(held.len(), GRANTS_HELD);
+    }
+
+    /// What is held of a grant row is the person, their grants and when: names FinStats grants, each once. A row's other
+    /// columns, and a list of the same name repeated a million times, were held whole and compared name by name.
+    #[test]
+    fn a_held_grant_is_the_person_and_their_grants_each_once() {
+        let mut held = HashMap::new();
+        let long = serde_json::to_string(&vec!["see_everyone"; 100_000].into_iter().chain(["manage", "made_up"]).collect::<Vec<_>>()).unwrap();
+        let row = json!({ "user_id": "u1", "permissions": long, "updated_at": 5, "padding": "x".repeat(1 << 20) }).as_object().unwrap().clone();
+        hold_grant(&mut held, &row);
+        hold_grant(&mut held, &row);
+        let kept = &held["u1"];
+        assert_eq!(kept.keys().map(String::as_str).collect::<Vec<_>>(), vec!["permissions", "updated_at", "user_id"]);
+        let list: Vec<String> = serde_json::from_str(kept["permissions"].as_str().unwrap()).unwrap();
+        assert_eq!(list, vec!["see_everyone".to_string(), "manage".to_string()], "names FinStats grants, each once");
     }
 
     /// An audit row is checked against what this install had before the restore, and against the restore's own rows by
