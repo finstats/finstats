@@ -316,6 +316,7 @@ fn pairs_of(raw: &str) -> Vec<(String, String)> {
 
 /// A message on its way out, the same for every kind of destination; `channels.rs` decides how each one
 /// carries it. The only place `private` is ever read, and only when the destination asked for it.
+#[derive(Clone)]
 pub struct Message {
     pub kind: Kind,
     pub at: i64,
@@ -936,9 +937,29 @@ async fn drain_side_by_side(app: &App, sending: &std::sync::Mutex<Sending>) {
     }
 }
 
+/// One send, in a task of its own and within its time limit. The sender is one task for every destination, started
+/// once: whatever a destination's far end makes go wrong in the code that talks to it (a panic included) is that
+/// delivery's failure, never the end of the sender.
+async fn send_apart(app: &App, target: &Arc<Target>, msg: Message) -> Result<(), channels::SendError> {
+    let limit = if target.channel.is_mail() { MAIL_TIMEOUT } else { SEND_TIMEOUT };
+    let (owned_app, owned_target) = (app.clone(), Arc::clone(target));
+    let sending = tokio::spawn(crate::i18n::carry(async move { tokio::time::timeout(limit, channels::send(&owned_app, &owned_target, &msg)).await }));
+    match sending.await {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(_)) => Err(channels::SendError::timed_out(target)),
+        Err(e) => {
+            tracing::warn!("sending to {} failed inside FinStats: {e}", target.name);
+            Err(channels::SendError::of(t(
+                "server.channels.decode",
+                &[("host", crate::outbound::host_of(target.url()).into()), ("channel", target.channel.title().into())],
+            )))
+        }
+    }
+}
+
 /// One destination's share of a batch, in order. A timeout leaves the rest of it queued for the next batch, so a
 /// destination that never answers costs one timeout a batch, and after a few in a row it is left alone for a while.
-async fn send_to(app: &App, target: &Target, items: Vec<Due>, fanout: &Fanout, sending: &std::sync::Mutex<Sending>) {
+async fn send_to(app: &App, target: &Arc<Target>, items: Vec<Due>, fanout: &Fanout, sending: &std::sync::Mutex<Sending>) {
     for item in items {
         let (event_id, target_id) = (item.event.id, target.id);
         let owner = target.owner_id.as_ref().and_then(|o| fanout.perms.get(o).copied());
@@ -960,10 +981,7 @@ async fn send_to(app: &App, target: &Target, items: Vec<Due>, fanout: &Fanout, s
         }
         let public_url = app.settings().public_url.clone();
         let msg = message(&item.event, with_addresses, Some(&public_url));
-        let limit = if target.channel.is_mail() { MAIL_TIMEOUT } else { SEND_TIMEOUT };
-        let outcome = tokio::time::timeout(limit, channels::send(app, target, &msg))
-            .await
-            .unwrap_or_else(|_| Err(channels::SendError::timed_out(target)));
+        let outcome = send_apart(app, target, msg).await;
         let timed_out = outcome.as_ref().err().is_some_and(|e| e.timed_out);
         let paused = sending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).timed_out(target_id, timed_out, db::now());
         let attempts = item.attempts + 1;
@@ -1556,8 +1574,8 @@ pub async fn test(State(app): State<App>, user: AuthUser, Path(id): Path<i64>) -
     }
     let event = test_event(&user.name, &stored.name);
     let msg = message(&event, stored.with_addresses, Some(&app.settings().public_url));
-    let limit = if stored.channel.is_mail() { MAIL_TIMEOUT } else { SEND_TIMEOUT };
-    let outcome = tokio::time::timeout(limit, channels::send(&app, &stored, &msg)).await.unwrap_or_else(|_| Err(channels::SendError::timed_out(&stored)));
+    let stored = Arc::new(stored);
+    let outcome = send_apart(&app, &stored, msg).await;
     let now = db::now();
     let (ok, error) = match &outcome {
         Ok(()) => (true, None),
@@ -2127,6 +2145,75 @@ pub(crate) mod tests {
             assert!(started.elapsed() < Duration::from_secs(2), "the quick destination waited behind the one that never answers ({sent} of 3 sent)");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+
+    /// The sender is one task for every destination, started once. A destination whose far end makes sending panic (a mail
+    /// server of somebody's own choosing found a way, through the mail library) once ended that task for good, and nobody
+    /// was told anything again, security alerts included. Such a send is a failed delivery; everybody else is still sent to.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_send_that_panics_fails_its_delivery_and_the_sender_goes_on() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let hostile = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let quick = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (hostile_at, quick_at) = (hostile.local_addr().unwrap(), quick.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = hostile.accept().await {
+                tokio::spawn(async move {
+                    let _ = s.write_all(b"220 mail.invalid\r\n").await;
+                    let mut buf = [0u8; 512];
+                    let _ = s.read(&mut buf).await;
+                    let _ = s.write_all(b"250-mail.invalid\r\n250  \r\n").await;
+                    let _ = s.read(&mut buf).await;
+                });
+            }
+        });
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = quick.accept().await {
+                let mut buf = vec![0; 65_536];
+                let _ = s.read(&mut buf).await;
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await;
+            }
+        });
+        let app = crate::state::test_app();
+        app.db
+            .call(move |c| {
+                c.execute(
+                    "INSERT INTO notify_targets(id, kind, name, url, secret, topic, events, min_severity, created_at, options)
+                     VALUES (1, 'email', 'Mail', ?1, '', 'alice@example.com', '[\"new_items\"]', 'info', 0, '{\"from\":\"finstats@example.com\"}')",
+                    [format!("smtp://{hostile_at}")],
+                )?;
+                c.execute(
+                    "INSERT INTO notify_targets(id, kind, name, url, secret, events, min_severity, created_at) VALUES (2, 'webhook', 'Hook', ?1, '', '[\"new_items\"]', 'info', 0)",
+                    [format!("http://{quick_at}/hook")],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        reload(&app).await.unwrap();
+        let bus_app = app.clone();
+        app.db
+            .call(move |c| {
+                let bus = Fanout::of(c, &bus_app)?;
+                raise_in(c, &bus, &Event::new(Kind::NewItems, "new:1".to_string(), "Sintel", "Added to the library."))?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let sender = app.clone();
+        let drained = tokio::spawn(async move { drain(&sender, &mut Default::default()).await });
+        let ended = tokio::time::timeout(Duration::from_secs(30), drained).await.expect("the sender was still busy after 30 s");
+        assert!(ended.is_ok(), "the sender panicked: {ended:?}");
+        let (hook, mail): (String, String) = app
+            .db
+            .call(|c| {
+                let state = |t: i64| c.query_row("SELECT state FROM notify_deliveries WHERE target_id = ?1", [t], |r| r.get::<_, String>(0));
+                Ok((state(2)?, state(1)?))
+            })
+            .await
+            .unwrap();
+        assert_eq!(hook, "sent", "the other destination was still sent to");
+        assert_ne!(mail, "sent", "the panicking send is not counted as sent");
     }
 
     #[test]
