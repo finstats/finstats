@@ -108,6 +108,12 @@ Contents:
    (`WriteWithin`); and one public address (an IPv6 /64) holds at most 64 connections; trusted proxies (even at public addresses) and addresses on this machine or a private network
    (a household's devices, a proxy, believed or not) are exempt, since one such address carries everybody's. The head's timer alone let a body promised and sent a byte at a time hold its connection for good, and
    one host could hold all 512. A rate rather than a deadline, so a 4 GB upload over a slow line still arrives.
+8. **Connections are shared out per address and per IPv6 site** (2.3.3): a public address holds at most its share, and
+   the /64s of one /48 hold at most 128 together (`Limits::per_site`). When every connection is taken, the oldest
+   connection of the address holding the most is asked to close once it is between requests (hyper's graceful shutdown),
+   again every second until a place frees. Closing an idle keep-alive connection costs a browser nothing, where a lower
+   share per address would lock out a household behind one shared address and a reserve for the house would do nothing
+   for somebody reaching FinStats from outside. An upgraded WebSocket has handed its place back and is never asked.
 
 ## Logging
 
@@ -131,6 +137,11 @@ Contents:
    snapshot against one real `/Sessions` read before a row is written from it.
 6. `jellyfin::APP_NAME` is how FinStats finds its own API key in Jellyfin; it stays `finstats`, or every install would
    create a second key.
+7. **Every answer is read within a budget of values, not only of bytes** (`json_of` through `services::parse_within`,
+   2.3.3): a page gets 10,000 values per item asked for plus 10,000, any other read 256 MB and two million values, and
+   `/Sessions` 8 MB and a million. Nothing is cut short: an answer over its budget is an error, and the read fails as a
+   read Jellyfin did not answer would. A compressed answer of a few hundred KB can unpack to an array that takes
+   gigabytes once parsed.
 
 ## Library reads (`sync.rs`)
 
@@ -394,6 +405,11 @@ Contents:
 12. **A connection keeps what its page asked for, not only what it was allowed** (`Tab.wanted`): a topic refused, or taken
     away at a recheck, is sent whole again at the recheck that allows it. The page is told `denied` once and never asks
     again, so a grant given back while it was open left it standing still until a reload.
+13. **A connection is held to a rate** (2.3.3): 20 messages a second with a burst of 40, or it is closed with 1008
+    (`live.js` falls back to polling and reconnects with backoff). What a page's `subscribe` and `visible` messages ask
+    for is answered afresh at most once a second (`ANSWER_PAGE_EVERY`); a request in between is answered at the end of
+    that second, and the first after connecting at once. The real client sends a handful a page change, so neither limit
+    is near it.
 
 ## Play rows (`playback.rs`, `media.rs`)
 
@@ -420,6 +436,10 @@ Contents:
    trusted Streamystats' too, so one play finished on one page and stopped twenty minutes in on another.
 7. A season, episode or end number is kept only if Jellyfin could hold it (0 to `i32::MAX`, `playback::index_number` /
    `bounded_index`), in every producer, the library read included.
+8. **A stored transcode keeps only short values** (`compact_transcode`, 2.3.3): a text of up to 64 characters, a number
+   or a yes or no in each place, and at most 32 reasons of up to 64 characters; any other shape is not kept. It comes
+   from a server or somebody's import file and is stored with every play. A page of plays never reads it; only one
+   play's detail does.
 
 ## Imports (`import.rs`, `api.rs`)
 
@@ -507,6 +527,11 @@ Learned from real exports; also documented at the top of `import.rs`.
     viewings in one pass; `run` reads the file whole before taking FinStats' write lock; and one upload arrives and is
     unpacked at a time (`TautulliArriving`), each in a part of its own, swept by prefix.
 11. Cancelling a waiting board needs `see_everyone`, as the board does.
+12. **Only wired people's films and episodes are read from a backup** (2.3.3): the session query filters by the wires
+    and the media type in SQL, and what it leaves out is counted by a separate SQL count, so memory follows what is
+    imported, not the size of the file.
+13. **A backup whose board cannot be drawn is deleted at once** (2.3.3): it holds Plex tokens. A users row with no user
+    id is left off the board.
 
 ## Duplicate rule (`playback::already_recorded`)
 
@@ -562,6 +587,9 @@ Learned from real exports; also documented at the top of `import.rs`.
 11. **The plays of a library that went missing from Jellyfin's list wait two days before they are relinked**
     (`LIBRARY_GONE_WAIT_S`): one list that left a library out moved its plays onto another library's copy of the same
     title (Movies beside Movies 4K), which no later read undid when the library came back with the same ids.
+12. **Each type's live titles are read once into memory** (2.3.3), by provider id, by name or original title (folded the
+    way `NOCASE` folds) and by cleaned name; each orphan is then a lookup, never a search of the library, so relinking
+    is linear in orphans plus titles.
 
 ## Locate (`locate.rs`, Settings → Unlinked media, 2.1.2)
 
@@ -935,6 +963,18 @@ Learned from real exports; also documented at the top of `import.rs`.
     health's links fall back to the address FinStats reads Jellyfin at only for administrators.
 23. `api_keys` is never in a backup.
 24. Key creation counts live keys and inserts in one IMMEDIATE transaction, so concurrent requests cannot exceed the per-user cap.
+25. **"The users have been read" is a mark that is never lowered** (the `settings` row `users_read`, written by
+    `store_users`, 2.3.3). `may_try` asks for it, or for a finished `ok` run on an install upgraded from before it,
+    never for the last run's state, which a failed read lowers.
+26. **`X-Forwarded-Proto: https` is believed from any peer** (its first entry, `proxy_says_https`, 2.3.3), by `is_https`
+    and by `reached_by_https` alike: it can only make the cookie rule stricter. `X-Forwarded-Host` and `X-Forwarded-For`
+    still need a peer named in `FINSTATS_TRUST_PROXY`.
+27. **While Jellyfin cannot answer a sign-in, every name is told the same** (2.3.3): once a forwarded sign-in gets no
+    answer from a Jellyfin, a name refused here gets the same 502, no sooner than a refusal or the failed question took,
+    until that Jellyfin answers a sign-in again. Otherwise the status alone tells real names from invented ones while
+    Jellyfin is down.
+28. **A name from Jellyfin goes into the log through `collector::for_log`** (2.3.3), which writes a control character as
+    its escape, so a name cannot start a log line of its own.
 
 ## Permissions (`auth.rs`, `api.rs`)
 
@@ -996,6 +1036,9 @@ Learned from real exports; also documented at the top of `import.rs`.
 12. The page (`web/public.html` + `js/public/profile.js`) is outside the app: no state, api.js, router or prefetch, so
     nothing there can send a stranger to /login.
 13. `public_profiles` is not in backups.
+14. **A poster is drawn on a card only if its header says it is drawable** (`card::drawable`, 2.3.3): at most 4,096
+    pixels a side and 16 million in all, read by `imagesize` before the bytes are embedded; anything larger or
+    unreadable is drawn as a plain tile. A tiny file can claim a size whose decoding takes gigabytes.
 
 ## Local and remote (`network.rs`)
 
@@ -1057,6 +1100,8 @@ Learned from real exports; also documented at the top of `import.rs`.
     world every frame.
 17. Hover is worked out from the dots' positions (`hover`), one tooltip for everything under the pointer, anchored on the
     top circle.
+18. **Resolving an alert, one or all, needs a signed-in browser** (`needs_a_session`, 2.3.3): an alert can be about the
+    key's own misuse.
 
 ## Pipeline (`services.rs`, `arr.rs`, `seerr.rs`, `downloads.rs`, `pipeline.rs`, `/pipeline`)
 
@@ -1204,6 +1249,12 @@ Learned from real exports; also documented at the top of `import.rs`.
     so a server that never sent one grew FinStats' memory as fast as it could send. A Test goes under the same
     `MAIL_TIMEOUT` (or `SEND_TIMEOUT`) as the queue's own sending.
 23. Destination creation counts and inserts in one IMMEDIATE transaction, enforcing both the personal and total caps under concurrent requests.
+24. **Each send runs in a task of its own** (`send_apart`, 2.3.3): the sender is one task for every destination, started
+    once, so whatever a destination's far end makes go wrong in the code talking to it, a panic included, is that
+    delivery's failure and never the end of the sender. The Test button goes through the same function.
+25. **A letter's text has no lone carriage return** (`mail::letter`, 2.3.3): every line ends in LF before the mail
+    library turns it into CRLF and doubles a leading dot, since a server that takes a lone CR for a line's end would
+    otherwise see the letter end early.
 
 ## Backups (`backup.rs`)
 
@@ -1242,7 +1293,7 @@ Learned from real exports; also documented at the top of `import.rs`.
     pool keeping `backup_keep`: counted together, a few runs a minute apart pushed out every restore point the administrator had.
 11. **What a restore holds until its last transaction is bounded**: grant rows are held one per person, the narrowest the
     file gives them, and for at most `GRANTS_HELD` (10,000) people (`hold_grant`); an audit row is checked for a double
-    only among the rows this install had before the restore (`AUDIT_DOUBLE`, `id < audit_from`, through `idx_audit_at`)
+    only among the rows this install had before the restore (`AUDIT_DOUBLE`, `id < audit_from`, through `idx_audit_double`, migration 43, which covers every value compared)
     and among the restore's own by hash. Every grant row was held and applied in the final transaction, and each audit
     row was compared with every one the restore had written at the same moment, so later batches held the lock longer
     and longer.
@@ -1265,6 +1316,12 @@ Learned from real exports; also documented at the top of `import.rs`.
 15. **Placement and undo-delete use atomic no-replace hard links**, never a check followed by rename. An occupied
     destination returns Taken on undo-delete and leaves the trash source intact. Filesystems without hard links fail
     safely rather than risking replacement of a concurrently created backup.
+16. **A restore never takes the triggers of `backup`, `geoip`, `sync_users` or `sync_events` from the file**
+    (`KEPT_SCHEDULES`, 2.3.3): this install's own list, or its defaults, stand. Triggers came before the switches they
+    narrow, so a file's empty list could stop backups and the access watches, and a file's trigger could start the
+    location download, past the 2.3.1 rule.
+17. **A held grant row is only the person, their grants and when** (2.3.3), its names filtered through `GRANTABLE` and
+    each kept once.
 
 ## Trash (`trash.rs`, migration 37, 2.2.0)
 
@@ -1675,6 +1732,11 @@ Learned from real exports; also documented at the top of `import.rs`.
    before a new base image carries it (zlib 1.4-r0 against CVE-2026-4738 while `alpine:3.22.8` still shipped 1.3.2-r1),
    and a tag build has no cache, so every release takes every fix there is. `qa/run.sh docker` fails while any package in
    the image has a newer version on its branch (`apk list -u`).
+9. **TLS trusts the system's certificate authorities** (reqwest 0.13, 2.3.3): `ca-certificates` in the image, rustls
+   with ring as the one provider (`services::use_ring`, called before any client is built). The live socket and mail
+   still carry webpki-roots. A certificate authority added to the container is trusted too.
+10. **The final build touches `src/main.rs` and checks `finstats --version`** (2.3.3): the dependency step's placeholder
+    `main.rs` is newer than the copied sources, so a warm target cache could otherwise ship the placeholder binary.
 
 ## Licence notice (`licenses.rs`, `THIRD-PARTY.json`, `GET /api/licenses`, `/licenses`)
 

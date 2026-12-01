@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-11-20 (the runtime image takes every Alpine fix), on branch `dev` (crate version 2.3.2; schema `user_version` 42; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-01 (every dependency updated, and the sixth security pass fixed), on branch `dev` (crate version 2.3.3; schema `user_version` 43; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -23,10 +23,10 @@ It **only reads from Jellyfin**. The one write it ever makes there is creating i
 |---|---|
 | Shape | One Rust binary (`finstats`) with the web UI embedded; one data folder |
 | Language | Rust, edition 2024, `GPL-3.0-only` |
-| HTTP server | `axum 0.8` (HTTP/1 only, `ws`) served through `hyper` directly (15 s for a request head, then 1 KB/s for its body, 30 s per write, 512 connections, 64 per public address), `tower-http` gzip compression |
+| HTTP server | `axum 0.8` (HTTP/1 only, `ws`) served through `hyper` directly (15 s for a request head, then 1 KB/s for its body, 30 s per write, 512 connections, 64 per public address, 128 per IPv6 /48, the biggest holder's oldest idle connection gives way when none is left), `tower-http` gzip compression |
 | Async | `tokio` multi-thread runtime with **2 workers, 8 blocking threads** |
 | Database | SQLite, bundled, through `r2d2` + `r2d2_sqlite` (pool of 6), WAL; rusqlite re-exported as `db::rusqlite` |
-| Outbound HTTP | `reqwest 0.12`, rustls, `gzip` + `brotli` decoding |
+| Outbound HTTP | `reqwest 0.13`, rustls with ring, the system's certificate authorities (`ca-certificates` in the image), `gzip` + `brotli` decoding |
 | Jellyfin push | `tokio-tungstenite 0.30` WebSocket to Jellyfin's `/socket` |
 | Mail | `lettre` (SMTPS or STARTTLS only) |
 | Image cards | `resvg` rasterising hand-built SVG, Inter TTFs in `fonts/card/` |
