@@ -1043,10 +1043,9 @@ pub struct ResolveBody {
 
 pub async fn resolve(State(app): State<App>, Manager(user): Manager, Path(id): Path<i64>, Json(body): Json<ResolveBody>) -> ApiResult {
     gate(&user)?;
-    // A mute is for good: a leaked key must not be able to silence what would report it.
-    if body.mute {
-        crate::keys::needs_a_session(&user)?;
-    }
+    // A leaked key must not be able to set aside what would report it: muted for good, or closed one alert at a time as
+    // `resolve_all` would close them all.
+    crate::keys::needs_a_session(&user)?;
     let note = body.note.map(|n| n.trim().chars().take(500).collect::<String>()).filter(|n| !n.is_empty());
     let mute = body.mute;
     let actor = crate::audit::Actor::from(&user);
@@ -1140,6 +1139,22 @@ mod tests {
         let reader = AuthUser { perms: crate::auth::Perms { see_network: true, see_everyone: true, ..manager.perms }, ..manager };
         crate::api::by_hand(&reader, "geoip").unwrap();
         assert_eq!(refused(download_database(State(app.clone()), Manager(reader)).await), Some(StatusCode::TOO_MANY_REQUESTS), "the job was run a moment ago");
+    }
+
+    /// An alert is set aside with a signed-in browser, one at a time as all at once: a leaked key could otherwise close,
+    /// one by one, the alerts that would report it.
+    #[tokio::test]
+    async fn an_alert_is_resolved_with_a_session_never_with_a_key() {
+        let app = crate::state::test_app();
+        app.db.call(|c| Ok(c.execute_batch("INSERT INTO security_alerts(id, kind, severity, user_id, user_name, at, dedupe, details, created_at) VALUES (1, 'impossible_travel', 'high', 'u2', 'bob', 1, 'd1', '{}', 1)")?)).await.unwrap();
+        let session = AuthUser { id: "u1".into(), name: "alice".into(), is_admin: true, perms: crate::auth::Perms::ALL, credential: crate::auth::Credential::Session, ip: None };
+        let key = AuthUser { credential: crate::auth::Credential::Key { id: 1, scope: crate::auth::KeyScope::Full }, ..session.clone() };
+        let body = || Json(ResolveBody::default());
+        let refused = resolve(State(app.clone()), Manager(key), Path(1), body()).await.err().map(|e| e.0);
+        assert_eq!(refused, Some(StatusCode::FORBIDDEN));
+        let open: i64 = app.db.call(|c| Ok(c.query_row("SELECT COUNT(*) FROM security_alerts WHERE resolved_at IS NULL", [], |r| r.get(0))?)).await.unwrap();
+        assert_eq!(open, 1, "the alert is still open");
+        assert!(resolve(State(app.clone()), Manager(session), Path(1), body()).await.is_ok());
     }
 
     #[test]
