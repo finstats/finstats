@@ -46,6 +46,8 @@ maxminddb = { version = "0.33.0", features = ["mmap"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
 lettre = { version = "0.11.23", default-features = false, features = ["smtp-transport", "builder", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }
 resvg = { version = "0.50.0", default-features = false, features = ["text", "raster-images"] }
+# A poster's size, read from its header before a card draws it (`card::drawable`); usvg's own dependency already.
+imagesize = "0.15"
 
 [profile.release]
 opt-level = 3

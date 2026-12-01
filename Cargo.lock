@@ -529,6 +529,7 @@ dependencies = [
  "http-body",
  "hyper",
  "hyper-util",
+ "imagesize",
  "lettre",
  "maxminddb",
  "mime_guess",

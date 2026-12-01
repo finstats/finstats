@@ -768,7 +768,8 @@ mod tests {
         assert_eq!(s.poster_ids(Chapter::Shows), ["s1", "s2"]);
         assert_eq!(s.poster_ids(Chapter::Films), ["m1"]);
         assert!(s.poster_ids(Chapter::Numbers).is_empty());
-        let with = svg(Chapter::Shows, &s, &Posters::from([("s1".to_string(), vec![0xFF, 0xD8, 0xFF, 0xE0])]));
+        // The head of a JPEG 2 by 3 pixels: a picture whose size cannot be read is left out.
+        let with = svg(Chapter::Shows, &s, &Posters::from([("s1".to_string(), vec![0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x03, 0x00, 0x02, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01])]));
         assert!(with.contains("data:image/jpeg;base64,"), "the poster is embedded");
     }
 }

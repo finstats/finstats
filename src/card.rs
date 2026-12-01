@@ -376,7 +376,21 @@ fn xml(s: &str) -> String {
     crate::public::html_escape(s)
 }
 
+/// The most pixels a side, and in all, of a poster a card draws. resvg decodes a picture at its full size before fitting
+/// it to its tile, so a few bytes of header saying 16,383 pixels a side were gigabytes for every card that showed it. A
+/// real poster is a few hundred pixels a side (the cache asks for 480).
+const POSTER_SIDE: usize = 4_096;
+const POSTER_PIXELS: usize = 16_000_000;
+
+/// Whether a picture says a size a card can draw: one whose size cannot be read is left out too.
+fn drawable(b: &[u8]) -> bool {
+    imagesize::blob_size(b).is_ok_and(|s| s.width <= POSTER_SIDE && s.height <= POSTER_SIDE && s.width.saturating_mul(s.height) <= POSTER_PIXELS)
+}
+
 fn data_uri(b: &[u8]) -> Option<String> {
+    if !drawable(b) {
+        return None;
+    }
     let mime = match b {
         [0xFF, 0xD8, ..] => "image/jpeg",
         [0x89, b'P', b'N', b'G', ..] => "image/png",
@@ -566,13 +580,44 @@ mod tests {
         assert!(!Kind::Recap.available(&a));
     }
 
+    /// The head of a PNG `w` by `h` pixels: as much as says its size.
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        b.extend(w.to_be_bytes());
+        b.extend(h.to_be_bytes());
+        b.extend([8, 6, 0, 0, 0]);
+        b
+    }
+
+    /// The head of a lossless WebP `w` by `h` pixels.
+    fn webp(w: u32, h: u32) -> Vec<u8> {
+        let bits = (w - 1) | (h - 1) << 14;
+        let mut b = b"RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f".to_vec();
+        b.extend(bits.to_le_bytes());
+        b
+    }
+
     #[test]
     fn a_poster_is_embedded_and_a_missing_one_is_a_plain_tile() {
         let a = profile();
-        let with = svg(Kind::Profile, &a, &Posters::from([("s1".to_string(), vec![0xFF, 0xD8, 0xFF, 0xE0])]));
-        assert!(with.contains("data:image/jpeg;base64,/9j/4A=="), "{with}");
+        let with = svg(Kind::Profile, &a, &Posters::from([("s1".to_string(), png(2, 3))]));
+        assert!(with.contains("data:image/png;base64,iVBORw0KGgo"), "{with}");
         let without = svg(Kind::Profile, &a, &Posters::new());
         assert!(!without.contains("data:image"), "{without}");
+    }
+
+    /// A poster is drawn at its full size before it is fitted to its tile: a few bytes of WebP saying 16,383 pixels a side
+    /// were gigabytes for every card that showed it. One larger than 4,096 pixels a side or 16 million in all is left
+    /// out, as is one whose size cannot be read.
+    #[test]
+    fn a_poster_too_large_to_draw_is_left_out() {
+        let a = profile();
+        let drawn = |bytes: Vec<u8>| svg(Kind::Profile, &a, &Posters::from([("s1".to_string(), bytes)])).contains("data:image");
+        assert!(!drawn(webp(16_383, 16_383)), "a WebP of 16,383 pixels a side was embedded");
+        assert!(!drawn(png(4_097, 10)), "a PNG wider than 4,096 pixels was embedded");
+        assert!(!drawn(png(4_000, 4_001)), "a PNG of more than 16 million pixels was embedded");
+        assert!(!drawn(vec![0xFF, 0xD8, 0xFF, 0xE0]), "a JPEG whose size cannot be read was embedded");
+        assert!(drawn(png(4_000, 4_000)) && drawn(webp(480, 720)), "a poster within the limits was left out");
     }
 
     #[test]
