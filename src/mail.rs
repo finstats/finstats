@@ -91,7 +91,9 @@ fn mailbox(address: &str, name: Option<&str>) -> Result<Mailbox> {
 pub fn letter(from: &str, to: &str, m: &Message) -> Result<Letter> {
     mailbox(from, None)?;
     mailbox(to, None)?;
-    let text: String = m.text().chars().take(BODY_MAX).collect();
+    // A lone carriage return is a line's end to some servers, and a dot after one is doubled only once it is a whole
+    // CRLF: every line ends in `\n` here, which lettre turns into CRLF and checks.
+    let text: String = m.text().replace("\r\n", "\n").replace('\r', "\n").chars().take(BODY_MAX).collect();
     Ok(Letter { from: from.trim().to_string(), to: to.trim().to_string(), subject: one_line(&m.title), text })
 }
 
@@ -329,6 +331,17 @@ mod tests {
         assert!(r.is_err(), "an endless reply was taken for an answer");
         let sent = tokio::time::timeout(Duration::from_secs(5), sent).await.expect("the server was never let go").unwrap();
         assert!(sent < 8 << 20, "{sent} bytes were read of one reply");
+    }
+
+    /// Text in a letter comes from a library and from people's device names. A lone carriage return is a line's end to
+    /// some mail servers, and lettre doubles a dot only after a whole CRLF, so "\r.\r" could end the letter early and
+    /// what followed would be read as commands. A letter's text holds no lone carriage return.
+    #[test]
+    fn a_lone_carriage_return_in_a_letter_becomes_a_line_break() {
+        let m = Message { body: "Played on Living room\r.\rRSET\r\nnext".into(), ..msg() };
+        let l = letter("finstats@example.com", "me@example.com", &m).unwrap();
+        assert!(!l.text.contains('\r'), "a carriage return reached the letter: {:?}", l.text);
+        assert!(l.text.starts_with("Played on Living room\n.\nRSET\nnext"), "every line is kept, as its own line: {:?}", l.text);
     }
 
     fn msg() -> Message {
