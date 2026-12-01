@@ -741,7 +741,7 @@
   },
   {
    "name": "harfrust",
-   "version": "0.12.0",
+   "version": "0.15.0",
    "license": "MIT",
    "repository": "https://github.com/harfbuzz/harfrust",
    "notices": [
@@ -1175,7 +1175,7 @@
   },
   {
    "name": "maxminddb",
-   "version": "0.32.0",
+   "version": "0.33.0",
    "license": "ISC",
    "repository": "https://github.com/oschwald/maxminddb-rust",
    "notices": [
@@ -1559,7 +1559,7 @@
   },
   {
    "name": "read-fonts",
-   "version": "0.41.0",
+   "version": "0.46.0",
    "license": "MIT OR Apache-2.0",
    "repository": "https://github.com/googlefonts/fontations",
    "notices": [
@@ -1626,7 +1626,7 @@
   },
   {
    "name": "resvg",
-   "version": "0.48.1",
+   "version": "0.50.0",
    "license": "Apache-2.0 OR MIT",
    "repository": "https://github.com/linebender/resvg",
    "notices": [
@@ -2047,7 +2047,7 @@
   },
   {
    "name": "skrifa",
-   "version": "0.44.0",
+   "version": "0.49.0",
    "license": "MIT OR Apache-2.0",
    "repository": "https://github.com/googlefonts/fontations",
    "notices": [
@@ -2494,7 +2494,7 @@
   },
   {
    "name": "usvg",
-   "version": "0.48.1",
+   "version": "0.50.0",
    "license": "Apache-2.0 OR MIT",
    "repository": "https://github.com/linebender/resvg",
    "notices": [

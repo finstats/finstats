@@ -42,10 +42,10 @@ futures-io = "0.3"
 tower-service = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
-maxminddb = { version = "0.32.0", features = ["mmap"] }
+maxminddb = { version = "0.33.0", features = ["mmap"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
 lettre = { version = "0.11.23", default-features = false, features = ["smtp-transport", "builder", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }
-resvg = { version = "0.48.1", default-features = false, features = ["text", "raster-images"] }
+resvg = { version = "0.50.0", default-features = false, features = ["text", "raster-images"] }
 
 [profile.release]
 opt-level = 3
