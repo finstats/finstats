@@ -58,6 +58,7 @@ const ACCEPT_PASCAL: &str = r#"application/json; profile="PascalCase""#;
 pub fn http_client() -> Client {
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(reqwest::header::ACCEPT, reqwest::header::HeaderValue::from_static(ACCEPT_PASCAL));
+    crate::services::use_ring();
     Client::builder()
         .default_headers(headers)
         .connect_timeout(Duration::from_secs(8))

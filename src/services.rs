@@ -194,6 +194,12 @@ pub struct Health {
     pub last_error: Option<Said>,
 }
 
+/// reqwest takes rustls' process-wide provider, and this is the one place it is chosen: ring, as for the live socket
+/// and mail. Called before any client is built; installed already is fine.
+pub fn use_ring() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 pub struct Http {
     strict: reqwest::Client,
     /// For connections whose owner switched certificate checks off: a self-signed service on the LAN.
@@ -205,6 +211,7 @@ pub struct Http {
 
 impl Http {
     pub fn new() -> Self {
+        use_ring();
         let build = |lax: bool, public: bool| {
             let mut headers = HeaderMap::new();
             headers.insert(ACCEPT, HeaderValue::from_static("application/json"));

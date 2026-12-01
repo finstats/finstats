@@ -37,12 +37,13 @@ LABEL org.opencontainers.image.title="finstats" \
       org.opencontainers.image.description="Lightweight playback statistics for Jellyfin" \
       org.opencontainers.image.source="https://github.com/finstats/finstats" \
       org.opencontainers.image.licenses="GPL-3.0-only"
+# ca-certificates: the certificate authorities FinStats trusts when it reaches Jellyfin, a service or a destination.
 # tzdata: "plays per day" and the hour-of-day heatmap follow the TZ variable.
 # su-exec: the entrypoint drops from root to the finstats user with it.
 # apk upgrade: Alpine fixes a CVE in its repositories before a new base image carries it (zlib 1.4-r0 against
 # CVE-2026-4738, while alpine:3.22.8 still shipped 1.3.2-r1), so the image takes every fix there is when it is built.
 RUN apk upgrade --no-cache \
-    && apk add --no-cache tzdata su-exec \
+    && apk add --no-cache ca-certificates tzdata su-exec \
     && addgroup -g 1000 finstats && adduser -D -u 1000 -G finstats finstats \
     && mkdir /data && chown finstats:finstats /data
 COPY --from=build /finstats /usr/local/bin/finstats
