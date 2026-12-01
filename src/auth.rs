@@ -908,11 +908,27 @@ fn failed(app: &App, ip: IpAddr) -> bool {
     }
 }
 
+/// The settings row that says Jellyfin's users have been read once. Never lowered, and never in a backup.
+const USERS_READ_KEY: &str = "users_read";
+
+/// Mark the users as read, in the same transaction that wrote them: the moment of the first read is kept. Called by the
+/// users read alone.
+pub(crate) fn users_were_read(c: &Connection, now: i64) -> anyhow::Result<()> {
+    c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?1, ?2)", crate::db::rusqlite::params![USERS_READ_KEY, now.to_string()])?;
+    Ok(())
+}
+
 /// Whether a sign-in as `name` may be put to Jellyfin: `Some(false)` when the name is nobody who may use FinStats (no such
 /// user, disabled or gone in Jellyfin, or not let in), `None` while the users have never been read and so nobody is
-/// known (a fresh install's first sign-ins, the wizard's own among them), which Jellyfin alone decides.
+/// known (a fresh install's first sign-ins, the wizard's own among them), which Jellyfin alone decides. Read once is
+/// read for good ([`users_were_read`]): the last run's state was lowered by any read that failed after it.
 pub(crate) fn may_try(c: &Connection, settings: &crate::state::Settings, name: &str) -> anyhow::Result<Option<bool>> {
-    let read: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM task_runs WHERE task = 'sync_users' AND state = 'ok')", [], |r| r.get(0))?;
+    // A finished run from before the mark was written counts too, so an install that read its users before still knows them.
+    let read: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?1) OR EXISTS(SELECT 1 FROM task_runs WHERE task = 'sync_users' AND state = 'ok')",
+        [USERS_READ_KEY],
+        |r| r.get(0),
+    )?;
     if !read {
         return Ok(None);
     }
@@ -1924,6 +1940,23 @@ mod key_tests {
         assert_eq!(may_try(&c, &closed, "alice").unwrap(), Some(false), "disabled in Jellyfin");
         c.execute_batch("UPDATE users SET is_disabled = 0, removed = 1 WHERE id = 'u1'").unwrap();
         assert_eq!(may_try(&c, &closed, "alice").unwrap(), Some(false), "gone from Jellyfin");
+    }
+
+    /// Once the users have been read, they stay known: a later read that failed, or the minute before a finished read is
+    /// written to the task list, put every name to Jellyfin again.
+    #[test]
+    fn once_the_users_are_read_a_failed_read_puts_no_name_to_jellyfin() {
+        let mut c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        let closed = Settings::default();
+        let users = vec![json!({ "Id": "u1", "Name": "alice", "Policy": { "IsAdministrator": true, "IsDisabled": false } })];
+        crate::sync::store_users(&mut c, &users, false, 1).unwrap();
+        assert_eq!(may_try(&c, &closed, "mallory").unwrap(), Some(false), "read, though no finished run is written yet");
+        c.execute_batch("INSERT INTO task_runs(task, state, started_at, finished_at) VALUES ('sync_users', 'error', 3, 4)").unwrap();
+        assert_eq!(may_try(&c, &closed, "mallory").unwrap(), Some(false), "the last read failed");
+        assert_eq!(may_try(&c, &closed, "alice").unwrap(), Some(true));
     }
 
     /// Every refusal is answered no sooner than one deadline counted from when the request began, whether FinStats or

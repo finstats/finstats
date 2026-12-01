@@ -434,6 +434,7 @@ pub(crate) fn store_users(c: &mut Connection, users: &[Value], shrink_ok: bool, 
     // tell a row this read wrote from one the read before it wrote in the same second, and a session now
     // ends with its user's removal, so a deleted user must be seen as deleted by the read that missed them.
     tx.execute("UPDATE users SET removed = 1 WHERE removed = 0 AND id NOT IN (SELECT value FROM json_each(?1))", [serde_json::to_string(&seen)?])?;
+    crate::auth::users_were_read(&tx, now)?;
     tx.commit()?;
     Ok(None)
 }
