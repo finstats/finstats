@@ -1000,6 +1000,31 @@ async fn refuse_no_sooner(began: tokio::time::Instant, typical: std::time::Durat
 
 static FAILURE_TIME: std::sync::Mutex<FailureTime> = std::sync::Mutex::new(FailureTime(FailureTime::FIRST_GUESS));
 
+/// The Jellyfin addresses whose last sign-in question could not be answered, each with how long finding that out took.
+/// While one is here, a name refused without asking is told what a name put to it is told, as late: a name put to a
+/// Jellyfin that could not answer was told so at once, and one refused here was told "wrong password" later, so the
+/// answer said which names were somebody. Jellyfin's next answer to a sign-in takes its address out again.
+static UNANSWERED: std::sync::Mutex<Vec<(String, std::time::Duration)>> = std::sync::Mutex::new(Vec::new());
+
+/// How long the last sign-in put to this Jellyfin took to fail, while it cannot answer.
+fn unanswered(base: &str) -> Option<std::time::Duration> {
+    UNANSWERED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().find(|(b, _)| b == base).map(|(_, took)| *took)
+}
+
+/// What the last sign-in put to this Jellyfin found: `Some(took)` when it could not answer, `None` when it did.
+fn saw_jellyfin(base: &str, could_not_answer: Option<std::time::Duration>) {
+    let mut list = UNANSWERED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    list.retain(|(b, _)| b != base);
+    if let Some(took) = could_not_answer {
+        list.push((base.to_string(), took.min(FailureTime::LONGEST)));
+    }
+}
+
+/// What a sign-in is told while Jellyfin cannot answer.
+fn jellyfin_unreachable() -> ApiError {
+    ApiError::new(StatusCode::BAD_GATEWAY, crate::i18n::t("server.auth.unreachable", &[]))
+}
+
 #[derive(Deserialize)]
 pub struct LoginBody {
     #[serde(default)]
@@ -1040,16 +1065,26 @@ pub async fn login(
     let (settings, typed) = (app.settings(), username.to_string());
     if app.db.call(move |c| may_try(c, &settings, &typed)).await? == Some(false) {
         let typical = FAILURE_TIME.lock().unwrap().typical();
+        // While Jellyfin cannot answer, what a name put to it is told, and no sooner than that took.
+        if let Some(took) = unanswered(jf.base()) {
+            refuse_no_sooner(began, typical.max(took)).await;
+            return Err(jellyfin_unreachable());
+        }
         refuse_no_sooner(began, typical).await;
         return Err(failure(&app));
     }
 
     let place = forward(&app)?;
-    let jf = app.jellyfin_anonymous(jf.base());
+    let base = jf.base().to_string();
+    let jf = app.jellyfin_anonymous(&base);
     let asked = std::time::Instant::now();
     let auth = match jf.authenticate(username, &body.password).await {
-        Ok(a) => a,
+        Ok(a) => {
+            saw_jellyfin(&base, None);
+            a
+        }
         Err(AuthError::InvalidCredentials) => {
+            saw_jellyfin(&base, None);
             let typical = {
                 let mut seen = FAILURE_TIME.lock().unwrap();
                 seen.saw(asked.elapsed());
@@ -1060,8 +1095,12 @@ pub async fn login(
             return Err(failure(&app));
         }
         Err(AuthError::Other(e)) => {
+            saw_jellyfin(&base, Some(began.elapsed()));
             tracing::warn!("login could not be checked against Jellyfin: {e:#}");
-            return Err(ApiError::new(StatusCode::BAD_GATEWAY, crate::i18n::t("server.auth.unreachable", &[])));
+            // No sooner than a name refused here is told the same.
+            let typical = FAILURE_TIME.lock().unwrap().typical();
+            refuse_no_sooner(began, typical).await;
+            return Err(jellyfin_unreachable());
         }
     };
     jf.logout(&auth.access_token).await;
@@ -1433,6 +1472,50 @@ mod tests {
         }
         let asked = crate::state::finstats_knock(&jellyfin, std::time::Duration::from_millis(50)).await;
         assert!(asked.is_none(), "Jellyfin was asked about a name that may not sign in");
+    }
+
+    /// While Jellyfin cannot answer, a name put to it and a name refused here are told the same thing at the same time:
+    /// the one was told at once that Jellyfin could not be reached, the other later that the password was wrong, and the
+    /// difference told which names were somebody. Once Jellyfin answers again, so does everything else.
+    #[tokio::test]
+    async fn while_jellyfin_cannot_answer_every_name_is_told_the_same() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let app = crate::state::test_app();
+        let jellyfin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", jellyfin.local_addr().unwrap());
+        let up = std::sync::Arc::new(AtomicBool::new(false));
+        let answering = up.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = jellyfin.accept().await {
+                if !answering.load(Ordering::SeqCst) {
+                    continue; // dropped unanswered
+                }
+                let mut buf = vec![0u8; 8192];
+                let _ = sock.read(&mut buf).await;
+                let _ = sock.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            }
+        });
+        *app.config.write().unwrap() = Some(JfConfig { url, api_key: "k".into(), server_name: "Jellyfin".into(), server_version: String::new(), from_env: false });
+        app.db.call(|c| Ok(c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alice', 1, 1);
+                                             INSERT INTO task_runs(task, state, started_at, finished_at) VALUES ('sync_users', 'ok', 1, 2);")?)).await.unwrap();
+        let try_as = |name: &'static str, n: u8| {
+            let app = app.clone();
+            async move {
+                let peer: SocketAddr = format!("192.0.2.{n}:4000").parse().unwrap();
+                let began = std::time::Instant::now();
+                let err = login(State(app), ConnectInfo(peer), HeaderMap::new(), Json(LoginBody { username: name.into(), password: "x".into() })).await.expect_err("refused");
+                (err.0, began.elapsed())
+            }
+        };
+        let soonest = FAILURE_TIME.lock().unwrap().typical().mul_f64(0.8);
+        let (alice, took) = try_as("alice", 1).await;
+        assert_eq!(alice, StatusCode::BAD_GATEWAY, "Jellyfin could not be asked");
+        assert!(took >= soonest.min(FAILURE_TIME.lock().unwrap().typical().mul_f64(0.8)), "answered after {took:?}, sooner than a refusal");
+        assert_eq!(try_as("mallory", 2).await.0, StatusCode::BAD_GATEWAY, "a name refused here is told what a name put to Jellyfin is");
+        up.store(true, Ordering::SeqCst);
+        assert_eq!(try_as("alice", 3).await.0, StatusCode::UNAUTHORIZED, "Jellyfin answers again");
+        assert_eq!(try_as("mallory", 4).await.0, StatusCode::UNAUTHORIZED, "and so a name refused here is a wrong password again");
     }
 
     /// Whether a connection was asked to read its access again.
