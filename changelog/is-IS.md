@@ -10,6 +10,36 @@ breytingu. Öryggi er eitthvað sem einhver hefði getað misnotað, Afköst eru
 hrunið, stöðvast, lekið eða glatað gögnum, og Lagfært eitthvað sem gaf rangt svar. Útgáfa `x.y.0` ber
 stutta titillínu undir fyrirsögn sinni: þann titil notar forritið sem fyrirsögn allrar raðarinnar.
 
+## [2.3.3] - 2026-12-01
+
+### Security
+- Viðtakandi tilkynninga þar sem póstþjónninn svaraði á þann hátt sem póstsafnið réð ekki við stöðvaði allar tilkynningar, fyrir alla, þar til FinStats var endurræst. Hver sending keyrir nú ein og sér, og það sem fer úrskeiðis í henni er aðeins villa þeirrar afhendingar.
+- Pakkar sem FinStats reiðir sig á og öryggistilkynningar hafa birst um síðan 2.3.2 eru uppfærðir: lettre 0.11.23 → 0.11.24 (tölvupóstur), rustls 0.23.45 → 0.23.46, rustls-webpki 0.103.15 → 0.103.17, webpki-roots 1.0.9 → 1.0.12, url 2.5.8 → 2.5.9, tokio 1.53.1 → 1.54.1, libsqlite3-sys 0.38.2 → 0.40.0 og SQLite 3.54.1.
+- Vagnhvarfsstafur (carriage return) í titli eða heiti tækis gat endað tölvupóst með tilkynningu of snemma hjá sumum póstþjónum. Hver lína bréfs endar nú á sama hátt.
+- Nokkur vistföng, eða eitt IPv6-net, gátu haldið öllum tengingum opnum og haldið öllum öðrum úti. /64-net eins IPv6 /48-nets halda í mesta lagi 128 samtals, og þegar engin tenging er eftir lokast elsta tenging vistfangsins sem heldur flestum um leið og hún er á milli beiðna.
+- Svar frá Jellyfin er lesið innan ramma um fjölda gilda jafnt sem bæta, svo þjappað svar sem pakkast út í milljónir gilda er villa en ekki gígabæt af minni.
+- Veggspjaldi sem segist vera meira en 4.096 dílar á hlið er sleppt af spjaldi sem má deila í stað þess að vera teiknað.
+- Rauntímarásin takmarkar hverja tengingu við 20 skilaboð á sekúndu og svarar því sem síða biður um í mesta lagi einu sinni á sekúndu.
+- Innflutt skrá gat látið síðu í Ferli taka gígabæt af minni. Spilun geymir aðeins stutt gildi um umkóðun sína, og síða af spilunum les hana ekki lengur.
+- Innflutningur úr Tautulli les aðeins kvikmyndir og þætti þeirra sem eru tengdir á tengiborðinu úr öryggisafritinu, svo minnisnotkun hans fylgir því sem er flutt inn, ekki stærð skrárinnar.
+- Innfluttir titlar sem FinStats gat ekki staðsett gátu látið hverja ræsingu og hvern lestur safns taka mínútur. Endurtenging les titla hverrar tegundar einu sinni.
+- Öryggisafrit úr Tautulli sem ekki var hægt að teikna tengitöfluna fyrir lá eftir í gagnamöppunni, með tókum Plex og öllu. Því er nú eytt strax, og notandalínu án auðkennis er sleppt af töflunni.
+- Endurheimt með stillingum tekur ekki lengur kveikjur skrárinnar fyrir afrit, niðurhal staðsetningargagnagrunnsins eða lestur notenda og virkni, heldur aðeins heimildum hvers og eins, hverri einu sinni, og finnur tvítekningu færslu í endurskoðunarskrá með vísi við aðra endurheimt.
+- Eftir misheppnaðan lestur notenda, eða fyrstu mínútuna eftir uppsetningu, gat nafn sem enginn ber verið sent til Jellyfin. Þegar notendurnir hafa verið lesnir gerist það aldrei.
+- Meðan ekki næst í Jellyfin fær hvert nafn sama svar við innskráningu, á sama tíma. Þekktu nafni var svarað strax og uppdiktuðu síðar.
+- `X-Forwarded-Proto: https` er tekið trúanlegt frá hvaða milliþjóni sem er þegar FinStats velur hvaða lotuköku það tekur, þar sem það gerir þá reglu aðeins strangari: á bak við milliþjón sem `FINSTATS_TRUST_PROXY` nefnir ekki var venjuleg kaka sem sett var frá nálægu nafni samt tekin gild.
+- API-lykill getur ekki lengur leyst eina öryggisviðvörun: eins og að leysa þær allar krefst það innskráðs vafra.
+- Nafn frá Jellyfin með línuskiptum í gat skrifað eigin línu í atvikaskrána. Stýristafir eru skrifaðir sem lausnarrunur.
+
+### Changed
+- Allir pakkar sem FinStats reiðir sig á eru í nýjustu útgáfu, þar á meðal reqwest 0.13, rusqlite 0.43, tower-http 0.7, rand 0.10, sha2 0.11, maxminddb 0.33 og resvg 0.50. Myndin keyrir á Alpine 3.24 og treystir vottunarstöðvum kerfisins, svo vottunarstöð sem bætt er í gáminn er líka treyst.
+
+### Stability
+- Mynd sem var smíðuð á heitu smíðaskyndiminni gat innihaldið tómt forrit. Smíðin þýðir nú alltaf FinStats sjálft og athugar útgáfuna sem það gefur upp.
+
+### Removed
+- QUIC-söfnin `quinn`, `quinn-proto` og `quinn-udp`, sem FinStats notaði aldrei, eru ekki lengur meðal þess sem það byggir á.
+
 ## [2.3.2] - 2026-11-20
 
 ### Security

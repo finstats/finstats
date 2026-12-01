@@ -10,6 +10,36 @@ hafif hale gelen bir şey; Kararlılık, artık çökmeyen, durmayan, sızıntı
 Düzeltildi ise yanlış yanıt veren bir şey. Bir `x.y.0` sürümü başlığının altında kısa bir başlık satırı taşır: uygulama
 bu başlığı tüm serinin manşeti olarak kullanır.
 
+## [2.3.3] - 2026-12-01
+
+### Security
+- Posta sunucusu, posta kitaplığının kabul edemeyeceği bir biçimde yanıt veren bir bildirim hedefi, FinStats yeniden başlatılana kadar herkes için tüm bildirimleri durduruyordu. Artık her gönderim kendi başına çalışır ve içinde ters giden şey yalnızca o teslimatın hatası olur.
+- 2.3.2’den bu yana duyuru yayımlanan bağımlılıklar güncellendi: lettre 0.11.23 → 0.11.24 (posta), rustls 0.23.45 → 0.23.46, rustls-webpki 0.103.15 → 0.103.17, webpki-roots 1.0.9 → 1.0.12, url 2.5.8 → 2.5.9, tokio 1.53.1 → 1.54.1, libsqlite3-sys 0.38.2 → 0.40.0 ve SQLite 3.54.1.
+- Bir başlıktaki ya da cihaz adındaki satır başı karakteri, bazı posta sunucularında bir bildirim e-postasını erken bitirebiliyordu. Artık bir mektubun her satırı aynı şekilde biter.
+- Birkaç adres ya da tek bir IPv6 ağı tüm bağlantıları açık tutup diğer herkesi dışarıda bırakabiliyordu. Bir IPv6 /48’in /64’leri birlikte en fazla 128 bağlantı tutar ve hiç bağlantı kalmadığında, en çok bağlantı tutan adresin en eski bağlantısı iki istek arasına girer girmez kapanır.
+- Jellyfin’den gelen bir yanıt bayt sınırının yanında bir değer sınırı içinde de okunur; böylece milyonlarca değere açılan sıkıştırılmış bir yanıt gigabaytlarca bellek değil, bir hata olur.
+- Kenar başına 4.096 pikselden fazla olduğunu söyleyen bir poster, paylaşılabilir bir karta çizilmek yerine dışarıda bırakılır.
+- Canlı kanal her bağlantıyı saniyede 20 mesajla sınırlar ve bir sayfanın istediğini en fazla saniyede bir kez yanıtlar.
+- İçe aktarılan bir dosya, Geçmiş’in bir sayfasının gigabaytlarca bellek almasına yol açabiliyordu. Bir oynatma kod dönüştürmesinden yalnızca kısa değerleri saklar ve bir oynatma sayfası artık onu okumaz.
+- Bir Tautulli içe aktarması yedekten yalnızca kablosu bağlanmış kişilerin filmlerini ve bölümlerini okur; böylece belleği dosyanın boyutunu değil, içe aktarılanı izler.
+- FinStats’in yerleştiremediği içe aktarılmış içerikler, her başlangıcın ve her kütüphane okumasının dakikalar sürmesine yol açabiliyordu. Yeniden bağlama her türün içeriklerini bir kez okur.
+- Panosu çizilemeyen bir Tautulli yedeği, Plex belirteçleriyle birlikte veri klasöründe kalıyordu. Artık hemen silinir ve kimliği olmayan bir kullanıcı satırı panoya alınmaz.
+- Ayarlarıyla yapılan bir geri yükleme artık dosyadaki yedekleme, konum indirmesi ya da kullanıcı ve etkinlik okuma tetikleyicilerini almaz, yalnızca her kişinin izinlerini, her birini bir kez tutar ve ikinci bir geri yüklemede bir denetim kaydının kopyasını bir dizin üzerinden bulur.
+- Başarısız bir kullanıcı okumasından sonra ya da kurulumdan sonraki ilk dakikada, kimsenin sahip olmadığı bir ad Jellyfin’e sorulabiliyordu. Kullanıcılar okunduktan sonra bu hiç olmaz.
+- Jellyfin’e ulaşılamadığı sürece her ad bir oturum açmaya aynı yanıtı, aynı anda alır. Bilinen bir ad hemen, uydurma bir ad ise daha sonra yanıtlanıyordu.
+- FinStats hangi oturum çerezini alacağını seçerken `X-Forwarded-Proto: https` her proxy’den kabul edilir, çünkü yalnızca bu kuralı sıkılaştırır: `FINSTATS_TRUST_PROXY` içinde adı geçmeyen bir proxy’nin arkasında, komşu bir addan ayarlanmış düz bir çerez hâlâ alınıyordu.
+- Bir API anahtarı artık tek bir güvenlik uyarısını çözemez: hepsini çözmek gibi, oturum açılmış bir tarayıcı gerektirir.
+- Jellyfin’den gelen ve içinde satır sonu olan bir ad, günlüğe kendine ait bir satır yazabiliyordu. Denetim karakterleri kaçış dizileri olarak yazılır.
+
+### Changed
+- Her bağımlılık en yeni sürümünde; aralarında reqwest 0.13, rusqlite 0.43, tower-http 0.7, rand 0.10, sha2 0.11, maxminddb 0.33 ve resvg 0.50 var. İmaj Alpine 3.24 üzerinde çalışır ve sistemin sertifika yetkililerine güvenir; böylece kapsayıcıya eklenen bir yetkiliye de güvenilir.
+
+### Stability
+- Sıcak bir derleme önbelleği üzerinde derlenen bir imaj boş bir programla gelebiliyordu. Derleme artık her zaman FinStats’in kendisini derler ve bildirdiği sürümü denetler.
+
+### Removed
+- FinStats'in hiç kullanmadığı QUIC kitaplıkları `quinn`, `quinn-proto` ve `quinn-udp` artık bağımlılıkları arasında değil.
+
 ## [2.3.2] - 2026-11-20
 
 ### Security

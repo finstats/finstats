@@ -10,6 +10,36 @@ er noe noen kunne ha misbrukt, Ytelse er noe som er blitt raskere eller lettere,
 miste data, og Rettet noe som ga feil svar. En `x.y.0`-versjon har en kort tittellinje under overskriften:
 den tittelen bruker appen som overskrift for hele serien.
 
+## [2.3.3] - 2026-12-01
+
+### Security
+- En varslingsmottaker med en e-postserver som svarte på en måte e-postbiblioteket ikke tålte, stoppet alle varsler, for alle, til FinStats ble startet på nytt. Hver sending går nå for seg selv, og det som går galt i den, er bare den leveringens feil.
+- Avhengigheter med sikkerhetsvarsler publisert etter 2.3.2 er oppdatert: lettre 0.11.23 → 0.11.24 (e-post), rustls 0.23.45 → 0.23.46, rustls-webpki 0.103.15 → 0.103.17, webpki-roots 1.0.9 → 1.0.12, url 2.5.8 → 2.5.9, tokio 1.53.1 → 1.54.1, libsqlite3-sys 0.38.2 → 0.40.0 og SQLite 3.54.1.
+- Et vognretur-tegn i en tittel eller et enhetsnavn kunne avslutte en varsel-e-post for tidlig på noen e-postservere. Hver linje i et brev slutter nå på samme måte.
+- Noen få adresser, eller ett IPv6-nettverk, kunne holde alle tilkoblinger åpne og stenge alle andre ute. IPv6-/64-ene i ett /48 holder nå høyst 128 til sammen, og når ingen tilkobling er ledig, lukkes den eldste til adressen som holder flest, så snart den er mellom to forespørsler.
+- Et svar fra Jellyfin leses innenfor en ramme for antall verdier så vel som byte, så et komprimert svar som pakkes ut til millioner av verdier, er en feil i stedet for gigabyte med minne.
+- En plakat som oppgir mer enn 4096 piksler på en side, utelates fra et delbart kort i stedet for å tegnes.
+- Direktekanalen holder hver tilkobling til 20 meldinger i sekundet, og svarer på det en side ber om, høyst én gang i sekundet.
+- En importert fil kunne få en side av Historikk til å bruke gigabyte med minne. En avspilling beholder bare korte verdier fra omkodingen sin, og en side med avspillinger leser den ikke lenger.
+- En Tautulli-import leser bare de tilknyttede personenes filmer og episoder fra sikkerhetskopien, så minnebruken følger det som importeres, ikke størrelsen på filen.
+- Importerte titler FinStats ikke kunne plassere, kunne få hver oppstart og hver bibliotekslesing til å ta minutter. Ny kobling leser hver types titler én gang.
+- En sikkerhetskopi fra Tautulli som tavlen ikke kunne tegnes for, ble liggende i datamappen, med Plex-tokens og alt. Den slettes med en gang, og en brukerrad uten id holdes utenfor tavlen.
+- En gjenoppretting med innstillinger tar ikke lenger filens utløsere for sikkerhetskopier, posisjonsnedlastingen eller lesingen av brukere og aktivitet, holder bare hver persons tillatelser, hver én gang, og finner en revisjonsrads dobbeltgjenger gjennom en indeks ved en ny gjenoppretting.
+- Etter en mislykket brukerlesing, eller det første minuttet etter oppsettet, kunne et navn ingen har, bli sendt til Jellyfin. Når brukerne er lest, skjer det aldri.
+- Mens Jellyfin ikke kan nås, får hvert navn samme svar på en innlogging, til samme tid. Et kjent navn ble besvart med en gang og et oppdiktet senere.
+- `X-Forwarded-Proto: https` blir trodd fra enhver proxy når FinStats velger hvilken øktcookie den godtar, siden den bare gjør den regelen strengere: bak en proxy som ikke er navngitt i `FINSTATS_TRUST_PROXY`, ble en vanlig cookie satt fra et nabonavn fortsatt godtatt.
+- En API-nøkkel kan ikke lenger løse et enkelt sikkerhetsvarsel: som å løse alle, krever det en innlogget nettleser.
+- Et navn fra Jellyfin med et linjeskift i kunne skrive en egen linje i loggen. Kontrolltegn skrives nå som escape-sekvenser.
+
+### Changed
+- Alle avhengigheter er på nyeste versjon, blant dem reqwest 0.13, rusqlite 0.43, tower-http 0.7, rand 0.10, sha2 0.11, maxminddb 0.33 og resvg 0.50. Imaget kjører på Alpine 3.24 og stoler på systemets sertifikatutstedere, så en som legges til i containeren, blir også trodd.
+
+### Stability
+- Et image bygget med en varm byggebuffer kunne levere et tomt program. Byggingen kompilerer nå alltid FinStats selv og sjekker versjonen den oppgir.
+
+### Removed
+- QUIC-bibliotekene `quinn`, `quinn-proto` og `quinn-udp`, som FinStats aldri har brukt, er ikke lenger blant avhengighetene.
+
 ## [2.3.2] - 2026-11-20
 
 ### Security

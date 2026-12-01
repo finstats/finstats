@@ -10,6 +10,36 @@ käyttää jotakin väärin, Suorituskyky, että jokin nopeutui tai keveni, Vaka
 pysähtyä, vuotaa tai hukata tietoja, ja Korjattu, että jokin antoi väärän vastauksen. `x.y.0`-julkaisun
 otsikon alla on lyhyt otsikkorivi: sitä sovellus käyttää koko sarjan pääotsikkona.
 
+## [2.3.3] - 2026-12-01
+
+### Security
+- Ilmoituskohde, jonka sähköpostipalvelin vastasi tavalla, jota sähköpostikirjasto ei pystynyt käsittelemään, pysäytti kaikki ilmoitukset kaikilta, kunnes FinStats käynnistettiin uudelleen. Jokainen lähetys suoritetaan nyt erikseen, ja siinä tapahtuva virhe on vain sen toimituksen epäonnistuminen.
+- Riippuvuudet, joista on julkaistu tietoturvatiedotteita 2.3.2:n jälkeen, on päivitetty: lettre 0.11.23 → 0.11.24 (sähköposti), rustls 0.23.45 → 0.23.46, rustls-webpki 0.103.15 → 0.103.17, webpki-roots 1.0.9 → 1.0.12, url 2.5.8 → 2.5.9, tokio 1.53.1 → 1.54.1, libsqlite3-sys 0.38.2 → 0.40.0 ja SQLite 3.54.1.
+- Rivinpalautusmerkki (carriage return) nimikkeessä tai laitteen nimessä saattoi joillakin sähköpostipalvelimilla päättää ilmoitussähköpostin liian aikaisin. Kirjeen jokainen rivi päättyy nyt samalla tavalla.
+- Muutama osoite tai yksi IPv6-verkko saattoi pitää kaikki yhteydet auki ja estää kaikkia muita pääsemästä. Yhden IPv6-/48-verkon /64-verkoilla voi olla yhteensä enintään 128 yhteyttä, ja kun yhteyksiä ei ole enää jäljellä, eniten yhteyksiä pitävän osoitteen vanhin yhteys suljetaan heti, kun se on pyyntöjen välissä.
+- Jellyfinin vastaus luetaan arvojen määrän sekä tavujen rajoissa, joten pakattu vastaus, joka purkautuu miljooniksi arvoiksi, on virhe eikä gigatavuja muistia.
+- Juliste, joka ilmoittaa sivunsa pituudeksi yli 4 096 pikseliä, jätetään pois jaettavasta kortista sen piirtämisen sijaan.
+- Reaaliaikainen kanava rajoittaa jokaisen yhteyden 20 viestiin sekunnissa ja vastaa sivun pyyntöihin enintään kerran sekunnissa.
+- Tuotu tiedosto saattoi saada Historia-sivun yhden sivun viemään gigatavuja muistia. Toisto säilyttää transkoodauksestaan vain lyhyet arvot, eikä toistojen sivu enää lue niitä.
+- Tautulli-tuonti lukee varmuuskopiosta vain kytkentätaulussa kytkettyjen henkilöiden elokuvat ja jaksot, joten sen muistinkäyttö seuraa tuotavaa määrää eikä tiedoston kokoa.
+- Tuodut nimikkeet, joita FinStats ei pystynyt sijoittamaan, saattoivat saada jokaisen käynnistyksen ja jokaisen kirjaston luennan kestämään minuutteja. Uudelleenlinkitys lukee kunkin tyypin nimikkeet kerran.
+- Tautulli-varmuuskopio, jonka kytkentätaulua ei voitu piirtää, jäi datakansioon Plexin käyttöoikeustunnuksineen. Se poistetaan heti, ja käyttäjärivi ilman tunnistetta jätetään pois taulusta.
+- Asetuksineen tehty palautus ei enää ota tiedostosta varmuuskopioiden, sijaintitietokannan latauksen tai käyttäjien ja toiminnan luentojen laukaisimia, säilyttää vain kunkin henkilön oikeudet, kunkin kerran, ja löytää tarkastuslokin merkinnän kaksoiskappaleen indeksin avulla toisessa palautuksessa.
+- Epäonnistuneen käyttäjien luennan jälkeen tai ensimmäisen minuutin aikana käyttöönotosta saattoi Jellyfinille päätyä nimi, jota kenelläkään ei ole. Kun käyttäjät on luettu, niin ei koskaan käy.
+- Kun Jellyfiniin ei saada yhteyttä, jokainen nimi saa kirjautumiseen saman vastauksen samaan aikaan. Tunnettuun nimeen vastattiin heti ja keksittyyn myöhemmin.
+- `X-Forwarded-Proto: https` uskotaan miltä tahansa välityspalvelimelta, kun FinStats valitsee, minkä istuntoevästeen se ottaa, koska se vain tiukentaa sääntöä: välityspalvelimen takana, jota `FINSTATS_TRUST_PROXY` ei mainitse, naapurinimeltä asetettu tavallinen eväste hyväksyttiin silti.
+- API-avaimella ei voi enää kuitata yksittäistä tietoturvahälytystä: kuten kaikkien kuittaaminen, se vaatii kirjautuneen selaimen.
+- Jellyfinistä tullut nimi, jossa oli rivinvaihto, saattoi kirjoittaa lokiin oman rivinsä. Ohjausmerkit kirjoitetaan koodinvaihtosarjoina.
+
+### Changed
+- Kaikki riippuvuudet ovat uusimmissa versioissaan, muun muassa reqwest 0.13, rusqlite 0.43, tower-http 0.7, rand 0.10, sha2 0.11, maxminddb 0.33 ja resvg 0.50. Levykuva toimii Alpine 3.24:n päällä ja luottaa järjestelmän varmentajiin, joten konttiin lisätty varmentaja on myös luotettu.
+
+### Stability
+- Lämpimän koontivälimuistin päällä rakennettu levykuva saattoi sisältää tyhjän ohjelman. Koonti kääntää nyt aina FinStatsin itse ja tarkistaa ohjelman ilmoittaman version.
+
+### Removed
+- QUIC-kirjastot `quinn`, `quinn-proto` ja `quinn-udp`, joita FinStats ei koskaan käyttänyt, eivät enää kuulu sen riippuvuuksiin.
+
 ## [2.3.2] - 2026-11-20
 
 ### Security

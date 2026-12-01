@@ -10,6 +10,36 @@ misused, Performance something that got quicker or lighter, Stability something 
 crash, halt, leak or lose data, Fixed something that gave a wrong answer. An `x.y.0` release carries a short title line under its heading: that title is what
 the app uses as the headline of the whole series.
 
+## [2.3.3] - 2026-12-01
+
+### Security
+- A notification destination whose mail server answered in a way the mail library could not take stopped every notification, for everybody, until FinStats was restarted. Each send now runs on its own, and what goes wrong in it is that delivery's failure alone.
+- Dependencies with advisories published since 2.3.2 are updated: lettre 0.11.23 → 0.11.24 (mail), rustls 0.23.45 → 0.23.46, rustls-webpki 0.103.15 → 0.103.17, webpki-roots 1.0.9 → 1.0.12, url 2.5.8 → 2.5.9, tokio 1.53.1 → 1.54.1, libsqlite3-sys 0.38.2 → 0.40.0, and SQLite 3.54.1.
+- A carriage return in a title or a device name could end a notification e-mail early on some mail servers. Every line of a letter now ends the same way.
+- A few addresses, or one IPv6 network, could hold every connection open and keep everybody else out. The /64s of one IPv6 /48 hold at most 128 together, and when no connection is left the oldest one of the address holding the most closes once it is between requests.
+- An answer from Jellyfin is read within a budget of values as well as bytes, so a compressed answer that unpacks into millions of values is an error rather than gigabytes of memory.
+- A poster that claims more than 4,096 pixels a side is left off a shareable card instead of being drawn.
+- The live channel holds each connection to 20 messages a second, and answers what a page asks for at most once a second.
+- An imported file could make a page of History take gigabytes of memory. A play keeps only short values of its transcode, and a page of plays no longer reads it.
+- A Tautulli import reads only the wired people's films and episodes from the backup, so its memory follows what is imported, not the size of the file.
+- Imported titles FinStats could not place could make every start and every library read take minutes. Relinking reads each type's titles once.
+- A Tautulli backup whose board could not be drawn stayed in the data folder, Plex tokens and all. It is deleted at once, and a user row with no id is left off the board.
+- A restore with its settings no longer takes the file's triggers for backups, the location download or the user and activity reads, holds only each person's grants, each once, and finds an audit row's double through an index on a second restore.
+- After a failed users read, or in the first minute after setup, a name nobody holds could be put to Jellyfin. Once the users have been read, it never is.
+- While Jellyfin cannot be reached, every name gets the same answer to a sign-in, at the same time. A known name was answered at once and an invented one later.
+- `X-Forwarded-Proto: https` is believed from any proxy when FinStats chooses which session cookie to take, since it only makes that rule stricter: behind a proxy not named in `FINSTATS_TRUST_PROXY`, a plain cookie set from a neighboring name was still taken.
+- An API key can no longer resolve a single security alert: like resolving them all, it needs a signed-in browser.
+- A name from Jellyfin with a line break in it could write a line of its own into the log. Control characters are written as escapes.
+
+### Changed
+- Every dependency is at its newest version, among them reqwest 0.13, rusqlite 0.43, tower-http 0.7, rand 0.10, sha2 0.11, maxminddb 0.33 and resvg 0.50. The image runs on Alpine 3.24 and trusts the system's certificate authorities, so one added to the container is trusted too.
+
+### Stability
+- An image built on a warm build cache could ship an empty program. The build now always compiles FinStats itself and checks the version it reports.
+
+### Removed
+- The QUIC libraries `quinn`, `quinn-proto` and `quinn-udp`, which FinStats never used, are no longer among its dependencies.
+
 ## [2.3.2] - 2026-11-20
 
 ### Security

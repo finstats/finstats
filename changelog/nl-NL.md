@@ -11,6 +11,36 @@ geworden, Stabiliteit iets wat niet meer kan crashen, vastlopen, lekken of gegev
 verkeerd antwoord gaf. Een `x.y.0`-versie heeft onder de kop een korte titelregel: die titel gebruikt de app als kop van
 de hele reeks.
 
+## [2.3.3] - 2026-12-01
+
+### Security
+- Een meldingsbestemming waarvan de mailserver antwoordde op een manier die de mailbibliotheek niet aankon, hield elke melding tegen, voor iedereen, tot FinStats opnieuw werd gestart. Elke verzending loopt nu op zichzelf, en wat daarin misgaat, is alleen de mislukking van die bezorging.
+- Afhankelijkheden met beveiligingsadviezen die sinds 2.3.2 zijn gepubliceerd, zijn bijgewerkt: lettre 0.11.23 → 0.11.24 (mail), rustls 0.23.45 → 0.23.46, rustls-webpki 0.103.15 → 0.103.17, webpki-roots 1.0.9 → 1.0.12, url 2.5.8 → 2.5.9, tokio 1.53.1 → 1.54.1, libsqlite3-sys 0.38.2 → 0.40.0 en SQLite 3.54.1.
+- Een regelterugloop in een titel of apparaatnaam kon een e-mail met een melding op sommige mailservers te vroeg laten eindigen. Elke regel van een brief eindigt nu op dezelfde manier.
+- Een paar adressen, of één IPv6-netwerk, konden elke verbinding openhouden en alle anderen buitensluiten. De /64's van één IPv6-/48 houden er samen hooguit 128 open, en als er geen verbinding meer vrij is, sluit de oudste van het adres dat er de meeste heeft, zodra die tussen twee verzoeken in zit.
+- Een antwoord van Jellyfin wordt gelezen binnen een budget aan waarden en aan bytes, zodat een gecomprimeerd antwoord dat uitpakt tot miljoenen waarden een fout is in plaats van gigabytes geheugen.
+- Een poster die meer dan 4.096 pixels per zijde opgeeft, wordt van een deelbare kaart weggelaten in plaats van getekend.
+- Het livekanaal houdt elke verbinding op 20 berichten per seconde, en beantwoordt wat een pagina vraagt hooguit één keer per seconde.
+- Een geïmporteerd bestand kon een pagina van Geschiedenis gigabytes geheugen laten kosten. Een afspeling bewaart van haar transcodering alleen korte waarden, en een pagina met afspelingen leest die niet meer.
+- Een Tautulli-import leest uit de back-up alleen de films en afleveringen van de mensen met een draad, zodat het geheugen volgt wat er wordt geïmporteerd, niet de grootte van het bestand.
+- Geïmporteerde titels die FinStats niet kon plaatsen, konden elke start en elke bibliotheekuitlezing minuten laten duren. Opnieuw koppelen leest de titels van elk type één keer.
+- Een Tautulli-back-up waarvan het schakelbord niet getekend kon worden, bleef in de gegevensmap staan, Plex-tokens en al. Hij wordt meteen verwijderd, en een gebruikersrij zonder id blijft van het schakelbord af.
+- Een herstel met de instellingen neemt de triggers van het bestand voor back-ups, de download van de locatiedatabase of het uitlezen van gebruikers en activiteit niet langer over, houdt alleen de rechten van elke persoon vast, elk één keer, en vindt bij een tweede herstel de dubbele van een auditregel via een index.
+- Na een mislukte uitlezing van de gebruikers, of in de eerste minuut na de installatie, kon een naam die niemand heeft aan Jellyfin worden voorgelegd. Zodra de gebruikers zijn gelezen, gebeurt dat nooit.
+- Zolang Jellyfin niet bereikbaar is, krijgt elke naam bij een aanmelding hetzelfde antwoord, op hetzelfde moment. Een bekende naam kreeg meteen antwoord en een verzonnen naam later.
+- `X-Forwarded-Proto: https` wordt van elke proxy geloofd wanneer FinStats kiest welke sessiecookie het neemt, omdat het die regel alleen strenger maakt: achter een proxy die `FINSTATS_TRUST_PROXY` niet noemt, werd een gewone cookie die vanaf een naburige naam was gezet toch genomen.
+- Een API-sleutel kan niet langer één beveiligingswaarschuwing afhandelen: net als ze allemaal afhandelen vraagt dat een aangemelde browser.
+- Een naam uit Jellyfin met een regeleinde erin kon een eigen regel in het log schrijven. Stuurtekens worden als escapes geschreven.
+
+### Changed
+- Elke afhankelijkheid staat op de nieuwste versie, waaronder reqwest 0.13, rusqlite 0.43, tower-http 0.7, rand 0.10, sha2 0.11, maxminddb 0.33 en resvg 0.50. De image draait op Alpine 3.24 en vertrouwt de certificaatautoriteiten van het systeem, zodat een autoriteit die aan de container is toegevoegd ook wordt vertrouwd.
+
+### Stability
+- Een image die op een warme buildcache werd gebouwd, kon een leeg programma afleveren. De build compileert FinStats nu altijd zelf en controleert de versie die het meldt.
+
+### Removed
+- De QUIC-bibliotheken `quinn`, `quinn-proto` en `quinn-udp`, die FinStats nooit heeft gebruikt, horen niet meer bij de afhankelijkheden.
+
 ## [2.3.2] - 2026-11-20
 
 ### Security

@@ -11,6 +11,36 @@ oder sparsamer wurde, Stabilität etwas, das nicht mehr abstürzen, anhalten, Le
 kann, Behoben etwas, das eine falsche Antwort gab. Eine `x.y.0`-Version trägt unter ihrer Überschrift eine
 kurze Titelzeile: Diesen Titel nutzt die App als Schlagzeile der ganzen Reihe.
 
+## [2.3.3] - 2026-12-01
+
+### Security
+- Ein Benachrichtigungsziel, dessen Mailserver so antwortete, dass die Mail-Bibliothek damit nichts anfangen konnte, hielt jede Benachrichtigung für alle an, bis FinStats neu gestartet wurde. Jeder Versand läuft jetzt für sich, und was dabei schiefgeht, ist allein der Fehlschlag dieser Zustellung.
+- Abhängigkeiten mit seit 2.3.2 veröffentlichten Sicherheitshinweisen sind aktualisiert: lettre 0.11.23 → 0.11.24 (Mail), rustls 0.23.45 → 0.23.46, rustls-webpki 0.103.15 → 0.103.17, webpki-roots 1.0.9 → 1.0.12, url 2.5.8 → 2.5.9, tokio 1.53.1 → 1.54.1, libsqlite3-sys 0.38.2 → 0.40.0 und SQLite 3.54.1.
+- Ein Wagenrücklauf in einem Titel oder einem Gerätenamen konnte eine Benachrichtigungs-E-Mail auf manchen Mailservern vorzeitig beenden. Jede Zeile eines Briefs endet jetzt auf dieselbe Weise.
+- Wenige Adressen oder ein einziges IPv6-Netzwerk konnten jede Verbindung offen halten und alle anderen aussperren. Die /64-Netze eines IPv6-/48 halten zusammen höchstens 128, und wenn keine Verbindung mehr frei ist, wird die älteste der Adresse mit den meisten geschlossen, sobald sie zwischen zwei Anfragen ist.
+- Eine Antwort von Jellyfin wird innerhalb eines Budgets an Werten wie an Bytes gelesen, sodass eine komprimierte Antwort, die sich zu Millionen Werten entpackt, ein Fehler ist statt Gigabytes an Speicher.
+- Ein Poster, das mehr als 4.096 Pixel pro Seite angibt, wird auf einer teilbaren Karte weggelassen, statt gezeichnet zu werden.
+- Der Live-Kanal begrenzt jede Verbindung auf 20 Nachrichten pro Sekunde und beantwortet, was eine Seite anfragt, höchstens einmal pro Sekunde.
+- Eine importierte Datei konnte eine Seite des Verlaufs Gigabytes an Speicher kosten lassen. Eine Wiedergabe behält von ihrer Transkodierung nur kurze Werte, und eine Seite mit Wiedergaben liest sie nicht mehr.
+- Ein Tautulli-Import liest aus der Sicherung nur die Filme und Folgen der Personen mit Kabel, sodass sein Speicher dem folgt, was importiert wird, nicht der Größe der Datei.
+- Importierte Titel, die FinStats nicht zuordnen konnte, konnten jeden Start und jedes Lesen der Bibliothek Minuten dauern lassen. Das Neuverknüpfen liest die Titel jedes Typs einmal.
+- Eine Tautulli-Sicherung, deren Steckbrett sich nicht zeichnen ließ, blieb samt Plex-Tokens im Datenordner liegen. Sie wird sofort gelöscht, und eine Benutzerzeile ohne ID bleibt vom Steckbrett weg.
+- Eine Wiederherstellung mit Einstellungen übernimmt aus der Datei nicht mehr die Auslöser für Sicherungen, den Download der Standortdatenbank oder das Lesen der Benutzer und der Aktivität, behält von jeder Person nur ihre Berechtigungen, jede einmal, und findet bei einer zweiten Wiederherstellung das Doppel eines Audit-Eintrags über einen Index.
+- Nach einem fehlgeschlagenen Lesen der Benutzer oder in der ersten Minute nach der Einrichtung konnte ein Name, den niemand trägt, an Jellyfin gehen. Sobald die Benutzer gelesen sind, geschieht das nie.
+- Solange Jellyfin nicht erreichbar ist, bekommt jeder Name auf eine Anmeldung dieselbe Antwort, zur selben Zeit. Ein bekannter Name wurde sofort beantwortet und ein erfundener später.
+- `X-Forwarded-Proto: https` wird jedem Proxy geglaubt, wenn FinStats wählt, welches Sitzungscookie es nimmt, da es diese Regel nur strenger macht: Hinter einem Proxy, den `FINSTATS_TRUST_PROXY` nicht nennt, wurde ein einfaches Cookie, das unter einem benachbarten Namen gesetzt wurde, trotzdem genommen.
+- Ein API-Schlüssel kann keine einzelne Sicherheitswarnung mehr erledigen: Wie das Erledigen aller braucht das einen angemeldeten Browser.
+- Ein Name aus Jellyfin mit einem Zeilenumbruch konnte eine eigene Zeile ins Protokoll schreiben. Steuerzeichen werden als Escape-Sequenzen geschrieben.
+
+### Changed
+- Jede Abhängigkeit ist auf ihrer neuesten Version, darunter reqwest 0.13, rusqlite 0.43, tower-http 0.7, rand 0.10, sha2 0.11, maxminddb 0.33 und resvg 0.50. Das Image läuft auf Alpine 3.24 und vertraut den Zertifizierungsstellen des Systems, sodass auch eine, die dem Container hinzugefügt wird, als vertrauenswürdig gilt.
+
+### Stability
+- Ein Image, das auf einem warmen Build-Cache gebaut wurde, konnte ein leeres Programm ausliefern. Der Build kompiliert FinStats jetzt immer selbst und prüft die Version, die es meldet.
+
+### Removed
+- Die QUIC-Bibliotheken `quinn`, `quinn-proto` und `quinn-udp`, die FinStats nie benutzt hat, gehören nicht mehr zu seinen Abhängigkeiten.
+
 ## [2.3.2] - 2026-11-20
 
 ### Security

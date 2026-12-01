@@ -11,6 +11,36 @@ crash, bloccarsi, consumare memoria senza restituirla o perdere dati, Corretto q
 sbagliata. Una versione `x.y.0` ha una breve riga di titolo sotto l’intestazione: quel titolo è ciò che l’app
 usa come titolo dell’intera serie.
 
+## [2.3.3] - 2026-12-01
+
+### Security
+- Una destinazione di notifica il cui server di posta rispondeva in un modo che la libreria di posta non riusciva a gestire fermava ogni notifica, per tutti, finché FinStats non veniva riavviato. Ogni invio ora va per conto suo, e ciò che vi va storto è solo il fallimento di quella consegna.
+- Le dipendenze con avvisi pubblicati dopo la 2.3.2 sono aggiornate: lettre 0.11.23 → 0.11.24 (posta), rustls 0.23.45 → 0.23.46, rustls-webpki 0.103.15 → 0.103.17, webpki-roots 1.0.9 → 1.0.12, url 2.5.8 → 2.5.9, tokio 1.53.1 → 1.54.1, libsqlite3-sys 0.38.2 → 0.40.0 e SQLite 3.54.1.
+- Un ritorno a capo (CR) in un titolo o nel nome di un dispositivo poteva chiudere prima del tempo un’e-mail di notifica su alcuni server di posta. Ogni riga di un messaggio ora termina allo stesso modo.
+- Pochi indirizzi, o una sola rete IPv6, potevano tenere aperta ogni connessione e lasciare fuori tutti gli altri. Le /64 di una stessa /48 IPv6 ne tengono al massimo 128 insieme, e quando non resta nessuna connessione, la più vecchia dell’indirizzo che ne tiene di più si chiude non appena è tra una richiesta e l’altra.
+- Una risposta di Jellyfin viene letta entro un limite di valori oltre che di byte, così una risposta compressa che si espande in milioni di valori è un errore invece di gigabyte di memoria.
+- Un poster che dichiara più di 4.096 pixel per lato viene lasciato fuori da una scheda condivisibile invece di essere disegnato.
+- Il canale in tempo reale limita ogni connessione a 20 messaggi al secondo, e risponde a ciò che una pagina chiede al massimo una volta al secondo.
+- Un file importato poteva far occupare gigabyte di memoria a una pagina di Cronologia. Una riproduzione conserva solo valori brevi della sua transcodifica, e una pagina di riproduzioni non la legge più.
+- Un’importazione da Tautulli legge dal backup solo i film e gli episodi delle persone collegate, così la sua memoria segue ciò che viene importato, non la dimensione del file.
+- I titoli importati che FinStats non riusciva a collocare potevano far durare minuti ogni avvio e ogni lettura della libreria. Il ricollegamento legge i titoli di ogni tipo una volta sola.
+- Un backup di Tautulli la cui tabella di collegamento non si poteva disegnare restava nella cartella dei dati, token Plex compresi. Ora viene eliminato subito, e una riga utente senza id resta fuori dalla tabella.
+- Un ripristino con le impostazioni non prende più dal file le attivazioni dei backup, del download del database delle posizioni o delle letture di utenti e attività, tiene solo i permessi di ogni persona, ciascuno una volta, e trova il doppione di una voce di audit tramite un indice a un secondo ripristino.
+- Dopo una lettura degli utenti fallita, o nel primo minuto dopo la configurazione, un nome che nessuno ha poteva essere sottoposto a Jellyfin. Una volta letti gli utenti, non succede mai.
+- Mentre Jellyfin non è raggiungibile, ogni nome riceve la stessa risposta a un accesso, nello stesso momento. Un nome noto riceveva risposta subito e uno inventato più tardi.
+- `X-Forwarded-Proto: https` viene creduto da qualsiasi proxy quando FinStats sceglie quale cookie di sessione prendere, perché rende soltanto più severa quella regola: dietro un proxy non indicato in `FINSTATS_TRUST_PROXY`, un cookie semplice impostato da un nome vicino veniva comunque preso.
+- Una chiave API non può più risolvere un singolo avviso di sicurezza: come per risolverli tutti, serve un browser con accesso effettuato.
+- Un nome da Jellyfin con un a capo poteva scrivere una riga tutta sua nel log. I caratteri di controllo vengono scritti come sequenze di escape.
+
+### Changed
+- Ogni dipendenza è alla versione più recente, tra cui reqwest 0.13, rusqlite 0.43, tower-http 0.7, rand 0.10, sha2 0.11, maxminddb 0.33 e resvg 0.50. L’immagine gira su Alpine 3.24 e si fida delle autorità di certificazione del sistema, così si fida anche di una aggiunta al container.
+
+### Stability
+- Un’immagine costruita su una cache di build già calda poteva distribuire un programma vuoto. La build ora compila sempre FinStats stesso e controlla la versione che riporta.
+
+### Removed
+- Le librerie QUIC `quinn`, `quinn-proto` e `quinn-udp`, che FinStats non ha mai usato, non sono più tra le sue dipendenze.
+
 ## [2.3.2] - 2026-11-20
 
 ### Security
