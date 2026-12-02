@@ -5,7 +5,6 @@ edition = "2024"
 description = "Lightweight playback statistics for Jellyfin"
 license = "GPL-3.0-only"
 repository = "https://github.com/finstats/finstats"
-homepage = "https://github.com/finstats/finstats"
 readme = "README.md"
 
 [dependencies]

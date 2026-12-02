@@ -58,13 +58,13 @@ pub fn parse_name(raw: &str) -> ParsedName {
     out.title = out.without_tags.clone();
     if let Some(open) = out.without_tags.rfind('(') {
         let inside = out.without_tags[open + 1..].trim_end().trim_end_matches(')');
-        if out.without_tags.trim_end().ends_with(')') && inside.len() == 4 {
-            if let Ok(y) = inside.parse::<i64>() {
-                if (1870..=2200).contains(&y) {
-                    out.year = Some(y);
-                    out.title = out.without_tags[..open].trim_end().to_string();
-                }
-            }
+        if out.without_tags.trim_end().ends_with(')')
+            && inside.len() == 4
+            && let Ok(y) = inside.parse::<i64>()
+            && (1870..=2200).contains(&y)
+        {
+            out.year = Some(y);
+            out.title = out.without_tags[..open].trim_end().to_string();
         }
     }
     out
@@ -278,7 +278,8 @@ pub fn relink_orphans(conn: &Connection, merge_window_s: i64) -> Result<Relinked
     }
 
     // ---- episodes: find the series as it is now, then the same season/episode number in it
-    let orphans: Vec<(String, Option<String>, Option<String>, Option<i64>, Option<i64>, Option<i64>)> = conn
+    type EpisodeOrphan = (String, Option<String>, Option<String>, Option<i64>, Option<i64>, Option<i64>);
+    let orphans: Vec<EpisodeOrphan> = conn
         .prepare(&format!(
             "SELECT p.item_id, MAX(p.series_id), COALESCE(MAX(olds.name), MAX(p.series_name)), MAX(olds.production_year),
                     MAX(COALESCE(p.season_number, olde.parent_index_number)), MAX(COALESCE(p.episode_number, olde.index_number))

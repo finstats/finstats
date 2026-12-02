@@ -18,6 +18,7 @@ const SKIPPED_COLLECTIONS: [&str; 2] = ["boxsets", "playlists"];
 
 /// Every page must bring an id not seen in this read, even if Jellyfin ignores the offset.
 /// Visit every id: short-circuiting at the first new one would miss repeats on the next page.
+#[allow(clippy::unnecessary_fold)]
 fn page_adds_ids(seen: &mut std::collections::HashSet<String>, ids: impl Iterator<Item = String>) -> bool {
     ids.fold(false, |added, id| seen.insert(id) || added)
 }

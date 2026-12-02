@@ -1221,7 +1221,7 @@ mod tests {
         hours[23] = 0;
         hours[20] = 100;
         assert_eq!(persona(&totals, &hours, &weekdays)["key"], "weekend_warrior");
-        assert!(persona(&totals, &vec![0; 24], &weekdays).is_null());
+        assert!(persona(&totals, &[0; 24], &weekdays).is_null());
     }
 
     /// Every persona there is, each from a year that has its habit and none of the ones before it in the order.

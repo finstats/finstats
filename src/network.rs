@@ -224,9 +224,9 @@ mod tests {
     fn only_a_private_or_looked_up_address_is_home_for_who_is_kept_home() {
         let c = crate::db::Db::open_in_memory().unwrap().conn().unwrap();
         c.execute_batch("INSERT INTO home_addresses(ip, source, first_seen, last_seen) VALUES ('203.0.113.9', 'manual', 1, 1), ('198.51.100.7', 'lookup', 1, 1)").unwrap();
-        assert_eq!(home_for_who_is_kept_home(&c, "192.168.1.10".parse().unwrap()).unwrap(), true);
-        assert_eq!(home_for_who_is_kept_home(&c, "198.51.100.7".parse().unwrap()).unwrap(), true, "the looked-up address");
-        assert_eq!(home_for_who_is_kept_home(&c, "203.0.113.9".parse().unwrap()).unwrap(), false, "an address typed in by hand");
+        assert!(home_for_who_is_kept_home(&c, "192.168.1.10".parse().unwrap()).unwrap());
+        assert!(home_for_who_is_kept_home(&c, "198.51.100.7".parse().unwrap()).unwrap(), "the looked-up address");
+        assert!(!home_for_who_is_kept_home(&c, "203.0.113.9".parse().unwrap()).unwrap(), "an address typed in by hand");
         assert_eq!(classify(&c, "203.0.113.9").unwrap(), Some(true), "it still counts as home for plays");
     }
 

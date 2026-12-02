@@ -560,7 +560,7 @@ mod tests {
         odd["id"] = json!(42);
         let (rows, whole) = read_page(&[sample(), odd]);
         assert_eq!((rows.len(), whole), (1, false));
-        assert_eq!(read_page(&[sample()]).1, true);
+        assert!(read_page(&[sample()]).1);
     }
 
     #[test]

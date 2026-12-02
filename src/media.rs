@@ -163,12 +163,12 @@ fn normalize_reasons(v: &Value) -> Vec<String> {
 /// Jellyfin reports "Transcode" for plain remuxes too; call those what they are.
 pub fn effective_play_method(reported: Option<&str>, transcode: Option<&Value>) -> String {
     let reported = reported.unwrap_or("DirectPlay");
-    if reported == "Transcode" {
-        if let Some(t) = transcode {
-            if t["is_video_direct"].as_bool() == Some(true) && t["is_audio_direct"].as_bool() == Some(true) {
-                return "DirectStream".into();
-            }
-        }
+    if reported == "Transcode"
+        && let Some(t) = transcode
+        && t["is_video_direct"].as_bool() == Some(true)
+        && t["is_audio_direct"].as_bool() == Some(true)
+    {
+        return "DirectStream".into();
     }
     reported.to_string()
 }

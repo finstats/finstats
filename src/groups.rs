@@ -282,10 +282,13 @@ fn live_groups(facts: &[Fact], looking: &[bool], people: usize, titles: &HashMap
     (all, alone)
 }
 
+/// The plays whose group changes (play, its new group), and how many groups there are.
+type Plan = (Vec<(i64, Option<i64>)>, usize);
+
 /// What the clustering says should change: (play, its new group), and how many groups there are. It only reads, and
 /// holds no transaction: one SELECT is its own snapshot, and a title's whole history may take a while to cluster, which
 /// inside a write transaction kept every other write waiting (the collector's included).
-fn plan(conn: &Connection, window_s: i64, only_item: Option<&str>) -> Result<(Vec<(i64, Option<i64>)>, usize)> {
+fn plan(conn: &Connection, window_s: i64, only_item: Option<&str>) -> Result<Plan> {
     let filter = if only_item.is_some() { "AND item_id = ?1" } else { "" };
     let args: Vec<SqlValue> = only_item.map(|i| vec![i.to_string().into()]).unwrap_or_default();
     let mut stmt = conn.prepare(&format!("SELECT item_id, id, user_id, started_at, ended_at, group_id, position_s FROM visible_playbacks WHERE 1 = 1 {filter} ORDER BY item_id, started_at, id"))?;

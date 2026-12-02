@@ -375,7 +375,8 @@ pub(crate) fn heatmap(conn: &Connection, cond: &Cond) -> Result<Value> {
     let mut watch = vec![vec![0i64; 24]; 7];
     // Per kind of media, [plays, watch_s] by weekday (0 = Monday) and by hour: what the Graphs page stacks.
     let mut by_type: Map<String, Value> = Map::new();
-    let mut kinds: std::collections::HashMap<String, (Vec<[i64; 2]>, Vec<[i64; 2]>)> =
+    type ByDayAndHour = (Vec<[i64; 2]>, Vec<[i64; 2]>);
+    let mut kinds: std::collections::HashMap<String, ByDayAndHour> =
         ["Movie", "Episode", "Audio", "Other"].into_iter().map(|k| (k.to_string(), (vec![[0; 2]; 7], vec![[0; 2]; 24]))).collect();
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_from_iter(cond.args.iter()))?;
@@ -1727,7 +1728,7 @@ pub async fn search(State(app): State<App>, user: AuthUser, Query(q): Query<Sear
                     .into_iter()
                     .filter_map(|u| query.score(u.get("name").and_then(Value::as_str).unwrap_or_default()).map(|s| (s, u)))
                     .collect();
-                found.sort_by(|a, b| b.0.cmp(&a.0));
+                found.sort_by_key(|f| std::cmp::Reverse(f.0));
                 found.into_iter().take(8).map(|(_, u)| Value::Object(u)).collect()
             } else {
                 vec![]

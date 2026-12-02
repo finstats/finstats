@@ -803,7 +803,8 @@ mod tests {
             import_row(&c, "jf_library_seasons", &row, &mut res, 300).unwrap();
         }
         assert_eq!(res.seasons, 2, "a row without an id is not a season");
-        let seasons: Vec<(String, String, String, Option<String>, Option<i64>, bool)> = c
+        type Season = (String, String, String, Option<String>, Option<i64>, bool);
+        let seasons: Vec<Season> = c
             .prepare("SELECT id, type, name, series_id, index_number, removed FROM items WHERE type = 'Season' ORDER BY index_number")
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
