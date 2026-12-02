@@ -780,7 +780,7 @@
   },
   {
    "name": "http",
-   "version": "1.5.0",
+   "version": "1.6.0",
    "license": "MIT OR Apache-2.0",
    "repository": "https://github.com/hyperium/http",
    "notices": [
@@ -970,7 +970,7 @@
   },
   {
    "name": "image-webp",
-   "version": "0.2.4",
+   "version": "0.2.5",
    "license": "MIT OR Apache-2.0",
    "repository": "https://github.com/image-rs/image-webp",
    "notices": [
