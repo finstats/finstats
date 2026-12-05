@@ -111,6 +111,7 @@
     "together": "Sammen",
     "users": "Brukere",
     "libraries": "Biblioteker",
+    "people": "Personer",
     "playback": "Avspilling",
     "pipeline": "På vei",
     "server": "Server",
@@ -2708,6 +2709,23 @@
       "last_seen_head": "Sist sett",
       "local": "Lokal",
       "remote": "Utenfra"
+    },
+    "people": {
+      "sub": "Alle som er kreditert i bibliotekene dine: skuespillere og regissører",
+      "find": "Finn en person",
+      "find_aria": "Finn en person etter navn",
+      "sort_by": "Sorter etter",
+      "sort": { "name": "Navn", "titles": "Flest titler" },
+      "kind_label": "Kreditering",
+      "all": "Alle",
+      "actors": "Skuespillere",
+      "directors": "Regissører",
+      "actor_director": "Skuespiller og regissør",
+      "count": { "one": "{count} person", "other": "{count} personer" },
+      "no_match_title": "Ingen treff",
+      "no_match_sub": "Prøv et annet navn, eller alle.",
+      "nobody_title": "Ingen her ennå",
+      "nobody_sub": "Rollelister kommer med neste lesing av biblioteket."
     },
     "person": {
       "page_title": "Person",

@@ -110,6 +110,7 @@
     "together": "Together",
     "users": "Users",
     "libraries": "Libraries",
+    "people": "People",
     "playback": "Playback",
     "pipeline": "Pipeline",
     "server": "Server",
@@ -2707,6 +2708,23 @@
       "last_seen_head": "Last seen",
       "local": "Local",
       "remote": "Remote"
+    },
+    "people": {
+      "sub": "Everybody credited in your libraries: actors and directors",
+      "find": "Find a person",
+      "find_aria": "Find a person by name",
+      "sort_by": "Sort by",
+      "sort": { "name": "Name", "titles": "Most titles" },
+      "kind_label": "Credit",
+      "all": "Everybody",
+      "actors": "Actors",
+      "directors": "Directors",
+      "actor_director": "Actor and director",
+      "count": { "one": "{count} person", "other": "{count} people" },
+      "no_match_title": "Nobody matches",
+      "no_match_sub": "Try another name, or everybody.",
+      "nobody_title": "Nobody here yet",
+      "nobody_sub": "Cast and crew arrive with the next library read."
     },
     "person": {
       "page_title": "Person",

@@ -111,6 +111,7 @@
     "together": "Saman",
     "users": "Brukarar",
     "libraries": "Bibliotek",
+    "people": "Personar",
     "playback": "Avspeling",
     "pipeline": "På veg",
     "server": "Server",
@@ -2708,6 +2709,23 @@
       "last_seen_head": "Sist sett",
       "local": "Lokal",
       "remote": "Utanfrå"
+    },
+    "people": {
+      "sub": "Alle som er krediterte i biblioteka dine: skodespelarar og regissørar",
+      "find": "Finn ein person",
+      "find_aria": "Finn ein person etter namn",
+      "sort_by": "Sorter etter",
+      "sort": { "name": "Namn", "titles": "Flest titlar" },
+      "kind_label": "Kreditering",
+      "all": "Alle",
+      "actors": "Skodespelarar",
+      "directors": "Regissørar",
+      "actor_director": "Skodespelar og regissør",
+      "count": { "one": "{count} person", "other": "{count} personar" },
+      "no_match_title": "Ingen treff",
+      "no_match_sub": "Prøv eit anna namn, eller alle.",
+      "nobody_title": "Ingen her enno",
+      "nobody_sub": "Rollelister kjem med neste lesing av biblioteket."
     },
     "person": {
       "page_title": "Person",

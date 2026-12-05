@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-05 ("Play your year": the recap as a full-screen story, with theme songs; the "Fetch missing portraits" job), on branch `dev` (crate version 2.3.3; schema `user_version` 43; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-05 ("Play your year": the recap as a full-screen story, with theme songs; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.3.3; schema `user_version` 43; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -329,7 +329,7 @@ The authoritative contract is `../docs/docs/finstats/api.md`; change it with the
 | `/status` | GET | **anyone** (shape only, from memory) | auth |
 | `/setup/test`, `/setup` | POST | anyone, only while unconfigured, with the one-time code from the log (428 without it), rate-limited; needs a Jellyfin admin | auth |
 | `/auth/login`, `/auth/logout`, `/auth/me` | POST, POST, GET | anyone / session (logout ends every session the browser sent) | auth |
-| `/summary`, `/now-playing`, `/stats/*`, `/library/{insights,recent}`, `/libraries*`, `/items/{id}`, `/people/{id}`, `/search`, `/users*`, `/users/{id}/{shows,timeline}`, `/activity`, `/stats/groups` | GET | AuthUser, narrowed by `Scope` (library, title, person pages and search also by library access: hidden = 404) | stats, groups, browse, recent, profile, timeline |
+| `/summary`, `/now-playing`, `/stats/*`, `/library/{insights,recent}`, `/libraries*`, `/items/{id}`, `/people`, `/people/{id}`, `/search`, `/users*`, `/users/{id}/{shows,timeline}`, `/activity`, `/stats/groups` | GET | AuthUser, narrowed by `Scope` (library, title, person pages and search also by library access: hidden = 404) | stats, groups, browse, recent, profile, timeline |
 | `/activity/{id}` | PUT `{deleted}` | Manager | stats + trash |
 | `/live` | GET (WebSocket) | cookie or Bearer, Origin-checked, never a calendar key | live |
 | `/recap`, `/recap/cards/{chapter}`, `/recap/cards.zip` | GET | AuthUser (`whose_year`) | recap, story, recap_play |
@@ -538,7 +538,7 @@ at most 4 KB. The fallback is the old polling.
 
 **Smaller modules.** `upgrade.rs` (one-off data steps beyond migrations, recorded in `upgrade_steps`), `changelog.rs`
 (Patch notes, per language), `licenses.rs` (shipped licence notice), `finui.rs` / `finmotion.rs` / `appearance.rs`
-(assembled stylesheets, per-person preset), `browse.rs` (a library's titles grid), `access.rs` (library access from Jellyfin's
+(assembled stylesheets, per-person preset), `browse.rs` (a library's titles grid, and `/people`: everybody credited), `access.rs` (library access from Jellyfin's
 policy, `Access`, `visible_items`), `artwork.rs` (image cache names and ETags by image tag, `known`, `may_show`; one fetch per
 missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 feed), `welcome.rs` (who has had the welcome), `keys.rs`, `audit.rs`, `i18n.rs`.
 
@@ -580,7 +580,7 @@ missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 fe
 ### 8.3 Pages
 
 FinStats layout: `/` dashboard, `/recap`, `/activity`, `/together`, `/users` (`see_everyone`), `/users/:id` (+
-`/timeline`, `/watchlist`), `/libraries` (+ `/:id`, `/:id/titles`), `/items/:id`, `/people/:id`, `/playback`,
+`/timeline`, `/watchlist`), `/libraries` (+ `/:id`, `/:id/titles`), `/items/:id`, `/people` (everybody credited), `/people/:id`, `/playback`,
 `/pipeline`, `/server/:section` (`see_server`: overview, jobs, devices, plugins, capacity, health, log, audit),
 `/security` (`see_network`), `/settings/:section` (+ `/settings/tasks/:task`), `/changelog`, `/licenses`, `/setup`,
 `/login`, `/welcome`. Settings sections live in `settings/*.js` and export

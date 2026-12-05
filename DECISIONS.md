@@ -818,6 +818,11 @@ Learned from real exports; also documented at the top of `import.rs`.
 1. Every film, show or album in one library, a page at a time, filtered, searched and sorted on the server.
 2. Scoped to what Jellyfin lets the caller see ("Library access"): a library Jellyfin keeps them out of is a 404, and inside
    one only the titles listed for them. Nothing here is about plays.
+3. **Everybody in the libraries** (`browse::people`, `GET /api/people`, `/people`, 2.4.0): every actor and director credited
+   on a title the library still holds and the caller may see, once each, sixty a page, by name or by most titles. A
+   person only in titles hidden from the caller, or only in removed ones, is not listed, and their count of titles is
+   of the visible ones alone. Choosing a credit keeps the person whole (`HAVING`): somebody who acts and directs is
+   counted on every title either way. Like the titles grid, nothing here is about plays.
 
 ## Recently added (`recent.rs`, the dashboard shelf)
 

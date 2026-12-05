@@ -36,6 +36,7 @@ function navItems() {
     { href: '/together', label: t('nav.together'), icon: 'together', group: t('nav.groups.watching') },
     can('see_everyone') ? { href: '/users', label: t('nav.users'), icon: 'users', group: t('nav.groups.library'), not: `/users/${me.id}` } : null,
     { href: '/libraries', label: t('nav.libraries'), icon: 'library', group: t('nav.groups.library'), also: ['/items'], primary: true },
+    { href: '/people', label: t('nav.people'), icon: 'sparkle', group: t('nav.groups.library') },
     { href: '/playback', label: t('nav.playback'), icon: 'sliders', group: t('nav.groups.watching') },
     hasPipeline() ? { href: '/pipeline', label: t('nav.pipeline'), icon: 'layers', group: t('nav.groups.library') } : null,
     can('see_server') ? { href: '/server', label: t('nav.server'), icon: 'server', group: t('nav.groups.server') } : null,
@@ -290,7 +291,7 @@ function escTarget(path) {
   if (/^\/users\/[^/]+\/(timeline|watchlist)$/.test(path)) return { up: path.replace(/\/(timeline|watchlist)$/, '') };
   if (/^\/users\/[^/]+/.test(path)) return can('see_everyone') && path !== `/users/${state.user.id}` ? { up: '/users' } : null; // your own profile is a top-level page
   if (/^\/items\/[^/]+/.test(path)) return { up: '/libraries', back: true };     // reached from anywhere, so return to wherever that was
-  if (/^\/people\/[^/]+/.test(path)) return { up: '/libraries', back: true };
+  if (/^\/people\/[^/]+/.test(path)) return { up: '/people', back: true };
   if (/^\/settings\/tasks\/[^/]+/.test(path)) return { up: '/settings/tasks' };   // a job's schedule, back to the list
   return null;
 }

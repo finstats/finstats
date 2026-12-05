@@ -74,6 +74,7 @@ pub fn router(app: App) -> Router {
         .route("/libraries/{id}", get(stats::library_detail))
         .route("/libraries/{id}/titles", get(crate::browse::get_titles))
         .route("/items/{id}", get(stats::item_detail))
+        .route("/people", get(crate::browse::get_people))
         .route("/people/{id}", get(stats::person_detail))
         .route("/search", get(stats::search))
         .route("/events", get(stats::events))

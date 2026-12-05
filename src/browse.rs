@@ -1,6 +1,7 @@
 //! Everything in one library, a page at a time: every film, show or album, not only what arrived lately. What a person is
 //! listed is what Jellyfin lets them see (`access.rs`): a library they are kept out of lists nothing, and a title Jellyfin
-//! hides from them is not listed. Nothing here is about plays.
+//! hides from them is not listed. Nothing here is about plays. The people credited in the libraries are browsed the same
+//! way (`people`, `/people`): everybody on a title the person asking may see.
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -91,6 +92,94 @@ pub fn titles(conn: &Connection, b: &Browse) -> Result<Value> {
         })?
         .collect::<Result<_, _>>()?;
     Ok(json!({ "total": total, "page": crate::stats::page_number(Some(b.page)), "page_size": PAGE_SIZE, "types": types, "items": items }))
+}
+
+/// Which people a page lists: everybody credited on a title the person asking may see.
+#[derive(Debug, Clone, Default)]
+pub struct PeopleBrowse {
+    /// `Actor` or `Director`: somebody with that credit on any of those titles.
+    pub kind: Option<String>,
+    pub q: Option<String>,
+    pub sort: Option<String>,
+    pub dir: Option<String>,
+    pub page: i64,
+    pub access: Access,
+}
+
+const PEOPLE_SORTS: [(&str, &str); 2] = [("name", "name COLLATE NOCASE"), ("titles", "titles")];
+const CREDITS: [&str; 2] = ["Actor", "Director"];
+
+/// The credits on titles the library still holds and the person asking may see, as `FROM … WHERE …` over `item_people ip`.
+fn credits_from(b: &PeopleBrowse, with_q: bool) -> (String, Vec<SqlValue>) {
+    let (seen, mut args) = b.access.items_sql("t");
+    let mut sql = format!("FROM item_people ip JOIN items t ON t.id = ip.item_id WHERE t.removed = 0 AND {seen}");
+    for like in crate::stats::like_words(b.q.as_deref().filter(|_| with_q)) {
+        sql.push_str(" AND ip.name LIKE ? ESCAPE '\\'");
+        args.push(like.into());
+    }
+    (sql, args)
+}
+
+/// Everybody credited on a title, one per person, as a table to select from.
+fn people_sql(b: &PeopleBrowse) -> (String, Vec<SqlValue>) {
+    let (from, mut args) = credits_from(b, true);
+    let mut sql = format!(
+        "SELECT ip.person_id AS id, MAX(ip.name) AS name, MAX(ip.has_image) AS has_image, COUNT(DISTINCT ip.item_id) AS titles,
+                MAX(ip.kind = 'Actor') AS is_actor, MAX(ip.kind = 'Director') AS is_director {from} GROUP BY ip.person_id"
+    );
+    // A credit chosen keeps the person whole: somebody who acts and directs is counted on every title either way.
+    if let Some(k) = b.kind.as_deref().filter(|k| CREDITS.contains(k)) {
+        sql.push_str(" HAVING MAX(ip.kind = ?) = 1");
+        args.push(k.to_string().into());
+    }
+    (sql, args)
+}
+
+/// A page of everybody in the library, with how many there are and how many have each credit (whatever the filter).
+pub fn people(conn: &Connection, b: &PeopleBrowse) -> Result<Value> {
+    let (all, args) = people_sql(b);
+    let total: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM ({all})"), params_from_iter(args.iter()), |r| r.get(0))?;
+    let (from, kind_args) = credits_from(b, false);
+    let kinds: Vec<Value> = conn
+        .prepare(&format!("SELECT ip.kind, COUNT(DISTINCT ip.person_id) {from} AND ip.kind IN ('Actor', 'Director') GROUP BY ip.kind ORDER BY ip.kind"))?
+        .query_map(params_from_iter(kind_args.iter()), |r| Ok(json!({ "kind": r.get::<_, String>(0)?, "count": r.get::<_, i64>(1)? })))?
+        .collect::<Result<_, _>>()?;
+    let order = crate::stats::order_by(&PEOPLE_SORTS, b.sort.as_deref(), b.dir.as_deref(), "name COLLATE NOCASE, id");
+    let page = crate::stats::page_number(Some(b.page));
+    let mut args = args;
+    args.push(PAGE_SIZE.into());
+    args.push(((page - 1).saturating_mul(PAGE_SIZE)).into());
+    let items: Vec<Value> = conn
+        .prepare(&format!("SELECT id, name, has_image, titles, is_actor, is_director FROM ({all}) ORDER BY {order} LIMIT ? OFFSET ?"))?
+        .query_map(params_from_iter(args.iter()), |r| {
+            Ok(json!({
+                "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "has_image": r.get::<_, bool>(2)?, "titles": r.get::<_, i64>(3)?,
+                "is_actor": r.get::<_, bool>(4)?, "is_director": r.get::<_, bool>(5)?,
+            }))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(json!({ "total": total, "page": page, "page_size": PAGE_SIZE, "kinds": kinds, "items": items }))
+}
+
+#[derive(Deserialize)]
+pub struct PeopleQuery {
+    kind: Option<String>,
+    q: Option<String>,
+    sort: Option<String>,
+    dir: Option<String>,
+    page: Option<i64>,
+}
+
+/// `GET /api/people?kind=&q=&sort=&dir=&page=`: everybody credited in the libraries, a page at a time.
+pub async fn get_people(State(app): State<App>, user: AuthUser, Query(q): Query<PeopleQuery>) -> ApiResult {
+    let answer = app
+        .db
+        .call(move |c| {
+            let access = Access::for_user(c, &user)?;
+            people(c, &PeopleBrowse { kind: q.kind, q: q.q, sort: q.sort, dir: q.dir, page: q.page.unwrap_or(1), access })
+        })
+        .await?;
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]
@@ -228,6 +317,61 @@ mod tests {
         assert_eq!((one["total"].as_i64(), one["page_size"].as_i64(), one["items"].as_array().unwrap().len()), (Some(130), Some(PAGE_SIZE), 60));
         assert_eq!(names(&three), ["Film 120", "Film 121", "Film 122", "Film 123", "Film 124", "Film 125", "Film 126", "Film 127", "Film 128", "Film 129"]);
         assert_eq!(page(9)["items"].as_array().unwrap().len(), 0);
+    }
+
+    fn cast(c: &Connection) {
+        c.execute_batch(
+            "INSERT INTO item_people(item_id, person_id, kind, name, sort, has_image) VALUES
+               ('bbb', 'ada', 'Actor', 'Ada Lovelace', 0, 1), ('sin', 'ada', 'Actor', 'Ada Lovelace', 0, 1),
+               ('lo', 'ada', 'Actor', 'Ada Lovelace', 0, 1), ('tos', 'bo', 'Director', 'bo Diddley', 0, 0),
+               ('tos', 'cy', 'Actor', 'Cy Young', 1, 0), ('tos', 'cy', 'Director', 'Cy Young', 0, 0),
+               ('gone', 'dee', 'Actor', 'Dee Gone', 0, 1);",
+        )
+        .unwrap();
+    }
+
+    fn everybody() -> PeopleBrowse {
+        PeopleBrowse { page: 1, access: Access::everything(), ..Default::default() }
+    }
+
+    /// Everybody credited on a title the library still holds, once, by name; somebody only in a removed title is gone.
+    #[test]
+    fn everybody_in_the_library_is_listed_once_by_name() {
+        let c = library();
+        cast(&c);
+        let v = people(&c, &everybody()).unwrap();
+        assert_eq!(names(&v), ["Ada Lovelace", "bo Diddley", "Cy Young"]);
+        assert_eq!(v["total"], 3);
+        let ada = &v["items"][0];
+        assert_eq!((ada["id"].as_str(), ada["titles"].as_i64(), ada["has_image"].as_bool(), ada["is_actor"].as_bool(), ada["is_director"].as_bool()), (Some("ada"), Some(3), Some(true), Some(true), Some(false)));
+        let cy = &v["items"][2];
+        assert_eq!((cy["titles"].as_i64(), cy["is_actor"].as_bool(), cy["is_director"].as_bool()), (Some(1), Some(true), Some(true)), "acting in and directing one title is one title");
+        assert_eq!(v["kinds"], json!([{ "kind": "Actor", "count": 2 }, { "kind": "Director", "count": 2 }]));
+    }
+
+    #[test]
+    fn people_are_searched_filtered_sorted_and_paged_on_the_server() {
+        let c = library();
+        cast(&c);
+        let get = |b: PeopleBrowse| names(&people(&c, &b).unwrap());
+        assert_eq!(get(PeopleBrowse { kind: Some("Director".into()), ..everybody() }), ["bo Diddley", "Cy Young"]);
+        assert_eq!(get(PeopleBrowse { q: Some("young".into()), ..everybody() }), ["Cy Young"]);
+        assert_eq!(get(PeopleBrowse { sort: Some("titles".into()), dir: Some("desc".into()), ..everybody() }), ["Ada Lovelace", "bo Diddley", "Cy Young"]);
+        assert_eq!(get(PeopleBrowse { sort: Some("name".into()), dir: Some("desc".into()), ..everybody() }), ["Cy Young", "bo Diddley", "Ada Lovelace"]);
+        assert_eq!(get(PeopleBrowse { sort: Some("p.id; DROP TABLE items".into()), ..everybody() }), ["Ada Lovelace", "bo Diddley", "Cy Young"], "an unknown sort is by name");
+        assert_eq!(people(&c, &PeopleBrowse { page: i64::MAX, ..everybody() }).unwrap()["items"], json!([]), "a page far past the end is empty");
+    }
+
+    /// Somebody is listed only for titles Jellyfin lets the person asking see, and counted on those alone.
+    #[test]
+    fn a_person_is_shown_only_the_people_in_what_jellyfin_lets_them_see() {
+        let c = library();
+        cast(&c);
+        c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('bob', 'bob', 0, 0);").unwrap();
+        crate::access::store(&c, "bob", &crate::access::Policy { all: false, libraries: vec!["shows".into()], hides: None }).unwrap();
+        let v = people(&c, &PeopleBrowse { access: Access::of(&c, "bob", false).unwrap(), ..everybody() }).unwrap();
+        assert_eq!((names(&v), v["items"][0]["titles"].as_i64()), (vec!["Ada Lovelace".to_string()], Some(1)));
+        assert_eq!(names(&people(&c, &PeopleBrowse { page: 1, ..Default::default() }).unwrap()), Vec::<String>::new(), "a browse that names nobody's access sees nothing");
     }
 
     #[test]

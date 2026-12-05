@@ -194,7 +194,7 @@ word. Contracts: "Search".
 ### 7.6 A person's pages
 
 `profile.rs` (show progress, "seen", streaks), `timeline.rs` (one person's plays folded into stops), `watchlist.rs`
-(their own list, worked out at read time), `browse.rs` (a library's titles), `recent.rs` (the dashboard's Recently added).
+(their own list, worked out at read time), `browse.rs` (a library's titles, and everybody credited in the libraries: `/people`), `recent.rs` (the dashboard's Recently added).
 Contracts: "Profiles", "Watchlist", "Timeline", "Browse", "Recently added".
 
 ### 7.7 Recap
