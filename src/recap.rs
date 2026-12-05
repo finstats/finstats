@@ -27,24 +27,24 @@ pub struct RecapQuery {
 }
 
 /// `WHERE` over `playbacks p` for the period and scope, plus its arguments.
-struct Window {
-    wh: String,
-    args: Vec<SqlValue>,
+pub(crate) struct Window {
+    pub(crate) wh: String,
+    pub(crate) args: Vec<SqlValue>,
     /// Same scope without the period: "first ever" questions need the full history.
-    scope_wh: String,
-    scope_args: Vec<SqlValue>,
-    from: i64,
-    to: i64,
+    pub(crate) scope_wh: String,
+    pub(crate) scope_args: Vec<SqlValue>,
+    pub(crate) from: i64,
+    pub(crate) to: i64,
 }
 
 impl Window {
-    fn with(&self, extra: &str) -> String {
+    pub(crate) fn with(&self, extra: &str) -> String {
         format!("{} AND {extra}", self.wh)
     }
 }
 
-const TITLE_ID: &str = "COALESCE(p.series_id, p.item_id)";
-const NOT_LIVE_TV: &str = "p.item_type NOT IN ('TvChannel', 'LiveTvChannel', 'Program', 'LiveTvProgram')";
+pub(crate) const TITLE_ID: &str = "COALESCE(p.series_id, p.item_id)";
+pub(crate) const NOT_LIVE_TV: &str = "p.item_type NOT IN ('TvChannel', 'LiveTvChannel', 'Program', 'LiveTvProgram')";
 /// The same four, for what is folded in Rust (the group sessions).
 const LIVE_TV: [&str; 4] = ["TvChannel", "LiveTvChannel", "Program", "LiveTvProgram"];
 
@@ -101,15 +101,14 @@ pub(crate) async fn story_for(app: &App, user: &AuthUser, q: &RecapQuery) -> Res
     crate::story::StoryYear::from_recap(&out, if server { &server_name } else { "" }).ok_or_else(|| ApiError::not_found("Year"))
 }
 
-/// `until`: count only plays that had ended by then, for a published recap, which must not move while
-/// somebody is watching (`public::answer`).
-pub(crate) fn build(c: &Connection, scope_user: Option<String>, min_play_s: i64, server_name: &str, requested: &str, until: Option<i64>) -> Result<Value> {
+/// The period a request asks for and whose plays count in it: the years with plays, the year said back, and the window.
+pub(crate) fn window(c: &Connection, scope_user: Option<&str>, min_play_s: i64, requested: &str, until: Option<i64>) -> Result<(Vec<i64>, Value, Window)> {
     // Live TV is left out of the recap altogether: a channel left on all evening says nothing about taste.
     let mut scope_wh = format!("WHERE {NOT_LIVE_TV}");
     let mut scope_args: Vec<SqlValue> = vec![];
-    if let Some(u) = &scope_user {
+    if let Some(u) = scope_user {
         scope_wh.push_str(" AND p.user_id = ?");
-        scope_args.push(u.clone().into());
+        scope_args.push(u.to_string().into());
     }
     if min_play_s > 0 {
         scope_wh.push_str(" AND p.duration_s >= ?");
@@ -147,6 +146,16 @@ pub(crate) fn build(c: &Connection, scope_user: Option<String>, min_play_s: i64,
     let mut args = scope_args.clone();
     args.extend([from.into(), to.into()]);
     let w = Window { wh: format!("{scope_wh} AND p.started_at >= ? AND p.started_at < ?"), args, scope_wh, scope_args, from, to };
+
+    Ok((years, year_json, w))
+}
+
+/// `until`: count only plays that had ended by then, for a published recap, which must not move while
+/// somebody is watching (`public::answer`).
+pub(crate) fn build(c: &Connection, scope_user: Option<String>, min_play_s: i64, server_name: &str, requested: &str, until: Option<i64>) -> Result<Value> {
+    let (years, year_json, w) = window(c, scope_user.as_deref(), min_play_s, requested, until)?;
+    let local_midnight = |expr: &str| -> Result<i64> { Ok(c.query_row(&format!("SELECT CAST(strftime('%s', {expr}, 'utc') AS INTEGER)"), [], |r| r.get(0))?) };
+    let (from, to) = (w.from, w.to);
 
     let user_name: Option<String> = match &scope_user {
         Some(u) => c
@@ -812,17 +821,17 @@ fn discovery(c: &Connection, w: &Window) -> Result<Value> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     // ---- the chapters 2.0 added: invented people and titles, on 2025 and 2024.
 
     /// Noon on a day, local time, as SQLite reads it: what the recap's local-midnight windows compare against.
-    fn at(c: &Connection, day: &str) -> i64 {
+    pub(crate) fn at(c: &Connection, day: &str) -> i64 {
         c.query_row("SELECT CAST(strftime('%s', ?1 || ' 12:00:00', 'utc') AS INTEGER)", [day], |r| r.get(0)).unwrap()
     }
 
-    fn year_db() -> Connection {
+    pub(crate) fn year_db() -> Connection {
         let c = Connection::open_in_memory().unwrap();
         for m in crate::db::MIGRATIONS {
             c.execute_batch(m).unwrap();
@@ -836,7 +845,7 @@ mod tests {
         c
     }
 
-    fn play(c: &Connection, user: &str, item: &str, ty: &str, day: &str, secs: i64, group: Option<i64>) -> i64 {
+    pub(crate) fn play(c: &Connection, user: &str, item: &str, ty: &str, day: &str, secs: i64, group: Option<i64>) -> i64 {
         let start = at(c, day);
         c.execute(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s, position_s, group_id)
@@ -1138,6 +1147,7 @@ mod tests {
         assert_eq!(rank_for(json!({ "position": 2, "of": 2, "share": 0.4 }), false), Value::Null, "second of two says the other watched more");
         assert_eq!(rank_for(Value::Null, false), Value::Null);
     }
+
 
     #[test]
     fn the_server_edition_names_nobody_and_ranks_nobody() {
