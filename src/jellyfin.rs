@@ -131,6 +131,8 @@ fn urlencode(s: &str) -> String {
 const JSON_MAX: usize = 256 << 20;
 /// The most a picture may be.
 const IMAGE_MAX: usize = 20 << 20;
+/// A theme song longer than this is not one: they are a show's opening or a film's theme, a few megabytes at most.
+const THEME_MAX: usize = 24 << 20;
 
 use crate::services::Limits;
 
@@ -528,6 +530,33 @@ impl Jellyfin {
         // A picture larger than any poster is no picture.
         Ok(crate::services::body_at_most(resp, IMAGE_MAX).await?.map(|b| (b, ct)))
     }
+
+    /// A title's theme song, as it is stored (`static`, never transcoded): `(bytes, content type)`, or `Ok(None)` when it
+    /// has none. The recap's story plays it (`GET /api/theme/item/{id}`).
+    pub async fn theme_song(&self, item_id: &str) -> Result<Option<(Vec<u8>, String)>> {
+        let resp = self.get(&format!("/Items/{item_id}/ThemeSongs")).timeout(Duration::from_secs(20)).send().await?;
+        if resp.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            bail!("Jellyfin answered {} for theme songs", resp.status());
+        }
+        let Some(song) = theme_song_id(&json_of::<Value>(resp, READ).await?) else { return Ok(None) };
+        let resp = self.get(&format!("/Audio/{song}/stream")).query(&[("static", "true")]).timeout(Duration::from_secs(60)).send().await?;
+        if resp.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            bail!("Jellyfin answered {} for a theme song", resp.status());
+        }
+        let ct = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).filter(|c| c.starts_with("audio/")).unwrap_or("audio/mpeg").to_string();
+        Ok(crate::services::body_at_most(resp, THEME_MAX).await?.map(|b| (b, ct)))
+    }
+}
+
+/// The first of a title's theme songs (`/Items/{id}/ThemeSongs`) whose id is an id, normalised; never a path.
+pub fn theme_song_id(answer: &Value) -> Option<String> {
+    answer["Items"].as_array()?.iter().filter_map(|it| it["Id"].as_str()).map(crate::db::norm_id).find(|id| id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// The library read's question: every real item of one library, with what FinStats keeps of it.
@@ -616,6 +645,16 @@ pub fn web_link(base: &str, item_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The id FinStats puts into `/Audio/{id}/stream` comes from Jellyfin's answer: only an id is used, never a path.
+    #[test]
+    fn a_theme_song_is_the_first_one_that_is_an_id() {
+        let answer = serde_json::json!({ "Items": [{ "Id": "../../System/Info" }, { "Id": "0123456789ABCDEF0123456789ABCDEF" }, { "Id": "fedcba9876543210fedcba9876543210" }] });
+        assert_eq!(theme_song_id(&answer).as_deref(), Some("0123456789abcdef0123456789abcdef"));
+        assert_eq!(theme_song_id(&serde_json::json!({ "Items": [] })), None);
+        assert_eq!(theme_song_id(&serde_json::json!({ "Items": [{ "Id": "a-b" }] })), None);
+        assert_eq!(theme_song_id(&serde_json::json!(null)), None);
+    }
 
     #[test]
     fn a_sign_in_says_whether_jellyfin_lets_the_person_in_from_outside() {

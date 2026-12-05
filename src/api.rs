@@ -99,6 +99,7 @@ pub fn router(app: App) -> Router {
         .route("/security/alerts/{id}/reopen", post(security::reopen))
         .route("/security/database", post(security::download_database))
         .route("/img/item/{id}", get(item_image))
+        .route("/theme/item/{id}", get(item_theme))
         .route("/img/user/{id}", get(user_image))
         .route("/img/arr/{service_id}/{media_id}", get(arr_image))
         .route("/upcoming", get(pipeline::upcoming))
@@ -523,6 +524,30 @@ async fn item_image(State(app): State<App>, user: AuthUser, Path(id): Path<Strin
         return Err(ApiError::not_found("Image"));
     }
     current_picture(&app, pic, id, pick_width(q.w), &headers).await
+}
+
+/// A title's theme song, for the recap's story ("Play your year"): through FinStats, so Jellyfin's key never reaches the
+/// browser and the page's own policy plays it. Only what Jellyfin lets this person open (`access.rs`), the same 404 as an
+/// unknown id; a title without one is a 404 too, and the story plays its own score instead.
+async fn item_theme(State(app): State<App>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Response> {
+    let id = valid_id(&id).map_err(|_| ApiError::not_found("Theme song"))?;
+    let asked = id.clone();
+    if !app.db.call(move |c| artwork::may_show(c, &crate::access::Access::for_user(c, &user)?, &asked)).await? {
+        return Err(ApiError::not_found("Theme song"));
+    }
+    let jf = app.jellyfin().ok_or_else(|| ApiError::not_found("Theme song"))?;
+    let song = jf.theme_song(&id).await.map_err(|e| {
+        tracing::debug!("theme song fetch failed: {e:#}");
+        ApiError::new(StatusCode::BAD_GATEWAY, "Could not load the theme song from Jellyfin".to_string())
+    })?;
+    let Some((bytes, ct)) = song else { return Err(ApiError::not_found("Theme song")) };
+    let mut r = (StatusCode::OK, bytes).into_response();
+    let h = r.headers_mut();
+    if let Ok(v) = HeaderValue::from_str(&ct) {
+        h.insert(axum::http::header::CONTENT_TYPE, v);
+    }
+    h.insert(CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+    Ok(r)
 }
 
 async fn user_image(State(app): State<App>, _user: AuthUser, Path(id): Path<String>, Query(q): Query<ImageQuery>, headers: axum::http::HeaderMap) -> ApiResult<Response> {
