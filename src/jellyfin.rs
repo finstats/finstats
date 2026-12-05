@@ -552,6 +552,77 @@ impl Jellyfin {
         let ct = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).filter(|c| c.starts_with("audio/")).unwrap_or("audio/mpeg").to_string();
         Ok(crate::services::body_at_most(resp, THEME_MAX).await?.map(|b| (b, ct)))
     }
+
+    /// The first portrait Jellyfin's providers offer for a person (`/Items/{id}/RemoteImages`), as a web address; `None`
+    /// when they offer none. A read: the download is `download_portrait`.
+    pub async fn remote_portrait(&self, person_id: &str) -> Result<Option<String>> {
+        let q = [("Type", "Primary".to_string()), ("Limit", "5".into()), ("IncludeAllLanguages", "true".into())];
+        let answer = self.get_json(&format!("/Items/{person_id}/RemoteImages"), &q).await?;
+        Ok(crate::portraits::first_remote_image(&answer))
+    }
+
+    /// **A write** (2.4.0, one of the two FinStats makes; see `crate::portraits`): Jellyfin downloads `url` as the
+    /// person's portrait.
+    pub async fn download_portrait(&self, person_id: &str, url: &str) -> Result<()> {
+        let path = format!("/Items/{person_id}/RemoteImages/Download");
+        self.post_empty(&path, &portrait_download_query(url)).await
+    }
+
+    /// The provider ids (`ProviderIds`) of these people, by normalised id. A read.
+    pub async fn provider_ids(&self, ids: &[String]) -> Result<std::collections::HashMap<String, Value>> {
+        let q = [("Ids", ids.join(",")), ("Fields", "ProviderIds".into()), ("EnableImages", "false".into()), ("EnableUserData", "false".into())];
+        let mut v = self.get_json_within("/Items", &q, page_of(ids.len())).await?;
+        Ok(match v["Items"].take() {
+            Value::Array(a) => a.into_iter().filter_map(|mut it| Some((crate::db::norm_id(it["Id"].as_str()?), it["ProviderIds"].take()))).collect(),
+            _ => Default::default(),
+        })
+    }
+
+    /// Jellyfin's Identify search for a person by name (`POST /Items/RemoteSearch/Person`): what its providers know by
+    /// that name, each with their ids and a picture. A POST that changes nothing.
+    pub async fn search_person(&self, person_id: &str, name: &str) -> Result<Value> {
+        let path = "/Items/RemoteSearch/Person";
+        let resp = self
+            .http
+            .post(format!("{}{}", self.base, path))
+            .header("Authorization", self.auth_header(self.token.as_deref()))
+            .json(&person_search_body(person_id, name))
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .with_context(|| format!("POST {path}"))?;
+        if !resp.status().is_success() {
+            bail!(i18n::t("server.jellyfin.answered_for", &[("status", resp.status().to_string().into()), ("path", path.into())]));
+        }
+        json_of(resp, READ).await
+    }
+
+    /// A POST with no body whose answer says only whether it worked.
+    async fn post_empty(&self, path: &str, query: &[(&str, String)]) -> Result<()> {
+        let resp = self
+            .http
+            .post(format!("{}{}", self.base, path))
+            .header("Authorization", self.auth_header(self.token.as_deref()))
+            .query(query)
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .with_context(|| format!("POST {path}"))?;
+        if !resp.status().is_success() {
+            bail!(i18n::t("server.jellyfin.answered_for", &[("status", resp.status().to_string().into()), ("path", path.into())]));
+        }
+        Ok(())
+    }
+}
+
+/// `download_portrait`'s question: this picture, as the primary one.
+fn portrait_download_query(url: &str) -> Vec<(&'static str, String)> {
+    vec![("Type", "Primary".into()), ("ImageUrl", url.to_string())]
+}
+
+/// `search_person`'s question: this name, for this person.
+fn person_search_body(person_id: &str, name: &str) -> Value {
+    serde_json::json!({ "SearchInfo": { "Name": name }, "ItemId": person_id })
 }
 
 /// The first of a title's theme songs (`/Items/{id}/ThemeSongs`) whose id is an id, normalised; never a path.
@@ -663,6 +734,18 @@ mod tests {
         assert!(!remote_access(&json!({ "Policy": { "EnableRemoteAccess": false } })));
         assert!(remote_access(&json!({ "Policy": { "EnableRemoteAccess": true } })));
         assert!(remote_access(&json!({ "Policy": {} })), "a Jellyfin that does not say keeps its default");
+    }
+
+    #[test]
+    fn a_person_is_searched_for_by_their_name_and_their_own_item() {
+        assert_eq!(person_search_body("p1", "Ada Lovelace"), serde_json::json!({ "SearchInfo": { "Name": "Ada Lovelace" }, "ItemId": "p1" }));
+    }
+
+    #[test]
+    fn a_portrait_is_downloaded_as_the_persons_primary_picture_only() {
+        let q: std::collections::HashMap<_, _> = portrait_download_query("https://image.tmdb.org/t/p/original/a.jpg").into_iter().collect();
+        assert_eq!(q["Type"], "Primary");
+        assert_eq!(q["ImageUrl"], "https://image.tmdb.org/t/p/original/a.jpg");
     }
 
     #[test]

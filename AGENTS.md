@@ -6,7 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 FinStats is a playback-statistics server for Jellyfin: one Rust binary (axum + tokio + bundled SQLite) with the web UI
 compiled into it. It only ever *reads* from Jellyfin; it never triggers scans or writes anything there except creating its
-own API key during setup. Plays come from a live collector (Jellyfin's WebSocket, else polling `/Sessions`) and from
+own API key during setup and, when an administrator runs the "Fetch missing portraits" job (`portraits.rs`, 2.4.0),
+asking Jellyfin to download portraits for people who have none. Plays come from a live collector (Jellyfin's WebSocket, else polling `/Sessions`) and from
 Jellystat, Streamystats and Tautulli backups; Sonarr, Radarr and Seerr feed the Pipeline page.
 
 **The name is written FinStats** wherever a person reads it: prose, the UI, messages, notification senders, page titles.

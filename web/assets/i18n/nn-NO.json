@@ -816,6 +816,10 @@
           "name": "Database for geolokasjon",
           "what": "Lastar ned den gratis byfila frå DB-IP når ein nyare månad er ute (om lag 60 MB). Plasserer adresser på sida Tryggleik"
         },
+        "people_images": {
+          "name": "Hent manglande portrett",
+          "what": "Ber Jellyfin laste ned eit bilete for kvar person i biblioteka som manglar eitt. Det einaste FinStats endrar i Jellyfin; berre for administratorar"
+        },
         "import": {
           "name": "Import frå Jellystat",
           "what": "Køyrer når du lastar opp ein tryggingskopi frå Jellystat under Import"
@@ -1821,6 +1825,12 @@
       "cancelled": "køyringa vart avbroten ({error})",
       "hours": { "one": "{count} time", "other": "{count} timar" },
       "minutes": { "one": "{count} minutt", "other": "{count} minutt" }
+    },
+    "portraits": {
+      "progress": "Ber Jellyfin om portrett: {done} av {total}",
+      "none_missing": "Alle personar har alt eit portrett",
+      "done": "Portrett lasta ned: {downloaded}. Ikkje noko bilete å finne: {none}. Ikkje svara: {failed}.",
+      "gave_up": "Jellyfin avviste dei første {count} personane på rad, så jobben stoppa: {error}"
     },
     "sync": {
       "starting": "Startar …",

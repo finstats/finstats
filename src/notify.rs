@@ -651,6 +651,7 @@ fn task_label(id: &str) -> &str {
         "restore" => "Restoring a backup",
         "backup" => "Writing a backup",
         "geoip" => "The geolocation database",
+        "people_images" => "Fetching missing portraits",
         other => other,
     }
 }

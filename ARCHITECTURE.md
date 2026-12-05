@@ -1,7 +1,8 @@
 # FinStats architecture
 
 FinStats is a playback-statistics server for Jellyfin: one Rust binary (axum + tokio + bundled SQLite) with the web UI
-compiled into it. It only ever *reads* from Jellyfin; the one thing it writes there is its own API key, during setup.
+compiled into it. It only ever *reads* from Jellyfin; the two things it writes there are its own API key, during setup, and portraits for
+people who have none, when an administrator runs that job (§4.5).
 
 This document explains how the pieces work and fit together. The item-by-item contracts (every rule, every constant and
 the measured reason behind it, every owner's decision) are in [`DECISIONS.md`](DECISIONS.md), cited by section name and
@@ -101,6 +102,16 @@ scheduler looks once a minute or on `wake`, and `schedule::due` alone decides. W
 `jobs.rs` reads Jellyfin's scheduled tasks for the Server page: what each does (`explain`), when it runs next
 (`schedule`), and for a run in progress how long is left (`eta_s`, from watching the percentage move). Fed by lists
 FinStats already reads (`jobs::observe`) and by `jobs::run` while a run is known. Contracts: "Jellyfin's jobs".
+
+### 4.5 The one job that writes to Jellyfin
+
+`portraits.rs` (2.4.0) mends a Jellyfin that never attached pictures to people it saved long ago. Started by hand by an
+administrator (`people_images`, in `api::ADMIN_RUNS`, never scheduled), it walks `portraits::missing` (people in the
+library with no portrait, most-credited first) and for each asks `/Items/{id}/RemoteImages`: the first web address there
+is downloaded onto the person (`POST …/RemoteImages/Download`). Where none is listed (the bug: TheTVDB has the picture,
+but only the Identify search shows it), the person is searched for by name (`POST /Items/RemoteSearch/Person`) and the
+picture of a result with one of their own provider ids is downloaded the same way. It then starts `sync_changes`, which brings the new tags back as any portrait
+replaced in Jellyfin comes back. Contracts: "Jellyfin client" 8.
 
 ## 5. Collecting plays
 

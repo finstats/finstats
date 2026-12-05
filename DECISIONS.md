@@ -142,6 +142,20 @@ Contents:
    `/Sessions` 8 MB and a million. Nothing is cut short: an answer over its budget is an error, and the read fails as a
    read Jellyfin did not answer would. A compressed answer of a few hundred KB can unpack to an array that takes
    gigabytes once parsed.
+8. **FinStats writes to Jellyfin in two places only** (2.4.0, owner's decision): creating its own API key during setup,
+   and the "Fetch missing portraits" job (`portraits.rs`, task `people_images`). Some Jellyfin servers never attach a
+   picture to people saved long ago, and Jellyfin's own refresh does not mend them. The job is an administrator's alone
+   (`api::ADMIN_RUNS`: a manager is refused and not offered Run), started by hand only (never in `schedule::SCHEDULED`),
+   and touches nothing but the portraits of people FinStats holds without one: it downloads the first picture
+   `RemoteImages` lists (a web address only, never a server path) as the Primary image. **Where `RemoteImages` lists
+   nothing, the person is searched for by name** (`POST /Items/RemoteSearch/Person`, Jellyfin's Identify search, which
+   changes nothing) and a picture is taken only from a result carrying one of the person's own provider ids
+   (`portraits::picture_of`), never a namesake's. Measured on the owner's server: 648 people without a portrait, every
+   one with a TMDb id TMDb has no picture for; `RemoteImages` offered none of them anything, while the search returned
+   a TheTVDB picture under the person's own TVDB id for 34 of 40 sampled. A refresh (`/Items/{id}/Refresh`, the first
+   build's fallback) changed nothing for any of the 648 and was dropped, so a download is the only write. It stops after
+   `GIVE_UP_AFTER` (5) people in a row go unanswered before any is, which is what a key Jellyfin refuses looks like.
+   Any new write needs the owner's decision and an item here.
 
 ## Library reads (`sync.rs`)
 

@@ -306,7 +306,7 @@ pub struct TaskState {
 #[derive(Clone)]
 pub struct Tasks(Arc<Mutex<BTreeMap<&'static str, TaskState>>>);
 
-pub const TASK_IDS: [&str; 15] = ["sync_users", "sync_libraries", "sync_events", "sync_server", "sync_userdata", "sync_changes", "import", "import_streamystats", "import_tautulli", "backup", "restore", "geoip", "sync_upcoming", "sync_requests", "sync_grabs"];
+pub const TASK_IDS: [&str; 16] = ["sync_users", "sync_libraries", "sync_events", "sync_server", "sync_userdata", "sync_changes", "import", "import_streamystats", "import_tautulli", "backup", "restore", "geoip", "sync_upcoming", "sync_requests", "sync_grabs", "people_images"];
 
 impl Tasks {
     pub fn new() -> Self {

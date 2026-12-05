@@ -36,6 +36,7 @@ mod notify;
 mod outbound;
 mod pipeline;
 mod playback;
+mod portraits;
 mod profile;
 mod public;
 mod recap;

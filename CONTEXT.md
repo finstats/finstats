@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-05 ("Play your year": the recap as a full-screen story, with theme songs), on branch `dev` (crate version 2.3.3; schema `user_version` 43; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-05 ("Play your year": the recap as a full-screen story, with theme songs; the "Fetch missing portraits" job), on branch `dev` (crate version 2.3.3; schema `user_version` 43; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -17,7 +17,8 @@ SQLite, and serves a web UI with dashboards, per-person profiles, a yearly recap
 health, security alerts, notifications and a "Pipeline" view of Sonarr / Radarr / Seerr. It can import history from
 Jellystat, Streamystats and Tautulli (Plex).
 
-It **only reads from Jellyfin**. The one write it ever makes there is creating its own API key during setup.
+It **only reads from Jellyfin**. The two writes it ever makes there are creating its own API key during setup and, in
+the administrator-only "Fetch missing portraits" job (`portraits.rs`, 2.4.0), portraits for people who have none.
 
 | Aspect | Choice |
 |---|---|
@@ -435,7 +436,8 @@ sources either end within `merge_window_s`. Importers call `insert_imported`, ne
 
 **Library sync and scheduling (`sync.rs`, `schedule.rs`).** Every paged Jellyfin read stops on a short page or a page
 with no new id (`page_adds_ids`, a fresh set per query). Jobs: `sync_users`, `sync_libraries`, `sync_events`,
-`sync_server`, `sync_userdata`, `sync_changes`, `backup`, `geoip`, Pipeline syncs. Triggers per job (daily, weekly,
+`sync_server`, `sync_userdata`, `sync_changes`, `backup`, `geoip`, Pipeline syncs; `people_images` (`portraits.rs`) is
+run by hand only, by an administrator, and is the one job that writes to Jellyfin ("Jellyfin client" 8). Triggers per job (daily, weekly,
 interval, start-up, after Jellyfin's library scan), chosen by the pure `schedule::due`; last runs in `task_runs`.
 **`trustworthy_removal`** refuses a read (a library's items, the users, a person's played/favourite flags) that comes back empty or catastrophically shrunk: data kept, task failed,
 process halts (exit 70); `FINSTATS_ALLOW_LIBRARY_SHRINK=1` overrides. After a read, `backfill_playbacks` fills library
@@ -861,7 +863,8 @@ Never commit `qa/`. Add a check there for every bug fixed that unit tests cannot
 
 **Constraints that are deliberate**
 
-- FinStats never writes to Jellyfin (except creating its API key) and never connects download clients.
+- FinStats never writes to Jellyfin (except creating its API key and the administrator's "Fetch missing portraits" job)
+  and never connects download clients.
 - No frontend build step or JS dependencies; the only JS check is `node --check`.
 - No HTTP/2; 2 tokio worker threads; a 6-connection pool. Heavy work belongs in `db.call` / `spawn_blocking`.
 - The code is not rustfmt-formatted, on purpose.

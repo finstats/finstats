@@ -816,6 +816,10 @@
           "name": "Geolocation database",
           "what": "Downloads DB-IP’s free city file when a newer month is out (about 60 MB). Places addresses on the Security page"
         },
+        "people_images": {
+          "name": "Fetch missing portraits",
+          "what": "Asks Jellyfin to download a picture for every person in your libraries who has none. The only thing FinStats changes in Jellyfin; administrators only"
+        },
         "import": {
           "name": "Jellystat import",
           "what": "Runs when you upload a Jellystat backup under Import"
@@ -1821,6 +1825,12 @@
       "cancelled": "the run was canceled ({error})",
       "hours": { "one": "{count} hour", "other": "{count} hours" },
       "minutes": { "one": "{count} minute", "other": "{count} minutes" }
+    },
+    "portraits": {
+      "progress": "Asking Jellyfin for portraits: {done} of {total}",
+      "none_missing": "Every person already has a portrait",
+      "done": "Portraits downloaded: {downloaded}. No picture anywhere: {none}. Not answered: {failed}.",
+      "gave_up": "Jellyfin refused the first {count} people in a row, so the job stopped: {error}"
     },
     "sync": {
       "starting": "Starting…",

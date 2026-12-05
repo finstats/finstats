@@ -13,7 +13,7 @@ import { t as tr, tParts, lang } from '../i18n.js';
 
 /** What each job is called and does, and the group it is listed under. */
 const TASK_GROUP = {
-  sync_users: 'jellyfin', sync_libraries: 'jellyfin', sync_changes: 'jellyfin', sync_userdata: 'jellyfin', sync_events: 'jellyfin', sync_server: 'jellyfin',
+  sync_users: 'jellyfin', sync_libraries: 'jellyfin', sync_changes: 'jellyfin', sync_userdata: 'jellyfin', sync_events: 'jellyfin', sync_server: 'jellyfin', people_images: 'jellyfin',
   sync_upcoming: 'arr', sync_grabs: 'arr', sync_requests: 'arr',
   backup: 'finstats', geoip: 'finstats', import: 'finstats', import_streamystats: 'finstats', import_tautulli: 'finstats', restore: 'finstats',
 };

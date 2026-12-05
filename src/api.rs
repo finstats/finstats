@@ -1027,12 +1027,12 @@ async fn get_tasks(State(app): State<App>, Manager(user): Manager) -> ApiResult 
         collector.active_sessions = app.live.read().unwrap().iter().filter(|s| s["user_id"].as_str() == Some(user.id.as_str())).count();
     }
     let settings = app.settings();
-    let tasks: Vec<Value> = app.tasks.snapshot().iter().map(|t| task_json(t, &settings)).collect();
+    let tasks: Vec<Value> = app.tasks.snapshot().iter().map(|t| task_json(t, &settings, &user)).collect();
     Ok(Json(json!({ "tasks": tasks, "collector": collector, "db": dbinfo, "time_zone": time_zone() })))
 }
 
 /// One job as the Tasks section shows it: how it last went, and when it runs (`schedule`).
-fn task_json(t: &crate::state::TaskState, settings: &Settings) -> Value {
+fn task_json(t: &crate::state::TaskState, settings: &Settings, user: &AuthUser) -> Value {
     use crate::schedule;
     let schedulable = schedule::SCHEDULED.contains(&t.id);
     let triggers = if schedulable { schedule::effective(t.id, settings) } else { vec![] };
@@ -1042,7 +1042,7 @@ fn task_json(t: &crate::state::TaskState, settings: &Settings) -> Value {
         o.insert("next_at".into(), json!(schedule::next_at(&triggers, db::now(), t.finished_at, &chrono::Local)));
         o.insert("triggers".into(), json!(triggers));
         o.insert("custom".into(), json!(settings.schedules.contains_key(t.id)));
-        o.insert("runnable".into(), json!(RUNNABLE.contains(&t.id)));
+        o.insert("runnable".into(), json!(may_run(user, t.id)));
         o.insert("can".into(), json!({ "after_scan": schedule::AFTER_SCAN.contains(&t.id), "limit": schedule::takes_limit(t.id) }));
     }
     v
@@ -1094,15 +1094,22 @@ async fn save_schedule(app: &App, user: &AuthUser, id: &'static str, change: imp
     audit::record(app, audit::Entry::new("task_schedule_changed", Actor::from(user)).target(id).detail(detail));
     let settings = app.settings();
     let t = app.tasks.snapshot().into_iter().find(|t| t.id == id).ok_or_else(|| ApiError::not_found("Task"))?;
-    Ok(Json(task_json(&t, &settings)))
+    Ok(Json(task_json(&t, &settings, user)))
 }
 
 /// Every task that can be started by hand. `Tasks::try_start` panics on an id it does not know, so a test
 /// holds this list against `TASK_IDS`.
-const RUNNABLE: [&str; 11] = ["sync_users", "sync_libraries", "sync_events", "sync_server", "sync_userdata", "sync_changes", "sync_upcoming", "sync_requests", "sync_grabs", "backup", "geoip"];
-/// The two runnable jobs that are neither a Jellyfin read nor a service read.
+const RUNNABLE: [&str; 12] = ["sync_users", "sync_libraries", "sync_events", "sync_server", "sync_userdata", "sync_changes", "sync_upcoming", "sync_requests", "sync_grabs", "backup", "geoip", "people_images"];
+/// The runnable jobs that are neither a Jellyfin read nor a service read.
 #[cfg(test)]
-const OWN_RUNNERS: [&str; 2] = ["backup", "geoip"];
+const OWN_RUNNERS: [&str; 3] = ["backup", "geoip", "people_images"];
+/// Jobs only an administrator starts: fetching missing portraits is the one thing FinStats writes to Jellyfin.
+const ADMIN_RUNS: [&str; 1] = [crate::portraits::TASK];
+
+/// Whether this person may press Run on a job.
+fn may_run(user: &AuthUser, id: &str) -> bool {
+    RUNNABLE.contains(&id) && (user.is_admin || !ADMIN_RUNS.contains(&id))
+}
 
 /// Whether `key` was last let through less than `gap_s` ago; if not, it is let through now and remembered.
 fn too_soon<K: std::hash::Hash + Eq>(last: &std::sync::Mutex<std::collections::HashMap<K, i64>>, key: K, now: i64, gap_s: i64) -> bool {
@@ -1134,10 +1141,14 @@ pub(crate) fn by_hand(user: &AuthUser, what: &'static str) -> Result<(), ApiErro
 
 async fn run_task(State(app): State<App>, Manager(user): Manager, Path(id): Path<String>) -> ApiResult<Response> {
     let Some(id) = RUNNABLE.into_iter().find(|t| *t == id) else { return Err(ApiError::not_found("Task")) };
+    if !may_run(&user, id) {
+        return Err(ApiError::forbidden());
+    }
     by_hand(&user, id)?;
     let started = match id {
         // An administrator's backup counts toward what is kept; a manager's is kept apart and never pushes one out.
         "backup" => sync::run_backup(&app, Some(Actor::from(&user)), !user.is_admin),
+        crate::portraits::TASK => crate::portraits::spawn(&app),
         "geoip" => {
             if std::env::var("FINSTATS_GEOIP_DB").is_ok_and(|p| !p.trim().is_empty()) {
                 return Err(ApiError::bad_request(i18n::t("server.api.geoip_from_env", &[])));
@@ -2419,6 +2430,15 @@ mod tests {
             // Each one refuses while another is going: they write to the same tables.
             assert!(HISTORY_WRITERS.iter().all(|other| !tasks.try_start_alone(other, "Receiving backup", &HISTORY_WRITERS)));
         }
+    }
+
+    #[test]
+    fn only_an_administrator_starts_the_one_job_that_writes_to_jellyfin() {
+        let id = crate::portraits::TASK;
+        assert!(crate::state::TASK_IDS.contains(&id), "`{id}` would panic in Tasks::try_start");
+        assert!(RUNNABLE.contains(&id), "`{id}` is started by pressing Run");
+        assert!(ADMIN_RUNS.contains(&id), "`{id}` writes to Jellyfin");
+        assert!(!crate::schedule::SCHEDULED.contains(&id), "`{id}` never runs by itself");
     }
 
     #[test]
