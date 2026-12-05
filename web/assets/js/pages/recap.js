@@ -11,6 +11,7 @@ import { dataView, segmented, poster, emptyState, sk, combobox, openModal, avata
 import { showTip, hideTip } from '../charts.js';
 import { button } from '../../finui/components/button/button.js';
 import { t, tParts, lang } from '../i18n.js';
+import { playStory } from '../recap/story.js';
 
 const BAR = 'var(--single)'; // the single series hue used everywhere else in FinStats
 const BAR_PEAK = 'var(--peak)'; // emphasis: the extreme, nothing else
@@ -803,7 +804,15 @@ export default function recapPage(ctx) {
       }
       const share = d.story && d.story.length ? button({ class: 'rc-share', type: 'button', onClick: () => openStory(d, { year: String(d.year), user_id: scope ? '' : userId, scope }) },
         icon('share', 14), t('pages.recap.share')) : null;
-      const story = buildStory(d, me, label, picker, share);
+      // "Play your year": the full-screen story, for a calendar year with its story's data (the last twelve months have none
+      // of the years before, and play the same).
+      const v = voiceFor(d.scope, me);
+      const play = d.play && (d.play.shows || []).length + (d.play.movies || []).length > 0
+        ? button({ class: 'rc-play', variant: 'primary', type: 'button', onClick: () => playStory(d, { ...v, firstName: ((me && me.name) || '').split(/\s+/)[0] || t('pages.recap.play.you_fallback') }) },
+          icon('play', 14), t(`pages.recap.play.play_button.${form(v)}`, { name: v.who, year: String(d.year === 'last12' ? label : d.year) }))
+        : null;
+      const actions = play || share ? h('span', { class: 'rc-hero-buttons' }, play, share) : null;
+      const story = buildStory(d, me, label, picker, actions);
       // Observe after mount so the first screen reveals immediately.
       requestAnimationFrame(() => story.forEach((el) => { if (el.classList.contains('rc-reveal')) reveal.watch(el); }));
       return story;
