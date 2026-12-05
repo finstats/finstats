@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-01 (every dependency updated, and the sixth security pass fixed), on branch `dev` (crate version 2.3.3; schema `user_version` 43; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-05 ("Play your year": the recap as a full-screen story, with theme songs), on branch `dev` (crate version 2.3.3; schema `user_version` 43; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -331,7 +331,8 @@ The authoritative contract is `../docs/docs/finstats/api.md`; change it with the
 | `/summary`, `/now-playing`, `/stats/*`, `/library/{insights,recent}`, `/libraries*`, `/items/{id}`, `/people/{id}`, `/search`, `/users*`, `/users/{id}/{shows,timeline}`, `/activity`, `/stats/groups` | GET | AuthUser, narrowed by `Scope` (library, title, person pages and search also by library access: hidden = 404) | stats, groups, browse, recent, profile, timeline |
 | `/activity/{id}` | PUT `{deleted}` | Manager | stats + trash |
 | `/live` | GET (WebSocket) | cookie or Bearer, Origin-checked, never a calendar key | live |
-| `/recap`, `/recap/cards/{chapter}`, `/recap/cards.zip` | GET | AuthUser (`whose_year`) | recap, story |
+| `/recap`, `/recap/cards/{chapter}`, `/recap/cards.zip` | GET | AuthUser (`whose_year`) | recap, story, recap_play |
+| `/theme/item/{id}` | GET | AuthUser, library access (hidden = 404) | api (`item_theme`), jellyfin |
 | `/me/seen`, `/me/watchlist*`, `/me/appearance`, `/me/public-profile*` | various | caller only | profile, watchlist, appearance, public |
 | `/keys*` | GET/POST/DELETE | AuthUser; writes need a session | keys |
 | `/calendar.ics` | GET | CalendarKey (a calendar key in `?key=`, any key as Bearer, never cookie) | ical |
@@ -470,8 +471,14 @@ clustered without the write lock, written under it. Without `see_everyone` a gro
 (`met_by`, `GROUP_SIZE_MET`). `mark_live` does the same for streams playing now; somebody without `see_everyone` is told
 only of companions who started with them, and a stream following one of the same title by the same person names nobody.
 
-**Recap and story (`recap.rs`, `story.rs`).** One person's year (or the server's); story cards drawn from the typed
-`StoryYear`, which has no field for another person's name, a rank or an app. No rank without `see_everyone`.
+**Recap and story (`recap.rs`, `story.rs`, `recap_play.rs`).** One person's year (or the server's); story cards drawn from the typed
+`StoryYear`, which has no field for another person's name, a rank or an app. No rank without `see_everyone`. "Play your
+year" (2.4.0) is the year as a full-screen story in the browser (`web/assets/js/recap/`: `story.js` the player and its
+scenes, `backdrop.js` one WebGL shader for every slide, `cube.js` the persona's ray-marched cube, `pack.js` the actors'
+card pack, `sound.js` theme songs and a synthesised pad, `share.js` the card to save), fed by `play` in `GET /api/recap`
+(`recap_play.rs`: top shows with their months and weeks, top films, actors with their cards' facts, genres with a title,
+the era, the wall's posters, new shows, the years before), app only. Theme songs come through `GET /api/theme/item/{id}`
+(Jellyfin's `ThemeSongs`, `static` stream, library access as for pictures).
 
 **Profile, timeline, recent, watchlist.** `profile.rs` (show progress; seen = play ≥ 80 %, Jellyfin's flag, or a manual
 mark), `timeline.rs` (folded stops, `(started_at, id)` cursor), `recent.rs` (episodes of one show on one day fold),

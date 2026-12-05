@@ -191,6 +191,15 @@ Contracts: "Profiles", "Watchlist", "Timeline", "Browse", "Recently added".
 `recap.rs` builds one person's year (or the server's, `server_edition`); `story.rs` draws its cards from a typed copy
 (`StoryYear`); `whose_year` decides whose year a caller may see. Contracts: "Recap".
 
+"Play your year" (2.4.0) plays the same year full screen in the browser. `recap::year_for` adds `play`
+(`recap_play::build`, over the recap's own `Window`, which `recap::window` builds for both) for the app only: a published
+profile reads `recap::build`, never `play`. `play_for` blanks an actor card's place among viewers without `see_everyone`,
+as `rank_for` does the rank. The page (`web/assets/js/recap/story.js`) is a list of scenes, each `{ el, enter(api),
+leave() }`, over one WebGL backdrop; nothing advances on a timer. Its sound (`sound.js`) is an `<audio>` element on
+`/api/theme/item/{id}` routed into the Web Audio graph that also makes the pad and the ticks, so one gain mutes it all and a
+title without a theme song (a 404) falls back to the pad. The pack (`pack.js`) lends the first actor slide's own card to
+its fan and deals that element back into the slot, so nothing is swapped on screen.
+
 ### 7.8 Library health and capacity
 
 `health.rs` (Server → Library health) lints the library with pure rules over `Item` rows; `capacity.rs` (Server →

@@ -842,6 +842,17 @@ Learned from real exports; also documented at the top of `import.rs`.
 10. **One person's Together chapter names only who their own play met** (`together` reads `groups::sessions_met_by` for a
     person, `sessions_for` only for the whole server's year, which names nobody), as the Together page does without
     `see_everyone` ("Groups" 8): the whole group, joined through somebody else, named people their play never ran beside.
+11. **"Play your year" (2.4.0) reads `play`, which is the app's only**: built in `year_for`, never in `recap::build`, so a
+    published profile (which reads `build` through `StoryYear`) cannot carry it. An actor card's `place` ("#2 of 5 viewers
+    here") is a position, never a name, and is blanked without `see_everyone` (`play_for`) for the reason the rank is (2);
+    the whole server's year places nobody.
+12. **The story never moves on by itself**: every slide waits for a tap, a swipe, a click or a key; a scene's own reveal
+    (a count, a dive) still plays on its timers. The year's show, film and actor stay dark until told.
+13. **Theme songs come through FinStats** (`GET /api/theme/item/{id}`): Jellyfin's key never reaches the browser, the
+    page's own policy (`default-src 'self'`) plays it, and a title Jellyfin hides from the person is a 404 like its
+    picture. The audio id is taken from Jellyfin's answer only when it is an id (`jellyfin::theme_song_id`), never a path;
+    the file is fetched `static` (never transcoded) and capped at `THEME_MAX`.
+14. **The saved card names nobody** (`share.js`), as every card FinStats draws (6): no login name, not even the owner's.
 
 ## Library health (`health.rs`, Server → Library health, `/server/health`, 2.2.0)
 
