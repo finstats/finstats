@@ -73,10 +73,22 @@ async fn year_for(app: &App, user: &AuthUser, q: &RecapQuery) -> Result<(Value, 
     let server_name = app.config.read().unwrap().as_ref().map(|c| c.server_name.clone()).unwrap_or_else(|| "Jellyfin".into());
     let requested = q.year.clone().unwrap_or_default();
     let name = server_name.clone();
-    let out = app.db.call(move |c| build(c, scope_user, min_play_s, &name, &requested, None)).await?;
+    let out = app
+        .db
+        .call(move |c| {
+            let mut out = build(c, scope_user.clone(), min_play_s, &name, &requested, None)?;
+            // The full-screen story's own data ("Play your year"), for the app only: a published year never reads it.
+            if !out["empty"].as_bool().unwrap_or(true) {
+                let (_, year, w) = window(c, scope_user.as_deref(), min_play_s, &requested, None)?;
+                out["play"] = crate::recap_play::build(c, &w, scope_user.as_deref(), year.as_i64(), min_play_s)?;
+            }
+            Ok(out)
+        })
+        .await?;
     let mut out = if server { server_edition(out) } else { out };
     if !server {
         out["rank"] = rank_for(out["rank"].take(), user.perms.see_everyone);
+        out["play"] = play_for(out["play"].take(), user.perms.see_everyone);
     }
     // The year was read on a thread of the database's, where no request's language is: the persona says itself here.
     say_persona(&mut out["persona"]);
@@ -485,6 +497,19 @@ fn totals_in(c: &Connection, wh: &str, args: &[SqlValue]) -> Result<Map<String, 
 /// own total grows tells each other person's year to within the step.
 fn rank_for(rank: Value, sees_everyone: bool) -> Value {
     if sees_everyone { rank } else { Value::Null }
+}
+
+/// The story's data as somebody is told it: an actor card's place among other viewers says how their years compare,
+/// as the rank does, so it goes with the rank's permission.
+fn play_for(mut play: Value, sees_everyone: bool) -> Value {
+    if !sees_everyone && let Some(people) = play["people"].as_array_mut() {
+        for p in people.iter_mut().filter_map(Value::as_object_mut) {
+            if p.contains_key("place") {
+                p.insert("place".into(), Value::Null);
+            }
+        }
+    }
+    play
 }
 
 fn rank(c: &Connection, w: &Window, user: Option<&str>, min_play_s: i64) -> Result<Value> {
@@ -1148,6 +1173,17 @@ pub(crate) mod tests {
         assert_eq!(rank_for(Value::Null, false), Value::Null);
     }
 
+    /// An actor card's place among everyone who watched them tells, like the rank, how other people's years compare:
+    /// it is told only with see_everyone. The rest of the story stays.
+    #[test]
+    fn the_story_places_people_only_for_see_everyone() {
+        let play = json!({ "people": [{ "id": "pa", "watch_s": 60, "place": { "position": 2, "of": 3 } }, { "id": "pb" }], "shows": [{ "id": "s1" }] });
+        assert_eq!(play_for(play.clone(), true), play);
+        let told = play_for(play, false);
+        assert_eq!(told["people"][0]["place"], Value::Null);
+        assert_eq!(told["people"][0]["watch_s"], 60);
+        assert_eq!(told["shows"][0]["id"], "s1");
+    }
 
     #[test]
     fn the_server_edition_names_nobody_and_ranks_nobody() {

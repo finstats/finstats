@@ -39,6 +39,7 @@ mod playback;
 mod profile;
 mod public;
 mod recap;
+mod recap_play;
 mod recent;
 mod relink;
 mod schedule;
