@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,id=finstats-registry \
     --mount=type=cache,target=/src/target,id=finstats-target \
     cargo build --release --locked && cp target/release/finstats /finstats
 
-FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 # Ties the published image to its source; the release workflow adds version, revision and date.
 LABEL org.opencontainers.image.title="finstats" \
       org.opencontainers.image.description="Lightweight playback statistics for Jellyfin" \
