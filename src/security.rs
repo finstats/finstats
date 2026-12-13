@@ -712,16 +712,32 @@ pub async fn check_person(app: &App, who: String) {
 }
 
 pub async fn check(app: &App, user_id: Option<String>) {
-    let Some(geo) = app.geo.get() else { return };
+    if let Some(geo) = app.geo.get() {
+        look(app, Some(geo), user_id).await;
+    }
+}
+
+/// [`check`], with `geo` placing what has no place yet.
+async fn look(app: &App, geo: Option<std::sync::Arc<Database>>, user_id: Option<String>) {
     let rules = Rules::of(&app.settings());
     let bus_app = app.clone();
     match app.db.call(move |c| {
         let bus = notify::Fanout::of(c, &bus_app)?;
-        scan(c, &geo, &rules, user_id.as_deref(), Some(&bus))
+        match &geo {
+            Some(geo) => scan(c, geo, &rules, user_id.as_deref(), Some(&bus)),
+            None => file_alerts(c, &rules, user_id.as_deref(), Some(&bus)),
+        }
     }).await {
-        Ok(n) if n > 0 => tracing::warn!("{n} new security alert{}", if n == 1 { "" } else { "s" }),
-        Ok(_) => {}
+        Ok(n) => filed(app, n),
         Err(e) => tracing::warn!("security scan failed: {e:#}"),
+    }
+}
+
+/// `n` alerts were filed, and their messages queued: the sender sleeps until it is told, up to five minutes.
+fn filed(app: &App, n: usize) {
+    if n > 0 {
+        app.notify_wake.notify_one();
+        tracing::warn!("{n} new security alert{}", if n == 1 { "" } else { "s" });
     }
 }
 
@@ -746,8 +762,9 @@ pub async fn refresh_all(app: &App) {
             Ok(added)
         })
         .await;
-    if let Err(e) = result {
-        tracing::warn!("re-reading places failed: {e:#}");
+    match result {
+        Ok(n) => filed(app, n),
+        Err(e) => tracing::warn!("re-reading places failed: {e:#}"),
     }
 }
 
@@ -1416,6 +1433,33 @@ mod tests {
             c.execute_batch(m).unwrap();
         }
         c
+    }
+
+    /// Alice at home in London and in New York twenty minutes later, both a moment ago.
+    fn a_trip(c: &Connection, now: i64) {
+        c.execute_batch(&format!(
+            "INSERT INTO ip_locations(ip, country_code, country, city, latitude, longitude, looked_up_at) VALUES
+                ('198.51.100.1', 'GB', 'United Kingdom', 'London', 51.5, -0.1, 0), ('198.51.100.2', 'US', 'United States', 'New York', 40.7, -74.0, 0);
+             INSERT INTO users(id, name, updated_at) VALUES ('u1', 'alice', 1);
+             INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s, remote_ip, is_local) VALUES
+                (1, 'live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', {now} - 3600, {now} - 3000, 600, '198.51.100.1', 0),
+                (2, 'live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', {now} - 1200, {now} - 600, 600, '198.51.100.2', 0);"
+        ))
+        .unwrap();
+    }
+
+    /// The most urgent message there is was queued and not a word said to the sender, which sleeps up to five minutes.
+    #[tokio::test]
+    async fn an_alert_wakes_the_sender() {
+        let app = crate::state::test_app();
+        app.db.call(|c| Ok(a_trip(c, db::now()))).await.unwrap();
+        let woken = || futures_util::FutureExt::now_or_never(app.notify_wake.notified()).is_some();
+        look(&app, None, Some("u1".into())).await;
+        let filed: i64 = app.db.call(|c| Ok(c.query_row("SELECT COUNT(*) FROM security_alerts", [], |r| r.get(0))?)).await.unwrap();
+        assert_eq!(filed, 2, "impossible travel, and a new country");
+        assert!(woken());
+        look(&app, None, Some("u1".into())).await;
+        assert!(!woken(), "nothing new: let it sleep");
     }
 
     #[test]
