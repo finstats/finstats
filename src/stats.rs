@@ -2553,7 +2553,7 @@ fn library_make_up(c: &Connection, libraries: &[String], viewer: Option<&str>, a
         &format!(
             "SELECT strftime('%Y-%m', i.date_created, 'unixepoch', 'localtime') AS month, COUNT(*) AS count
              FROM items i WHERE i.removed = 0 AND i.type IN ('Movie', 'Episode', 'Audio', 'Video', 'MusicVideo')
-               AND i.date_created >= CAST(strftime('%s', 'now', 'start of month', '-23 months') AS INTEGER) {lib_sql} GROUP BY 1"
+               AND i.date_created >= CAST(strftime('%s', 'now', 'localtime', 'start of month', '-23 months', 'utc') AS INTEGER) {lib_sql} GROUP BY 1"
         ),
         &args,
     )?;
@@ -2849,6 +2849,19 @@ mod tests {
         assert_eq!(make_up_libraries(Some("A-1, b2,a-1")), vec!["a1".to_string(), "b2".to_string()]);
         assert!(make_up_libraries(Some("")).is_empty());
         assert!(make_up_libraries(None).is_empty());
+    }
+
+    /// The months are local, so the oldest begins at local midnight: cut at the month's start in UTC, a server east of it
+    /// left out what came in its first hours. (In UTC the two are the same.)
+    #[test]
+    fn the_oldest_month_of_added_begins_at_local_midnight() {
+        let c = conn();
+        let first: i64 = c.query_row("SELECT CAST(strftime('%s', 'now', 'localtime', 'start of month', '-23 months', 'utc') AS INTEGER)", [], |r| r.get(0)).unwrap();
+        for (id, at) in [("before", first - 1), ("first", first), ("soon", first + 1800)] {
+            c.execute("INSERT INTO items(id, library_id, type, name, date_created, updated_at) VALUES (?1, 'l', 'Movie', ?1, ?2, 0)", crate::db::rusqlite::params![id, at]).unwrap();
+        }
+        let v = library_make_up(&c, &["l".into()], None, &crate::access::Access::everything()).unwrap();
+        assert_eq!((v["added"].as_array().unwrap().len(), &v["added"][0]["count"]), (24, &json!(2)));
     }
 
     /// The Languages card of a show and of a season, as it read before the rule became one function: files only (a size),
