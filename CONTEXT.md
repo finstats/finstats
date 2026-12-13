@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-13 (2.4.0: "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.4.0; schema `user_version` 44; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-14 (2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.4.0; schema `user_version` 44; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -515,7 +515,7 @@ a key in those words is blanked by its shape as well as its name. Download row e
 paths from everyone except a Jellyfin administrator.
 
 **Notifications (`notify.rs`, `channels.rs`, `mail.rs`).** Events written once (`dedupe`), one delivery per destination
-with backoff (30 s, 2 min, 10 min, 1 h, then given up), sent side by side (four destinations at once, 5 s a message, 30 s a
+with backoff (30 s, 2 min, 10 min, 1 h, then given up), sent side by side (one message at a time each, 5 s a message, 30 s a
 letter; three timeouts in a row pause a destination ten minutes). `wanted_by` is the whole permission rule, checked at raise and send
 time (a job's or a connection's failure needs `manage` too). `message()` reads the `private` bag (addresses) only with the
 per-destination switch. A stored secret goes only to the scheme, host and port it was saved for; destinations are made or

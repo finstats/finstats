@@ -216,6 +216,15 @@ Contents:
     their played and favourite flags) treats such a page as a broken read (`repeated_page`) and keeps what it had,
     rather than store part as all; the library read may stop there, since it asks by id after any title its pages did
     not bring.
+15. **One library, person or page that fails is that one's failure** (2.4.0): the others are read, nothing of it is
+    removed, the job says what failed, and `library_synced_at` is written only after a whole read. A refusal by the
+    removal guard still halts.
+16. **What a read stores is never stamped before the read** (`stamp`): a clock set back made everything just read look
+    unseen.
+17. **The activity log is begun again where an unfinished read began** (`events_read_from`), since it answers newest
+    first. An entry whose number is held by another date is kept under one of FinStats' own, below zero (`second_id`):
+    Jellyfin counts from one again once it is installed anew.
+18. A title keeps at most 32 genres and studios (`media::genres`) and 64 track languages.
 
 ## Scheduling (`schedule.rs`, `sync::scheduler`, Settings → Tasks, 2.0.4)
 
@@ -393,6 +402,16 @@ Contents:
     pass's ended plays in one transaction, detecting each title once (`close_ended`); the plays a pass sees begin, the
     progress it saves and the devices it saw are likewise one transaction each (`start_plays`, `save_progress`,
     `remember_devices`), never one awaited call per play: a crowd of 100,000 took 13 s to record that way, and one pass ten.
+25. **What a player has queued is read past, never built** (`QUEUES`, `parse_sessions`, 2.4.0), asked for or pushed: up
+    to Jellyfin 10.11 every session carries each queued title in full, and one long queue took the list past any limit.
+    The two are held to the same `SESSIONS` limits.
+26. **A play whose player went silent ended when it was last heard** (`SILENT`, four minutes without a new
+    `LastPlaybackCheckIn`, compared only with itself): Jellyfin moves the position on by itself until it gives the
+    player up. A paused one is left as it is.
+27. **A paused play that ended is not begun again by a list that still holds it** (`Gone`: the same `LastActivityDate`):
+    a read drops it after five minutes, a push keeps it for up to ten.
+28. A clock corrected while something plays still stretches that play: it looks the same as a machine that slept, and
+    moving the start would harm a true one.
 
 ## Live channel (`live.rs`, `live.js`, `GET /api/live`, 2.3.0)
 
@@ -485,6 +504,11 @@ Contents:
    IMMEDIATE transaction, once the file has been read to the end (Tautulli's reader already read first). Read inside the
    transaction, a valid head and gigabytes of rows of no known kind kept every other write waiting until the end. A spool
    is removed with the import, and at start with the uploads (`api::sweep_uploads`).
+7. An importer asks `PlayRecord::could_have_run` first and counts a row it cannot read as `unreadable_rows`, never as
+   already here. The counts are settled after `finalize` (`import::Written`).
+8. An imported play inside another source's play of the same person and title, of at most a day and not Tautulli's, is
+   part of it (`part_of_another`): not in a restore, which gives back its rows, nor in the sweep after re-linking.
+9. What an import keeps aside on disk stops at `SPOOL_MAX` (4 GB).
 
 ## Jellystat import (`import.rs`, the docs' `finstats/imports/jellystat.md`)
 
@@ -521,6 +545,7 @@ Learned from real exports; also documented at the top of `import.rs`.
 8. **Nothing is invented to fill a gap**: an item neither the row nor the library can type is left `Unknown`, not guessed.
 9. The file is walked with a `DeserializeSeed` rather than loaded, in one transaction, each row through `import::one_row`
    ("Imports" 4).
+10. A session with no end at all begins at `startTime` and ends once it has run.
 
 ## Tautulli import (`tautulli.rs`, the docs' `finstats/imports/tautulli.md`, 2.1.2)
 
@@ -559,6 +584,12 @@ Learned from real exports; also documented at the top of `import.rs`.
     imported, not the size of the file.
 13. **A backup whose board cannot be drawn is deleted at once** (2.3.3): it holds Plex tokens. A users row with no user
     id is left off the board.
+14. **A rating key is a counter and can be two titles** (2.4.0): the second title met under one is `plex:<key>:<mark>`
+    (`relink::title_mark`, `stand_in_id`). Nothing stored is rewritten.
+15. `source_id` is `tautulli:<id>` only for the same person and start, else `tautulli:<id>:<person>:<start>`: a second
+    Tautulli counts its rows from one too.
+16. Ids that are not integers are refused, a backup is read for at most `READ_WITHIN` (ten minutes), names at most
+    `PEOPLE_MAX` (10,000) people, and one viewing is in memory at a time.
 
 ## Duplicate rule (`playback::already_recorded`)
 
@@ -617,6 +648,8 @@ Learned from real exports; also documented at the top of `import.rs`.
 12. **Each type's live titles are read once into memory** (2.3.3), by provider id, by name or original title (folded the
     way `NOCASE` folds) and by cleaned name; each orphan is then a lookup, never a search of the library, so relinking
     is linear in orphans plus titles.
+13. Titles under one made-up id are told apart by their rows (`stand_ins`) before anything is moved, and an episode's
+    numbers come from one play.
 
 ## Locate (`locate.rs`, Settings → Unlinked media, 2.1.2)
 
@@ -634,6 +667,7 @@ Learned from real exports; also documented at the top of `import.rs`.
    attaches by itself. It is the owner's and not Jellyfin's to give back, so it is in `backup::TABLES`, restored before the
    restore's own re-link.
 6. Unlinked media is not narrowed by library access.
+7. A choice under a made-up id is kept for the key and for the title; one for the key alone is its first title's.
 
 ## Stats layer (`stats.rs`)
 
@@ -658,6 +692,9 @@ Learned from real exports; also documented at the top of `import.rs`.
 8. **A size is read through `media::size`** (at most `SIZE_MAX`, a pebibyte; anything else is no size) and summed with
     `CAST(TOTAL(…) AS INTEGER)`, which saturates, never `SUM`, which fails with "integer overflow": an imported size of
     `"9e18"`, saturated by `int`, broke the library pages for good, and imported items are never read again.
+9. The window before is `Scope.before`, a local midnight SQLite gives, never `days * 86_400`. A stream counts in every
+   bucket it runs through, and Tautulli's, which can span weeks, in none. Genres count text only, 32 a title
+   (`REAL_GENRE`).
 
 ## Library access (`access.rs`, migration 41, 2.3.1)
 
@@ -692,6 +729,8 @@ Learned from real exports; also documented at the top of `import.rs`.
     poster only for a calendar or request row whose title the caller may see, and `watchlist::listing` reads the calendar
     through `pipeline::seen_by`. Counting the services' small ids upwards told which hidden shows had dates, and a list
     named a hidden show's next episode by day, season and number.
+12. A show's episodes, languages, episode count and size are those its reader may see, and a mark by hand is set on an
+    episode they may see, or on one of a show already on their profile.
 
 ## Playback insights (`stats.rs`, 2.0)
 
@@ -815,6 +854,8 @@ Learned from real exports; also documented at the top of `import.rs`.
 11. **An arrival is a title that was missing and is here now** (`missing`, `arrived_at`, migration 31, noted by `resolve`
     at every read), never just a new item: a replaced file is a new path and so a new Jellyfin id with a fresh
     `DateCreated`, and judged by the item alone every Radarr upgrade said "now on the server".
+12. **An entry learns only what its owner may see** (`add`, `find_title`, `resolve`): a hidden copy is neither found nor
+    weighed. `visible_items` is read after the library, so `check_arrivals` runs `resolve` once more.
 
 ## Timeline (`timeline.rs`, `/users/:id/timeline`)
 
@@ -890,6 +931,11 @@ Learned from real exports; also documented at the top of `import.rs`.
 15. **The story's volume is always on the screen**, on a phone too, never folded behind the mute button. At nothing it is
     muted, and unmuting goes back to the last level that could be heard. After a drag the keyboard is the story's again,
     or the next arrow would turn the sound up instead of the slide.
+16. **Queries over people and genres add the plays up per title first** (`titles_sql`) and write the join order with
+    `CROSS JOIN`: an install that never imported has no SQLite statistics, and the server's year read every play once
+    per credit. A rewatch is one person's. The story's months are the window's last twelve.
+17. The story belongs to the page under it and closes with it, and the page is `inert` while it is up. The id `last12`
+    is never shown (`periodOf`); the biggest month is picked from seconds.
 
 ## Library health (`health.rs`, Server → Library health, `/server/health`, 2.2.0)
 
@@ -1023,6 +1069,15 @@ Learned from real exports; also documented at the top of `import.rs`.
     Jellyfin is down.
 28. **A name from Jellyfin goes into the log through `collector::for_log`** (2.3.3), which writes a control character as
     its escape, so a name cannot start a log line of its own.
+29. **Anything that shows a proxy passed a request on, without an `X-Forwarded-For` that names a client, leaves nothing
+    to judge home by** (`judged_ip`, `PROXY_SIGNS`, 2.4.0): nginx adds none by itself, and the proxy's own address is
+    home for everybody. Said in the log once.
+30. **A refusal waits for Jellyfin's slower answers, not its average** (`FailureTime`: a slower one counts at once, a
+    quicker one by a tenth): half the invented names were answered sooner than Jellyfin ever answers.
+31. **A sign-in's word gives way to a users read written since it was asked** (`remember_sign_in`, `asked`): it put
+    somebody back who was disabled meanwhile.
+32. A key removes no service, and a watched schedule left out of `PUT /api/settings` is one changed. A page on https is
+    never another site for its scheme: a proxy that says http has TLS ending before it.
 
 ## Permissions (`auth.rs`, `api.rs`)
 
@@ -1119,7 +1174,8 @@ Learned from real exports; also documented at the top of `import.rs`.
    label follows the server's language; `''` = none).
 6. Plays from the home network are placed where the home's public address is (`home_place`).
 7. Alerts come from the pure `detect()` over one person's whole history, so a rescan finds the same ones and `dedupe` keeps
-   them single: travel is keyed by the later sighting, a pair of places reports once a day, a muted pair never, and
+   them single: travel is keyed by the later sighting, a pair of places is quiet for a day on either side of a trip already **filed**,
+   whichever sighting showed it, a muted pair never reports, and
    anything found more than 30 days late is filed as resolved.
 8. `scan` runs when a play begins (that user; one scan of a person at a time and once more for any asked meanwhile,
    `check_person`), after the log sync, at start-up and when the rules change.
@@ -1150,6 +1206,8 @@ Learned from real exports; also documented at the top of `import.rs`.
     top circle.
 18. **Resolving an alert, one or all, needs a signed-in browser** (`needs_a_session`, 2.3.3): an alert can be about the
     key's own misuse.
+19. A country known without coordinates counts for `new_country` and not for travel. An alert and its message are
+    written together or not at all, and every scan that files one wakes the sender.
 
 ## Pipeline (`services.rs`, `arr.rs`, `seerr.rs`, `downloads.rs`, `pipeline.rs`, `/pipeline`)
 
@@ -1207,6 +1265,18 @@ Learned from real exports; also documented at the top of `import.rs`.
 
 25. **Download row errors hide URL addresses from everyone except a Jellyfin administrator**: the client name and failure
     remain useful, but hosts, ports and paths describe the private network, not permission to see downloads.
+26. So do IP addresses, `(name:port)` and `\\machine\folder` paths (25).
+27. **A request has arrived** when Seerr's media is available (5), or when the request is completed (5) and the media at
+    least partly available (4): the media waits for every season there is, the request for those asked for. Media 6 and
+    7, or a completed request with media under 4, is gone: it keeps the day it arrived and is announced to nobody.
+    Overseerr 1.x and Jellyseerr to 2.0 have none of those numbers and read as before.
+28. A show's arrival is the first episode of a season asked for; Seerr's `mediaAddedAt` is the day the series came, and
+    counts only when not older than the request.
+29. Every text a service sends is kept to `TEXT_MAX` (300), a page to the rows asked for, a Seerr to `HELD_MAX`
+    (100,000) requests. The next read goes on from the newest date not in the future, and what was read is written only
+    while the connection is still at the address it was read from.
+30. An edit of a connection or a destination writes only what it changed; address, key and certificate check are one
+    thing.
 
 ## Outbound connections (`outbound.rs`, `GET /api/outbound`, Settings card)
 
@@ -1223,9 +1293,9 @@ Learned from real exports; also documented at the top of `import.rs`.
    `INSERT OR IGNORE` on `dedupe`, exactly like `security_alerts`, so re-deriving the same thing announces nothing twice).
 2. **Delivery is a separate row per destination** with its own attempts and clock (`backoff`: 30 s → 2 min → 10 min → 1 h,
    then given up on; `Retry-After` honoured; `PER_MINUTE` per destination), so a webhook that is down delays nothing else.
-3. **Destinations are sent to side by side** (`SENDING_AT_ONCE`, four), each one's in its own order, and a message is given
-   `SEND_TIMEOUT` (5 s; a letter 30 s, each exchange 10 s). A timeout leaves that destination's other messages for the next
-   batch, and `TIMEOUTS_TO_PAUSE` (3) in a row leave it alone for `PAUSE_S` (ten minutes). Sent one at a time with reqwest's
+3. **Destinations are sent to side by side, one message on its way at each** and no limit across them (`MAX_TARGETS` is 20).
+   The next one is chosen when the destination is free, the most severe first. A message is given `SEND_TIMEOUT` (5 s; a
+   letter 30 s, each exchange 10 s), and `TIMEOUTS_TO_PAUSE` (3) in a row leave it alone for `PAUSE_S` (ten minutes). Sent one at a time with reqwest's
    fifteen seconds and five attempts, one that took the connection and never answered held up everybody's.
 4. `notify::run` is its own loop, woken by `notify_wake` and otherwise asleep until the next retry; an install with no
    destination never wakes. Deliveries due go out the most severe first (`due`).
@@ -1303,6 +1373,11 @@ Learned from real exports; also documented at the top of `import.rs`.
 25. **A letter's text has no lone carriage return** (`mail::letter`, 2.3.3): every line ends in LF before the mail
     library turns it into CRLF and doubles a leading dot, since a server that takes a lone CR for a line's end would
     otherwise see the letter end early.
+26. **An event and its deliveries are written together or not at all** (`whole`, an IMMEDIATE transaction of its own
+    outside one), and only for destinations that exist. What was sent and could not be written down is kept in memory
+    and never sent again.
+27. A failed sign-in belongs to the one live account of that name, so its owner's own destination is told. "Answering
+    again" says that an outage is told once a day.
 
 ## Backups (`backup.rs`)
 
@@ -1506,6 +1581,9 @@ Learned from real exports; also documented at the top of `import.rs`.
     item after it (`:has`).
 11. A long value in a `facts()` grid (a file path) takes `{ wide: true }` and the whole row, or it runs down a 190 px cell.
 12. Signing out lives in Settings → Account (`settings/account.js`), not in the sidebar.
+13. A paged list that comes back empty past its last page goes to the last page (`leaveEmptyPage`). A view is drawn
+    through `keepFocus`, so a control drawn again by its own answer keeps the keyboard. Each history entry keeps the
+    page behind it (`from`), and Esc goes back only when that is where it leads.
 
 ## Tables (`tables.js`)
 
@@ -1516,6 +1594,7 @@ Learned from real exports; also documented at the top of `import.rs`.
    out, `data-pin` keeps a row on top.
 3. Paginated lists must not be sorted in the browser: they pass `server: {key, dir, onSort}` with `data-key` headers, and
    the endpoint whitelists `sort` via `stats::order_by`.
+4. Among dates a worded cell ("Never") goes last both ways; m:ss and h:mm:ss sort as time.
 
 ## Data loading and prefetch (`components.js`, `prefetch.js`)
 
