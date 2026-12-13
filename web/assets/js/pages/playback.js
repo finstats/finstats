@@ -17,7 +17,7 @@ const REASONS = ['ContainerNotSupported', 'VideoCodecNotSupported', 'AudioCodecN
   'VideoFramerateNotSupported', 'RefFramesNotSupported', 'AnamorphicVideoNotSupported', 'InterlacedVideoNotSupported', 'AudioChannelsNotSupported',
   'AudioProfileNotSupported', 'AudioSampleRateNotSupported', 'AudioBitDepthNotSupported', 'ContainerBitrateExceedsLimit', 'VideoBitrateNotSupported',
   'AudioBitrateNotSupported', 'UnknownVideoStreamInfo', 'UnknownAudioStreamInfo', 'DirectPlayError', 'VideoRangeTypeNotSupported',
-  'VideoCodecTagNotSupported', 'StreamCountExceedsLimit'];
+  'VideoCodecTagNotSupported', 'StreamCountExceedsLimit', 'VideoRotationNotSupported'];
 const reasonLabel = (x) => (REASONS.includes(x) ? t(`pages.playback.reason.${x}`) : humanize(x));
 const COMPLETION = { 'Under 10%': 'under_10', '10–50%': 'from_10', '50–90%': 'from_50', 'Finished (90%+)': 'finished' };
 const completionLabel = (x) => (COMPLETION[x] ? t(`pages.playback.completion.${COMPLETION[x]}`) : x);

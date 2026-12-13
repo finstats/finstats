@@ -17,7 +17,7 @@ const TRANSCODE_REASONS = new Set(['ContainerNotSupported', 'VideoCodecNotSuppor
   'VideoFramerateNotSupported', 'RefFramesNotSupported', 'AnamorphicVideoNotSupported', 'InterlacedVideoNotSupported', 'AudioChannelsNotSupported',
   'AudioProfileNotSupported', 'AudioSampleRateNotSupported', 'AudioBitDepthNotSupported', 'ContainerBitrateExceedsLimit', 'VideoBitrateNotSupported',
   'AudioBitrateNotSupported', 'UnknownVideoStreamInfo', 'UnknownAudioStreamInfo', 'DirectPlayError', 'VideoRangeTypeNotSupported',
-  'VideoCodecTagNotSupported', 'StreamCountExceedsLimit']);
+  'VideoCodecTagNotSupported', 'StreamCountExceedsLimit', 'VideoRotationNotSupported']);
 /** "ContainerNotSupported" → "Container not supported", in the language in use. */
 export const transcodeReason = (id) => (TRANSCODE_REASONS.has(String(id)) ? t(`pages.playback.reason.${id}`) : humanize(id));
 

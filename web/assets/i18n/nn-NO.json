@@ -2354,7 +2354,8 @@
         "DirectPlayError": "Feil ved direkteavspeling",
         "VideoRangeTypeNotSupported": "Typen dynamikkområde vert ikkje støtta",
         "VideoCodecTagNotSupported": "Kodek-taggen for video vert ikkje støtta",
-        "StreamCountExceedsLimit": "For mange straumar i fila"
+        "StreamCountExceedsLimit": "For mange straumar i fila",
+        "VideoRotationNotSupported": "Videorotasjon er ikkje støtta"
       }
     },
     "together": {

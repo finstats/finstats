@@ -2354,7 +2354,8 @@
         "DirectPlayError": "Direct play error",
         "VideoRangeTypeNotSupported": "Video range type not supported",
         "VideoCodecTagNotSupported": "Video codec tag not supported",
-        "StreamCountExceedsLimit": "Stream count exceeds limit"
+        "StreamCountExceedsLimit": "Stream count exceeds limit",
+        "VideoRotationNotSupported": "Video rotation not supported"
       }
     },
     "together": {
