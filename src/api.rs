@@ -963,10 +963,11 @@ async fn put_settings(State(app): State<App>, Manager(user): Manager, Json(patch
     }
     // What watches for a leaked key (the alerts' rules, the users and activity-log reads) and the backups that would undo
     // what it did outlive the key too: changed, they need a signed-in browser. Sent unchanged, as a whole form is, they do not.
+    // The schedules are replaced as a whole, so one left out is one changed back to the standard.
     let now = app.settings();
     let current = serde_json::to_value(&now).map_err(anyhow::Error::from)?;
     let watched = ADMIN_SETTINGS.iter().chain(SECURITY_SETTINGS.iter()).any(|k| patch.get(*k).is_some_and(|v| current.get(*k) != Some(v)));
-    let watched_jobs = patch.get("schedules").is_some_and(|s| ADMIN_SCHEDULES.iter().any(|j| s.get(*j).is_some_and(|v| current["schedules"].get(*j) != Some(v))));
+    let watched_jobs = patch.get("schedules").is_some_and(|s| ADMIN_SCHEDULES.iter().any(|j| s.get(*j) != current["schedules"].get(*j)));
     if watched || watched_jobs {
         crate::keys::needs_a_session(&user)?;
     }
@@ -2160,6 +2161,16 @@ mod tests {
         assert!(refused(services::create(State(app.clone()), JellyfinAdmin(key.clone()), service()).await), "a new service");
         assert!(refused(services::update(State(app.clone()), JellyfinAdmin(key.clone()), Path(1), service()).await), "a service moved");
         assert!(refused(services::test_connection(State(app.clone()), JellyfinAdmin(key.clone()), service()).await), "a stored secret sent to a test");
+        app.db.call(|c| Ok(c.execute_batch("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'sonarr', 'Sonarr', 'http://192.168.1.10:8989', 'x', 1)")?)).await.unwrap();
+        services::reload(&app).await.unwrap();
+        assert!(forbidden(services::remove(State(app.clone()), JellyfinAdmin(key.clone()), Path(1)).await.err()), "a service removed, its key and what was read from it with it");
+        // A watched schedule left out of the list goes back to the standard one, which is a change like any other.
+        let boss = AuthUser { credential: Credential::Session, ..key.clone() };
+        assert!(put_triggers(State(app.clone()), Manager(boss), Path("backup".into()), Json(json!({ "triggers": [] }))).await.is_ok());
+        let kept = serde_json::to_value(app.settings()).unwrap()["schedules"].clone();
+        assert!(kept.get("backup").is_some());
+        assert!(forbidden(put_settings(State(app.clone()), Manager(key.clone()), Json(json!({ "schedules": {} }))).await.err()), "every schedule put back at once");
+        assert!(put_settings(State(app.clone()), Manager(key.clone()), Json(json!({ "schedules": kept }))).await.is_ok(), "sent unchanged");
     }
 
     /// Every answer keeps its tab to itself (a page that opened FinStats could later turn that tab into a sign-in page of
@@ -2584,10 +2595,6 @@ mod tests {
         // Known from a believed proxy's X-Forwarded-Proto.
         assert!(cross_site(Some("http://finstats.example"), Some("127.0.0.1:8080"), Some(us), Some("https"), true, ""));
         assert!(!cross_site(Some("https://finstats.example"), Some("127.0.0.1:8080"), Some(us), Some("https"), true, ""));
-        // A client's own X-Forwarded-Proto says nothing.
-        assert!(!cross_site(Some("http://finstats.example"), Some(us), None, Some("https"), false, ""));
-    }
-}
         // TLS that ends one proxy earlier: the believed one says http of its own leg, and the page really is on https.
         assert!(!cross_site(Some("https://finstats.example"), Some(us), None, Some("http"), true, ""));
         assert!(!cross_site(Some("https://finstats.example"), Some(us), None, Some("http"), true, "https://finstats.example"));
@@ -2598,3 +2605,7 @@ mod tests {
         assert!(!cross_site(Some("https://finstats.example"), Some("127.0.0.1:8080"), Some("finstats.example:443"), None, true, ""));
         assert!(cross_site(Some("https://finstats.example"), Some("finstats.example:8443"), None, None, false, ""), "another port is another site");
         assert!(cross_site(Some("https://finstats.example"), Some("finstats.example:80"), None, None, false, ""));
+        // A client's own X-Forwarded-Proto says nothing.
+        assert!(!cross_site(Some("http://finstats.example"), Some(us), None, Some("https"), false, ""));
+    }
+}

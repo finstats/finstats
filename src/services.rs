@@ -889,6 +889,7 @@ pub async fn update(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, 
 }
 
 pub async fn remove(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Path(id): Path<i64>) -> ApiResult {
+    crate::keys::needs_a_session(&user)?;
     let stored = find(&app, id)?;
     crate::audit::record(&app, crate::audit::Entry::new("service_removed", crate::audit::Actor::from(&user)).target(id.to_string()).detail(json!({ "kind": stored.kind.key(), "name": stored.name })));
     // Whatever was read from it goes with it (ON DELETE CASCADE).
