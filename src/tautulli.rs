@@ -179,11 +179,12 @@ fn zip_entry(file: &mut std::fs::File) -> Result<ZipEntry> {
 /// it holds every Plex user's access tokens, so it is kept only while it waits for its wires. `true` when anything went.
 pub fn sweep(data_dir: &Path, older_than: std::time::Duration) -> bool {
     let stem = format!("{}.", UPLOAD.trim_end_matches(".db"));
-    // Each upload arrives in a part of its own (`tautulli-upload.<n>.part`) and is unpacked beside it.
+    // Each upload arrives in a part of its own (`tautulli-upload.<n>.part`) and is unpacked beside it; the viewings an import
+    // keeps aside while it reads are beside it too (`import::Spool`).
     // An older version read it with a journal beside it, which SQLite then left behind: `-wal` and `-shm`.
     let left = |name: &str| {
         let name = name.strip_suffix("-wal").or_else(|| name.strip_suffix("-shm")).unwrap_or(name);
-        name == UPLOAD || (name.starts_with(&stem) && (name.ends_with(".part") || name.ends_with(".unpacking")))
+        name == UPLOAD || (name.starts_with(&stem) && [".part", ".unpacking", ".rows"].iter().any(|end| name.ends_with(end)))
     };
     let names: Vec<String> = std::fs::read_dir(data_dir).map(|d| d.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| left(n)).collect()).unwrap_or_default();
     let mut swept = false;
@@ -311,6 +312,9 @@ fn open_within(path: &Path, limit: std::time::Duration) -> Result<Backup> {
 /// of somebody else's file can make the import hold.
 const TEXT_MAX: usize = 1000;
 
+/// The most people a backup may name: every one of them is on the board, and no Plex server has a tenth as many.
+const PEOPLE_MAX: i64 = 10_000;
+
 /// What the board needs, and nothing else from `users`: never a token, never an address.
 /// The history is read once for everybody, never once per person: the file is somebody else's, with no index to help.
 const PLEX_USERS_SQL: &str = "WITH h AS MATERIALIZED (
@@ -329,6 +333,13 @@ const PLEX_USERS_SQL: &str = "WITH h AS MATERIALIZED (
 /// name the board gives anybody without one.
 pub fn plex_users(t: &Connection) -> Result<Vec<PlexUser>> {
     use rusqlite::types::ValueRef;
+    // Counted no further than the bound, before anything is read of them.
+    for people in ["SELECT 1 FROM users", "SELECT DISTINCT user_id FROM session_history"] {
+        let n: i64 = t.query_row(&format!("SELECT COUNT(*) FROM ({people} LIMIT ?1)"), [PEOPLE_MAX + 1], |r| r.get(0))?;
+        if n > PEOPLE_MAX {
+            bail!(crate::i18n::t("server.tautulli.not_tautulli", &[]));
+        }
+    }
     let rows: Vec<Option<PlexUser>> = t
         .prepare(PLEX_USERS_SQL)?
         .query_map([], |r| {
@@ -392,7 +403,7 @@ pub fn check(db: &Db, path: &Path, wires: &[Wire]) -> Result<Result<(), String>>
 }
 
 /// One row of `session_history`, with its metadata and its media info.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 struct Session {
     id: i64,
     reference_id: i64,
@@ -422,7 +433,7 @@ struct Session {
     transcode: Transcode,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 struct Transcode {
     container: Option<String>,
     video_codec: Option<String>,
@@ -648,11 +659,48 @@ fn source_id(conn: &Connection, plain: String, user_id: &str, started_at: i64) -
     Ok(if there.is_none_or(|(user, at)| user == user_id && at == started_at) { plain } else { own })
 }
 
-/// One viewing (the rows of one `reference_id` and one title) as a play of `user` (Jellyfin id, Jellyfin name).
-fn record(rows: &[Session], user: (&str, &str)) -> PlayRecord {
-    let (head, last) = (&rows[0], rows.iter().max_by_key(|s| s.stopped).expect("a viewing has a row"));
+/// One viewing: the rows of one `reference_id` and one title, added up as they are read, since a file may have any number
+/// of them.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Viewing {
+    /// Its first row, which says everything about it but how it went on.
+    head: Session,
+    /// When the row that stopped last did, and where that one left off.
+    stopped: i64,
+    view_offset_ms: Option<i64>,
+    /// The seconds its rows ran, without the ones they were paused, and those.
+    ran: i64,
+    paused: i64,
+}
+
+impl Viewing {
+    fn of(head: Session) -> Viewing {
+        let mut v = Viewing { stopped: head.stopped, ..Default::default() };
+        v.add(&head);
+        v.head = head;
+        v
+    }
+
+    /// Every number here is the file's, so nothing is added up into a wrap.
+    fn add(&mut self, s: &Session) {
+        if s.stopped >= self.stopped {
+            (self.stopped, self.view_offset_ms) = (s.stopped, s.view_offset_ms);
+        }
+        self.ran = self.ran.saturating_add(s.stopped.saturating_sub(s.started).saturating_sub(s.paused).max(0));
+        self.paused = self.paused.saturating_add(s.paused.min(s.stopped.saturating_sub(s.started).max(0)));
+    }
+
+    /// Whether `s` is another row of it.
+    fn has(&self, s: &Session) -> bool {
+        (self.head.reference_id, &self.head.media_type, self.head.rating_key) == (s.reference_id, &s.media_type, s.rating_key)
+    }
+}
+
+/// A viewing as a play of `user` (Jellyfin id, Jellyfin name).
+fn record(viewing: &Viewing, user: (&str, &str)) -> PlayRecord {
+    let head = &viewing.head;
     let runtime_s = head.duration_ms.filter(|d| *d > 0).map(|d| d / 1000);
-    let position_s = runtime_s.and(last.view_offset_ms).filter(|o| *o > 0).map(|o| o / 1000);
+    let position_s = runtime_s.and(viewing.view_offset_ms).filter(|o| *o > 0).map(|o| o / 1000);
     let title = head.title.clone().unwrap_or_else(|| "Unknown".into());
     let (item_type, item_name, series_id, series_name) = match head.media_type.as_str() {
         "episode" => ("Episode", title, head.show_key.map(|k| format!("plex:{k}")), head.show.clone()),
@@ -677,11 +725,10 @@ fn record(rows: &[Session], user: (&str, &str)) -> PlayRecord {
         season_number: head.season.filter(|_| item_type == "Episode"),
         episode_number: head.episode.filter(|_| item_type == "Episode"),
         started_at: head.started,
-        ended_at: last.stopped,
-        // Every number here is the file's, so nothing is added up into a wrap, and nothing ran longer than the viewing.
-        duration_s: rows.iter().fold(0i64, |a, s| a.saturating_add(s.stopped.saturating_sub(s.started).saturating_sub(s.paused).max(0)))
-            .min(last.stopped.saturating_sub(head.started).max(0)),
-        paused_s: rows.iter().fold(0i64, |a, s| a.saturating_add(s.paused.min(s.stopped.saturating_sub(s.started).max(0)))),
+        ended_at: viewing.stopped,
+        // Nothing ran longer than the viewing.
+        duration_s: viewing.ran.min(viewing.stopped.saturating_sub(head.started).max(0)),
+        paused_s: viewing.paused,
         position_s,
         runtime_s,
         client: head.product.clone(),
@@ -699,20 +746,37 @@ fn record(rows: &[Session], user: (&str, &str)) -> PlayRecord {
     }
 }
 
-/// The viewings of films and episodes by the `wired` Plex users, each the rows of one reference and one title in the
-/// order they were played. Nothing else in the backup is held: the rows are chosen as they are read.
-fn read_viewings(t: &Connection, wired: &HashMap<i64, String>) -> Result<Vec<Vec<Session>>> {
-    let mut viewings: Vec<Vec<Session>> = vec![];
+/// The viewings of films and episodes by the `wired` Plex users, each handed to `each` once its last row has been read.
+/// Nothing else in the backup is held, and no more than one viewing at a time.
+fn read_viewings(t: &Connection, wired: &HashMap<i64, String>, mut each: impl FnMut(Viewing) -> Result<()>) -> Result<()> {
+    let mut reading: Option<Viewing> = None;
     let mut stmt = t.prepare(&sessions_sql(t)?)?;
     let mut rows = stmt.query([wired_ids(wired)?])?;
     while let Some(r) = rows.next()? {
         let s = session_of(r)?;
-        match viewings.last_mut() {
-            Some(v) if (v[0].reference_id, &v[0].media_type, v[0].rating_key) == (s.reference_id, &s.media_type, s.rating_key) => v.push(s),
-            _ => viewings.push(vec![s]),
+        match &mut reading {
+            Some(v) if v.has(&s) => v.add(&s),
+            _ => {
+                if let Some(done) = reading.replace(Viewing::of(s)) {
+                    each(done)?;
+                }
+            }
         }
     }
-    Ok(viewings)
+    reading.map_or(Ok(()), each)
+}
+
+/// A viewing as it is kept aside, without what it does not say.
+fn kept_aside(viewing: &Viewing) -> Result<Value> {
+    fn said(v: &mut Value) {
+        if let Value::Object(fields) = v {
+            fields.retain(|_, v| !v.is_null());
+            fields.values_mut().for_each(said);
+        }
+    }
+    let mut v = serde_json::to_value(viewing)?;
+    said(&mut v);
+    Ok(v)
 }
 
 /// The wired Plex user ids, as the JSON array `WIRED` reads.
@@ -730,7 +794,6 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
     };
     report(&crate::i18n::t("server.tautulli.reading_backup", &[]), Some(0.02));
     let t = open(path)?;
-    let total: i64 = t.query_row("SELECT COUNT(DISTINCT reference_id) FROM session_history", [], |r| r.get(0))?;
 
     let mut conn = db.conn()?;
     let settings = crate::state::Settings::load(&conn)?;
@@ -739,8 +802,10 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
 
     // The backup is read whole before the write lock is taken: it is somebody else's file, and however long reading it
     // takes, nobody else's write should wait on it. One viewing is one reference and one title: Plex plays a show's
-    // theme while the show is open, and Tautulli chains the episode that follows onto it.
-    let viewings = read_viewings(&t, &map)?;
+    // theme while the show is open, and Tautulli chains the episode that follows onto it. The viewings are kept aside on
+    // disk, as the other importers' rows are: held in memory, they took what the file's author wanted them to.
+    let mut spool = crate::import::Spool::beside(path)?;
+    read_viewings(&t, &map, |v| spool.push("viewing", kept_aside(&v)?))?;
     (res.not_wired, res.other_media) = left_out(&t, &wired_ids(&map)?)?;
     drop(t);
 
@@ -748,13 +813,15 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
     // upgrade later when another connection (the collector, an audit row) commits meanwhile.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let mut choices = untitled_choices(&tx)?;
-    for (seen, viewing) in viewings.iter().enumerate() {
-        let head = &viewing[0];
+    let kept = spool.kept();
+    for (seen, row) in spool.rows()?.enumerate() {
+        let viewing: Viewing = serde_json::from_value(row?.1)?;
+        let head = &viewing.head;
         match map.get(&head.user_id) {
             None => res.not_wired += 1,
             Some(_) if !matches!(head.media_type.as_str(), "movie" | "episode") || head.live => res.other_media += 1,
             Some(id) => {
-                let mut rec = record(viewing, (id, &names[id]));
+                let mut rec = record(&viewing, (id, &names[id]));
                 (rec.item_id, rec.series_id) = stand_in_ids(&tx, &rec, &mut choices)?;
                 rec.source_id = rec.source_id.take().map(|id| source_id(&tx, id, &rec.user_id, rec.started_at)).transpose()?;
                 match rec.insert_imported(&tx, settings.merge_window_s)? {
@@ -764,7 +831,7 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
             }
         }
         if (seen + 1) % 200 == 0 {
-            report(&crate::i18n::t("server.import.importing_history", &[]), Some(0.05 + 0.9 * (seen + 1) as f64 / total.max(1) as f64));
+            report(&crate::i18n::t("server.import.importing_history", &[]), Some(0.05 + 0.9 * (seen + 1) as f64 / kept.max(1) as f64));
         }
     }
 
@@ -1142,14 +1209,32 @@ mod tests {
             }
         }
         let t = open(&path).unwrap();
-        let viewings = read_viewings(&t, &HashMap::from([(101, "ja".to_string())])).unwrap();
-        let held: Vec<(i64, &str, usize)> = viewings.iter().map(|v| (v[0].user_id, v[0].media_type.as_str(), v.len())).collect();
-        assert_eq!(held, vec![(101, "movie", 2), (101, "episode", 1)]);
+        // One viewing is held at a time, however many rows it has, and handed on once its last one was read.
+        let mut held: Vec<(i64, String, i64)> = vec![];
+        read_viewings(&t, &HashMap::from([(101, "ja".to_string())]), |v| {
+            held.push((v.head.user_id, v.head.media_type, v.ran));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(held, vec![(101, "movie".into(), 650), (101, "episode".into(), 300)]);
         drop(t);
         let db = finstats(&dir);
         let res = run(&db, &path, &[wire(101, "ja")], None).unwrap();
         assert_eq!((res.plays_imported, res.not_wired, res.other_media), (2, 50, 50), "what was left out is still counted");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A backup names the people of one Plex server. Two million of them, ten megabytes zipped, were 3.5 GB of memory on the
+    /// upload alone, and again every time the board was drawn: past any number a server has, the file is refused.
+    #[test]
+    fn a_backup_of_more_people_than_any_server_has_is_refused() {
+        for rows in ["INSERT INTO users(user_id, username) SELECT 1000 + i, 'x' FROM k", "INSERT INTO session_history(reference_id, started, stopped, user_id, media_type) SELECT i, 1, 2, 1000 + i, 'movie' FROM k"] {
+            let dir = temp("crowd");
+            let path = backup(&dir);
+            Connection::open(&path).unwrap().execute_batch(&format!("WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < {}) {rows};", PEOPLE_MAX + 1)).unwrap();
+            assert!(plex_users(&open(&path).unwrap()).is_err(), "{rows}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[test]
@@ -1519,7 +1604,7 @@ mod tests {
     #[test]
     fn an_upload_left_waiting_is_swept_away_and_nothing_else_is() {
         let dir = temp("sweep");
-        for name in [UPLOAD, "tautulli-upload.part", "tautulli-upload.unpacking", "tautulli-upload.7.part", "tautulli-upload.7.unpacking", "finstats.db", "jellystat-upload.tmp"] {
+        for name in [UPLOAD, "tautulli-upload.part", "tautulli-upload.unpacking", "tautulli-upload.7.part", "tautulli-upload.7.unpacking", "tautulli-upload.db.rows", "finstats.db", "jellystat-upload.tmp"] {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
         assert!(!sweep(&dir, std::time::Duration::from_secs(3600)), "younger than the limit: kept");

@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Streams {
     pub bitrate: Option<i64>,
     pub video_codec: Option<String>,
