@@ -434,19 +434,25 @@ pub fn scan_sign_ins(conn: &Connection, bus: &Fanout) -> Result<usize> {
         )?
         .query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
         .collect::<Result<_, _>>()?;
-    let accounts_named: HashMap<String, String> = conn
-        .prepare_cached("SELECT name FROM users ORDER BY length(name)")?
-        .query_map([], |r| r.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .map(|n| (n.to_lowercase(), n))
-        .collect();
+    // Each account by its name, and its id: none where two live accounts answer to one name, since it is then neither's.
+    let mut accounts_named: HashMap<String, (String, Option<String>, bool)> = HashMap::new();
+    let mut stmt = conn.prepare_cached("SELECT id, name, removed FROM users ORDER BY removed DESC, length(name)")?;
+    for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)))? {
+        let (id, name, removed) = row?;
+        let key = name.to_lowercase();
+        let shared = accounts_named.get(&key).is_some_and(|(_, _, was_removed)| *was_removed == removed);
+        accounts_named.insert(key, (name, (!shared).then_some(id), removed));
+    }
     let learned = template_prefix(read.iter().map(|r| r.2.as_str()));
     let rows: Vec<Failure> = read
         .into_iter()
         .map(|(id, at, line, by_id, user_id, ip)| {
-            let account = by_id.or_else(|| typed_name(&line, learned.as_deref()).and_then(|n| accounts_named.get(&n.to_lowercase()).cloned()));
-            (id, at, account, user_id, ip)
+            let named = match by_id {
+                Some(name) => Some((name, user_id.clone())),
+                None => typed_name(&line, learned.as_deref()).and_then(|n| accounts_named.get(&n.to_lowercase())).map(|(name, id, _)| (name.clone(), id.clone())),
+            };
+            let (account, account_id) = named.unzip();
+            (id, at, account, account_id.flatten().or(user_id), ip)
         })
         .collect();
     let mut added = 0;
@@ -1318,6 +1324,30 @@ mod tests {
         assert_eq!(scan_sign_ins(&c, &f).unwrap(), 0, "a rescan found them again");
         let severities: Vec<String> = c.prepare("SELECT severity FROM notify_events ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(severities, vec![notify::WARN, notify::ALERT]);
+    }
+
+    /// Jellyfin puts no user id on a failed sign-in, so the tries on one's own account were nobody's, and the destination of
+    /// the person they were about was never told. They are the account's the name stands for.
+    #[test]
+    fn failed_sign_ins_on_ones_own_account_reach_ones_own_destination() {
+        use crate::notify::tests::{bus, target};
+        let c = conn();
+        c.execute_batch(
+            "INSERT INTO users(id, name, updated_at, removed) VALUES ('gone', 'sam', 1, 1), ('us', 'Sam', 1, 0), ('ua', 'alice', 1, 0), ('t1', 'twin', 1, 0), ('t2', 'TWIN', 1, 0);
+             INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('us', '[\"sign_in\",\"notify\"]', 1), ('ua', '[\"sign_in\",\"notify\"]', 1);",
+        )
+        .unwrap();
+        let f = bus(&c, vec![target(1, None, &[Kind::FailedSignIns]), target(2, Some("us"), &[Kind::FailedSignIns]), target(3, Some("ua"), &[Kind::FailedSignIns])]);
+        let start = (db::now() - 3_600).div_euclid(BURST_WINDOW_S) * BURST_WINDOW_S;
+        for id in 0..16 {
+            let name = if id % 2 == 0 { "sam" } else { "twin" };
+            c.execute("INSERT INTO server_events(id, date, name, type, severity, user_id, remote_ip) VALUES (?1, ?2, 'Failed login attempt from ' || ?3, 'AuthenticationFailed', 'Error', NULL, '203.0.113.9')", params![id, start + id, name]).unwrap();
+        }
+        assert_eq!(scan_sign_ins(&c, &f).unwrap(), 2);
+        let told: Vec<(i64, Option<String>)> = c
+            .prepare("SELECT d.target_id, e.user_id FROM notify_deliveries d JOIN notify_events e ON e.id = d.event_id ORDER BY e.user_id IS NULL, d.target_id")
+            .unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(told, [(1, Some("us".into())), (2, Some("us".into())), (1, None)], "the server's, and Sam's own; a name two people answer to is neither's");
     }
 
     /// Jellyfin writes the name as it was typed after its own words, so a name is an account's only when the whole of it
