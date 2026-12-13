@@ -699,6 +699,158 @@ pub(crate) fn store_libraries(c: &mut Connection, lib_rows: &[Value], shrink_ok:
     Ok(None)
 }
 
+/// When something a read begun at `started` brings is stored, `passed` seconds in by the clock: never before the read,
+/// since what is older than it is what it did not see, and a clock set back meanwhile made that all of it.
+fn stamp(started: i64, passed: i64) -> i64 {
+    started.saturating_add(passed.max(0))
+}
+
+/// What reading one library came to: how many titles it has, or why nothing of it could be believed.
+enum Read {
+    Whole(usize),
+    Refused(String),
+}
+
+/// One library of a library read, the `n`th of `lib_count`: its titles, their cast and crew, and what of it is gone.
+async fn read_library(app: &App, jf: &Jellyfin, (lib_id, lib_name): (String, String), (n, lib_count): (usize, usize), started: i64) -> Result<Read> {
+    const ID: &str = "sync_libraries";
+    // How many of this library's items the read actually saw. The guard below rests on it, so it
+    // is named for what it means and never reused: a second cursor called `start` for the
+    // cast-and-crew pass used to shadow it, and the guard then compared a library's *shows*
+    // against its *items*: on a television library, a handful against thousands, so every read
+    // looked like a gutted library and halted the install.
+    let mut seen = 0usize;
+    // What of it could be stored: the guard's count. `seen` is the page cursor, and an answer whose
+    // items FinStats cannot read (no `Id`) is a full page that stored nothing.
+    let mut stored = 0usize;
+    let mut page_ids = std::collections::HashSet::new();
+    let mut total = 0usize;
+    loop {
+        let (items, reported) = jf.items_page(&lib_id, seen, PAGE).await?;
+        if seen == 0 {
+            total = reported;
+        }
+        let got = items.len();
+        if !page_adds_ids(&mut page_ids, items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id)) {
+            break;
+        }
+        if got == 0 {
+            break;
+        }
+        let lib = lib_id.clone();
+        stored += app
+            .db
+            .call(move |c| {
+                let now = stamp(started, db::now() - started);
+                let tx = c.transaction()?;
+                let mut stored = 0usize;
+                for it in &items {
+                    stored += usize::from(upsert_item(&tx, &lib, it, now)?);
+                }
+                tx.commit()?;
+                Ok(stored)
+            })
+            .await?;
+        seen += got;
+        let within = if total > 0 { seen as f64 / total as f64 } else { 1.0 };
+        app.tasks.update(
+            ID,
+            crate::i18n::t("server.sync.items_read", &[("library", (&lib_name).into()), ("done", seen.into()), ("total", total.max(seen).into())]),
+            Some((n as f64 + within.min(1.0)) / lib_count.max(1) as f64),
+        );
+        if got < PAGE {
+            break;
+        }
+    }
+    // Cast and crew, for films and shows only. A failure here never fails the library read.
+    let mut page_ids = std::collections::HashSet::new();
+    let mut people_at = 0usize;
+    loop {
+        let items = match jf.people_page(&lib_id, people_at, PAGE).await {
+            Ok(items) => items,
+            Err(e) => {
+                tracing::warn!("reading cast and crew of {} failed: {e:#}", crate::collector::for_log(&lib_name));
+                break;
+            }
+        };
+        let got = items.len();
+        if !page_adds_ids(&mut page_ids, items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id)) {
+            break;
+        }
+        if got == 0 {
+            break;
+        }
+        app.tasks.update(ID, crate::i18n::t("server.sync.cast_and_crew", &[("library", (&lib_name).into())]), None);
+        app.db
+            .call(move |c| {
+                let tx = c.transaction()?;
+                for it in &items {
+                    store_people(&tx, it)?;
+                }
+                tx.commit()?;
+                Ok(())
+            })
+            .await?;
+        people_at += got;
+        if got < PAGE {
+            break;
+        }
+    }
+
+    // What the pages did not bring is asked after by id: Jellyfin pages by position, so a title deleted from
+    // earlier in the order mid-read moves every later one up, and the one at the next page's edge is never sent.
+    // Called removed, it left every page, and as an orphan its plays could be moved onto another copy of it.
+    let lib = lib_id.clone();
+    let unseen: Vec<String> = app
+        .db
+        .call(move |c| {
+            let mut stmt = c.prepare("SELECT id FROM items WHERE library_id = ?1 AND updated_at < ?2 AND removed = 0")?;
+            let ids = stmt.query_map(params![lib, started], |r| r.get(0))?.collect::<Result<_, _>>()?;
+            Ok(ids)
+        })
+        .await?;
+    for ids in unseen.chunks(CONFIRM_BY) {
+        let items = jf.items_by_ids(&lib_id, ids).await?;
+        let lib = lib_id.clone();
+        stored += app
+            .db
+            .call(move |c| {
+                let now = stamp(started, db::now() - started);
+                let tx = c.transaction()?;
+                let mut stored = 0usize;
+                for it in &items {
+                    stored += usize::from(upsert_item(&tx, &lib, it, now)?);
+                }
+                tx.commit()?;
+                Ok(stored)
+            })
+            .await?;
+    }
+
+    // Only after a library was read completely is "not seen" proof of removal, and only if the
+    // read is trustworthy. `seen` is how many of this library's items the read above actually
+    // saw; if that is a fraction of what FinStats holds, the read is broken, not the library
+    // empty. Refuse, keep the data, and halt so the operator can look (`trustworthy_removal`).
+    let lib = lib_id.clone();
+    let shrink_ok = allow_shrink();
+    let refused = app
+        .db
+        .call(move |c| {
+            let current = held_by_reads(c, &lib)?;
+            if !shrink_ok && !trustworthy_removal(stored, current) {
+                return Ok(Some(current));
+            }
+            c.execute("UPDATE items SET removed = 1 WHERE library_id = ?1 AND updated_at < ?2 AND removed = 0", params![lib, started])?;
+            Ok(None)
+        })
+        .await?;
+    if let Some(current) = refused {
+        let msg = crate::i18n::t("server.sync.items_refused", &[("count", stored.into()), ("library", (&lib_name).into()), ("current", current.into()), ("missing", (current - stored as i64).into())]);
+        return Ok(Read::Refused(msg));
+    }
+    Ok(Read::Whole(seen))
+}
+
 async fn sync_libraries(app: &App, jf: &Jellyfin) -> Result<String> {
     const ID: &str = "sync_libraries";
     app.tasks.update(ID, crate::i18n::t("server.sync.fetching_libraries", &[]), None);
@@ -728,147 +880,22 @@ async fn sync_libraries(app: &App, jf: &Jellyfin) -> Result<String> {
 
     let mut total_items = 0usize;
     let lib_count = libraries.len();
+    let mut failed: Vec<String> = vec![];
     for (n, (lib_id, lib_name)) in libraries.into_iter().enumerate() {
-        // How many of this library's items the read actually saw. The guard below rests on it, so it
-        // is named for what it means and never reused: a second cursor called `start` for the
-        // cast-and-crew pass used to shadow it, and the guard then compared a library's *shows*
-        // against its *items*: on a television library, a handful against thousands, so every read
-        // looked like a gutted library and halted the install.
-        let mut seen = 0usize;
-        // What of it could be stored: the guard's count. `seen` is the page cursor, and an answer whose
-        // items FinStats cannot read (no `Id`) is a full page that stored nothing.
-        let mut stored = 0usize;
-        let mut page_ids = std::collections::HashSet::new();
-        let mut total = 0usize;
-        loop {
-            let (items, reported) = jf.items_page(&lib_id, seen, PAGE).await?;
-            if seen == 0 {
-                total = reported;
+        match read_library(app, jf, (lib_id, lib_name.clone()), (n, lib_count), started).await {
+            Ok(Read::Whole(titles)) => total_items += titles,
+            Ok(Read::Refused(msg)) => {
+                app.request_halt(msg.clone());
+                return Err(anyhow!(msg));
             }
-            let got = items.len();
-            if !page_adds_ids(&mut page_ids, items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id)) {
-                break;
-            }
-            if got == 0 {
-                break;
-            }
-            let lib = lib_id.clone();
-            stored += app
-                .db
-                .call(move |c| {
-                    let now = db::now();
-                    let tx = c.transaction()?;
-                    let mut stored = 0usize;
-                    for it in &items {
-                        stored += usize::from(upsert_item(&tx, &lib, it, now)?);
-                    }
-                    tx.commit()?;
-                    Ok(stored)
-                })
-                .await?;
-            seen += got;
-            total_items += got;
-            let within = if total > 0 { seen as f64 / total as f64 } else { 1.0 };
-            app.tasks.update(
-                ID,
-                crate::i18n::t("server.sync.items_read", &[("library", (&lib_name).into()), ("done", seen.into()), ("total", total.max(seen).into())]),
-                Some((n as f64 + within.min(1.0)) / lib_count.max(1) as f64),
-            );
-            if got < PAGE {
-                break;
-            }
-        }
-        // Cast and crew, for films and shows only. A failure here never fails the library read.
-        let mut page_ids = std::collections::HashSet::new();
-        let mut people_at = 0usize;
-        loop {
-            let items = match jf.people_page(&lib_id, people_at, PAGE).await {
-                Ok(items) => items,
-                Err(e) => {
-                    tracing::warn!("reading cast and crew of {} failed: {e:#}", crate::collector::for_log(&lib_name));
-                    break;
-                }
-            };
-            let got = items.len();
-            if !page_adds_ids(&mut page_ids, items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id)) {
-                break;
-            }
-            if got == 0 {
-                break;
-            }
-            app.tasks.update(ID, crate::i18n::t("server.sync.cast_and_crew", &[("library", (&lib_name).into())]), None);
-            app.db
-                .call(move |c| {
-                    let tx = c.transaction()?;
-                    for it in &items {
-                        store_people(&tx, it)?;
-                    }
-                    tx.commit()?;
-                    Ok(())
-                })
-                .await?;
-            people_at += got;
-            if got < PAGE {
-                break;
-            }
-        }
-
-        // What the pages did not bring is asked after by id: Jellyfin pages by position, so a title deleted from
-        // earlier in the order mid-read moves every later one up, and the one at the next page's edge is never sent.
-        // Called removed, it left every page, and as an orphan its plays could be moved onto another copy of it.
-        let lib = lib_id.clone();
-        let unseen: Vec<String> = app
-            .db
-            .call(move |c| {
-                let mut stmt = c.prepare("SELECT id FROM items WHERE library_id = ?1 AND updated_at < ?2 AND removed = 0")?;
-                let ids = stmt.query_map(params![lib, started], |r| r.get(0))?.collect::<Result<_, _>>()?;
-                Ok(ids)
-            })
-            .await?;
-        for ids in unseen.chunks(CONFIRM_BY) {
-            let items = jf.items_by_ids(&lib_id, ids).await?;
-            let lib = lib_id.clone();
-            stored += app
-                .db
-                .call(move |c| {
-                    let now = db::now();
-                    let tx = c.transaction()?;
-                    let mut stored = 0usize;
-                    for it in &items {
-                        stored += usize::from(upsert_item(&tx, &lib, it, now)?);
-                    }
-                    tx.commit()?;
-                    Ok(stored)
-                })
-                .await?;
-        }
-
-        // Only after a library was read completely is "not seen" proof of removal, and only if the
-        // read is trustworthy. `seen` is how many of this library's items the read above actually
-        // saw; if that is a fraction of what FinStats holds, the read is broken, not the library
-        // empty. Refuse, keep the data, and halt so the operator can look (`trustworthy_removal`).
-        let lib = lib_id.clone();
-        let shrink_ok = allow_shrink();
-        let refused = app
-            .db
-            .call(move |c| {
-                let current = held_by_reads(c, &lib)?;
-                if !shrink_ok && !trustworthy_removal(stored, current) {
-                    return Ok(Some(current));
-                }
-                c.execute("UPDATE items SET removed = 1 WHERE library_id = ?1 AND updated_at < ?2 AND removed = 0", params![lib, started])?;
-                Ok(None)
-            })
-            .await?;
-        if let Some(current) = refused {
-            let msg = crate::i18n::t("server.sync.items_refused", &[("count", stored.into()), ("library", (&lib_name).into()), ("current", current.into()), ("missing", (current - stored as i64).into())]);
-            app.request_halt(msg.clone());
-            return Err(anyhow!(msg));
+            // One library Jellyfin cannot list is that one's failure: the others are read, and nothing of it is removed.
+            Err(e) => failed.push(crate::i18n::t("server.sync.not_read", &[("name", lib_name.into()), ("error", format!("{e:#}").into())])),
         }
     }
 
     app.tasks.update(ID, crate::i18n::t("server.sync.linking", &[]), Some(1.0));
     let window = app.settings().group_window_s;
+    let whole = failed.is_empty();
     app.db
         .call(move |c| {
             // Re-linked plays keep their times, so nothing else would look at the titles they moved onto again.
@@ -883,11 +910,17 @@ async fn sync_libraries(app: &App, jf: &Jellyfin) -> Result<String> {
             if let Err(e) = crate::capacity::recompute(c, db::now()) {
                 tracing::warn!("working out capacity failed: {e:#}");
             }
-            db::set_setting(c, "library_synced_at", &started.to_string())
+            match whole {
+                true => db::set_setting(c, "library_synced_at", &started.to_string()),
+                false => Ok(()),
+            }
         })
         .await?;
     // What this read brought is hidden from whoever something hides titles from, until Jellyfin lists it for them.
     read_visible(app, jf, false).await;
+    if !whole {
+        return Err(anyhow!(failed.join(" ")));
+    }
     Ok(crate::i18n::t("server.sync.libraries_read", &[("items", total_items.into()), ("count", lib_count.into())]))
 }
 
@@ -1060,14 +1093,36 @@ fn read_more_events(first: bool, got: usize, read: usize) -> bool {
 
 /// Where the next read of the activity log starts: its newest row that is not in the future. One dated years ahead (a
 /// restored backup, a server whose clock ran ahead) would otherwise stop every read after it.
+///
+/// A read that did not finish is begun again where it began (`EVENTS_BEGUN`): the newest entries are kept first, so its
+/// newest row says nothing of what is missing under it.
 fn events_from(c: &Connection, now: i64) -> Result<Option<i64>> {
+    if let Some(begun) = db::get_setting(c, EVENTS_BEGUN)? {
+        return Ok(begun.parse().ok());
+    }
     Ok(c.query_row("SELECT MAX(date) FROM server_events WHERE date <= ?1", [now], |r| r.get(0))?)
+}
+
+/// The setting that holds where the read of the activity log under way began (empty: from the beginning), until it ends.
+const EVENTS_BEGUN: &str = "events_read_from";
+
+/// The number an entry goes by here when Jellyfin has given its own to another: it counts from one again once it is
+/// installed anew or put back from its backup. Below zero, where Jellyfin's never are, and the same at every read.
+fn second_id(id: i64, date: i64) -> i64 {
+    -1 - (date.clamp(0, u32::MAX.into()) << 20 | id & 0xf_ffff)
 }
 
 async fn sync_events(app: &App, jf: &Jellyfin) -> Result<String> {
     const ID: &str = "sync_events";
     app.tasks.update(ID, crate::i18n::t("server.sync.fetching_activity", &[]), None);
-    let newest: Option<i64> = app.db.call(|c| events_from(c, crate::db::now())).await?;
+    let newest: Option<i64> = app
+        .db
+        .call(|c| {
+            let from = events_from(c, crate::db::now())?;
+            db::set_setting(c, EVENTS_BEGUN, &from.map(|d| d.to_string()).unwrap_or_default())?;
+            Ok(from)
+        })
+        .await?;
     let min_date = newest
         .and_then(|t| chrono::DateTime::from_timestamp(t - 60, 0))
         .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
@@ -1097,6 +1152,8 @@ async fn sync_events(app: &App, jf: &Jellyfin) -> Result<String> {
                     for e in &entries {
                         let (Some(id), Some(date)) = (e["Id"].as_i64(), e["Date"].as_str().and_then(parse_ts)) else { continue };
                         let user = e["UserId"].as_str().map(norm_id).filter(|u| u.chars().any(|ch| ch != '0'));
+                        let held: Option<i64> = tx.prepare_cached("SELECT date FROM server_events WHERE id = ?1")?.query_row([id], |r| r.get(0)).map(Some).or_else(|e| if matches!(e, crate::db::rusqlite::Error::QueryReturnedNoRows) { Ok(None) } else { Err(e) })?;
+                        let id = if held.is_some_and(|d| d != date) { second_id(id, date) } else { id };
                         n += stmt.execute(params![
                             id,
                             date,
@@ -1121,6 +1178,7 @@ async fn sync_events(app: &App, jf: &Jellyfin) -> Result<String> {
             break;
         }
     }
+    app.db.call(|c| Ok(c.execute("DELETE FROM settings WHERE key = ?1", [EVENTS_BEGUN])?)).await?;
     Ok(crate::i18n::t("server.sync.new_entries", &[("count", added.into())]))
 }
 
@@ -1301,7 +1359,7 @@ async fn sync_userdata(app: &App, jf: &Jellyfin) -> Result<String> {
     let mut total = 0usize;
     let mut refused: Vec<String> = vec![];
     let count = users.len().max(1);
-    for (n, (user_id, name)) in users.into_iter().enumerate() {
+    'people: for (n, (user_id, name)) in users.into_iter().enumerate() {
         app.tasks.update(ID, crate::i18n::t("server.sync.reading_watched", &[("name", (&name).into())]), Some(n as f64 / count as f64));
         let mut rows: Vec<Value> = vec![];
         let mut repeated = false;
@@ -1309,7 +1367,14 @@ async fn sync_userdata(app: &App, jf: &Jellyfin) -> Result<String> {
             let mut page_ids = std::collections::HashSet::new();
             let mut start = 0;
             loop {
-                let page = jf.user_items_page(&user_id, filter, types, start, 1000).await?;
+                let page = match jf.user_items_page(&user_id, filter, types, start, 1000).await {
+                    Ok(page) => page,
+                    // One person Jellyfin cannot answer for (deleted a moment ago) is nobody else's: theirs are kept as they were.
+                    Err(e) => {
+                        refused.push(crate::i18n::t("server.sync.not_read", &[("name", (&name).into()), ("error", format!("{e:#}").into())]));
+                        continue 'people;
+                    }
+                };
                 let got = page.len();
                 // The same page again is a broken read: their flags are kept as they were, not replaced by part of them.
                 if repeated_page(&mut page_ids, page.iter().filter_map(|it| it["Id"].as_str()).map(norm_id).collect(), got) {
@@ -1398,6 +1463,111 @@ mod tests {
     }
 
     use super::*;
+
+    /// A pretend Jellyfin: `answer` says what each address (path and query) gives, or a status alone.
+    async fn pretend(answer: impl Fn(&str) -> std::result::Result<Value, u16> + Clone + Send + Sync + 'static) -> Jellyfin {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+            let answer = answer.clone();
+            async move {
+                match answer(&uri.to_string()) {
+                    Ok(v) => axum::response::IntoResponse::into_response(axum::Json(v)),
+                    Err(code) => axum::response::IntoResponse::into_response(axum::http::StatusCode::from_u16(code).unwrap()),
+                }
+            }
+        });
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        Jellyfin::new(crate::jellyfin::http_client(), &format!("http://{addr}"), Some("key".into()), "test")
+    }
+
+    fn entry(id: i64, date: i64) -> Value {
+        json!({ "Id": id, "Date": chrono::DateTime::from_timestamp(date, 0).unwrap().to_rfc3339(), "Name": format!("entry {id}"), "Type": "AuthenticationFailed" })
+    }
+
+    /// The activity log answers newest first, and what was read is kept page by page: a read that failed at the second
+    /// page left everything older than the first out for good, as the next began at the newest entry held.
+    #[tokio::test]
+    async fn an_activity_log_read_that_fails_part_way_is_begun_again_where_it_began() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static BROKEN: AtomicBool = AtomicBool::new(true);
+        let now = db::now();
+        let jf = pretend(move |at| {
+            let of = |key: &str| at.split(['?', '&']).find_map(|p| p.strip_prefix(key).map(str::to_string));
+            let start: i64 = of("startIndex=").unwrap().parse().unwrap();
+            if start > 0 && BROKEN.load(Ordering::SeqCst) {
+                return Err(500);
+            }
+            let from = of("minDate=").map_or(0, |d| chrono::DateTime::parse_from_rfc3339(&d.replace("%3A", ":")).unwrap().timestamp());
+            let all: Vec<Value> = (0..600i64).map(|n| (600 - n, now - 1000 - n * 60)).filter(|(_, date)| *date >= from).map(|(id, date)| entry(id, date)).collect();
+            let page: Vec<Value> = all.iter().skip(start as usize).take(PAGE).cloned().collect();
+            Ok(json!({ "Items": page, "TotalRecordCount": all.len() }))
+        })
+        .await;
+        let app = crate::state::test_app();
+        let held = || app.db.call(|c| Ok(c.query_row("SELECT COUNT(*) FROM server_events", [], |r| r.get::<_, i64>(0))?));
+        assert!(sync_events(&app, &jf).await.is_err());
+        assert_eq!(held().await.unwrap(), PAGE as i64);
+        BROKEN.store(false, Ordering::SeqCst);
+        sync_events(&app, &jf).await.unwrap();
+        assert_eq!(held().await.unwrap(), 600, "what the failed read did not reach is gone for good");
+        let from = app.db.call(|c| events_from(c, db::now())).await.unwrap();
+        assert_eq!(from, Some(now - 1000), "a whole read is begun after, not again from the start");
+    }
+
+    /// Jellyfin numbers its entries from one, and again from one once it is installed anew or put back from its own
+    /// backup: the new entries had the numbers of old ones and were dropped, failed sign-ins among them.
+    #[tokio::test]
+    async fn entries_of_a_jellyfin_that_counts_from_the_start_again_are_kept() {
+        let now = db::now();
+        let jf = pretend(move |_| Ok(json!({ "Items": [entry(5, now - 10), entry(4, now - 20)], "TotalRecordCount": 2 }))).await;
+        let app = crate::state::test_app();
+        app.db.call(move |c| Ok(c.execute("INSERT INTO server_events(id, date, name) VALUES (5, ?1, 'before'), (4, ?2, 'entry 4')", [now - 90_000, now - 20])?)).await.unwrap();
+        for read in 1..=2 {
+            sync_events(&app, &jf).await.unwrap();
+            let names: Vec<String> = app.db.call(|c| Ok(c.prepare("SELECT name FROM server_events ORDER BY date")?.query_map([], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?)).await.unwrap();
+            assert_eq!(names, ["before", "entry 4", "entry 5"], "read {read}");
+        }
+    }
+
+    /// One library Jellyfin cannot list, or one person it cannot answer for, is that one's failure: those after it are
+    /// read, nothing of it is removed, and the job says what failed.
+    #[tokio::test]
+    async fn one_library_or_person_jellyfin_cannot_answer_for_stops_nobody_else() {
+        let jf = pretend(|at| {
+            if at.starts_with("/Library/VirtualFolders") {
+                return Ok(json!([{ "ItemId": "a", "Name": "Broken", "CollectionType": "movies" }, { "ItemId": "b", "Name": "Films", "CollectionType": "movies" }]));
+            }
+            if at.contains("arentId=a") || at.contains("serId=u1") {
+                return Err(500);
+            }
+            let id = if at.contains("serId=u2") { "seen" } else { "f1" };
+            Ok(json!({ "Items": [{ "Id": id, "Type": "Movie", "Name": "Big Buck Bunny", "UserData": { "Played": true } }], "TotalRecordCount": 1 }))
+        })
+        .await;
+        let app = crate::state::test_app();
+        app.db
+            .call(|c| Ok(c.execute_batch("INSERT INTO libraries(id, name, updated_at) VALUES ('a', 'Broken', 0); INSERT INTO items(id, library_id, type, name, updated_at) VALUES ('old', 'a', 'Movie', 'Sintel', 0); INSERT INTO users(id, name, updated_at) VALUES ('u1', 'alice', 0), ('u2', 'bob', 0);")?))
+            .await
+            .unwrap();
+        let said = sync_libraries(&app, &jf).await.expect_err("a library was not read").to_string();
+        assert!(said.contains("Broken") && !said.contains("Films"), "{said}");
+        let one = |sql: &'static str| app.db.call(move |c| Ok(c.query_row(sql, [], |r| r.get::<_, i64>(0))?));
+        assert_eq!(one("SELECT COUNT(*) FROM items WHERE id = 'f1' AND removed = 0").await.unwrap(), 1, "the library after it was not read");
+        assert_eq!(one("SELECT removed FROM items WHERE id = 'old'").await.unwrap(), 0, "a title of the library that could not be read was removed");
+        assert_eq!(one("SELECT COUNT(*) FROM settings WHERE key = 'library_synced_at'").await.unwrap(), 0, "part of a read passed for a whole one");
+        let said = sync_userdata(&app, &jf).await.expect_err("a person was not read").to_string();
+        assert!(said.contains("alice") && !said.contains("bob"), "{said}");
+        assert_eq!(one("SELECT COUNT(*) FROM user_items WHERE user_id = 'u2'").await.unwrap(), 1, "the person after them was not read");
+    }
+
+    /// What a read stores is never older than the read, whatever the clock does meanwhile: set back an hour, every title
+    /// just read was older than the read's start, and so not seen by it, and the whole library was marked removed.
+    #[test]
+    fn what_a_read_stores_is_never_older_than_the_read() {
+        assert_eq!(stamp(1000, 5), 1005);
+        assert_eq!(stamp(1000, -3600), 1000);
+    }
 
     /// The activity log is read from its newest row on. One row dated in years to come (a restored backup, or a server
     /// whose clock ran ahead) stopped every read after it: no sign-in, failed or foreign, was ever seen again.
