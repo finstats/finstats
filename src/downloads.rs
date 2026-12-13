@@ -460,7 +460,7 @@ impl Wishes {
              FROM requests r LEFT JOIN users u ON u.id = r.user_id WHERE r.removed_at IS NULL
              -- Something still being waited for wins, but a title that has arrived was still somebody's wish:
              -- what is in the queue then is an upgrade of it, and saying who asked for it is still true.
-             ORDER BY (r.media_status < 5) DESC, r.requested_at",
+             ORDER BY (r.status <> 5 AND r.media_status < 5) DESC, r.requested_at",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, Option<String>>(5)?))
@@ -705,6 +705,22 @@ mod tests {
         assert_eq!(download_json(&d, &w, &viewer("u1", queue_only))["requested_by"]["user_name"], "maria", "one's own");
         let everyone = crate::auth::Perms { see_downloads: true, see_everyone: true, ..Default::default() };
         assert_eq!(download_json(&d, &w, &viewer("u2", everyone))["requested_by"]["user_name"], "maria");
+    }
+
+    /// Two people asked for different seasons of one show and the first has theirs: what is in the queue now is the second's.
+    #[test]
+    fn a_season_that_arrived_leaves_the_queue_to_whoever_still_waits() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'seerr', 'Seerr', 'http://nas:5055', 'k', 1);
+             INSERT INTO requests(service_id, request_id, media_type, tmdb_id, seasons, status, media_status, requested_at, updated_at, seerr_user_name) VALUES
+                (1, 1, 'tv', 7, '[1]', 5, 4, 100, 100, 'alice'), (1, 2, 'tv', 7, '[2]', 2, 4, 200, 200, 'bob');",
+        )
+        .unwrap();
+        assert_eq!(Wishes::read(&c).unwrap().by_media[&("tv:tmdb".to_string(), 7)].1, "bob");
     }
 
     /// Somebody looking at the queue, by a page's poll or by the live channel: the stamp that keeps it on its 5-s

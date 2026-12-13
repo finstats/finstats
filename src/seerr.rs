@@ -53,7 +53,25 @@ const LOOKUPS_PER_PASS: usize = 30;
 const LOOKUP_REST_S: i64 = 30 * 60;
 const LOOKUP_REST_SETTLED_S: i64 = 24 * 3600;
 
+/// Seerr's numbers (`server/constants/media.ts`). The media's 5 is the whole film or show. A request's 5, "completed", came
+/// later (Overseerr's 1.x and Jellyseerr's up to 2.0 stop at 4) and is about the seasons that were asked for: all there.
+const MEDIA_PARTLY_AVAILABLE: i64 = 4;
 pub const MEDIA_AVAILABLE: i64 = 5;
+const REQUEST_COMPLETED: i64 = 5;
+
+/// [`arrived`] as SQL, about the row `$of` names.
+macro_rules! arrived_sql {
+    ($of:literal) => {
+        concat!("(", $of, ".media_status = 5 OR (", $of, ".status = 5 AND ", $of, ".media_status = 4))")
+    };
+}
+pub(crate) use arrived_sql;
+
+/// Is what was asked for here? A show's media status waits for every season there is, so a request for some of them is
+/// told by its own status: completed, and the show at least partly here.
+pub fn arrived(status: i64, media_status: i64) -> bool {
+    media_status == MEDIA_AVAILABLE || (status == REQUEST_COMPLETED && media_status == MEDIA_PARTLY_AVAILABLE)
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
@@ -122,8 +140,8 @@ pub fn parse(v: &Value) -> Option<Request> {
 /// When it arrived, from the best witness there is: Seerr's own note, else the file in the library, else the
 /// moment FinStats first saw it become available (Seerr's last change to it, when it was available the first time it was read). Never before it was asked for (an "arrived after −3 days" helps nobody):
 /// something that was already there when it was requested arrived at once.
-pub fn available_at(requested_at: i64, media_status: i64, media_added_at: Option<i64>, item_added_at: Option<i64>, seen_available_at: Option<i64>) -> Option<i64> {
-    if media_status != MEDIA_AVAILABLE {
+pub fn available_at(requested_at: i64, arrived: bool, media_added_at: Option<i64>, item_added_at: Option<i64>, seen_available_at: Option<i64>) -> Option<i64> {
+    if !arrived {
         return None;
     }
     media_added_at.or(item_added_at).or(seen_available_at).map(|t| t.max(requested_at))
@@ -208,20 +226,21 @@ async fn list(app: &App, svc: &Service, filter: &str, stop_at: Option<i64>, take
 }
 
 fn store(conn: &Connection, service_id: i64, r: &Request, now: i64) -> Result<()> {
-    conn.prepare_cached(
+    conn.prepare_cached(concat!(
         "INSERT INTO requests(service_id, request_id, media_type, tmdb_id, tvdb_id, imdb_id, seasons, is_4k, status, media_status, requested_at, updated_at, media_added_at,
                               seen_available_at, seerr_user_id, seerr_user_name, jellyfin_user_id, jellyfin_username, jellyfin_media_id)
          -- Already available the first time it is read: it became so some time before, not now. Seerr's own
          -- last change to it is the latest that can have been, and on a first read of Seerr that is history.
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, CASE WHEN ?10 = 5 THEN ?12 END, ?15, ?16, ?17, ?18, ?19)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, CASE WHEN ?10 = 5 OR (?9 = 5 AND ?10 = 4) THEN ?12 END, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT(service_id, request_id) DO UPDATE SET
             media_type = excluded.media_type, tmdb_id = excluded.tmdb_id, tvdb_id = excluded.tvdb_id, imdb_id = excluded.imdb_id, seasons = excluded.seasons, is_4k = excluded.is_4k,
             status = excluded.status, media_status = excluded.media_status, requested_at = excluded.requested_at, updated_at = excluded.updated_at, media_added_at = excluded.media_added_at,
-            -- the first time it is seen available, and only then
-            seen_available_at = CASE WHEN excluded.media_status = 5 THEN COALESCE(requests.seen_available_at, ?14) ELSE NULL END,
+            -- the first time it is seen available, and only then. A row that already said so before FinStats could read it
+            -- (\"completed\" once meant nothing to it) arrived some time before: history, as on a first read.
+            seen_available_at = CASE WHEN ", arrived_sql!("excluded"), " THEN COALESCE(requests.seen_available_at, CASE WHEN ", arrived_sql!("requests"), " THEN excluded.updated_at ELSE ?14 END) ELSE NULL END,
             seerr_user_id = excluded.seerr_user_id, seerr_user_name = excluded.seerr_user_name, jellyfin_user_id = excluded.jellyfin_user_id,
             jellyfin_username = excluded.jellyfin_username, jellyfin_media_id = excluded.jellyfin_media_id, removed_at = NULL",
-    )?
+    ))?
     .execute(params![
         service_id, r.id, r.media_type, r.tmdb_id, r.tvdb_id, r.imdb_id, serde_json::to_string(&r.seasons)?, r.is_4k, r.status, r.media_status, r.requested_at, r.updated_at, r.media_added_at,
         now, r.seerr_user_id, r.seerr_user_name, r.jellyfin_user_id, r.jellyfin_username, r.jellyfin_media_id
@@ -233,8 +252,8 @@ fn setting_i64(conn: &Connection, key: &str) -> Result<Option<i64>> {
     Ok(db::get_setting(conn, key)?.and_then(|v| v.parse().ok()))
 }
 
-/// What `available_at` is worked out from: (service, request, asked at, media status, Seerr's note, first seen available, added to the library).
-type Arrival = (i64, i64, i64, i64, Option<i64>, Option<i64>, Option<i64>);
+/// What `available_at` is worked out from: (service, request, asked at, whether it arrived, Seerr's note, first seen available, added to the library).
+type Arrival = (i64, i64, i64, bool, Option<i64>, Option<i64>, Option<i64>);
 
 /// Whose request, which title, and when it arrived: everything that is derived, for every request. Cheap, and
 /// run again after each read of Seerr and of the library, so that nothing depends on the order things happened in.
@@ -257,20 +276,20 @@ pub fn link(conn: &Connection) -> Result<()> {
     )?;
     // When it arrived. For a show: when the first episode of a requested season was added.
     let rows: Vec<Arrival> = conn
-        .prepare(
-            "SELECT r.service_id, r.request_id, r.requested_at, r.media_status, r.media_added_at, r.seen_available_at,
+        .prepare(concat!(
+            "SELECT r.service_id, r.request_id, r.requested_at, ", arrived_sql!("r"), ", r.media_added_at, r.seen_available_at,
                     CASE r.media_type
                       WHEN 'movie' THEN (SELECT MIN(i.date_created) FROM items i WHERE i.id = r.item_id)
                       ELSE (SELECT MIN(e.date_created) FROM items e WHERE e.series_id = r.item_id AND e.type = 'Episode' AND e.removed = 0
                               AND (r.seasons = '[]' OR e.parent_index_number IN (SELECT value FROM json_each(r.seasons))))
                     END
              FROM requests r",
-        )?
+        ))?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?
         .collect::<Result<_, _>>()?;
     let mut stmt = conn.prepare_cached("UPDATE requests SET available_at = ?1 WHERE service_id = ?2 AND request_id = ?3 AND available_at IS NOT ?1")?;
-    for (service_id, request_id, requested_at, media_status, media_added, seen, item_added) in rows {
-        stmt.execute(params![available_at(requested_at, media_status, media_added, item_added, seen), service_id, request_id])?;
+    for (service_id, request_id, requested_at, arrived, media_added, seen, item_added) in rows {
+        stmt.execute(params![available_at(requested_at, arrived, media_added, item_added, seen), service_id, request_id])?;
     }
     Ok(())
 }
@@ -366,7 +385,7 @@ async fn name_the_unnamed(app: &App, seerr: &Service) -> Result<usize> {
             Ok(c.prepare(
                 "SELECT request_id, media_type, tmdb_id, tvdb_id FROM requests
                  WHERE service_id = ?1 AND removed_at IS NULL AND item_id IS NULL AND (title IS NULL OR arr_media_id IS NULL)
-                   AND COALESCE(looked_up_at, 0) < (CASE WHEN status IN (3, 4) OR media_status >= 5 THEN ?2 ELSE ?3 END)
+                   AND COALESCE(looked_up_at, 0) < (CASE WHEN status IN (3, 4, 5) OR media_status >= 5 THEN ?2 ELSE ?3 END)
                  ORDER BY requested_at DESC LIMIT ?4",
             )?
             .query_map(params![sid, now - LOOKUP_REST_SETTLED_S, now - LOOKUP_REST_S, LOOKUPS_PER_PASS as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
@@ -564,14 +583,22 @@ mod tests {
     }
 
     #[test]
+    fn what_was_asked_for_is_here_by_either_of_seerrs_numbers() {
+        assert!(arrived(2, 5), "an older Overseerr or Jellyseerr, which has no \"completed\"");
+        assert!(arrived(5, 5) && arrived(5, 4), "every season asked for, of a show with more");
+        assert!(!arrived(2, 4) && !arrived(1, 4), "some of it");
+        assert!(!arrived(5, 7) && !arrived(5, 3), "completed once, and gone since");
+    }
+
+    #[test]
     fn it_arrived_when_the_best_witness_says_and_never_before_it_was_asked_for() {
         let asked = 1_000_000;
-        assert_eq!(available_at(asked, 3, Some(asked + 50), Some(asked + 60), Some(asked + 70)), None, "not available yet");
-        assert_eq!(available_at(asked, 5, Some(asked + 50), Some(asked + 60), Some(asked + 70)), Some(asked + 50), "Seerr's own note first");
-        assert_eq!(available_at(asked, 5, None, Some(asked + 60), Some(asked + 70)), Some(asked + 60), "then the file in the library");
-        assert_eq!(available_at(asked, 5, None, None, Some(asked + 70)), Some(asked + 70), "then the moment FinStats saw it");
-        assert_eq!(available_at(asked, 5, Some(asked - 9_000), None, None), Some(asked), "it was there already: it arrived at once");
-        assert_eq!(available_at(asked, 5, None, None, None), None);
+        assert_eq!(available_at(asked, false, Some(asked + 50), Some(asked + 60), Some(asked + 70)), None, "not available yet");
+        assert_eq!(available_at(asked, true, Some(asked + 50), Some(asked + 60), Some(asked + 70)), Some(asked + 50), "Seerr's own note first");
+        assert_eq!(available_at(asked, true, None, Some(asked + 60), Some(asked + 70)), Some(asked + 60), "then the file in the library");
+        assert_eq!(available_at(asked, true, None, None, Some(asked + 70)), Some(asked + 70), "then the moment FinStats saw it");
+        assert_eq!(available_at(asked, true, Some(asked - 9_000), None, None), Some(asked), "it was there already: it arrived at once");
+        assert_eq!(available_at(asked, true, None, None, None), None);
     }
 
     #[test]
@@ -669,5 +696,46 @@ mod tests {
         let first = seen();
         store(&c, 1, &tv, 99_999).unwrap();
         assert_eq!(seen(), first);
+    }
+
+    /// Seerr's own two numbers for the common request: some seasons of a longer show. The media's status is the whole
+    /// show's and stays "partially available"; the request's becomes "completed" once every season asked for is there.
+    #[test]
+    fn some_seasons_of_a_longer_show_arrive_when_seerr_completes_the_request() {
+        use crate::notify::{Kind, tests::{bus, target}};
+        let c = conn();
+        let now = db::now();
+        c.execute("UPDATE items SET date_created = ?1 WHERE id = 'ep-s1'", [now - 600]).unwrap();
+        let asked = Request { seasons: vec![1], requested_at: now - 3 * 86_400, updated_at: now - 3 * 86_400, media_status: 4, ..parse(&sample()).unwrap() };
+        store(&c, 1, &asked, now - 1_000).unwrap();
+        crate::pipeline::link(&c).unwrap();
+        let row = || -> (String, Option<i64>) {
+            c.query_row(&format!("SELECT {}, r.available_at FROM requests r", crate::pipeline::STATE_SQL), [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        };
+        let f = bus(&c, vec![target(1, None, &[Kind::RequestAvailable])]);
+        assert_eq!(row(), ("partial".into(), None), "another season of it is here: what was asked for is not");
+        assert_eq!(announce_available(&c, &f).unwrap(), 0);
+
+        store(&c, 1, &Request { status: 5, updated_at: now, ..asked }, now).unwrap();
+        crate::pipeline::link(&c).unwrap();
+        assert_eq!(row(), ("available".into(), Some(now - 600)));
+        assert_eq!((announce_available(&c, &f).unwrap(), announce_available(&c, &f).unwrap()), (1, 0), "said once");
+    }
+
+    /// A request already completed in a row written before FinStats read that number: it arrived at some time before
+    /// this read, not now, so an update of FinStats is not a message for every season anybody ever asked for.
+    #[test]
+    fn a_completed_request_already_on_file_is_not_news() {
+        use crate::notify::{Kind, tests::{bus, target}};
+        let c = conn();
+        let now = db::now();
+        let old = Request { seasons: vec![7], requested_at: now - 90 * 86_400, updated_at: now - 80 * 86_400, media_status: 4, status: 5, ..parse(&sample()).unwrap() };
+        store(&c, 1, &old, now - 80 * 86_400).unwrap();
+        c.execute("UPDATE requests SET seen_available_at = NULL, available_at = NULL", []).unwrap();
+        store(&c, 1, &old, now).unwrap();
+        crate::pipeline::link(&c).unwrap();
+        let f = bus(&c, vec![target(1, None, &[Kind::RequestAvailable])]);
+        assert_eq!(announce_available(&c, &f).unwrap(), 0);
+        assert_eq!(c.query_row("SELECT available_at FROM requests", [], |r| r.get::<_, Option<i64>>(0)).unwrap(), Some(now - 80 * 86_400));
     }
 }
