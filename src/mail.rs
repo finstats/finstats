@@ -54,6 +54,7 @@ pub fn server(url: &str) -> Result<Server> {
         _ => bail!(t("server.mail.scheme", &[])),
     };
     let host = parsed.host_str().filter(|h| !h.is_empty()).ok_or_else(|| anyhow!(t("server.mail.needs_host", &[])))?;
+    let host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
     Ok(Server { host: host.to_string(), port: parsed.port().unwrap_or(if starttls { 587 } else { 465 }), starttls })
 }
 
@@ -389,6 +390,9 @@ mod tests {
         assert_eq!((s.host.as_str(), s.port, s.starttls), ("smtp.example.com", 587, true), "plain, and it must upgrade");
         let s = server("smtp://mail.example.com:2525").unwrap();
         assert_eq!((s.host.as_str(), s.port), ("mail.example.com", 2525), "a port that was typed is the port");
+        // An address has brackets in a URL and nowhere else: kept, it was looked up as a name and never found.
+        let s = server("smtp://[2001:db8::25]:2525").unwrap();
+        assert_eq!((s.host.as_str(), s.port), ("2001:db8::25", 2525));
         assert!(server("https://smtp.example.com").is_err(), "an address that is not SMTP is not a mail server");
         assert!(server("smtps://").is_err());
     }
