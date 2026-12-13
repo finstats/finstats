@@ -701,13 +701,19 @@ async fn user_json(app: &App, id: &str, name: &str, is_admin: bool, perms: Perms
 /// not reached yet (written by a Jellystat import from the file's own word for who administers Jellyfin)
 /// would make a session an administrator's that Jellyfin never did.
 /// Answers whether the row changed (or was new), which is when that person's open connections must look again.
-pub(crate) fn remember_sign_in(c: &Connection, user_id: &str, user_name: &str, is_admin: bool, policy: &crate::access::Policy, remote_access: bool, now: i64) -> anyhow::Result<bool> {
+///
+/// `asked` is when Jellyfin was asked: a users read written since then is the newer word, and is left as it is. Somebody
+/// disabled while their sign-in was under way was put back by it, with every session and key they had.
+pub(crate) fn remember_sign_in(c: &Connection, user_id: &str, user_name: &str, is_admin: bool, policy: &crate::access::Policy, remote_access: bool, asked: i64) -> anyhow::Result<bool> {
+    if c.query_row("SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1 AND updated_at >= ?2)", params![user_id, asked], |r| r.get(0))? {
+        return Ok(false);
+    }
     let changed = c.execute(
         "INSERT INTO users(id, name, is_admin, is_disabled, removed, updated_at, remote_access) VALUES (?1, ?2, ?3, 0, 0, ?4, ?5)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, is_admin = excluded.is_admin, is_disabled = 0, removed = 0, remote_access = excluded.remote_access
          WHERE users.name IS NOT excluded.name OR users.is_admin IS NOT excluded.is_admin OR users.is_disabled <> 0 OR users.removed <> 0
             OR users.remote_access IS NOT excluded.remote_access",
-        params![user_id, user_name, is_admin, now, remote_access],
+        params![user_id, user_name, is_admin, asked, remote_access],
     )?;
     // What of the library Jellyfin lets them see, from the same answer: a change there is a change for their connections too.
     let access = crate::access::store(c, user_id, policy)?;
@@ -745,6 +751,7 @@ async fn start_session(
     policy: crate::access::Policy,
     remote_access: bool,
     perms: Perms,
+    asked: i64,
 ) -> ApiResult<Response> {
     let mut raw = [0u8; 32];
     rand::rng().fill_bytes(&mut raw);
@@ -758,7 +765,7 @@ async fn start_session(
         .call(move |c| {
             let now = db::now();
             c.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now])?;
-            let row = remember_sign_in(c, &uid, &uname, is_admin, &policy, remote_access, now)?;
+            let row = remember_sign_in(c, &uid, &uname, is_admin, &policy, remote_access, asked)?;
             let let_go = store_session(c, &hash, &uid, &uname, is_admin, now, Some(&ip_s), ua.as_deref())?;
             Ok(row || let_go > 0)
         })
@@ -999,7 +1006,7 @@ impl FailureTime {
     /// of the difference.
     pub fn saw(&mut self, took: std::time::Duration) {
         let took = took.min(Self::LONGEST);
-        self.0 = (self.0 * 9 + took) / 10;
+        self.0 = took.max((self.0 * 9 + took) / 10);
     }
 
     pub fn typical(&self) -> std::time::Duration {
@@ -1101,7 +1108,7 @@ pub async fn login(
     let place = forward(&app)?;
     let base = jf.base().to_string();
     let jf = app.jellyfin_anonymous(&base);
-    let asked = std::time::Instant::now();
+    let (asked, asked_at) = (std::time::Instant::now(), db::now());
     let auth = match jf.authenticate(username, &body.password).await {
         Ok(a) => {
             saw_jellyfin(&base, None);
@@ -1127,8 +1134,10 @@ pub async fn login(
             return Err(jellyfin_unreachable());
         }
     };
-    jf.logout(&auth.access_token).await;
     drop(place);
+    // Not waited for: what Jellyfin said a moment ago is written down before it can grow old.
+    let token = auth.access_token.clone();
+    tokio::spawn(async move { jf.logout(&token).await });
 
     if !auth.remote_access {
         let judged = judged_ip(&app, &headers, peer);
@@ -1153,7 +1162,7 @@ pub async fn login(
     signed_in(&app, ip);
     tracing::info!("{} signed in from {ip}", crate::collector::for_log(&auth.user_name));
     audit::record(&app, audit::Entry::new("sign_in", actor));
-    start_session(&app, &headers, ip, &auth.user_id, &auth.user_name, auth.is_admin, auth.policy, auth.remote_access, perms).await
+    start_session(&app, &headers, ip, &auth.user_id, &auth.user_name, auth.is_admin, auth.policy, auth.remote_access, perms, asked_at).await
 }
 
 /// `POST /api/auth/logout`: ends every session the browser sent, the `__Host-` cookie and each plain one. With two plain
@@ -1355,7 +1364,7 @@ pub async fn setup(
     audit::record(&app, audit::Entry::new("setup_completed", Actor { user_id: Some(auth.user_id.clone()), user_name: Some(auth.user_name.clone()), ip: Some(ip), key_id: None }));
     app.wake.notify_waiters();
 
-    start_session(&app, &headers, ip, &auth.user_id, &auth.user_name, true, auth.policy, auth.remote_access, Perms::ALL).await
+    start_session(&app, &headers, ip, &auth.user_id, &auth.user_name, true, auth.policy, auth.remote_access, Perms::ALL, db::now()).await
 }
 
 #[cfg(test)]
@@ -1458,8 +1467,8 @@ mod tests {
         let token = |resp: Response| resp.headers().get(SET_COOKIE).unwrap().to_str().unwrap().split(';').next().unwrap().to_string();
         let mut https = HeaderMap::new();
         https.insert("origin", "https://stats.example.com".parse().unwrap());
-        assert!(token(start_session(&app, &https, ip, "u1", "alice", false, crate::access::policy(&json!({ "Policy": { "EnableAllFolders": true } })), true, Perms::default()).await.unwrap()).starts_with("__Host-finstats_session=h"));
-        assert!(token(start_session(&app, &HeaderMap::new(), ip, "u1", "alice", false, crate::access::policy(&json!({ "Policy": { "EnableAllFolders": true } })), true, Perms::default()).await.unwrap()).starts_with("finstats_session=p"));
+        assert!(token(start_session(&app, &https, ip, "u1", "alice", false, crate::access::policy(&json!({ "Policy": { "EnableAllFolders": true } })), true, Perms::default(), db::now()).await.unwrap()).starts_with("__Host-finstats_session=h"));
+        assert!(token(start_session(&app, &HeaderMap::new(), ip, "u1", "alice", false, crate::access::policy(&json!({ "Policy": { "EnableAllFolders": true } })), true, Perms::default(), db::now()).await.unwrap()).starts_with("finstats_session=p"));
     }
 
     /// A sign-out ends every session it was sent, two plain cookies included: answering `ok` while ending none left the
@@ -1595,7 +1604,7 @@ mod tests {
         let (headers, ip): (HeaderMap, IpAddr) = (HeaderMap::new(), "192.0.2.7".parse().unwrap());
         let (alice, bob) = (app.live_feed.seats.take("u1", None), app.live_feed.seats.take("u2", None));
         let everybody = app.live_feed.rechecks();
-        let sign_in = || start_session(&app, &headers, ip, "u1", "alice", false, crate::access::policy(&json!({ "Policy": { "EnableAllFolders": true } })), true, Perms::default());
+        let sign_in = || start_session(&app, &headers, ip, "u1", "alice", false, crate::access::policy(&json!({ "Policy": { "EnableAllFolders": true } })), true, Perms::default(), db::now());
         sign_in().await.unwrap();
         assert!(asked(&alice).await, "a row written for the first time");
         sign_in().await.unwrap();
@@ -1892,6 +1901,13 @@ mod key_tests {
         let mut app = app;
         std::sync::Arc::get_mut(&mut app).unwrap().trust_proxy = Proxies::parse("172.18.0.0/16").unwrap();
         assert_eq!(judged_ip(&app, &h, peer), Some("203.0.113.5".parse().unwrap()), "a proxy named: the address it saw");
+        // A proxy that does not say whose request it passes on: its own address is nobody's home.
+        for (name, value) in [("x-forwarded-for", "unknown"), ("x-forwarded-proto", "https"), ("x-forwarded-host", "f.example"), ("x-real-ip", "203.0.113.5"), ("forwarded", "for=203.0.113.5"), ("via", "1.1 proxy")] {
+            let mut h = HeaderMap::new();
+            h.insert(name, value.parse().unwrap());
+            assert_eq!(judged_ip(&app, &h, peer), None, "a believed proxy that sent only {name}: {value}");
+            assert_eq!(judged_ip(&crate::state::test_app(), &h, peer), None, "one nobody named, only {name}");
+        }
     }
 
     #[test]
@@ -1903,13 +1919,6 @@ mod key_tests {
         let by_key = resolve_key_in(&c, &open(), &key, 1000, Some(true)).unwrap().expect("the key is good");
         assert_eq!((by_key.id.as_str(), by_key.name.as_str(), by_key.is_admin, by_key.perms), (by_session.id.as_str(), by_session.name.as_str(), by_session.is_admin, by_session.perms));
         assert!(by_key.perms.see_everyone && !by_key.perms.manage);
-        // A proxy that does not say whose request it passes on: its own address is nobody's home.
-        for (name, value) in [("x-forwarded-for", "unknown"), ("x-forwarded-proto", "https"), ("x-forwarded-host", "f.example"), ("x-real-ip", "203.0.113.5"), ("forwarded", "for=203.0.113.5"), ("via", "1.1 proxy")] {
-            let mut h = HeaderMap::new();
-            h.insert(name, value.parse().unwrap());
-            assert_eq!(judged_ip(&app, &h, peer), None, "a believed proxy that sent only {name}: {value}");
-            assert_eq!(judged_ip(&crate::state::test_app(), &h, peer), None, "one nobody named, only {name}");
-        }
         assert_eq!(by_session.credential, Credential::Session);
         assert!(matches!(by_key.credential, Credential::Key { scope: KeyScope::Full, .. }));
         assert_eq!(by_key.key_id(), Some(1));
@@ -1990,6 +1999,20 @@ mod key_tests {
         remember_sign_in(&c, "u8", "erin", false, &films, true, 1000).unwrap();
         let erin = crate::access::Access::of(&c, "u8", false).unwrap();
         assert!(erin.may_see_library("films") && !erin.may_see_library("adult"));
+    }
+
+    /// Somebody disabled in Jellyfin while their sign-in is under way: the users read that says so came after Jellyfin
+    /// answered the sign-in, and the sign-in's older word put them back, their other sessions and keys with them.
+    #[test]
+    fn a_sign_in_does_not_undo_what_a_later_users_read_said() {
+        let mut c = conn();
+        let disabled = [json!({ "Id": "u2", "Name": "bob", "Policy": { "IsAdministrator": false, "IsDisabled": true } })];
+        crate::sync::store_users(&mut c, &disabled, true, 1001).unwrap();
+        remember_sign_in(&c, "u2", "bob", true, &every_library(), true, 1000).unwrap();
+        let bob: (i64, i64) = c.query_row("SELECT is_admin, is_disabled FROM users WHERE id = 'u2'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(bob, (0, 1));
+        remember_sign_in(&c, "u2", "bob", false, &every_library(), true, 1002).unwrap();
+        assert_eq!(c.query_row("SELECT is_disabled FROM users WHERE id = 'u2'", [], |r| r.get::<_, i64>(0)).unwrap(), 0, "let in by Jellyfin after that read");
     }
 
     fn every_library() -> crate::access::Policy {
@@ -2157,6 +2180,10 @@ mod key_tests {
         }
         let t = took.typical().as_millis();
         assert!((850..=950).contains(&t), "{t}");
+        // Not about as long on average: a refusal sooner than Jellyfin's slower ones would still be nobody's.
+        took.saw(std::time::Duration::from_millis(1400));
+        took.saw(std::time::Duration::from_millis(900));
+        assert!(took.typical() >= std::time::Duration::from_millis(1300), "{:?}", took.typical());
         took.saw(std::time::Duration::from_secs(60));
         assert!(took.typical() <= FailureTime::LONGEST, "one slow answer does not hold every refusal for a minute");
     }
@@ -2180,10 +2207,6 @@ mod key_tests {
 
     #[test]
     fn bearer_scheme_is_case_insensitive_and_spacing_tolerant() {
-        // Not about as long on average: a refusal sooner than Jellyfin's slower ones would still be nobody's.
-        took.saw(std::time::Duration::from_millis(1400));
-        took.saw(std::time::Duration::from_millis(900));
-        assert!(took.typical() >= std::time::Duration::from_millis(1300), "{:?}", took.typical());
         let h = |v: &'static str| { let mut m = HeaderMap::new(); m.insert(AUTHORIZATION, HeaderValue::from_static(v)); m };
         assert_eq!(bearer_token(&h("bearer x")).unwrap().unwrap(), "x");
         assert_eq!(bearer_token(&h("BEARER   x  ")).unwrap().unwrap(), "x");
