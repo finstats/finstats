@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 
 use crate::auth::DownloadsViewer;
 use crate::db::rusqlite::Connection;
-use crate::services::{self, Kind};
+use crate::services::{self, Kind, text};
 use crate::state::{ApiResult, App};
 
 /// While somebody is looking, while nobody is but something is in the queue, and while the queue is empty.
@@ -158,8 +158,12 @@ pub fn redact(s: &str) -> String {
     done
 }
 
-fn text(v: &Value) -> Option<String> {
-    v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+/// What went wrong with a download, in the service's own words: keys blanked first and cut after, so that no cut leaves
+/// half of one.
+fn error_text(r: &Value) -> Option<String> {
+    let said = |v: &Value| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(8_000).collect::<String>());
+    let first = said(&r["errorMessage"]).or_else(|| said(&r["statusMessages"][0]["title"]))?;
+    Some(redact(&first).chars().take(1_000).collect())
 }
 
 /// `00:12:34` or `1.02:03:04` (a .NET timespan) in seconds. `None` for anything that is not one, a number too large
@@ -202,7 +206,7 @@ pub fn queue_state(status: &str, tracked_state: &str, tracked_status: &str) -> &
 fn queue_row(svc_id: i64, svc_name: &str, kind: Kind, r: &Value) -> Option<Queued> {
     let size = r["size"].as_f64().unwrap_or(0.0).max(0.0) as i64;
     let left = r["sizeleft"].as_f64().unwrap_or(0.0).max(0.0) as i64;
-    let error = text(&r["errorMessage"]).or_else(|| r["statusMessages"].as_array().and_then(|a| a.first().and_then(|m| m["title"].as_str().map(str::to_string)))).map(|e| redact(&e));
+    let error = error_text(r);
     let (series, movie) = (&r["series"], &r["movie"]);
     let (title, sub, media_type, tmdb, tvdb, arr_media_id) = if kind == Kind::Sonarr {
         let episode = &r["episode"];
@@ -745,6 +749,17 @@ mod tests {
             json!({ "rows": [], "totals": { "down_bps": 0, "downloading": 0, "queued": 0, "importing": 0, "failed": 0 },
                     "at": 42, "sources": 2, "problems": [{ "service": "Radarr", "error": "timed out" }] })
         );
+    }
+
+    /// The queue is held in memory and sent to everybody looking at it: each text in it is cut where it is read.
+    #[test]
+    fn a_queue_row_is_kept_no_longer_than_it_is_ever_shown() {
+        let long = "x".repeat(150_000);
+        let row = queue_row(1, "Sonarr", Kind::Sonarr, &json!({ "title": long, "series": { "title": long }, "episode": { "title": long }, "errorMessage": format!("{long} "), "downloadClient": long, "downloadId": long, "protocol": long })).unwrap();
+        for kept in [Some(&row.title), row.release.as_ref(), row.client.as_ref(), row.download_id.as_ref(), row.protocol.as_ref()] {
+            assert_eq!(kept.unwrap().len(), services::TEXT_MAX);
+        }
+        assert!(row.sub.unwrap().len() < 1_000 && row.error.unwrap().len() <= 1_000);
     }
 
     /// A few kilobytes of gzip were a million queue records, each built twice before the list was cut to 500. A queue is

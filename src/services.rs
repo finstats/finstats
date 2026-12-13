@@ -421,6 +421,15 @@ impl Limits {
     pub const READ: Limits = Limits { bytes: JSON_MAX, items: 20_000, nodes: 2_000_000 };
 }
 
+/// The most of any one text a service sent that is kept: a release's whole file name, and more than any page shows.
+pub const TEXT_MAX: usize = 300;
+
+/// A text in a service's answer, trimmed and kept no longer than [`TEXT_MAX`]. An answer within its limits can still be one
+/// name of megabytes, and what is read here is kept, page after page, and written down.
+pub fn text(v: &Value) -> Option<String> {
+    v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(TEXT_MAX).collect())
+}
+
 /// JSON read within `limits` (`bytes` aside, which is the reader's). Every list keeps its first `items` and skips the
 /// rest without building them, and more than `nodes` values in all is an error.
 pub fn parse_within(bytes: &[u8], limits: Limits) -> serde_json::Result<Value> {

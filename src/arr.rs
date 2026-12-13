@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::db::rusqlite::params;
 use crate::db;
 use crate::i18n::t;
-use crate::services::{self, Kind, Service};
+use crate::services::{self, Kind, Service, text};
 use crate::state::App;
 
 /// How far back and ahead the calendar is kept, in days.
@@ -39,10 +39,6 @@ pub struct Upcoming {
     pub imdb_id: Option<String>,
     pub arr_media_id: i64,
     pub has_file: bool,
-}
-
-fn text(v: &Value) -> Option<String> {
-    v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 /// An id of 0 is Sonarr's and Radarr's way of saying "unknown".
@@ -265,7 +261,7 @@ pub fn event_of(raw: &str) -> Option<&'static str> {
 
 /// `data` is a dictionary of strings, whatever the value looks like.
 fn data_str(data: &Value, key: &str) -> Option<String> {
-    data.get(key).and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_i64().map(|n| n.to_string()))).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    data.get(key).and_then(|v| text(v).or_else(|| v.as_i64().map(|n| n.to_string())))
 }
 
 pub fn grab_from(kind: Kind, h: &Value) -> Option<Grab> {
@@ -319,7 +315,7 @@ async fn read_history(app: &App, svc: &Service, since: Option<i64>) -> Result<Ve
                 let Some(records) = body["records"].as_array() else { break };
                 let got = records.len();
                 let mut old = false;
-                for h in records {
+                for h in records.iter().take(HISTORY_PAGE) {
                     let at = h["date"].as_str().and_then(db::parse_ts).unwrap_or(0);
                     old |= at < floor;
                     if at >= floor
@@ -450,6 +446,18 @@ mod tests {
         }
         assert!(grab_from(Kind::Radarr, &json!({ "id": 1, "eventType": "episodeFileRenamed", "date": "2026-09-19T21:04:11Z" })).is_none());
         assert!(grab_from(Kind::Radarr, &json!({ "id": 1, "eventType": "grabbed", "date": "not a date" })).is_none());
+    }
+
+    /// Forty pages of history are kept at once, each within its own limits: cut where it is read, not where it is shown.
+    #[test]
+    fn a_history_event_is_kept_no_longer_than_it_is_ever_shown() {
+        let long = "x".repeat(150_000);
+        let h = json!({ "id": 1, "eventType": "grabbed", "date": "2026-09-19T21:04:11Z", "sourceTitle": long, "downloadId": long, "quality": { "quality": { "name": long } },
+            "series": { "title": long }, "data": { "size": "1", "indexer": long, "protocol": long, "downloadClient": long } });
+        let g = grab_from(Kind::Sonarr, &h).unwrap();
+        for kept in [&g.title, &g.source, &g.quality, &g.indexer, &g.protocol, &g.client, &g.download_id] {
+            assert_eq!(kept.as_deref().unwrap().len(), services::TEXT_MAX);
+        }
     }
 
     #[tokio::test]

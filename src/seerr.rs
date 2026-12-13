@@ -27,7 +27,7 @@ use serde_json::Value;
 use crate::db::rusqlite::{Connection, params};
 use crate::db::{self, norm_id};
 use crate::i18n::t;
-use crate::services::{self, Kind, Service};
+use crate::services::{self, Kind, Service, text};
 use crate::state::App;
 
 const PAGE: usize = 50;
@@ -38,6 +38,9 @@ const SMALL_PAGE: usize = 10;
 const MAX_PAGES: usize = 200;
 /// One page of requests is a few hundred kilobytes; a page is read within this, not within what a whole library may be.
 const PAGE_LIMITS: services::Limits = services::Limits { bytes: 8 << 20, items: 1_000, nodes: 500_000 };
+/// More seasons than any show has, and more requests than any Seerr: what is past them is not kept.
+const SEASONS_MAX: usize = 500;
+const HELD_MAX: usize = 100_000;
 const OVERLAP_S: i64 = 600;
 const FULL_EVERY_S: i64 = 86_400;
 /// How often the requests that are still on their way are looked at again.
@@ -103,10 +106,6 @@ pub struct Request {
     pub jellyfin_media_id: Option<String>,
 }
 
-fn text(v: &Value) -> Option<String> {
-    v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
-}
-
 fn positive(v: &Value) -> Option<i64> {
     v.as_i64().filter(|n| *n > 0)
 }
@@ -125,6 +124,7 @@ pub fn parse(v: &Value) -> Option<Request> {
     let mut seasons: Vec<i64> = v["seasons"].as_array().map(|a| a.iter().filter_map(|s| s["seasonNumber"].as_i64()).collect()).unwrap_or_default();
     seasons.sort_unstable();
     seasons.dedup();
+    seasons.truncate(SEASONS_MAX);
     Some(Request {
         id: positive(&v["id"])?,
         media_type: media_type.to_string(),
@@ -211,9 +211,10 @@ async fn newest_change(app: &App, svc: &Service) -> Result<Option<i64>> {
 }
 
 /// One page's requests as FinStats reads them, and whether it read every one: a row it cannot read is still a request
-/// Seerr has, so a listing that held one is not whole and may not say that anything is gone.
-fn read_page(results: &[Value]) -> (Vec<Request>, bool) {
-    let rows: Vec<Request> = results.iter().filter_map(parse).collect();
+/// Seerr has, so a listing that held one is not whole and may not say that anything is gone. Nor is one of more rows than
+/// the `take` that were asked for, which is as many as are read.
+fn read_page(results: &[Value], take: usize) -> (Vec<Request>, bool) {
+    let rows: Vec<Request> = results.iter().take(take).filter_map(parse).collect();
     let whole = rows.len() == results.len();
     (rows, whole)
 }
@@ -227,7 +228,7 @@ async fn list(app: &App, svc: &Service, filter: &str, stop_at: Option<i64>, take
         total = count.or(total);
         let got = results.len();
         let mut reached = false;
-        let (read, whole) = read_page(&results);
+        let (read, whole) = read_page(&results, take);
         understood &= whole;
         for r in read {
             reached |= past_the_cursor(r.updated_at, stop_at);
@@ -264,6 +265,37 @@ fn store(conn: &Connection, service_id: i64, r: &Request, now: i64) -> Result<()
         now, r.seerr_user_id, r.seerr_user_name, r.jellyfin_user_id, r.jellyfin_username, r.jellyfin_media_id
     ])?;
     Ok(())
+}
+
+/// Write what was read, and answer how many were written: no new one past `most` held for this Seerr.
+fn store_all(conn: &Connection, sid: i64, rows: &[Request], now: i64, most: usize) -> Result<usize> {
+    let mut held = conn.query_row("SELECT COUNT(*) FROM requests WHERE service_id = ?1", [sid], |r| r.get::<_, i64>(0))? as usize;
+    let mut known = conn.prepare_cached("SELECT 1 FROM requests WHERE service_id = ?1 AND request_id = ?2")?;
+    let mut written = 0;
+    for r in rows {
+        let new = !known.exists(params![sid, r.id])?;
+        if new && held >= most {
+            continue;
+        }
+        store(conn, sid, r, now)?;
+        held += usize::from(new);
+        written += 1;
+    }
+    Ok(written)
+}
+
+/// The day's full listing is done. Only one that was `whole` may say that what it did not name is gone; either way the
+/// next is a day away. Answers how many are gone.
+fn after_full(conn: &Connection, sid: i64, listed: &HashSet<i64>, whole: bool, now: i64) -> Result<usize> {
+    let mut removed = 0;
+    if whole {
+        let ids: Vec<i64> = conn.prepare("SELECT request_id FROM requests WHERE service_id = ?1 AND removed_at IS NULL")?.query_map([sid], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        for id in ids.into_iter().filter(|id| !listed.contains(id)) {
+            removed += conn.execute("UPDATE requests SET removed_at = ?1 WHERE service_id = ?2 AND request_id = ?3", params![now, sid, id])?;
+        }
+    }
+    db::set_setting(conn, &format!("service:{sid}:requests_full_at"), &now.to_string())?;
+    Ok(removed)
 }
 
 fn setting_i64(conn: &Connection, key: &str) -> Result<Option<i64>> {
@@ -338,7 +370,7 @@ async fn read(app: &App, svc: &Service) -> Result<(usize, usize)> {
     }
 
     let mut listing = if changed { list(app, svc, "all", if full { None } else { cursor }, if full { PAGE } else { SMALL_PAGE }).await? } else { Listing { rows: vec![], complete: false } };
-    let everything = full && listing.complete;
+    let whole = listing.complete;
     let mut seen: HashSet<i64> = listing.rows.iter().map(|r| r.id).collect();
     if recheck {
         // What is open changes without the request noticing: read those listings whole.
@@ -369,18 +401,8 @@ async fn read(app: &App, svc: &Service) -> Result<(usize, usize)> {
         .db
         .call(move |c| {
             let tx = c.transaction()?;
-            for r in &rows {
-                store(&tx, sid, r, now)?;
-            }
-            let mut removed = 0;
-            if everything {
-                // Only a listing that was whole may say that something is gone.
-                let ids: Vec<i64> = tx.prepare("SELECT request_id FROM requests WHERE service_id = ?1 AND removed_at IS NULL")?.query_map([sid], |r| r.get(0))?.collect::<Result<_, _>>()?;
-                for id in ids.into_iter().filter(|id| !seen.contains(id)) {
-                    removed += tx.execute("UPDATE requests SET removed_at = ?1 WHERE service_id = ?2 AND request_id = ?3", params![now, sid, id])?;
-                }
-                db::set_setting(&tx, &full_key, &now.to_string())?;
-            }
+            store_all(&tx, sid, &rows, now, HELD_MAX)?;
+            let removed = if full { after_full(&tx, sid, &seen, whole, now)? } else { 0 };
             if let Some(n) = newest.max(cursor) {
                 db::set_setting(&tx, &cursor_key, &n.to_string())?;
             }
@@ -597,9 +619,9 @@ mod tests {
         let mut odd = sample();
         odd.as_object_mut().unwrap().remove("createdAt");
         odd["id"] = json!(42);
-        let (rows, whole) = read_page(&[sample(), odd]);
+        let (rows, whole) = read_page(&[sample(), odd], 50);
         assert_eq!((rows.len(), whole), (1, false));
-        assert!(read_page(&[sample()]).1);
+        assert!(read_page(&[sample()], 50).1);
     }
 
     #[test]
@@ -816,5 +838,57 @@ mod tests {
         store(&c, 1, &Request { status: 2, media_status: 3, ..film }, now).unwrap();
         crate::pipeline::link(&c).unwrap();
         assert_eq!(row(), ("processing".into(), None, None));
+    }
+
+    /// Two hundred pages are kept at once, and a page within its own limits can be fifty names of 150 kB: three megabytes
+    /// on the wire were a gigabyte and a half of memory, and of database. A name is kept as far as anybody reads it.
+    #[test]
+    fn a_request_is_kept_no_longer_than_it_is_ever_shown() {
+        let mut v = sample();
+        let long = "å".repeat(150_000);
+        for field in ["displayName", "username", "jellyfinUsername", "jellyfinUserId"] {
+            v["requestedBy"][field] = json!(long);
+        }
+        v["media"]["imdbId"] = json!(long);
+        v["seasons"] = json!((0..1_000).map(|n| json!({ "seasonNumber": n })).collect::<Vec<_>>());
+        let r = parse(&v).unwrap();
+        for kept in [&r.seerr_user_name, &r.jellyfin_username, &r.imdb_id] {
+            assert_eq!(kept.as_deref().unwrap().chars().count(), services::TEXT_MAX);
+        }
+        assert_eq!((r.jellyfin_user_id.clone(), r.seasons.len()), (None, SEASONS_MAX));
+        // A page holds what was asked for and no more, whatever came; one that held more is not a whole listing.
+        let (rows, whole) = read_page(&vec![sample(); 51], 50);
+        assert_eq!((rows.len(), whole), (50, false));
+    }
+
+    /// Invented requests, new ones at every read, are not a database that grows without end.
+    #[test]
+    fn no_more_requests_are_held_than_a_seerr_ever_has() {
+        let c = conn();
+        let r = parse(&sample()).unwrap();
+        for id in 1..=3 {
+            store(&c, 1, &Request { id, ..r.clone() }, 1).unwrap();
+        }
+        let rows: Vec<Request> = (3..=9).map(|id| Request { id, status: 5, ..r.clone() }).collect();
+        assert_eq!(store_all(&c, 1, &rows, 2, 5).unwrap(), 3, "past the most held, only what is known already is kept up to date");
+        let held: Vec<(i64, i64)> = c.prepare("SELECT request_id, status FROM requests ORDER BY 1").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(held, [(1, 2), (2, 2), (3, 5), (4, 5), (5, 5)]);
+    }
+
+    /// The daily listing is daily also where it cannot be whole (more requests than it reads, or one of a kind FinStats has
+    /// no word for): every pass was a full one from then on, two hundred pages every five minutes.
+    #[test]
+    fn a_listing_that_was_not_whole_is_still_the_days() {
+        let c = conn();
+        let r = parse(&sample()).unwrap();
+        for id in [41, 42] {
+            store(&c, 1, &Request { id, ..r.clone() }, 1).unwrap();
+        }
+        let listed: HashSet<i64> = [41].into();
+        assert_eq!(after_full(&c, 1, &listed, false, 5_000).unwrap(), 0, "it may not say that anything is gone");
+        let full_at = |c: &Connection| setting_i64(c, "service:1:requests_full_at").unwrap();
+        assert_eq!(full_at(&c), Some(5_000));
+        assert_eq!(after_full(&c, 1, &listed, true, 9_000).unwrap(), 1);
+        assert_eq!((full_at(&c), open_requests(&c, 1).unwrap()), (Some(9_000), vec![41]));
     }
 }
