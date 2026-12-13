@@ -151,13 +151,26 @@ function taskView(slot, store, id) {
     card({ title: name, sub: what, body, id: `task-${id}` }));
   let err = null, sig = '';
 
-  async function save(triggers) {
-    err = null;
-    try { await api.put(`/tasks/${encodeURIComponent(id)}/triggers`, { triggers }); }
-    catch (e) { err = e.message; }
-    await store.poke(2000);
-    paint(true);
+  // One change at a time, each made to what the last one left: two triggers removed before the first answer both started
+  // from the list as it was drawn, and the second put the first one back. `left` is that list while changes are waiting.
+  let queue = Promise.resolve(), waiting = 0, left = null;
+  function change(request) {
+    waiting += 1;
+    queue = queue.then(async () => {
+      err = null;
+      try { left = await request(left || store.task(id).triggers); } catch (e) { err = e.message; }
+      await store.poke(2000);
+      waiting -= 1;
+      if (!waiting) left = null;
+      paint(true);
+    });
   }
+  /** Save the schedule `next` makes of the one there is. */
+  const save = (next) => change(async (now) => {
+    const triggers = next(now);
+    await api.put(`/tasks/${encodeURIComponent(id)}/triggers`, { triggers });
+    return triggers;
+  });
 
   function paint(force = false) {
     const t = store.task(id);
@@ -180,18 +193,17 @@ function taskView(slot, store, id) {
     }
     const mine = isAdmin() || !ADMIN_SCHEDULES.includes(id);
     const add = mine ? button({ variant: 'primary', type: 'button' }, icon('plus', 13), tr('settings.tasks.add_trigger')) : null;
-    if (add) add.addEventListener('click', () => addDialog(t, (trigger) => save([...t.triggers, trigger])));
+    if (add) add.addEventListener('click', () => addDialog(t, (trigger) => save((now) => [...now, trigger])));
     const reset = mine && t.custom ? button({ variant: 'ghost', type: 'button' }, tr('settings.tasks.reset')) : null;
-    if (reset) reset.addEventListener('click', async () => {
-      setBusy(reset, true, tr('settings.tasks.resetting')); err = null;
-      try { await api.del(`/tasks/${encodeURIComponent(id)}/triggers`); } catch (e) { err = e.message; }
-      await store.poke(2000); paint(true);
+    if (reset) reset.addEventListener('click', () => {
+      setBusy(reset, true, tr('settings.tasks.resetting'));
+      change(async () => { await api.del(`/tasks/${encodeURIComponent(id)}/triggers`); return null; });   // the defaults, read again
     });
     const list = t.triggers.length
-      ? h('ul', { class: 'trigger-list', id: 'task-triggers' }, t.triggers.map((g, i) => {
+      ? h('ul', { class: 'trigger-list', id: 'task-triggers' }, t.triggers.map((g) => {
         const words = triggerWords(g);
         const remove = mine ? button({ variant: 'icon', class: 'trigger-remove', type: 'button', 'aria-label': tr('settings.tasks.remove_aria', { trigger: words }), title: tr('settings.tasks.remove') }, icon('minus', 14)) : null;
-        if (remove) remove.addEventListener('click', () => { remove.disabled = true; save(t.triggers.filter((_, j) => j !== i)); });
+        if (remove) remove.addEventListener('click', () => { remove.disabled = true; save((now) => now.filter((x) => JSON.stringify(x) !== JSON.stringify(g))); });
         return h('li', { class: 'trigger-row' }, h('span', { class: 'trigger-what' }, words),
           g.limit_s ? h('span', { class: 'trigger-limit muted' }, tr('settings.tasks.stops_after', { time: limitWords(g.limit_s) })) : null, remove);
       }))
