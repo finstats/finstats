@@ -7,6 +7,7 @@ import { dataView, nameHeader, sk, avatar, poster, emptyState, errorState } from
 import { state } from '../state.js';
 import { userTabs } from './users.js';
 import { dayName, upcomingPoster } from '../upcoming.js';
+import { onWatchlistChange } from '../watchlist.js';
 import { button } from '../../finui/components/button/button.js';
 import { t } from '../i18n.js';
 
@@ -100,5 +101,7 @@ export function watchlistPage(ctx) {
 
   headerSlot.append(h('header', { class: 'fui-page-header entity-header' }, h('span', { class: 'fui-skeleton wl-sk-avatar' }), h('div', null, sk.line('180px', 26))));
   ctx.root.append(headerSlot, userTabs(me, 'watchlist'), view);
+  // The search over this page, and a title's menu on it, change the list too.
+  ctx.onCleanup(onWatchlistChange(() => dv.load()));
   dv.load();
 }

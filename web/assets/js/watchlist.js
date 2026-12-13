@@ -35,11 +35,17 @@ async function repaintAll() {
   for (const btn of document.querySelectorAll('.wl-toggle')) if (btn._wl) btn._wl.paint(list);
 }
 
+const changed = new Set();
+/** Told when a toggle or a menu has put a title on the list or taken one off, for a page that shows the list itself.
+ *  Returns a function that stops it. */
+export function onWatchlistChange(fn) { changed.add(fn); return () => changed.delete(fn); }
+
 /** Put a title on the list, or take its entry off, and repaint every toggle on screen. */
 async function flip(t, entry) {
   if (entry) await api.del(`/me/watchlist/${entry.id}`);
   else await api.post('/me/watchlist', t.item_id ? { item_id: t.item_id } : t);
   asked = null;
+  for (const fn of changed) fn();
   await repaintAll();
 }
 
