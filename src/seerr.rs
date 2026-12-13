@@ -140,11 +140,18 @@ pub fn parse(v: &Value) -> Option<Request> {
 /// When it arrived, from the best witness there is: Seerr's own note, else the file in the library, else the
 /// moment FinStats first saw it become available (Seerr's last change to it, when it was available the first time it was read). Never before it was asked for (an "arrived after −3 days" helps nobody):
 /// something that was already there when it was requested arrived at once.
-pub fn available_at(requested_at: i64, arrived: bool, media_added_at: Option<i64>, item_added_at: Option<i64>, seen_available_at: Option<i64>) -> Option<i64> {
+///
+/// For a show Seerr's note is the day the *series* came into the library, also when a season arrives years later. So a
+/// show's witness is the first episode of a season asked for, and the note counts only for a series newer than the request.
+pub fn available_at(requested_at: i64, show: bool, arrived: bool, media_added_at: Option<i64>, item_added_at: Option<i64>, seen_available_at: Option<i64>) -> Option<i64> {
     if !arrived {
         return None;
     }
-    media_added_at.or(item_added_at).or(seen_available_at).map(|t| t.max(requested_at))
+    let witness = match show {
+        false => media_added_at.or(item_added_at).or(seen_available_at),
+        true => item_added_at.or(media_added_at.filter(|at| *at >= requested_at)).or(seen_available_at),
+    };
+    witness.map(|t| t.max(requested_at))
 }
 
 /// Newest-modified first: once a request is older than what was known last time (less an overlap), the rest is too.
@@ -252,8 +259,8 @@ fn setting_i64(conn: &Connection, key: &str) -> Result<Option<i64>> {
     Ok(db::get_setting(conn, key)?.and_then(|v| v.parse().ok()))
 }
 
-/// What `available_at` is worked out from: (service, request, asked at, whether it arrived, Seerr's note, first seen available, added to the library).
-type Arrival = (i64, i64, i64, bool, Option<i64>, Option<i64>, Option<i64>);
+/// What `available_at` is worked out from: (service, request, asked at, a show, whether it arrived, Seerr's note, first seen available, added to the library).
+type Arrival = (i64, i64, i64, bool, bool, Option<i64>, Option<i64>, Option<i64>);
 
 /// Whose request, which title, and when it arrived: everything that is derived, for every request. Cheap, and
 /// run again after each read of Seerr and of the library, so that nothing depends on the order things happened in.
@@ -277,7 +284,7 @@ pub fn link(conn: &Connection) -> Result<()> {
     // When it arrived. For a show: when the first episode of a requested season was added.
     let rows: Vec<Arrival> = conn
         .prepare(concat!(
-            "SELECT r.service_id, r.request_id, r.requested_at, ", arrived_sql!("r"), ", r.media_added_at, r.seen_available_at,
+            "SELECT r.service_id, r.request_id, r.requested_at, r.media_type = 'tv', ", arrived_sql!("r"), ", r.media_added_at, r.seen_available_at,
                     CASE r.media_type
                       WHEN 'movie' THEN (SELECT MIN(i.date_created) FROM items i WHERE i.id = r.item_id)
                       ELSE (SELECT MIN(e.date_created) FROM items e WHERE e.series_id = r.item_id AND e.type = 'Episode' AND e.removed = 0
@@ -285,11 +292,11 @@ pub fn link(conn: &Connection) -> Result<()> {
                     END
              FROM requests r",
         ))?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?
         .collect::<Result<_, _>>()?;
     let mut stmt = conn.prepare_cached("UPDATE requests SET available_at = ?1 WHERE service_id = ?2 AND request_id = ?3 AND available_at IS NOT ?1")?;
-    for (service_id, request_id, requested_at, arrived, media_added, seen, item_added) in rows {
-        stmt.execute(params![available_at(requested_at, arrived, media_added, item_added, seen), service_id, request_id])?;
+    for (service_id, request_id, requested_at, show, arrived, media_added, seen, item_added) in rows {
+        stmt.execute(params![available_at(requested_at, show, arrived, media_added, item_added, seen), service_id, request_id])?;
     }
     Ok(())
 }
@@ -593,12 +600,15 @@ mod tests {
     #[test]
     fn it_arrived_when_the_best_witness_says_and_never_before_it_was_asked_for() {
         let asked = 1_000_000;
-        assert_eq!(available_at(asked, false, Some(asked + 50), Some(asked + 60), Some(asked + 70)), None, "not available yet");
-        assert_eq!(available_at(asked, true, Some(asked + 50), Some(asked + 60), Some(asked + 70)), Some(asked + 50), "Seerr's own note first");
-        assert_eq!(available_at(asked, true, None, Some(asked + 60), Some(asked + 70)), Some(asked + 60), "then the file in the library");
-        assert_eq!(available_at(asked, true, None, None, Some(asked + 70)), Some(asked + 70), "then the moment FinStats saw it");
-        assert_eq!(available_at(asked, true, Some(asked - 9_000), None, None), Some(asked), "it was there already: it arrived at once");
-        assert_eq!(available_at(asked, true, None, None, None), None);
+        assert_eq!(available_at(asked, false, false, Some(asked + 50), Some(asked + 60), Some(asked + 70)), None, "not available yet");
+        assert_eq!(available_at(asked, false, true, Some(asked + 50), Some(asked + 60), Some(asked + 70)), Some(asked + 50), "Seerr's own note first");
+        assert_eq!(available_at(asked, false, true, None, Some(asked + 60), Some(asked + 70)), Some(asked + 60), "then the file in the library");
+        assert_eq!(available_at(asked, false, true, None, None, Some(asked + 70)), Some(asked + 70), "then the moment FinStats saw it");
+        assert_eq!(available_at(asked, false, true, Some(asked - 9_000), None, None), Some(asked), "it was there already: it arrived at once");
+        assert_eq!(available_at(asked, false, true, None, None, None), None);
+        assert_eq!(available_at(asked, true, true, Some(asked + 50), Some(asked + 60), Some(asked + 70)), Some(asked + 60), "a show: the episode asked for");
+        assert_eq!(available_at(asked, true, true, Some(asked + 50), None, Some(asked + 70)), Some(asked + 50), "a series that came after the request");
+        assert_eq!(available_at(asked, true, true, Some(asked - 9_000), None, Some(asked + 70)), Some(asked + 70), "a series that was there before it says nothing");
     }
 
     #[test]
@@ -737,5 +747,28 @@ mod tests {
         let f = bus(&c, vec![target(1, None, &[Kind::RequestAvailable])]);
         assert_eq!(announce_available(&c, &f).unwrap(), 0);
         assert_eq!(c.query_row("SELECT available_at FROM requests", [], |r| r.get::<_, Option<i64>>(0)).unwrap(), Some(now - 80 * 86_400));
+    }
+
+    /// Season 2 of a show that has been here for a year. Seerr's note for a show is the day the *series* came into
+    /// Jellyfin (its scanner sends that for every new season), so it says nothing of when this season did.
+    #[test]
+    fn a_later_season_arrives_with_its_own_episodes_not_with_the_show() {
+        use crate::notify::{Kind, tests::{bus, target}};
+        let c = conn();
+        let now = db::now();
+        c.execute("UPDATE items SET date_created = ?1 WHERE id = 'ep-s2'", [now - 600]).unwrap();
+        let asked = Request { seasons: vec![2], requested_at: now - 3 * 86_400, updated_at: now - 3 * 86_400, media_status: 4, media_added_at: Some(now - 365 * 86_400), ..parse(&sample()).unwrap() };
+        store(&c, 1, &asked, now - 3_000).unwrap();
+        store(&c, 1, &Request { media_status: 5, ..asked.clone() }, now).unwrap();
+        crate::pipeline::link(&c).unwrap();
+        let at = || c.query_row("SELECT available_at FROM requests", [], |r| r.get::<_, Option<i64>>(0)).unwrap();
+        assert_eq!(at(), Some(now - 600), "its first episode");
+        let f = bus(&c, vec![target(1, None, &[Kind::RequestAvailable])]);
+        assert_eq!(announce_available(&c, &f).unwrap(), 1, "and that is news");
+
+        // Its episodes are not in the library FinStats reads: the moment it was first seen here, not the show's year-old date.
+        c.execute("UPDATE items SET removed = 1 WHERE id = 'ep-s2'", []).unwrap();
+        link(&c).unwrap();
+        assert_eq!(at(), Some(now));
     }
 }
