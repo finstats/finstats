@@ -148,7 +148,7 @@ impl PlayRecord {
             started_at: self.started_at,
             ended_at: self.ended_at,
         };
-        if already_recorded(conn, this, merge_window_s)? {
+        if already_recorded(conn, this, merge_window_s)? || part_of_another(conn, this, merge_window_s)? {
             return Ok(None);
         }
         self.insert(conn)
@@ -240,6 +240,24 @@ const SAME_PLAY_SQL: &str = "
     SELECT 1 FROM playbacks WHERE user_id = ?1 AND item_id = ?2 AND started_at BETWEEN ?3 - ?6 AND ?3 + ?6 AND source <> ?5
     UNION ALL
     SELECT 1 FROM playbacks WHERE user_id = ?1 AND item_id = ?2 AND ended_at BETWEEN ?4 - ?6 AND ?4 + ?6 AND source <> ?5";
+
+/// The longest play taken to be one sitting, by which a shorter one inside it is part of it.
+const SITTING_MAX_S: i64 = 86_400;
+
+/// Is this imported play a stretch of a longer one another source recorded? FinStats makes one play of a title restarted
+/// within `window`, where the other trackers keep every sitting: the first and the last share an end with it
+/// ([`already_recorded`]), and one in the middle shares neither and was counted a second time.
+///
+/// Never of a Tautulli viewing, whose span is from its first start to its last stop, days apart when it was resumed. For an
+/// import only: a restore gives back the rows its backup holds.
+fn part_of_another(conn: &Connection, p: Play<'_>, window: i64) -> Result<bool> {
+    Ok(window > 0 && conn.prepare_cached(INSIDE_SQL)?.exists(params![p.user_id, p.item_id, p.started_at, p.ended_at, p.source, SITTING_MAX_S, crate::tautulli::SOURCE])?)
+}
+
+/// [`part_of_another`]'s rule, an index range like [`SAME_PLAY_SQL`]'s.
+const INSIDE_SQL: &str = "
+    SELECT 1 FROM playbacks WHERE user_id = ?1 AND item_id = ?2 AND started_at BETWEEN ?3 - ?6 AND ?3 AND ended_at >= ?4
+       AND ended_at <= started_at + ?6 AND source NOT IN (?5, ?7)";
 
 /// Apply [`already_recorded`] again to one title's history that is already written, and take back out what has
 /// become a duplicate since. Answers how many rows went.
@@ -423,7 +441,7 @@ mod tests {
         // play of its title: 150,000 plays took five minutes to import, and the sweep after every library read held
         // the write lock for 25 s, past the collector's 15-second wait, so live plays went unrecorded meanwhile.
         let c = conn();
-        for (what, sql, n) in [("an import", SAME_PLAY_SQL, 6), ("the sweep after re-linking", RELINKED_DUPLICATES_SQL, 1)] {
+        for (what, sql, n) in [("an import", SAME_PLAY_SQL, 6), ("an import of a sitting", INSIDE_SQL, 7), ("the sweep after re-linking", RELINKED_DUPLICATES_SQL, 1)] {
             let args: Vec<Box<dyn crate::db::rusqlite::ToSql>> = (0..n).map(|i| Box::new(i as i64) as Box<dyn crate::db::rusqlite::ToSql>).collect();
             let plan: Vec<String> = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap()
                 .query_map(crate::db::rusqlite::params_from_iter(args.iter()), |r| r.get::<_, String>(3)).unwrap().map(Result::unwrap).collect();
@@ -616,6 +634,30 @@ mod tests {
         assert!(!already_recorded(&c, Play { source: "streamystats", source_id: None, user_id: "u1", item_id: "i1", started_at: 10000, ended_at: 15400 }, 600).unwrap());
         // A restart is a play of its own, as before.
         assert!(!already_recorded(&c, Play { source: "live", source_id: None, user_id: "u1", item_id: "i1", started_at: 10000, ended_at: 15500 }, 600).unwrap());
+    }
+
+    /// FinStats makes one play of a film restarted within minutes, where another tracker keeps every sitting. The first and
+    /// the last share an end with the play, and one in the middle shares neither: it was counted a second time.
+    #[test]
+    fn a_sitting_inside_a_play_already_here_is_part_of_it() {
+        let c = conn();
+        let sitting = |source: &'static str, from: i64, to: i64| Play { source, source_id: None, user_id: "u1", item_id: "i1", started_at: from, ended_at: to };
+        // The play here runs from 10,000 to 15,400.
+        for (from, to) in [(10_000, 11_500), (11_700, 13_400), (13_600, 15_400)] {
+            let p = sitting("jellystat", from, to);
+            assert!(already_recorded(&c, p, 600).unwrap() || part_of_another(&c, p, 600).unwrap(), "{from} to {to}");
+        }
+        assert!(!part_of_another(&c, sitting("jellystat", 11_700, 16_100), 600).unwrap(), "ends well after it");
+        assert!(!part_of_another(&c, sitting("jellystat", 11_700, 13_400), 0).unwrap(), "a window of zero asks for the very same second");
+        // A restore asks only for the play itself: it gives back the rows the backup holds.
+        assert!(!already_recorded(&c, sitting("jellystat", 11_700, 13_400), 600).unwrap());
+        // A Tautulli viewing runs from its first start to its last stop, days apart when it was resumed: what another
+        // tracker saw in between is not it.
+        c.execute("UPDATE playbacks SET source = 'tautulli' WHERE item_id = 'i1' AND user_id = 'u1'", []).unwrap();
+        assert!(!part_of_another(&c, sitting("jellystat", 11_700, 13_400), 600).unwrap());
+        // Nor is any play longer than a day taken to have been one sitting.
+        c.execute("UPDATE playbacks SET source = 'streamystats', started_at = 10000, ended_at = 200000 WHERE item_id = 'i1' AND user_id = 'u1'", []).unwrap();
+        assert!(!part_of_another(&c, sitting("jellystat", 50_000, 51_000), 600).unwrap());
     }
 
     #[test]

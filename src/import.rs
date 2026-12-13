@@ -795,6 +795,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// Three sittings of one evening, which FinStats itself recorded as one play of two hours.
+    #[test]
+    fn the_sittings_of_a_play_already_here_are_not_imported_beside_it() {
+        let t0 = at("2026-03-01T19:00:00Z");
+        let mut text = String::from("{\"type\":\"table\",\"table\":\"jf_playback_activity\"}\n");
+        for (n, (from, to)) in [(0, 2400), (2700, 4800), (5100, 7200)].into_iter().enumerate() {
+            let end = format!("2026-03-01T{:02}:{:02}:00.000Z", 19 + to / 3600, to % 3600 / 60);
+            text.push_str(&json!({ "type": "row", "data": play(json!({ "Id": format!("s{n}"), "ActivityDateInserted": end, "PlaybackDuration": to - from })) }).to_string());
+            text.push('\n');
+        }
+        let (db, file, dir) = backup("sittings", &text);
+        db.conn().unwrap().execute(
+            "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('live', 'aaaa1111', 'alice', 'item1', 'Big Buck Bunny', 'Movie', ?1, ?1 + 7200, 6600)",
+            [t0],
+        ).unwrap();
+        let res = run(&db, &file, None).unwrap();
+        assert_eq!((res.plays_imported, res.plays_skipped), (0, 3));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// What a title from a backup says of its genres is held to what a title can have (`media::genres`).
     #[test]
     fn an_imported_title_keeps_only_genres_a_title_could_have() {
