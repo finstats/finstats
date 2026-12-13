@@ -1959,19 +1959,28 @@ fn external_links(item_type: Option<&str>, provider_ids: Option<Value>) -> Vec<V
     out
 }
 
+/// Which of a title's `json_each(…genres) g` count: text, and no more of them than any title honestly has. A list stored
+/// before that was checked can be of any length.
+pub(crate) const REAL_GENRE: &str = "g.type = 'text' AND g.key < 32";
+/// Genres shown by name; the rest are one row.
+const GENRES_SHOWN: i64 = 12;
+
 /// Watch time per genre. Episodes carry no genres of their own, so they count towards their series'.
 pub(crate) fn genre_buckets(conn: &Connection, cond: &Cond) -> Result<Vec<Value>> {
     // Counted per title first, then spread over each title's genres: looking a title and its genres up once per play
     // instead took twice as long (1.2 s on a million plays), for the same numbers.
     let sql = format!(
-        "SELECT g.value AS name, SUM(t.plays) AS plays, SUM(t.watch_s) AS watch_s
-         FROM (SELECT COALESCE(p.series_id, p.item_id) AS title, COUNT(*) AS plays, COALESCE(SUM(p.duration_s), 0) AS watch_s
-               FROM visible_playbacks p {} GROUP BY 1) t
-         JOIN items gi ON gi.id = t.title, json_each(gi.genres) g
-         GROUP BY 1 HAVING name IS NOT NULL ORDER BY plays DESC, watch_s DESC",
+        "WITH genres AS (
+            SELECT g.value AS name, SUM(t.plays) AS plays, SUM(t.watch_s) AS watch_s
+            FROM (SELECT COALESCE(p.series_id, p.item_id) AS title, COUNT(*) AS plays, COALESCE(SUM(p.duration_s), 0) AS watch_s
+                  FROM visible_playbacks p {} GROUP BY 1) t
+            JOIN items gi ON gi.id = t.title, json_each(gi.genres) g WHERE {REAL_GENRE} GROUP BY 1),
+         ranked AS (SELECT *, MIN(ROW_NUMBER() OVER (ORDER BY plays DESC, watch_s DESC, name), {GENRES_SHOWN} + 1) AS place FROM genres)
+         SELECT CASE WHEN place > {GENRES_SHOWN} THEN 'Other' ELSE MAX(name) END AS name, SUM(plays) AS plays, SUM(watch_s) AS watch_s
+         FROM ranked GROUP BY place ORDER BY place",
         cond.sql()
     );
-    let mut v = top_and_other(rows_json(conn, &sql, &cond.args)?, 12);
+    let mut v: Vec<Value> = rows_json(conn, &sql, &cond.args)?.into_iter().map(Value::Object).collect();
     v.sort_by_key(|b| std::cmp::Reverse(b["watch_s"].as_i64().unwrap_or(0)));
     Ok(v)
 }
@@ -2601,7 +2610,7 @@ fn library_make_up(c: &Connection, libraries: &[String], viewer: Option<&str>, a
         "audio_languages": lib_buckets(c, "al.value", ", json_each(i.audio_languages) al", &video, &args, by_count, 12)?,
         "subtitle_languages": lib_buckets(c, "sl.value", ", json_each(i.subtitle_languages) sl", &video, &args, by_count, 12)?,
         // A series row has no size of its own, so a per-genre size would only count the films.
-        "genres": lib_buckets(c, "g.value", ", json_each(i.genres) g", &titles, &args, by_count, 12)?
+        "genres": lib_buckets(c, "g.value", ", json_each(i.genres) g", &format!("{titles} AND {REAL_GENRE}"), &args, by_count, 12)?
             .into_iter()
             .map(|mut g| {
                 g["size_bytes"] = json!(0);
@@ -3556,6 +3565,28 @@ mod tests {
         let got: Vec<(String, i64, i64)> = genre_buckets(&c, &scope.cond()).unwrap().iter()
             .map(|b| (b["name"].as_str().unwrap().to_string(), b["plays"].as_i64().unwrap(), b["watch_s"].as_i64().unwrap())).collect();
         assert_eq!(got, [("Animation".into(), 1, 500), ("Crime".into(), 2, 400), ("Drama".into(), 2, 400)]);
+    }
+
+    /// A title can hold a genre list of any length until the next library read. Only so many of one title count, and what
+    /// is past the twelve shown is folded in SQL: every distinct one was a row in memory here, gigabytes of them.
+    #[test]
+    fn a_title_with_a_thousand_genres_counts_for_a_few_and_the_rest_are_one_row() {
+        let c = conn();
+        c.execute_batch(
+            "DELETE FROM playbacks;
+             INSERT INTO items(id, type, name, genres, updated_at) VALUES
+               ('long', 'Movie', 'Long list', (WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 999) SELECT json_group_array(printf('Genre %04d', i)) FROM n), 0),
+               ('film', 'Movie', 'Sintel', '[\"Animation\",7,null,[\"x\"]]', 0);
+             INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES
+               ('live', 'u1', 'alice', 'long', 'Long list', 'Movie', 1, 2, 10),
+               ('live', 'u1', 'alice', 'film', 'Sintel', 'Movie', 3, 4, 400), ('live', 'u1', 'alice', 'film', 'Sintel', 'Movie', 5, 6, 400);",
+        )
+        .unwrap();
+        let got = genre_buckets(&c, &everyone().cond()).unwrap();
+        assert_eq!(got.len(), 13);
+        assert_eq!(got[0], json!({ "name": "Animation", "plays": 2, "watch_s": 800 }), "and only text is a genre");
+        assert_eq!(got[1], json!({ "name": "Other", "plays": 21, "watch_s": 210 }), "32 of them, eleven by name");
+        assert_eq!(got[2], json!({ "name": "Genre 0000", "plays": 1, "watch_s": 10 }));
     }
 
     #[test]

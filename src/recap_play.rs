@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::db::SqlValue;
 use crate::db::rusqlite::{Connection, params_from_iter};
 use crate::recap::{NOT_LIVE_TV, TITLE_ID, Window, titles_sql};
-use crate::stats::{one_json, rows_json};
+use crate::stats::{REAL_GENRE, one_json, rows_json};
 
 /// Shows on the story's list, and the ones whose months and weeks are told.
 const SHOWS: i64 = 20;
@@ -41,7 +41,7 @@ pub fn build(c: &Connection, w: &Window, user: Option<&str>, year: Option<i64>, 
         "people_count": people_count(c, w)?,
         "genres": genres(c, w)?,
         "genres_count": c.query_row(
-            &format!("SELECT COUNT(DISTINCT g.value) FROM ({}) t CROSS JOIN items gi ON gi.id = t.item_id, json_each(gi.genres) g", titles_sql(w)),
+            &format!("SELECT COUNT(DISTINCT g.value) FROM ({}) t CROSS JOIN items gi ON gi.id = t.item_id, json_each(gi.genres) g WHERE {REAL_GENRE}", titles_sql(w)),
             params_from_iter(w.args.iter()), |r| r.get::<_, i64>(0))?,
         "wall": wall(c, w)?,
         "era": era(c, w)?,
@@ -287,7 +287,7 @@ fn genres(c: &Connection, w: &Window) -> Result<Vec<Value>> {
     let mut out = vec![];
     for mut r in rows {
         let name = r.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
-        let of = format!("{TITLE_ID} IN (SELECT gi.id FROM items gi, json_each(gi.genres) g WHERE g.value = ?)");
+        let of = format!("{TITLE_ID} IN (SELECT gi.id FROM items gi, json_each(gi.genres) g WHERE {REAL_GENRE} AND g.value = ?)");
         r.insert("top_title".into(), top_title(c, w, &of, vec![name.into()])?);
         out.push(Value::Object(r));
     }

@@ -15,7 +15,7 @@ use crate::db::rusqlite::{Connection, params_from_iter};
 use crate::db::{self, SqlValue};
 use crate::playback::PLAY_FRAC;
 use crate::state::{ApiError, ApiResult, App};
-use crate::stats::{one_json, rows_json};
+use crate::stats::{REAL_GENRE, one_json, rows_json};
 
 #[derive(Deserialize)]
 pub struct RecapQuery {
@@ -202,7 +202,7 @@ pub(crate) fn build(c: &Connection, scope_user: Option<String>, min_play_s: i64,
         c,
         &format!(
             "WITH watched AS MATERIALIZED ({})
-             SELECT (SELECT COUNT(DISTINCT g.value) FROM watched t CROSS JOIN items gi ON gi.id = t.item_id, json_each(gi.genres) g) AS count,
+             SELECT (SELECT COUNT(DISTINCT g.value) FROM watched t CROSS JOIN items gi ON gi.id = t.item_id, json_each(gi.genres) g WHERE {REAL_GENRE}) AS count,
                     COALESCE(SUM(t.plays), 0) AS plays, COALESCE(SUM(t.watch_s), 0) AS watch_s
              FROM watched t CROSS JOIN items gi ON gi.id = t.item_id WHERE gi.genres IS NOT NULL",
             titles_sql(&w)
@@ -558,7 +558,7 @@ pub(crate) fn genres(c: &Connection, w: &Window, most: i64) -> Result<Vec<Map<St
         c,
         &format!(
             "SELECT g.value AS name, SUM(t.plays) AS plays, SUM(t.watch_s) AS watch_s
-             FROM ({}) t CROSS JOIN items gi ON gi.id = t.item_id, json_each(gi.genres) g GROUP BY 1 ORDER BY watch_s DESC LIMIT {most}",
+             FROM ({}) t CROSS JOIN items gi ON gi.id = t.item_id, json_each(gi.genres) g WHERE {REAL_GENRE} GROUP BY 1 ORDER BY watch_s DESC LIMIT {most}",
             titles_sql(w)
         ),
         &w.args,
