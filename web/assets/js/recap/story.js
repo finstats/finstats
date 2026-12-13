@@ -7,9 +7,10 @@
 // Data: `GET /api/recap` with its `play` (recap_play.rs). Words: `pages.recap.play.*`, said in the page's voice (your
 // own year, somebody's by name for an administrator, or the whole server's).
 
-import { h as build, icon, num, duration, parseDay, clockTime } from '../dom.js';
+import { h as build, icon, num, pct, duration, parseDay, clockTime } from '../dom.js';
 import { imgItem } from '../api.js';
 import { t, tParts, lang } from '../i18n.js';
+import { slider } from '../../finui/components/slider/slider.js';
 import { createBackdrop } from './backdrop.js';
 import { createSound } from './sound.js';
 import { saveCard, heroOf } from './share.js';
@@ -915,6 +916,18 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
   const canvas = h('canvas', { class: 'st-bg', 'aria-hidden': 'true' });
   const chip = h('div', { class: 'st-chip-now', 'aria-live': 'polite' });
   const muteBtn = h('button', { type: 'button', class: 'st-icon-btn', 'aria-label': T('mute') }, icon('volumeUp', 18));
+  // The volume beside it, always there. FinUI's slider is moved by the person only, so when the mute button or M moves
+  // the level, it is drawn again at the new one.
+  const volBox = h('span', { class: 'st-vol' }, muteBtn);
+  let volShown = null;
+  const showVolume = (v) => {
+    if (v === volShown) return;
+    volShown = v;
+    const old = volBox.querySelector('.fui-slider'), focused = old && old.contains(document.activeElement);
+    const el = slider({ label: T('volume'), min: 0, max: 100, step: 5, value: v, hideLabel: true, format: (x) => pct(x / 100), onChange: (x) => { volShown = x; sound.setVolume(x / 100); } });
+    if (old) old.replaceWith(el); else volBox.append(el);
+    if (focused) el.querySelector('[role="slider"]').focus();
+  };
   const closeBtn = h('button', { type: 'button', class: 'st-icon-btn', 'aria-label': T('close_story') }, icon('x', 18));
   const slides = h('div', { class: 'st-slides' });
   const prevBtn = h('button', { type: 'button', class: 'st-edge st-edge-prev', 'aria-label': T('prev') }, icon('chevronLeft', 26));
@@ -923,7 +936,7 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
   const root = h('div', { class: 'st', role: 'dialog', 'aria-modal': 'true', tabindex: '-1', 'aria-label': T('story_aria', { year: String(d.year) }) },
     canvas,
     h('div', { class: 'st-frame' },
-      h('header', { class: 'st-top' }, h('div', { class: 'st-bar' }, closeBtn, chip, h('span', { class: 'st-bar-end' }, muteBtn))),
+      h('header', { class: 'st-top' }, h('div', { class: 'st-bar' }, closeBtn, chip, h('span', { class: 'st-bar-end' }, volBox))),
       slides),
     prevBtn, nextBtn, hint);
   document.body.append(root);
@@ -935,7 +948,8 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
   const backdrop = createBackdrop(canvas, { reducedMotion: reduced() });
   if (!backdrop) root.classList.add('no-gl');
 
-  const setChip = ({ track, playing, muted }) => {
+  const setChip = ({ track, playing, muted, volume }) => {
+    showVolume(muted ? 0 : Math.round(volume * 100));
     muteBtn.replaceChildren(icon(muted ? 'volumeOff' : 'volumeUp', 18));
     muteBtn.setAttribute('aria-label', T(muted ? 'unmute' : 'mute'));
     chip.replaceChildren(track
@@ -944,7 +958,7 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
   };
   const sound = createSound(setChip);
   sound.unlock();
-  setChip({ track: null, playing: false, muted: sound.muted });
+  setChip({ track: null, playing: false, muted: sound.muted, volume: sound.volume });
 
   // Nothing moves on by itself: each slide waits for a tap, a swipe, an arrow or a key. Inside a slide, its own scene
   // still plays out (a count, a reveal), on the timers `later` keeps.
@@ -1044,7 +1058,10 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
   nextBtn.addEventListener('click', forward);
   closeBtn.addEventListener('click', () => close());
   muteBtn.addEventListener('click', () => sound.toggleMute());
+  // After a drag the keyboard is the story's again: the arrows turn slides, not the volume. Tab reaches it for the keys.
+  volBox.addEventListener('pointerup', (e) => { if (e.target.closest('.fui-slider')) root.focus({ preventScroll: true }); });
   const onKey = (e) => {
+    if (e.defaultPrevented) return;   // the volume's own arrows
     const onControl = e.target.closest && e.target.closest('button, a');
     if (e.key === 'Escape') { const sheet = root.querySelector('.st-sheet.is-open'); if (sheet) sheet.classList.remove('is-open'); else close(); }
     else if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !onControl)) { e.preventDefault(); forward(); }

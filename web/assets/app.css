@@ -1622,6 +1622,15 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
   background: var(--story-glass); color: var(--story-ink); backdrop-filter: blur(10px); transition: transform .15s ease, background .15s ease; }
 .st-icon-btn:hover { transform: scale(1.06); }
 .st-icon-btn:focus-visible, .st-pill:focus-visible, .st-row:focus-visible, .st-edge:focus-visible, .st-year:focus-visible { outline: 2px solid var(--story-ink); outline-offset: 2px; }
+/* The volume: the mute button and its slider on one glass, in the stage's ink. The press area is the bar's height. */
+.st-vol { display: inline-flex; align-items: center; height: 40px; padding-right: 8px; border-radius: var(--radius-pill); background: var(--story-glass); backdrop-filter: blur(10px); }
+.st-vol .st-icon-btn { background: none; backdrop-filter: none; }
+.st-vol .fui-slider { --accent: var(--story-ink); --track: var(--story-ink-faint); --knob: var(--story-ink); display: block; width: 72px; }
+.st-vol .fui-slider__head { display: none; }
+.st-vol .fui-slider__track { height: 4px; margin: 0 7px; }
+.st-vol .fui-slider__track::before { content: ""; position: absolute; inset: -18px -7px; }
+.st-vol .fui-slider__thumb { width: 14px; height: 14px; margin: -7px 0 0 -7px; }
+.st-vol .fui-slider__thumb:focus-visible { outline: 2px solid var(--story-ink); outline-offset: 2px; }
 .st-chip-now { flex: 1; display: flex; justify-content: center; min-width: 0; }
 .st-chip-mark { width: 28px; height: 28px; opacity: .9; }
 .st-chip-track { display: inline-flex; align-items: center; gap: 8px; max-width: min(100%, 420px); padding: 7px 14px; border-radius: var(--radius-pill);
@@ -2019,6 +2028,9 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
 @media (min-width: 900px) and (min-height: 560px) {
   .st { --st-art: min(46vh, 30vw, 460px); --st-pad: clamp(40px, 6vw, 96px); }
   .st-edge { display: grid; }
+  .st-bar { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; }
+  .st-bar > .st-icon-btn { justify-self: start; }
+  .st-vol .fui-slider { width: 120px; }
   .st-wide-only { display: block; }
   .st-icon-btn.st-wide-only { display: inline-grid; }
   .st-slide { padding-bottom: 120px; }

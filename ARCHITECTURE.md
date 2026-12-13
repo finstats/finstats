@@ -207,7 +207,7 @@ Contracts: "Profiles", "Watchlist", "Timeline", "Browse", "Recently added".
 profile reads `recap::build`, never `play`. `play_for` blanks an actor card's place among viewers without `see_everyone`,
 as `rank_for` does the rank. The page (`web/assets/js/recap/story.js`) is a list of scenes, each `{ el, enter(api),
 leave() }`, over one WebGL backdrop; nothing advances on a timer. Its sound (`sound.js`) is an `<audio>` element on
-`/api/theme/item/{id}` routed into the Web Audio graph that also makes the pad and the ticks, so one gain mutes it all and a
+`/api/theme/item/{id}` routed into the Web Audio graph that also makes the pad and the ticks, so one gain sets how loud it all is (squared, as an ear hears it; kept per browser beside whether it is muted) and a
 title without a theme song (a 404) falls back to the pad. The pack (`pack.js`) lends the first actor slide's own card to
 its fan and deals that element back into the slot, so nothing is swapped on screen.
 

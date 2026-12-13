@@ -4,10 +4,11 @@
 //
 // A theme song comes through FinStats (`GET /api/theme/item/{id}`), same origin, so the page's own policy plays it and
 // Jellyfin's key never reaches the browser. It plays in an <audio> element routed into the same Web Audio graph as the
-// pad, so one gain mutes both and a change of song fades rather than cuts. Theme songs are short: one loops while its
+// pad, so one gain sets how loud both are and a change of song fades rather than cuts. Theme songs are short: one loops while its
 // slide wants it. Nothing is asked for until the story starts.
 
 const MUTE_KEY = 'finstats.recap.muted';
+const VOLUME_KEY = 'finstats.recap.volume';
 const validId = (id) => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id);
 /** Where a title's theme song is asked for. */
 export const themeUrl = (id) => `/api/theme/item/${encodeURIComponent(id)}`;
@@ -96,15 +97,23 @@ const TICKS = [[0.82, 0.8], [0.9, 0.9], [1, 1], [1.08, 1.12], [1.18, 1.25], [1.3
 // ---------------------------------------------------------------- the player
 /**
  * The story's sound, made once when the story starts (from the click that starts it, so the browser lets it play).
- * `onChange({ track, playing, muted })` hears every change, for the chip.
+ * `onChange({ track, playing, muted, volume })` hears every change, for the chip and the volume.
  */
 export function createSound(onChange = () => {}) {
   let muted = false;
-  try { muted = localStorage.getItem(MUTE_KEY) === '1'; } catch { /* private mode */ }
+  let volume = 1;   // 0 to 1, as the slider says it; never 0, which is muted instead, so unmuting has a level to go back to
+  try {
+    muted = localStorage.getItem(MUTE_KEY) === '1';
+    const kept = Number(localStorage.getItem(VOLUME_KEY));
+    if (kept > 0 && kept <= 1) volume = kept;
+  } catch { /* private mode */ }
+  const keep = () => { try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); localStorage.setItem(VOLUME_KEY, String(volume)); } catch { /* private mode */ } };
+  // An ear hears loudness by ratio: squared, the middle of the slider sounds like about half.
+  const level = () => (muted ? 0 : volume * volume);
   const AC = window.AudioContext || window.webkitAudioContext;
   const ctx = AC ? new AC() : null;
   const master = ctx ? ctx.createGain() : null;
-  if (ctx) { master.gain.value = muted ? 0 : 1; master.connect(ctx.destination); }
+  if (ctx) { master.gain.value = level(); master.connect(ctx.destination); }
   const pad = ctx ? makePad(ctx, master) : null;
 
   // The theme song: one element for the whole story, its own gain for the fades.
@@ -115,14 +124,14 @@ export function createSound(onChange = () => {}) {
   if (ctx) {
     songGain.gain.value = 0;
     ctx.createMediaElementSource(audio).connect(songGain).connect(master);
-  } else audio.volume = muted ? 0 : SONG_LEVEL;
+  } else audio.volume = SONG_LEVEL * level();
 
   let want = null;          // the title the story wants now: {id, name, sub} or null for the pad
   let playing = false;
   let lastTick = -1;        // the click variant played last, never played twice in a row
   const silent = new Set(); // titles found to have no theme song: the pad plays for them at once
 
-  const tell = () => onChange({ track: playing ? want : null, playing: playing && !muted, muted });
+  const tell = () => onChange({ track: playing ? want : null, playing: playing && !muted, muted, volume });
   const fadeSong = (to, s = 0.4) => { if (songGain) { songGain.gain.cancelScheduledValues(ctx.currentTime); songGain.gain.setTargetAtTime(to, ctx.currentTime, s / 3); } };
   const padOn = () => { if (pad && !muted) pad.on(); };
 
@@ -150,6 +159,19 @@ export function createSound(onChange = () => {}) {
     if (muted) return;
     const p = audio.play();
     if (p && typeof p.catch === 'function') p.catch(() => {});
+  }
+
+  /** After a change of `muted` or `volume`: kept, heard and told. A song paused by muting goes on where it was. */
+  function applied(wasMuted) {
+    keep();
+    if (master) master.gain.setTargetAtTime(level(), ctx.currentTime, wasMuted === muted ? 0.03 : 0.1);
+    else audio.volume = SONG_LEVEL * level();
+    if (muted && !wasMuted) { audio.pause(); if (pad) pad.off(); }
+    else if (!muted && wasMuted) {
+      if (want && !silent.has(want.id)) { const p = audio.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); }
+      else padOn();
+    }
+    tell();
   }
 
   return {
@@ -193,15 +215,17 @@ export function createSound(onChange = () => {}) {
       o.stop(now + decay + 0.05);
     },
     get muted() { return muted; },
+    get volume() { return volume; },
+    /** How loud, 0 to 1. Nothing is muted, and anything above it is not. */
+    setVolume(v) {
+      const was = muted;
+      muted = !(v > 0);
+      if (!muted) volume = Math.min(1, v);
+      applied(was);
+    },
     toggleMute() {
       muted = !muted;
-      try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch { /* private mode */ }
-      if (master) master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.1);
-      else audio.volume = muted ? 0 : SONG_LEVEL;
-      if (muted) { audio.pause(); if (pad) pad.off(); }
-      else if (want && !silent.has(want.id)) playSong(want);
-      else padOn();
-      tell();
+      applied(!muted);
       return muted;
     },
     /** Called from the click that starts the story: the browser lets sound start only from a person's action. */
