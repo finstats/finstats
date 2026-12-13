@@ -85,8 +85,11 @@ impl Streams {
     }
 }
 
+/// The most languages one title's tracks are kept in: twice what the fullest disc has.
+const LANGUAGES_MAX: usize = 64;
+
 /// The languages of every track of one kind ("Audio", "Subtitle") as a JSON array, each once, in track
-/// order: `["jpn","eng"]`. A track without a language counts as "und", because "there is a second audio
+/// order: `["jpn","eng"]`, at most [`LANGUAGES_MAX`]. A track without a language counts as "und", because "there is a second audio
 /// track, nobody knows in what" still answers "is there a dub?". `None` when there is no such track.
 pub fn track_languages(media_streams: &Value, kind: &str) -> Option<String> {
     let mut out: Vec<String> = vec![];
@@ -94,6 +97,9 @@ pub fn track_languages(media_streams: &Value, kind: &str) -> Option<String> {
         let code = t["Language"].as_str().map(|l| l.trim().to_ascii_lowercase()).filter(|l| !l.is_empty() && l.len() <= 12 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).unwrap_or_else(|| "und".into());
         if !out.contains(&code) {
             out.push(code);
+            if out.len() == LANGUAGES_MAX {
+                break;
+            }
         }
     }
     (!out.is_empty()).then(|| serde_json::json!(out).to_string())
@@ -436,5 +442,16 @@ mod tests {
         assert_eq!(hw(json!({ "HardwareAccelerationType": "vaapi" })), json!("vaapi"));
         assert_eq!(hw(json!({ "VideoCodec": "h264" })), Value::Null, "not said");
         assert_eq!(hw(json!({ "HardwareAccelerationType": "" })), Value::Null);
+    }
+
+    /// The list comes from a server or somebody's file: two hundred thousand made-up languages on one title were compared
+    /// with each other for minutes, inside an import's write lock.
+    #[test]
+    fn a_title_keeps_no_more_languages_than_any_disc_has() {
+        let many: Vec<Value> = (0..100_000).map(|n| serde_json::json!({ "Type": "Audio", "Language": format!("{n:05}") })).collect();
+        let began = std::time::Instant::now();
+        let kept: Vec<String> = serde_json::from_str(&track_languages(&Value::Array(many), "Audio").unwrap()).unwrap();
+        assert_eq!((kept.len(), kept[0].as_str()), (64, "00000"), "the first ones, in track order");
+        assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
     }
 }
