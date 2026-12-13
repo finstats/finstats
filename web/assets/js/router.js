@@ -78,6 +78,11 @@ function teardown() {
 const depth = () => (history.state && history.state.depth) || 0;
 /** Is the history entry behind this one a page of FinStats? */
 export const canGoBack = () => depth() > 0;
+/** The page that entry holds, kept with this one: what was on screen last may as well be the page ahead (after Back). */
+export const pageBehind = () => (canGoBack() && history.state.from) || null;
+// This entry's state, kept when its address changes, and the state of one pushed from here.
+const sameEntry = () => ({ depth: depth(), from: pageBehind() });
+export const nextEntry = () => ({ depth: depth() + 1, from: location.pathname });
 
 /** `next` as one of FinStats' own pages, else `fallback`. Read the way the browser will read it, never by its first
  *  characters, and with the path's leading slashes made one: normalising `/.//host` or `/a/..//host` leaves a path of
@@ -92,8 +97,8 @@ export function navigate(to, { replace = false, scroll = true } = {}) {
   const url = new URL(to, location.origin);
   if (url.origin !== location.origin) return;
   const target = ownPage(url.href);
-  if (replace) history.replaceState({ depth: depth() }, '', target);
-  else if (target !== location.pathname + location.search + location.hash) history.pushState({ depth: depth() + 1 }, '', target);
+  if (replace) history.replaceState(sameEntry(), '', target);
+  else if (target !== location.pathname + location.search + location.hash) history.pushState(nextEntry(), '', target);
   render(scroll);
 }
 
@@ -102,17 +107,17 @@ export function replaceQuery(params) {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v != null && v !== '') p.set(k, v);
   const str = p.toString();
-  history.replaceState({ depth: depth() }, '', location.pathname + (str ? '?' + str : '') + location.hash);
+  history.replaceState(sameEntry(), '', location.pathname + (str ? '?' + str : '') + location.hash);
 }
 
 function render(scroll = true) {
   const url = new URL(location.href);
   const redirect = guard(url);
-  if (redirect) { history.replaceState({ depth: depth() }, '', redirect); return render(scroll); }
+  if (redirect) { history.replaceState(sameEntry(), '', redirect); return render(scroll); }
 
   let m = match(url.pathname);
   if (m && m.route.perm && !can(m.route.perm)) {
-    history.replaceState({ depth: depth() }, '', '/');
+    history.replaceState(sameEntry(), '', '/');
     return render(scroll);
   }
   if (!m) m = { route: routes.find((r) => r.pattern === '*'), params: {} };

@@ -6,7 +6,7 @@ import { h, icon, logo, mount, debounce } from '../dom.js';
 import { api, imgItem, isAbort } from '../api.js';
 import { t } from '../i18n.js';
 import { state, can, resetCaches, themeChoice, setTheme } from '../state.js';
-import { onRouteChange, navigate, canGoBack } from '../router.js';
+import { onRouteChange, navigate, canGoBack, pageBehind } from '../router.js';
 import { topBar } from '../../finui/components/top-bar/top-bar.js';
 import { dropdownMenu } from '../../finui/components/dropdown-menu/dropdown-menu.js';
 import { button } from '../../finui/components/button/button.js';
@@ -135,10 +135,6 @@ export function layout(kind) {
 onRouteChange((path) => { if (shell) shell.bar.setCurrent(sectionOf(path)); });
 
 // ---- Esc steps back out of a detail page, the FinStats layout's rule for the pages this one has.
-let herePath = location.pathname;
-let cameFrom = null;
-onRouteChange(() => { if (location.pathname !== herePath) { cameFrom = herePath; herePath = location.pathname; } });
-
 function escTarget(path) {
   if (/^\/libraries\/[^/]+/.test(path)) return { up: '/libraries' };
   if (/^\/users\/[^/]+/.test(path)) return can('see_everyone') ? { up: '/users' } : null;
@@ -154,6 +150,6 @@ document.addEventListener('keydown', (e) => {
   const target = escTarget(location.pathname);
   if (!target) return;
   e.preventDefault();
-  if (canGoBack() && cameFrom !== null && (target.back || cameFrom === target.up)) history.back();
+  if (canGoBack() && (target.back || pageBehind() === target.up)) history.back();
   else navigate(target.up);
 });

@@ -5,7 +5,7 @@
 // layout had (`/settings#backups`) are forwarded to the section that holds them now.
 
 import { h, icon, mount } from '../dom.js';
-import { navigate } from '../router.js';
+import { navigate, nextEntry } from '../router.js';
 import { pageHeader, errorState } from '../components.js';
 import { reveal, pickSection, sectionNav, sectionLayout } from '../sections.js';
 import { createStore } from '../settings/common.js';
@@ -60,7 +60,7 @@ function finder(visible, current, ctx) {
   const go = (hit) => {
     close(); input.value = '';
     const url = `/settings/${hit.section.key}${hit.id ? '#' + hit.id : ''}`;
-    if (hit.section.key === current) { history.pushState({ depth: ((history.state && history.state.depth) || 0) + 1 }, '', url); if (hit.id) reveal(hit.id, true); else window.scrollTo(0, 0); }
+    if (hit.section.key === current) { history.pushState(nextEntry(), '', url); if (hit.id) reveal(hit.id, true); else window.scrollTo(0, 0); }
     else navigate(url);
   };
   function paint() {

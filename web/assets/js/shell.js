@@ -6,7 +6,7 @@ import { api, isAbort } from './api.js';
 import { follow } from './live.js';
 import { state, hasUnseenVersion, onVersionSeen, noteRunningVersion, can, themeChoice, setTheme, mobileNavChoice, onMobileNavChange, desktopNavChoice, setDesktopNav, onDesktopNavChange, searchMode } from './state.js';
 import { hasPipeline } from './pages/pipeline.js';
-import { navigate, onRouteChange, canGoBack } from './router.js';
+import { navigate, onRouteChange, canGoBack, pageBehind } from './router.js';
 import { avatar } from './components.js';
 import { finstatsSearch } from './search.js';
 import { grow, shrink } from '../finui/components/search/search.js';
@@ -279,14 +279,9 @@ onRouteChange((path) => { if (shell) shell.setActive(path); });
 
 // ---- Esc steps back out of a detail page
 // Overlays (modal, search, dropdown) swallow their own Esc before it gets here.
-let herePath = location.pathname;
-let cameFrom = null;
-onRouteChange(() => {
-  if (location.pathname !== herePath) { cameFrom = herePath; herePath = location.pathname; }
-});
-
 /** Where Esc leads from this page; null on top-level pages. `back` = prefer the real history entry. */
 function escTarget(path) {
+  if (/^\/libraries\/[^/]+\/titles/.test(path)) return { up: path.replace(/\/titles\/?$/, '') };   // everything in a library, back to the library
   if (/^\/libraries\/[^/]+/.test(path)) return { up: '/libraries' };
   if (/^\/users\/[^/]+\/(timeline|watchlist)$/.test(path)) return { up: path.replace(/\/(timeline|watchlist)$/, '') };
   if (/^\/users\/[^/]+/.test(path)) return can('see_everyone') && path !== `/users/${state.user.id}` ? { up: '/users' } : null; // your own profile is a top-level page
@@ -306,7 +301,7 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   // Going back through history restores the list exactly as it was left (scroll position, filters).
   // Only when the entry behind this one is FinStats' own: a title opened in a new tab has none.
-  if (canGoBack() && cameFrom !== null && (target.back || cameFrom === target.up)) history.back();
+  if (canGoBack() && (target.back || pageBehind() === target.up)) history.back();
   else navigate(target.up);
 });
 
