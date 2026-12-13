@@ -116,6 +116,9 @@ pub struct Scope {
     pub days: i64,
     /// Start of the window (local midnight `days-1` days ago); `None` = all time.
     pub since: Option<i64>,
+    /// Start of the window of as many days right before that one, a local midnight too: not `days` times 86,400 seconds
+    /// earlier, which is an hour off when the clocks changed in between.
+    pub before: Option<i64>,
     /// Whose plays are counted. Empty = everybody's. Never widened past what the caller may see.
     pub user_ids: Vec<String>,
     pub library_id: Option<String>,
@@ -174,6 +177,7 @@ impl Scope {
         Scope {
             days: q.days.unwrap_or(0).clamp(0, 36_500),
             since: None,
+            before: None,
             // Without "see everyone" a request is pinned to the caller, whatever the URL asks for.
             user_ids: pinned_users(user, &many(q.user_id.as_deref())),
             library_id: clean(&q.library_id),
@@ -191,12 +195,11 @@ impl Scope {
             self.access = crate::access::Access::of(conn, &id, is_admin)?;
         }
         if self.days > 0 {
-            let since: i64 = conn.query_row(
-                "SELECT CAST(strftime('%s', date('now', 'localtime', ?1), 'utc') AS INTEGER)",
-                [format!("-{} days", self.days - 1)],
-                |r| r.get(0),
-            )?;
-            self.since = Some(since);
+            let midnight = |days_ago: i64| -> Result<i64> {
+                Ok(conn.query_row("SELECT CAST(strftime('%s', date('now', 'localtime', ?1), 'utc') AS INTEGER)", [format!("-{days_ago} days")], |r| r.get(0))?)
+            };
+            let since = midnight(self.days - 1)?;
+            (self.since, self.before) = (Some(since), Some(midnight(2 * self.days - 1)?));
         }
         Ok(self)
     }
@@ -245,9 +248,9 @@ impl Scope {
 
     /// The window of equal length right before the current one.
     pub(crate) fn previous_cond(&self) -> Option<Cond> {
-        let since = self.since?;
+        let (since, before) = (self.since?, self.before?);
         let mut c = self.base();
-        c.add("p.started_at >= ?", since - self.days * 86_400);
+        c.add("p.started_at >= ?", before);
         c.add("p.started_at < ?", since);
         Some(c)
     }
@@ -2759,7 +2762,7 @@ mod tests {
     fn failed_sign_ins_in_the_insights_need_see_everyone_and_their_addresses_see_network() {
         use crate::auth::Perms;
         let c = server_log();
-        let scope = |perms| Scope { days: 0, since: None, user_ids: vec![], library_id: None, min_play_s: 0, perms, access: crate::access::Access::everything(), viewer: None };
+        let scope = |perms| Scope { days: 0, since: None, before: None, user_ids: vec![], library_id: None, min_play_s: 0, perms, access: crate::access::Access::everything(), viewer: None };
         let server = Perms { see_server: true, ..Default::default() };
         assert!(insight_failed_logins(&c, &scope(server)).unwrap().is_empty());
         assert!(insight_failed_logins(&c, &scope(Perms { see_network: true, ..server })).unwrap().is_empty());
@@ -3016,7 +3019,7 @@ mod tests {
     // ---- v1.8: playback insights
 
     fn everyone() -> Scope {
-        Scope { days: 0, since: None, user_ids: vec![], library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None }
+        Scope { days: 0, since: None, before: None, user_ids: vec![], library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None }
     }
 
     /// A stream that runs past midnight is live on the day after too: two from half past eleven to two read as a day with
@@ -3052,6 +3055,22 @@ mod tests {
         let v = of(200);
         assert_eq!(v["bucket"], "week");
         assert_eq!(v["series"].as_array().unwrap().iter().map(|d| d["peak"].as_i64().unwrap()).sum::<i64>(), 2);
+    }
+
+    /// The window before begins at a local midnight like the window itself. Counted back in days of 86,400 seconds it began
+    /// an hour early or late whenever the clocks changed in between, and a play in that hour was in no window or in both.
+    /// (Only a time zone with such a change can tell: in UTC the two are the same.)
+    #[test]
+    fn the_window_before_begins_at_a_local_midnight() {
+        let c = conn();
+        for days in 1..=400 {
+            let scope = Scope { days, ..everyone() }.resolve(&c).unwrap();
+            let day = |at: i64| -> String { c.query_row("SELECT date(?1, 'unixepoch', 'localtime')", [at], |r| r.get(0)).unwrap() };
+            let first: String = c.query_row("SELECT date('now', 'localtime', ?1)", [format!("-{} days", 2 * days - 1)], |r| r.get(0)).unwrap();
+            let before = scope.before.unwrap();
+            assert!(day(before) == first && day(before - 1) < first, "{days} days: {first} does not begin at {before}");
+        }
+        assert!(everyone().resolve(&c).unwrap().previous_cond().is_none(), "all time has nothing before it");
     }
 
     #[test]
@@ -3871,7 +3890,7 @@ mod tests {
     fn a_scope_of_several_people_holds_to_those_people() {
         let c = conn();
         let two = |ids: &[&str]| -> i64 {
-            let scope = Scope { days: 0, since: None, user_ids: ids.iter().map(|s| s.to_string()).collect(), library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None };
+            let scope = Scope { days: 0, since: None, before: None, user_ids: ids.iter().map(|s| s.to_string()).collect(), library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None };
             let cond = scope.cond();
             c.query_row(&format!("SELECT COUNT(*) FROM playbacks p {}", cond.sql()), params_from_iter(cond.args.iter()), |r| r.get(0)).unwrap()
         };
