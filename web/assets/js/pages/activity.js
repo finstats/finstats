@@ -2,7 +2,7 @@ import { h, icon, debounce, mount, dateTime, TRACKERS } from '../dom.js';
 import { api } from '../api.js';
 import { readDays, saveDays, rangeLong, can } from '../state.js';
 import { replaceQuery } from '../router.js';
-import { pageHeader, card, filterBar, dataView, sk, playsTable, pagination, multiSelect, emptyState, setBusy } from '../components.js';
+import { pageHeader, card, filterBar, dataView, sk, playsTable, pagination, leaveEmptyPage, multiSelect, emptyState, setBusy } from '../components.js';
 import { plainTable } from '../tables.js';
 import { button } from '../../finui/components/button/button.js';
 import { toast } from '../../finui/components/toast/toast.js';
@@ -74,22 +74,22 @@ export default function activity(ctx) {
     skeleton: () => sk.tableRows(5),
     fetch: () => loadActivity(f, ctx.signal),
     render: (data) => {
+      const toPage = (p) => { f.page = p; apply(false); window.scrollTo({ top: 0 }); };
+      const leaving = leaveEmptyPage({ shown: data.rows.length, page: f.page, perPage: data.per_page || PER_PAGE, total: data.total }, toPage);
       if (f.deleted) {
         mount(summary, [`${t('pages.activity.trash.summary', { count: data.total })} · `,
           h('a', { href: '#', onClick: (e) => { e.preventDefault(); f.deleted = ''; apply(); } }, t('pages.activity.trash.back'))]);
-        return [trashTable(data.rows, { showUser: can('see_everyone'), onRestored: () => dv.load() }),
-          data.total > PER_PAGE ? pagination({ page: data.page || f.page, perPage: data.per_page || PER_PAGE, total: data.total,
-            onPage: (p) => { f.page = p; apply(false); window.scrollTo({ top: 0 }); } }) : null];
+        return leaving ? null : [trashTable(data.rows, { showUser: can('see_everyone'), onRestored: () => dv.load() }),
+          data.total > PER_PAGE ? pagination({ page: data.page || f.page, perPage: data.per_page || PER_PAGE, total: data.total, onPage: toPage }) : null];
       }
       mount(summary, [`${t('terms.play', { count: data.total })} · ${rangeLong(f.days).toLowerCase()}`,
         data.in_trash ? [' · ', h('a', { href: '#', class: 'trash-link', onClick: (e) => { e.preventDefault(); f.deleted = 1; apply(); } },
           icon('trash', 12), ` ${t('pages.activity.recently_deleted', { count: data.in_trash })}`)] : null]);
       renderSources(data.sources);
-      return [
+      return leaving ? null : [
         playsTable(data.rows, { showUser: can('see_everyone'), sort: { key: f.sort, dir: f.dir, onSort: (key, dir) => { f.sort = key; f.dir = dir; apply(); } }, onOpen: (p) => openPlayModal(p, { onDeleted: () => dv.load() }),
           empty: t('pages.activity.empty') }),
-        data.total > PER_PAGE ? pagination({ page: data.page || f.page, perPage: data.per_page || PER_PAGE, total: data.total,
-          onPage: (p) => { f.page = p; apply(false); window.scrollTo({ top: 0 }); } }) : null,
+        data.total > PER_PAGE ? pagination({ page: data.page || f.page, perPage: data.per_page || PER_PAGE, total: data.total, onPage: toPage }) : null,
       ];
     },
   });

@@ -4,7 +4,7 @@
 import { h, icon, num, store, debounce, duration, relTime, dateTime, pct, bytes, dayLabel, dayLabelLong } from '../dom.js';
 import { state, can } from '../state.js';
 import { replaceQuery } from '../router.js';
-import { pageHeader, card, chartCard, dataView, sk, emptyState, segmented, userCombobox, stickyFilters, statTile, pagination, avatar } from '../components.js';
+import { pageHeader, card, chartCard, dataView, sk, emptyState, segmented, userCombobox, stickyFilters, statTile, pagination, leaveEmptyPage, avatar } from '../components.js';
 import { dataTable } from '../tables.js';
 import { simpleColumns, simpleColumnsTable, libBucketList } from '../charts.js';
 import { loadUpcoming, agenda, upcomingPoster } from '../upcoming.js';
@@ -116,6 +116,8 @@ function requestsTab(ctx, root) {
       const tot = summary.totals || {};
       const everyone = can('see_everyone');
       const watched = everyone && tot.watched_by_anyone != null ? tot.watched_by_anyone : tot.watched;
+      const toPage = (p) => { f.page = p; apply(false); window.scrollTo({ top: 0 }); };
+      const leaving = leaveEmptyPage({ shown: list.rows.length, page: f.page, perPage: list.per_page, total: list.total }, toPage);
       const table = list.rows.length ? dataTable(h('table', { class: 'fui-data-table requests' },
         h('thead', null, h('tr', null,
           h('th', { 'data-key': 'title' }, t('pages.pipeline.col.title')),
@@ -137,7 +139,7 @@ function requestsTab(ctx, root) {
               : r.watched_by_anyone ? h('span', { class: 'fui-badge--status fui-badge--info' }, icon('users', 13), t('pages.pipeline.watched.by_someone_else'))
               : r.state === 'available' ? h('span', { class: 'muted' }, t('pages.pipeline.watched.not_yet')) : h('span', { class: 'muted' }, '–')));
         }))), { server: { key: f.sort, dir: f.dir, onSort: (key, dir) => { f.sort = key; f.dir = dir; apply(); } } })
-        : emptyState(f.q || f.status || f.userId ? t('pages.pipeline.requests_empty_filtered') : t('pages.pipeline.requests_empty'), t('pages.pipeline.requests_empty_sub'));
+        : leaving ? null : emptyState(f.q || f.status || f.userId ? t('pages.pipeline.requests_empty_filtered') : t('pages.pipeline.requests_empty'), t('pages.pipeline.requests_empty_sub'));
 
       const trend = (summary.trend || []).filter((m) => m.median_s != null).map((m) => {
         const d = new Date(`${m.month}-02T00:00:00`);
@@ -153,7 +155,7 @@ function requestsTab(ctx, root) {
         trend.length > 1 ? chartCard({ title: t('pages.pipeline.trend.title'), sub: t('pages.pipeline.trend.sub'),
           chart: () => simpleColumns({ rows: trend, unit: (n) => t('pages.pipeline.trend.hours', { count: n }), ariaLabel: t('pages.pipeline.trend.aria') }),
           table: () => simpleColumnsTable({ rows: trend, head: [t('pages.pipeline.trend.month'), t('pages.pipeline.trend.hours_to_arrive')] }) }) : null,
-        card({ cls: 'fui-card--flush', body: [table, list.total > PER_PAGE ? pagination({ page: list.page, perPage: list.per_page, total: list.total, onPage: (p) => { f.page = p; apply(false); window.scrollTo({ top: 0 }); } }) : null] }),
+        card({ cls: 'fui-card--flush', body: [table, list.total > PER_PAGE ? pagination({ page: list.page, perPage: list.per_page, total: list.total, onPage: toPage }) : null] }),
         never.length ? card({ title: t('pages.pipeline.never.title'), sub: t('pages.pipeline.never.sub'), cls: 'fui-card--flush',
           body: dataTable(h('table', { class: 'fui-data-table' },
             h('thead', null, h('tr', null, h('th', null, t('pages.pipeline.col.title')), everyone ? h('th', null, t('pages.pipeline.col.asked_by')) : null, h('th', { 'data-first': 'asc' }, t('pages.pipeline.never.here_since')))),

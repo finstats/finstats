@@ -1,7 +1,7 @@
 import { h, icon, debounce, dateTime, relTime } from '../dom.js';
 import { api } from '../api.js';
 import { replaceQuery, navigate } from '../router.js';
-import { card, dataView, sk, pagination, emptyState } from '../components.js';
+import { card, dataView, sk, pagination, leaveEmptyPage, emptyState } from '../components.js';
 import { dataTable } from '../tables.js';
 import { t } from '../i18n.js';
 
@@ -49,6 +49,8 @@ export function logView(ctx) {
     fetch: () => loadEvents(f, ctx.signal),
     render: (data) => {
       summary.textContent = t('pages.events.entries', { count: data.total });
+      const toPage = (p) => { f.page = p; apply(false); window.scrollTo({ top: 0 }); };
+      if (leaveEmptyPage({ shown: data.rows.length, page: f.page, perPage: data.per_page || PER_PAGE, total: data.total }, toPage)) return null;
       if (!data.rows.length) return emptyState(f.q || f.type ? t('pages.events.empty_filtered') : t('pages.events.empty'), f.q || f.type ? null : t('pages.events.empty_sub'));
       return [dataTable(h('table', { class: 'fui-data-table events' },
         h('thead', null, h('tr', null, h('th', { 'data-key': 'when', 'data-first': 'desc' }, t('pages.events.col.when')), h('th', { 'data-nosort': '' }, t('pages.events.col.level')), h('th', { 'data-key': 'event' }, t('pages.events.col.event')), h('th', { 'data-key': 'user' }, t('pages.events.col.user')), h('th', { 'data-key': 'type' }, t('pages.events.col.type')))),
@@ -61,7 +63,7 @@ export function logView(ctx) {
             h('td', null, e.user_id ? h('a', { href: `/users/${e.user_id}` }, e.user_name || t('pages.events.col.user')) : h('span', { class: 'muted' }, '–')),
             h('td', null, e.type ? h('button', { type: 'button', class: 'fui-chip fui-chip--button mono', title: t('pages.events.only_this_type'), onClick: () => { f.type = e.type; apply(); } }, e.type) : null));
         }))), { server: { key: f.sort, dir: f.dir, onSort: (key, dir) => { f.sort = key; f.dir = dir; apply(); } } }),
-        data.total > PER_PAGE ? pagination({ page: data.page || f.page, perPage: data.per_page || PER_PAGE, total: data.total, onPage: (p) => { f.page = p; apply(false); window.scrollTo({ top: 0 }); } }) : null];
+        data.total > PER_PAGE ? pagination({ page: data.page || f.page, perPage: data.per_page || PER_PAGE, total: data.total, onPage: toPage }) : null];
     },
   });
 

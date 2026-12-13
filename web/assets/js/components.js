@@ -18,6 +18,16 @@ import { segmented } from '../finui/components/segmented/segmented.js';
 import { combobox } from '../finui/components/combobox/combobox.js';
 export { inlineError, formField } from '../finui/components/field/field.js';
 export { pagination } from '../finui/components/pagination/pagination.js';
+
+/** A page past the last one is empty and has no pager to leave it by: its only row was just dealt with, or its address was
+ *  kept while the list grew shorter. Go to the last page there is, instead of saying the list holds nothing. True when it
+ *  goes: draw no "nothing here" then. `onPage` is the pager's own. */
+export function leaveEmptyPage({ shown, page, perPage, total }, onPage) {
+  const last = Math.max(1, Math.ceil(total / perPage));
+  if (shown || !(total > 0) || !(page > last)) return false;
+  queueMicrotask(() => onPage(last));
+  return true;
+}
 export { pageHeader } from '../finui/components/page-header/page-header.js';
 import { openModal as openFinModal } from '../finui/components/modal/modal.js';
 

@@ -2,7 +2,7 @@ import { h, icon, num, duration, dateTime, dateOnly, relEl, relTime } from '../d
 import { api } from '../api.js';
 import { readDays, saveDays, can, rangeLong } from '../state.js';
 import { replaceQuery } from '../router.js';
-import { pageHeader, card, filterBar, dataView, sk, emptyState, statTile, segmented, pagination, avatar, openModal, setBusy, inlineError } from '../components.js';
+import { pageHeader, card, filterBar, dataView, sk, emptyState, statTile, segmented, pagination, leaveEmptyPage, avatar, openModal, setBusy, inlineError } from '../components.js';
 import { bucketList, counted } from '../charts.js';
 import { dataTable } from '../tables.js';
 import { worldMap, placeTip, countryName } from '../worldmap.js';
@@ -120,11 +120,8 @@ export default function securityPage(ctx) {
   }
 
   function alertsCard(alerts, manage) {
-    // The last alert of a later page resolved: that page is empty now and has no pager to leave it by. The last page there is.
-    if (!alerts.rows.length && alerts.total > 0 && f.page > 1) {
-      const last = Math.max(1, Math.ceil(alerts.total / alerts.per_page));
-      queueMicrotask(() => { f.page = last; reload(); });
-    }
+    const toPage = (p) => { f.page = p; reload(); };
+    const leaving = leaveEmptyPage({ shown: alerts.rows.length, page: f.page, perPage: alerts.per_page, total: alerts.total }, toPage);
     const tabs = segmented({ label: t('pages.security.which_alerts'), size: 'sm', value: f.status, options: [{ value: 'open', label: alerts.open ? t('pages.security.tab_open_count', { count: alerts.open }) : t('pages.security.tab_open') }, { value: 'resolved', label: t('pages.security.tab_resolved') }, { value: 'all', label: t('pages.security.tab_all') }],
       onChange: (v) => { f.status = v; f.page = 1; reload(); } });
     const resolveAll = manage && f.status === 'open' && alerts.open > 1 && !f.userId
@@ -132,8 +129,8 @@ export default function securityPage(ctx) {
       : null;
     const body = alerts.rows.length
       ? [h('ul', { class: 'alert-list' }, alerts.rows.map((a) => alertRow(a, manage))),
-        alerts.total > PER_PAGE ? pagination({ page: alerts.page, perPage: alerts.per_page, total: alerts.total, onPage: (p) => { f.page = p; reload(); } }) : null]
-      : h('div', { class: 'fui-empty--chart fui-empty--chart-sm' }, f.status === 'open' ? t('pages.security.alerts_empty_open') : t('pages.security.alerts_empty'));
+        alerts.total > PER_PAGE ? pagination({ page: alerts.page, perPage: alerts.per_page, total: alerts.total, onPage: toPage }) : null]
+      : leaving ? null : h('div', { class: 'fui-empty--chart fui-empty--chart-sm' }, f.status === 'open' ? t('pages.security.alerts_empty_open') : t('pages.security.alerts_empty'));
     return card({ title: t('pages.security.alerts_title'), sub: t('pages.security.alerts_sub'), actions: [resolveAll, tabs], body });
   }
 

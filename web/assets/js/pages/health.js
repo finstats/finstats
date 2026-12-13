@@ -8,7 +8,7 @@ import { h, icon, num, bytes, relTime, dateTime, episodeCode, languageName } fro
 import { api } from '../api.js';
 import { can } from '../state.js';
 import { replaceQuery } from '../router.js';
-import { card, dataView, sk, pagination, emptyState, poster, facts, openModal, setBusy, inlineError, openInJellyfin } from '../components.js';
+import { card, dataView, sk, pagination, leaveEmptyPage, emptyState, poster, facts, openModal, setBusy, inlineError, openInJellyfin } from '../components.js';
 import { dataTable } from '../tables.js';
 import { button } from '../../finui/components/button/button.js';
 import { toast } from '../../finui/components/toast/toast.js';
@@ -232,9 +232,11 @@ export function healthView(ctx) {
       }
       const filtered = f.kind || f.library_id;
       const count = h('p', { class: 'result-count', 'aria-live': 'polite' }, t(f.dismissed ? 'pages.health.count_aside' : 'pages.health.count_open', { count: list.total }));
+      const toPage = (p) => { f.page = p; apply(false); window.scrollTo({ top: 0 }); };
+      const leaving = leaveEmptyPage({ shown: list.items.length, page: f.page, perPage: list.page_size, total: list.total }, toPage);
       const body = list.items.length
-        ? [table(list, s), list.total > list.page_size ? pagination({ page: list.page, perPage: list.page_size, total: list.total, onPage: (p) => { f.page = p; apply(false); window.scrollTo({ top: 0 }); } }) : null]
-        : f.dismissed ? emptyState(t('pages.health.empty.aside_title'), filtered ? t('pages.health.empty.aside_filtered') : t('pages.health.empty.aside'))
+        ? [table(list, s), list.total > list.page_size ? pagination({ page: list.page, perPage: list.page_size, total: list.total, onPage: toPage }) : null]
+        : leaving ? null : f.dismissed ? emptyState(t('pages.health.empty.aside_title'), filtered ? t('pages.health.empty.aside_filtered') : t('pages.health.empty.aside'))
           : emptyState(filtered ? t('pages.health.empty.filtered_title') : t('pages.health.empty.clean_title'), filtered ? t('pages.health.empty.filtered') : t('pages.health.empty.clean'));
       const thinNote = (!f.kind || f.kind === 'thin') && list.items.some((it) => it.kind === 'thin')
         ? h('p', { class: 'fui-field__help' }, t('pages.health.thin_note')) : null;

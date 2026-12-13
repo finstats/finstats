@@ -5,7 +5,7 @@
 import { h, icon, debounce, dateTime, relTime } from '../dom.js';
 import { api } from '../api.js';
 import { replaceQuery } from '../router.js';
-import { card, dataView, sk, pagination, emptyState, avatar } from '../components.js';
+import { card, dataView, sk, pagination, leaveEmptyPage, emptyState, avatar } from '../components.js';
 import { dataTable } from '../tables.js';
 import { t } from '../i18n.js';
 
@@ -92,6 +92,8 @@ export function auditView(ctx) {
     fetch: () => loadAudit(f, ctx.signal),
     render: (data) => {
       summary.textContent = t('pages.audit.entries', { count: data.total });
+      const toPage = (p) => { f.page = p; apply(false); window.scrollTo({ top: 0 }); };
+      if (leaveEmptyPage({ shown: data.rows.length, page: f.page, perPage: data.per_page || PER_PAGE, total: data.total }, toPage)) return null;
       if (!data.rows.length) return emptyState(f.q || f.kind ? t('pages.audit.empty_filtered') : t('pages.audit.empty'), f.q || f.kind ? null : t('pages.audit.empty_sub'));
       return [dataTable(h('table', { class: 'fui-data-table audit' },
         h('thead', null, h('tr', null, h('th', { 'data-key': 'when', 'data-first': 'desc' }, t('pages.audit.col.when')), h('th', { 'data-key': 'user' }, t('pages.audit.col.who')), h('th', { 'data-key': 'kind' }, t('pages.audit.col.what')), h('th', { 'data-nosort': '' }, t('pages.audit.col.detail')), h('th', { 'data-nosort': '' }, t('pages.audit.col.from')))),
@@ -106,7 +108,7 @@ export function auditView(ctx) {
             h('td', { class: 'wrap-cell' }, h('div', { class: 'event-overview' }, detailText(e))),
             h('td', { class: 'mono' }, e.ip || h('span', { class: 'muted' }, '–')));
         }))), { server: { key: f.sort, dir: f.dir, onSort: (key, dir) => { f.sort = key; f.dir = dir; apply(); } } }),
-        data.total > PER_PAGE ? pagination({ page: data.page || f.page, perPage: data.per_page || PER_PAGE, total: data.total, onPage: (p) => { f.page = p; apply(false); window.scrollTo({ top: 0 }); } }) : null];
+        data.total > PER_PAGE ? pagination({ page: data.page || f.page, perPage: data.per_page || PER_PAGE, total: data.total, onPage: toPage }) : null];
     },
   });
 
