@@ -788,9 +788,11 @@ fn activity_page(c: &Connection, scope: &Scope, q: ActivityQuery) -> Result<Valu
         if scope.perms.see_network {
             fields.push("p.remote_ip");
         }
-        let ors: Vec<String> = fields.iter().map(|f| format!("{f} LIKE ? ESCAPE '\\'")).collect();
+        let mut ors: Vec<String> = fields.iter().map(|f| format!("{f} LIKE ? ESCAPE '\\'")).collect();
+        // The name on the row is the one they have now; `p.user_name` is the one they had when it was played.
+        ors.push("p.user_id IN (SELECT id FROM users WHERE name LIKE ? ESCAPE '\\')".into());
         cond.clauses.push(format!("({})", ors.join(" OR ")));
-        for _ in &fields {
+        for _ in &ors {
             cond.args.push(like.clone().into());
         }
     }
@@ -3377,6 +3379,20 @@ mod tests {
         assert!(!plain.contains(" i "), "{plain}");
         let watched = plan(&activity_count_sql("visible_playbacks", &format!("WHERE {PLAY_FRAC} >= 0.8"), true));
         assert!(watched.contains(" i "), "{watched}");
+    }
+
+    /// Activity shows somebody under the name they have now, so it finds them by it: their plays keep the name they had.
+    #[test]
+    fn activity_finds_a_renamed_person_by_the_name_it_shows() {
+        let c = conn();
+        with_plays(&c);
+        c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alexandra', 0, 1), ('u2', 'bob', 0, 1);").unwrap();
+        let find = |q: &str| activity_page(&c, &everyone(), ActivityQuery { q: Some(q.into()), ..Default::default() }).unwrap();
+        let page = find("alexandra sintel");
+        assert_eq!((page["total"].as_i64(), page["rows"].as_array().unwrap().len()), (Some(3), 3), "every word, the person's among them");
+        assert_eq!(page["rows"][0]["user_name"], "alexandra");
+        assert_eq!(find("alice sintel")["total"], 3, "and by the name they had then");
+        assert_eq!(find("nobody")["total"], 0);
     }
 
     /// A device id is `see_network`'s, like an address: on the user page as everywhere else.
