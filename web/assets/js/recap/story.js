@@ -264,15 +264,17 @@ function interludeScene(lines) {
   return () => ({ el: h('div', { class: 'st-slide st-center' }, ...lines()) });
 }
 
-/** The wall's size. For #3 and #2 the show's own poster hangs somewhere inside its outer ring, a different place each
- *  time and never the middle; the year's #1 hangs in the middle, where the camera already looks. */
-const WALL_COLS = 7, WALL_ROWS = 5, WALL_MIDDLE = 2 * WALL_COLS + 3;
-function wallPick(rank) {
-  if (rank === 1) return WALL_MIDDLE;
-  for (;;) {
-    const i = (1 + Math.floor(Math.random() * (WALL_ROWS - 2))) * WALL_COLS + 1 + Math.floor(Math.random() * (WALL_COLS - 2));
-    if (i !== WALL_MIDDLE) return i;
-  }
+/** The wall's size, and the places on it a poster can be lit in: inside its outer ring, and on this screen. A narrow one
+ *  shows the three middle columns, a phone on its side only the upper rows. The show's own poster hangs in any of them, a
+ *  different place each time, by one rule for every rank: a place kept for the year's #1 (it was the middle once) tells
+ *  it before the light does. */
+const WALL_COLS = 7, WALL_ROWS = 5;
+function wallPlaces() {
+  const side = innerWidth < 700 ? 2 : 1, below = innerHeight < 500 ? 2 : 1;
+  return Array.from({ length: WALL_COLS * WALL_ROWS }, (_, i) => i).filter((i) => {
+    const row = Math.floor(i / WALL_COLS), col = i % WALL_COLS;
+    return row >= 1 && row < WALL_ROWS - below && col >= side && col < WALL_COLS - side;
+  });
 }
 
 /** A poster, a box or a card kept dark until it is told (the year's #1s): a dark face with a question mark and a
@@ -287,8 +289,9 @@ function flash(el) { el.classList.remove('go'); void el.offsetWidth; el.classLis
  *  show's poster); at last the show's own poster lights up and the camera dives into it. The wall turns flat, the other
  *  posters fall away, and the poster comes forward until it is exactly where and as large as the poster the slide
  *  shows, so the one becomes the other without a cut. The year's show keeps the wall waiting three times as long. */
-function countdownScene(d, v, rank, s) {
-  const WALL_PICK = wallPick(rank);
+export function countdownScene(d, v, rank, s) {
+  const places = wallPlaces();
+  const WALL_PICK = places[Math.floor(Math.random() * places.length)];
   // No poster of the top three on the wall but this show's own: the #3 wall must not give away #1.
   const top3 = new Set((d.play.shows || []).slice(0, 3).map((x) => x.image_item_id).filter(Boolean));
   const others = (d.play.wall || []).filter((p) => p && !top3.has(p));
@@ -362,8 +365,8 @@ function countdownScene(d, v, rank, s) {
         ? [['hop', 2600], ['fake', 3000], ['hop', 3200], ['fake', 3000], ['hop', 3200]]
         : [['hop', 5000]];
       const IN = 2400;
-      // A fake is never this show, nor a poster of the top three (none hang here but this one), nor one at the edge.
-      const tempting = [...plane.children].filter((x, i) => i !== WALL_PICK && Math.floor(i / WALL_COLS) % (WALL_ROWS - 1) !== 0 && i % WALL_COLS % (WALL_COLS - 1) !== 0);
+      // A fake is never this show, nor a poster of the top three (none hang here but this one), nor one where it would not be seen.
+      const tempting = [...plane.children].filter((x, i) => i !== WALL_PICK && places.includes(i));
       let prev = null;
       const unglance = () => { if (prev) prev.classList.remove('is-glance', 'is-tempt'); prev = null; };
       const hop = (left, total) => {
