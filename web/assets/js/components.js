@@ -29,6 +29,7 @@ export function leaveEmptyPage({ shown, page, perPage, total }, onPage) {
   return true;
 }
 export { pageHeader } from '../finui/components/page-header/page-header.js';
+import { pageHeader } from '../finui/components/page-header/page-header.js';
 import { openModal as openFinModal } from '../finui/components/modal/modal.js';
 
 // Every dialog open now, so a step to another page (a link inside one, the browser's Back) closes them: left open, the
@@ -91,11 +92,16 @@ export function setBusy(btn, busy, busyLabel) {
 
 // ---------------------------------------------------------------- skeletons
 
+/** A header still waiting for its name, when the page could not be loaded: what kind of page it is, instead of a grey line
+ *  for good. One already named keeps its name. */
+export function nameHeader(slot, title) { if (slot.querySelector('.fui-skeleton')) mount(slot, pageHeader(title)); }
+
 /**
  * First load → skeleton (kept ≥300ms so it never flashes).
  * Later loads → keep the previous render, dimmed, until the new data lands.
+ * `onError`: told when a load failed and said so, for what a page drew outside `container` while it waited (nameHeader).
  */
-export function dataView({ container, skeleton, fetch, render, signal }) {
+export function dataView({ container, skeleton, fetch, render, signal, onError = () => {} }) {
   let loaded = false;
   let seq = 0;
   let shownJson = null; // what is on screen, to skip re-rendering identical data
@@ -155,6 +161,7 @@ export function dataView({ container, skeleton, fetch, render, signal }) {
       loaded = false;
       shownJson = null;
       mount(container, errorState(e, load));
+      onError(e);
     } finally {
       if (my === seq) container.removeAttribute('aria-busy');
     }

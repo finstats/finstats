@@ -2,7 +2,7 @@ import { h, icon, num, durEl, relEl, compact, duration, durationExact } from '..
 import { api, soft } from '../api.js';
 import { readDays, saveDays, can, isAdmin, state } from '../state.js';
 import { replaceQuery } from '../router.js';
-import { pageHeader, card, filterBar, dataView, sk, avatar, emptyState, topList, chip, playsTable, statTile } from '../components.js';
+import { pageHeader, card, filterBar, dataView, nameHeader, sk, avatar, emptyState, topList, chip, playsTable, statTile } from '../components.js';
 import { activityCard, heatmapCard, genresCard, groupsCard } from '../widgets.js';
 import { bucketList, methodsBar } from '../charts.js';
 import { openPlayModal } from '../playmodal.js';
@@ -103,6 +103,7 @@ export function userPage(ctx) {
     container: view, signal: ctx.signal,
     skeleton: () => [sk.tiles(4), sk.cardBlock(260), h('div', { class: 'grid-2' }, sk.cardRows(4), sk.cardRows(4))],
     fetch: () => loadUser(id, days, ctx.signal),
+    onError: () => nameHeader(headerSlot, t('plays_table.user')),
     render: ({ detail: d, recent, groups }) => {
       const u = d.user;
       ctx.title(u.name);

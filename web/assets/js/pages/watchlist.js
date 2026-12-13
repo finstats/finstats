@@ -3,7 +3,7 @@
 import { h, icon, parseDay } from '../dom.js';
 import { api } from '../api.js';
 import { navigate } from '../router.js';
-import { dataView, sk, avatar, poster, emptyState, errorState } from '../components.js';
+import { dataView, nameHeader, sk, avatar, poster, emptyState, errorState } from '../components.js';
 import { state } from '../state.js';
 import { userTabs } from './users.js';
 import { dayName, upcomingPoster } from '../upcoming.js';
@@ -56,6 +56,7 @@ export function watchlistPage(ctx) {
     container: view, signal: ctx.signal,
     skeleton: () => h('div', { class: 'wl-grid' }, [0, 1, 2, 3, 4, 5].map(() => h('span', { class: 'fui-skeleton wl-sk' }))),
     fetch: () => loadWatchlist(ctx.signal),
+    onError: () => nameHeader(headerSlot, t('terms.watchlist')),
     render: (d) => {
       paintHeader(d.user);
       const entries = d.entries || [];

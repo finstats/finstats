@@ -3,7 +3,7 @@
 import { h, icon, duration, durationExact, dateTime, clockTime } from '../dom.js';
 import { api } from '../api.js';
 import { replaceQuery } from '../router.js';
-import { dataView, sk, avatar, poster, emptyState, errorState } from '../components.js';
+import { dataView, nameHeader, sk, avatar, poster, emptyState, errorState } from '../components.js';
 import { userTabs } from './users.js';
 import { button } from '../../finui/components/button/button.js';
 import { t, lang } from '../i18n.js';
@@ -40,6 +40,7 @@ export function timelinePage(ctx) {
     container: view, signal: ctx.signal,
     skeleton: () => h('div', { class: 'trail-sk' }, [0, 1, 2, 3, 4, 5].map(() => h('span', { class: 'fui-skeleton trail-sk-stop' }))),
     fetch: () => loadTimeline(id, picked, ctx.signal),
+    onError: () => nameHeader(headerSlot, t('pages.timeline.page_title')),
     render: (d) => {
       paintHeader(d.user);
       paintFilter(d.libraries || []);

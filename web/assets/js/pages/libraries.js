@@ -2,7 +2,7 @@ import { h, icon, num, bytes, durEl, relEl, relTime, dateTime, duration, debounc
 import { api, soft, imgItem } from '../api.js';
 import { readDays, saveDays, can } from '../state.js';
 import { replaceQuery } from '../router.js';
-import { pageHeader, card, filterBar, dataView, sk, emptyState, topList, poster, segmented, setBusy, errorState, combobox } from '../components.js';
+import { pageHeader, card, filterBar, dataView, nameHeader, sk, emptyState, topList, poster, segmented, setBusy, errorState, combobox } from '../components.js';
 import { activityCard, libraryInsights, libraryInsightsTitle } from '../widgets.js';
 import { KINDS as HEALTH_KINDS } from './health.js';
 import { button } from '../../finui/components/button/button.js';
@@ -124,6 +124,7 @@ export function libraryPage(ctx) {
     container: view, signal: ctx.signal,
     skeleton: () => [sk.cardBlock(260), sk.cardRows(5)],
     fetch: () => loadLibrary(id, days, ctx.signal),
+    onError: () => nameHeader(headerSlot, t('pages.libraries.library')),
     render: (d) => {
       const l = d.library;
       ctx.title(l.name);
@@ -202,11 +203,14 @@ export function libraryTitlesPage(ctx) {
   let observer = null;
   ctx.onCleanup(() => observer && observer.disconnect());
 
-  loadLibrary(id, readDays(ctx.query), ctx.signal).then((d) => {
+  // The library's name, asked for again after it failed.
+  let naming = null;
+  const named = () => (naming ||= loadLibrary(id, readDays(ctx.query), ctx.signal).then((d) => {
     ctx.title(t('pages.libraries.everything_in', { name: d.library.name }));
     back.lastChild.textContent = d.library.name;
     headerSlot.replaceChildren(pageHeader(d.library.name, t('pages.libraries.everything_in_it')));
-  }).catch(() => {});
+  }).catch((e) => { naming = null; if (!ctx.signal.aborted) nameHeader(headerSlot, t('pages.libraries.library')); throw e; }));
+  named().catch(() => {});
 
   function apply() {
     replaceQuery({ q: f.q, type: f.type, sort: f.sort === 'name' ? '' : f.sort });
@@ -225,7 +229,8 @@ export function libraryTitlesPage(ctx) {
   const dv = dataView({
     container: view, signal: ctx.signal,
     skeleton: () => h('ul', { class: 'fui-media-card__grid titles-grid' }, Array.from({ length: 12 }, () => h('li', null, sk.block(180)))),
-    fetch: () => loadTitles(id, f, 1, ctx.signal),
+    // A library that is not there answers an empty list of titles, as an empty one does: only its name tells them apart.
+    fetch: () => loadTitles(id, f, 1, ctx.signal).then(async (d) => { if (!d.items.length) await named(); return d; }),
     render: (d) => {
       if (observer) observer.disconnect();
       count.textContent = t('terms.title', { count: d.total });
