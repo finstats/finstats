@@ -53,13 +53,14 @@ impl Rules {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spot {
-    /// Two sightings are in the same place when this is equal: `home`, or the coordinate to a tenth of a degree.
+    /// Two sightings are in the same place when this is equal: `home`, the coordinate to a tenth of a degree, or the country where
+    /// that is all there is.
     pub key: String,
     pub label: String,
     pub country_code: Option<String>,
     pub country: Option<String>,
-    pub lat: f64,
-    pub lon: f64,
+    /// Latitude and longitude, where more than the country is known.
+    pub at: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -130,14 +131,17 @@ fn place_label_in(p: &Place, lang: &str) -> String {
 const FILED_IN: &str = crate::i18n::LOCALES[0];
 
 fn spot_of(p: &Place, home: bool) -> Option<Spot> {
-    let (lat, lon) = (p.latitude?, p.longitude?);
+    let at = p.latitude.zip(p.longitude);
+    let away = match at {
+        Some((lat, lon)) => format!("{lat:.1},{lon:.1}"),
+        None => format!("country:{}", p.country_code.as_deref()?),
+    };
     Some(Spot {
-        key: if home { "home".into() } else { format!("{lat:.1},{lon:.1}") },
+        key: if home { "home".into() } else { away },
         label: if home { crate::i18n::say(FILED_IN, "server.security.home_place", &[("place", place_label_in(p, FILED_IN).into())]) } else { place_label_in(p, FILED_IN) },
         country_code: p.country_code.clone(),
         country: p.country.clone(),
-        lat,
-        lon,
+        at,
     })
 }
 
@@ -146,7 +150,7 @@ fn pair_key(a: &Spot, b: &Spot) -> String {
 }
 
 fn side(s: &Sighting) -> Value {
-    json!({ "place": s.spot.label, "country_code": s.spot.country_code, "latitude": s.spot.lat, "longitude": s.spot.lon,
+    json!({ "place": s.spot.label, "country_code": s.spot.country_code, "latitude": s.spot.at.map(|p| p.0), "longitude": s.spot.at.map(|p| p.1),
             "at": s.at, "until": s.until, "what": s.what.said(FILED_IN), "title": s.what.title, "device": s.what.device,
             "ip": s.ip, "home": s.spot.key == "home" })
 }
@@ -206,7 +210,8 @@ pub fn detect(user_id: &str, sightings: &[Sighting], rules: &Rules, muted: &Hash
             if earlier.spot.key == s.spot.key {
                 continue;
             }
-            let km = distance_km(earlier.spot.lat, earlier.spot.lon, s.spot.lat, s.spot.lon);
+            let (Some(a), Some(b)) = (earlier.spot.at, s.spot.at) else { continue };
+            let km = distance_km(a.0, a.1, b.0, b.1);
             if km < rules.min_km {
                 continue;
             }
@@ -254,6 +259,9 @@ pub fn detect(user_id: &str, sightings: &[Sighting], rules: &Rules, muted: &Hash
             });
         }
 
+        if s.spot.at.is_none() {
+            continue; // nothing to measure the next one from
+        }
         if longest.is_none_or(|l| s.until >= l.until) {
             longest = Some(s);
         }
@@ -1380,7 +1388,7 @@ mod tests {
 
 
     fn spot(key: &str, cc: &str, lat: f64, lon: f64) -> Spot {
-        Spot { key: key.into(), label: key.into(), country_code: Some(cc.into()), country: Some(cc.into()), lat, lon }
+        Spot { key: key.into(), label: key.into(), country_code: Some(cc.into()), country: Some(cc.into()), at: Some((lat, lon)) }
     }
     fn london() -> Spot { spot("home", "GB", 51.5, -0.1) }
     fn paris() -> Spot { spot("48.9,2.4", "FR", 48.86, 2.35) }
@@ -1504,6 +1512,25 @@ mod tests {
         assert!(woken());
         look(&app, None, Some("u1".into())).await;
         assert!(!woken(), "nothing new: let it sleep");
+    }
+
+    /// Some addresses are known by their country and no place in it. No distance can be worked out from one, but a country
+    /// an account was never in is one all the same, and it was in neither rule.
+    #[test]
+    fn a_country_known_without_a_place_is_still_a_new_country() {
+        let c = conn();
+        let now = db::now();
+        a_trip(&c, now);
+        c.execute_batch(&format!(
+            "INSERT INTO ip_locations(ip, country_code, country, looked_up_at) VALUES ('198.51.100.3', 'IS', 'Iceland', 0);
+             INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s, remote_ip, is_local) VALUES
+                (3, 'live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', {now} - 2400, {now} - 2300, 100, '198.51.100.3', 0);"
+        ))
+        .unwrap();
+        file_alerts(&c, &RULES, None, None).unwrap();
+        let filed: Vec<(String, String)> = c.prepare("SELECT kind, json_extract(details, '$.to.country_code') FROM security_alerts ORDER BY at, kind").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        let want = [("new_country", "IS"), ("impossible_travel", "US"), ("new_country", "US")].map(|(a, b)| (a.to_string(), b.to_string()));
+        assert_eq!(filed, want, "and the trip is still measured from London");
     }
 
     /// The sign-in before a play is read from the activity log up to a quarter of an hour after the play was reported. The
