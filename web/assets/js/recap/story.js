@@ -164,7 +164,7 @@ function monthScene(d, v) {
   const vals = rows.map((m) => Number(m.watch_s) || 0);
   const max = Math.max(1, ...vals);
   const peak = vals.indexOf(Math.max(...vals));
-  const bars = h('div', { class: 'st-months st-in', style: { '--n': String(rows.length || 12) } }, rows.map((m, i) => h('div', { class: 'st-month' + (i === peak ? ' is-peak' : ''), style: { '--h': String(vals[i] / max), '--i': String(i) } },
+  const bars = h('div', { class: ['st-months st-in', rows.length > 12 && 'is-thirteen'], style: { '--n': String(rows.length || 12) } }, rows.map((m, i) => h('div', { class: 'st-month' + (i === peak ? ' is-peak' : ''), style: { '--h': String(vals[i] / max), '--i': String(i) } },
     h('span', { class: 'st-month-bar' }, i === peak ? h('span', { class: 'st-month-val' }, vals[i] < 3600 ? duration(vals[i]) : hoursNum(vals[i])) : null),
     h('span', { class: 'st-month-name' }, mShortF().format(monthOf(m.month))))));
   const day = d.records && d.records.biggest_day;
@@ -654,7 +654,7 @@ function actorCardScene(d, v, rank, a) {
   const place = a.place;
   const strip = T('card_strip', { year: periodOf(d), rank: String(rank) });
   const front = h('div', { class: 'st-card-face st-card-front' },
-    h('span', { class: 'st-card-strip' }, strip),
+    h('span', { class: ['st-card-strip', strip.length > 18 && 'is-long'] }, strip),
     pic(a.has_image ? a.id : null, 480, 'st-card-photo'),
     h('span', { class: 'st-card-name' }, a.name),
     h('span', { class: 'st-card-stats' },

@@ -1721,7 +1721,7 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
 .st-after.is-shown { opacity: 1; transform: none; }
 
 /* Months */
-.st-months { display: grid; grid-template-columns: repeat(var(--n, 12), 1fr); align-items: end; gap: clamp(4px, .8vw, 10px); width: min(88vw, 560px); height: min(34vh, 320px);
+.st-months { display: grid; grid-template-columns: repeat(var(--n, 12), minmax(0, 1fr)); align-items: end; gap: clamp(4px, .8vw, 10px); width: min(88vw, 560px); height: min(34vh, 320px);
   transform: perspective(900px) rotateX(14deg); }
 .st-month { display: grid; grid-template-rows: 1fr auto; height: 100%; gap: 6px; }
 .st-month-bar { display: block; position: relative; align-self: end; height: calc(var(--h) * 100%); min-height: 3px; border-radius: var(--radius-control) var(--radius-control) 2px 2px;
@@ -1729,7 +1729,9 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
 .is-in .st-month-bar { transform: none; transition: transform 1s cubic-bezier(.2, .9, .25, 1.1); transition-delay: calc(var(--i) * 70ms + 300ms); }
 .st-month.is-peak .st-month-bar { background: linear-gradient(var(--story-gold-3), var(--story-gold-1)); box-shadow: 0 0 40px color-mix(in srgb, var(--story-gold-1) 60%, transparent); }
 .st-month-val { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); font: 700 12px/1 "Inter Variable", var(--sans); white-space: nowrap; }
-.st-month-name { font-size: 10.5px; color: var(--story-ink-faint); text-transform: uppercase; letter-spacing: .04em; }
+.st-month-name { justify-self: center; font-size: 10.5px; color: var(--story-ink-faint); text-transform: uppercase; letter-spacing: .04em; }
+/* Thirteen names do not fit a phone's width: every other one. */
+@media (max-width: 600px) { .st-months.is-thirteen .st-month:nth-child(even) .st-month-name { visibility: hidden; } }
 
 /* Era: a record that spins under the year it rolls to. */
 .st-vinyl { position: relative; display: grid; place-items: center; }
@@ -1940,6 +1942,8 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
 .st-card.is-flipped .st-card-back { visibility: visible; }
 .st-card-strip { font: 800 11px/1 var(--st-display); letter-spacing: .1em; text-transform: uppercase; color: var(--story-ink-soft); }
 .st-card-photo { width: 100%; aspect-ratio: 1; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 3px color-mix(in srgb, var(--story-ink) 25%, transparent); }
+/* A strip that takes two lines on a small card ("Last 12 months · #1 actor") is given the room by the portrait. */
+@media (max-width: 899px) { .st-card-strip.is-long + .st-card-photo { width: 88%; justify-self: center; } }
 .st-card-name { font: 900 clamp(17px, calc(var(--st-art) * .07), 34px)/1.05 var(--st-display); letter-spacing: -.02em; overflow-wrap: anywhere; }
 .st-card-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font: 800 20px/1.1 var(--st-display); }
 .st-card-stats i, .st-card-top i { display: block; font: 700 10px/1.4 "Inter Variable", var(--sans); font-style: normal; letter-spacing: .08em; text-transform: uppercase; color: var(--story-ink-faint); }
@@ -2052,7 +2056,7 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
   .st-row-img { width: 56px; height: 56px; }
   .st-row-name { font-size: 18px; }
   .st-row-sub { font-size: 13.5px; }
-  .st-months { width: min(40vw, 560px); height: min(44vh, 380px); }
+  .st-months { width: min(36vw, 560px); height: min(44vh, 380px); }
   .st-year-body { grid-template-columns: auto minmax(0, 1fr); max-width: 980px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -259,7 +259,11 @@ async function printTexture(probe, print) {
   g.fillText('5', PW / 2, PH * 0.56);
   // The words: what it is, whose, when.
   g.fillStyle = ink;
-  g.font = '800 64px "Outfit Variable", sans-serif';
+  // A year's title fits at 64 px; "Last 12 months on screen" is set smaller until it does too.
+  for (let size = 64; size >= 32; size -= 4) {
+    g.font = `800 ${size}px "Outfit Variable", sans-serif`;
+    if (g.measureText(print.title).width <= PW * 0.78) break;
+  }
   g.fillText(print.title, PW / 2, PH * 0.79);
   g.fillStyle = soft;
   g.font = '700 30px "Inter Variable", sans-serif';
