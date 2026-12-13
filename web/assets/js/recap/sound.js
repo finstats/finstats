@@ -135,7 +135,14 @@ export function createSound(onChange = () => {}) {
   const fadeSong = (to, s = 0.4) => { if (songGain) { songGain.gain.cancelScheduledValues(ctx.currentTime); songGain.gain.setTargetAtTime(to, ctx.currentTime, s / 3); } };
   const padOn = () => { if (pad && !muted) pad.on(); };
 
-  audio.addEventListener('playing', () => { playing = true; if (pad) pad.off(); fadeSong(SONG_LEVEL); tell(); });
+  audio.addEventListener('playing', () => {
+    // A song that was still on its way when its slide was left: the pad has the stage, and keeps it.
+    if (!want || silent.has(want.id)) { audio.pause(); return; }
+    playing = true;
+    if (pad) pad.off();
+    fadeSong(SONG_LEVEL);
+    tell();
+  });
   audio.addEventListener('pause', () => { playing = false; tell(); });
   audio.addEventListener('error', () => {
     // No theme song (404), or one the browser cannot play: the pad, and never asked for again.
