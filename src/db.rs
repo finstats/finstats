@@ -1224,10 +1224,12 @@ mod tests {
 
     /// The reads of `playbacks` that are about identity, not history, and so see the trash. Each is the table on
     /// purpose; everything else reads `visible_playbacks`, or says `deleted_at` itself. (file, a phrase of the SQL, why)
-    const IDENTITY_READS: [(&str, &str, &str); 23] = [
+    const IDENTITY_READS: [(&str, &str, &str); 25] = [
         ("playback.rs", "SELECT 1 FROM playbacks WHERE source_id = ?1", "a file imported again is recognised by its id, trash included, or it comes back"),
         ("playback.rs", "SELECT 1 FROM playbacks WHERE user_id = ?1 AND item_id = ?2 AND started_at = ?3", "the same play from another tracker is that play, trash included"),
         ("playback.rs", "SELECT 1 FROM playbacks WHERE user_id = ?1 AND item_id = ?2 AND started_at BETWEEN ?3 - ?6", "a sitting of a play that is here is that play, trash included"),
+        ("import.rs", "SELECT COALESCE(MAX(id), 0) FROM playbacks", "the last row before an import, whatever it is"),
+        ("import.rs", "SELECT COUNT(*) FROM playbacks WHERE id > ?1", "the rows an import wrote, none of which can be in the trash yet"),
         ("relink.rs", "WITH RECURSIVE t(id)", "plays in the trash move with their title, so an undo lands on the right item"),
         ("relink.rs", "SELECT p.item_id, p.item_type, COALESCE(MAX(old.name)", "the same: what an orphaned title is called, trash included"),
         ("relink.rs", "SELECT p.item_id, p.series_id, COALESCE(olds.name", "the same, for episodes"),

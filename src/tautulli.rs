@@ -813,6 +813,7 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
     // upgrade later when another connection (the collector, an audit row) commits meanwhile.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let mut choices = untitled_choices(&tx)?;
+    let written = crate::import::Written::from_here(&tx)?;
     let kept = spool.kept();
     for (seen, row) in spool.rows()?.enumerate() {
         let viewing: Viewing = serde_json::from_value(row?.1)?;
@@ -837,6 +838,7 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
 
     report(&crate::i18n::t("server.import.linking", &[]), Some(0.96));
     crate::import::finalize(&tx)?;
+    written.settle(&tx, &mut res.plays_imported, &mut res.plays_skipped)?;
     report(&crate::i18n::t("server.import.saving", &[]), Some(0.99));
     tx.commit()?;
     crate::groups::detect(&mut conn, settings.group_window_s, None)?;
@@ -1452,6 +1454,30 @@ mod tests {
     fn times(db: &Db) -> Vec<(String, i64, i64, i64)> {
         db.conn().unwrap().prepare("SELECT item_name, started_at, ended_at, duration_s FROM playbacks ORDER BY id").unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().map(Result::unwrap).collect()
+    }
+
+    /// A play under a stand-in id is only known to be one already here once it has been attached to its title, after it was
+    /// written: it was said to have come in, at every import of the file. What was taken out again was already here.
+    #[test]
+    fn plays_found_to_be_here_already_once_attached_are_counted_as_such() {
+        let dir = temp("count");
+        let path = backup(&dir);
+        let db = finstats(&dir);
+        {
+            let (c, f) = (Connection::open(&path).unwrap(), db.conn().unwrap());
+            for n in 0..5 {
+                let start = 100_000 * n;
+                session(&c, 0, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), start, start + 600, 0, 600_000, 600_000, "direct play");
+                f.execute("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('jellystat', 'ja', 'alice', 'film1', 'Big Buck Bunny', 'Movie', ?1, ?1 + 600, 600)", [T0 + start]).unwrap();
+            }
+            session(&c, 0, 101, "movie", 2, "Sintel", None, Some(2010), 900_000, 900_600, 0, 600_000, 600_000, "direct play");
+        }
+        let res = run(&db, &path, &[wire(101, "ja")], None).unwrap();
+        assert_eq!((res.plays_imported, res.plays_skipped), (1, 5));
+        let again = run(&db, &path, &[wire(101, "ja")], None).unwrap();
+        assert_eq!((again.plays_imported, again.plays_skipped), (0, 6));
+        assert_eq!(times(&db).len(), 6);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A history row's id is a plain counter, so a second Tautulli, or one installed again, counts its own from 1: its

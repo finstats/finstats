@@ -325,6 +325,7 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
     // Immediate: the import will write, so it takes the write lock before its first read rather than
     // failing to upgrade later when another connection (the collector, an audit row) commits meanwhile.
     let tx = conn.transaction_with_behavior(crate::db::rusqlite::TransactionBehavior::Immediate)?;
+    let written = Written::from_here(&tx)?;
     let kept = spool.kept();
     let mut current = String::new();
     for (n, row) in spool.rows()?.enumerate() {
@@ -338,6 +339,7 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
 
     report(&crate::i18n::t("server.import.linking", &[]), 0.96);
     finalize(&tx)?;
+    written.settle(&tx, &mut res.plays_imported, &mut res.plays_skipped)?;
     report(&crate::i18n::t("server.import.saving", &[]), 0.99);
     tx.commit()?;
     crate::groups::detect(&mut conn, settings.group_window_s, None)?;
@@ -656,6 +658,26 @@ fn record(conn: &Connection, d: &Value) -> Result<Option<PlayRecord>> {
         seek_count: 0,
         start_position_s: None,
     }))
+}
+
+/// The plays an import writes, from here on: nothing else writes one while it holds the write lock.
+pub(crate) struct Written {
+    after: i64,
+}
+
+impl Written {
+    pub(crate) fn from_here(conn: &Connection) -> Result<Written> {
+        Ok(Written { after: conn.query_row("SELECT COALESCE(MAX(id), 0) FROM playbacks", [], |r| r.get(0))? })
+    }
+
+    /// Once they are attached to their titles ([`finalize`]), some turn out to be plays that were here already, and are taken
+    /// out again. Those did not come in: they go from `imported` to `skipped`.
+    pub(crate) fn settle(&self, conn: &Connection, imported: &mut u64, skipped: &mut u64) -> Result<()> {
+        let left = conn.query_row("SELECT COUNT(*) FROM playbacks WHERE id > ?1", [self.after], |r| r.get::<_, i64>(0))?.max(0) as u64;
+        let gone = imported.saturating_sub(left);
+        (*imported, *skipped) = (*imported - gone, *skipped + gone);
+        Ok(())
+    }
 }
 
 /// Cross-table fix-ups that don't depend on the order tables appear in the backup. What the library

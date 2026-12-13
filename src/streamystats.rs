@@ -283,6 +283,7 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
     // Immediate: the import will write, so it takes the write lock before its first read rather than
     // failing to upgrade later when another connection (the collector, an audit row) commits meanwhile.
     let tx = conn.transaction_with_behavior(crate::db::rusqlite::TransactionBehavior::Immediate)?;
+    let written = crate::import::Written::from_here(&tx)?;
     let kept = spool.kept();
     for (n, row) in spool.rows()?.enumerate() {
         let (_, row) = row?;
@@ -294,6 +295,7 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
 
     report(&crate::i18n::t("server.import.linking", &[]), Some(0.96));
     crate::import::finalize(&tx)?;
+    written.settle(&tx, &mut res.plays_imported, &mut res.plays_skipped)?;
     report(&crate::i18n::t("server.import.saving", &[]), Some(0.99));
     tx.commit()?;
     crate::groups::detect(&mut conn, settings.group_window_s, None)?;
