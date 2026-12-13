@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::db::rusqlite::{Connection, OptionalExtension, params};
 use crate::fuzzy::Query;
-use crate::relink::{parse_name, title_key};
+use crate::relink::{Plays, StandIn, parse_name, stand_in_key, stand_ins, title_key};
 
 /// What a missing title can be, and be located as: something a play is of, never a whole show or season.
 const PLAYABLE: [&str; 3] = ["Movie", "Video", "Episode"];
@@ -60,16 +60,28 @@ pub fn missing(conn: &Connection) -> Result<Vec<Missing>> {
     if orphans.is_empty() {
         return Ok(vec![]);
     }
+    // Two titles may share one of the ids an import made up: each is listed by itself, under the id it goes by.
+    let (apart, alone): (Vec<StandIn>, Vec<StandIn>) = stand_ins(conn, &orphans)?.into_iter().partition(|s| matches!(s.plays, Plays::Rows(_)));
+    let whole: Vec<&String> = orphans.iter().filter(|id| stand_in_key(id).is_none()).chain(alone.iter().map(|s| &s.id)).collect();
+    let mut rows = listed(conn, "p.item_id IN (SELECT value FROM json_each(?1))", &serde_json::to_string(&whole)?)?;
+    for s in &apart {
+        rows.extend(listed(conn, "p.id IN (SELECT value FROM json_each(?1))", &s.plays.arg()?)?.into_iter().next().map(|m| Missing { id: s.id.clone(), ..m }));
+    }
+    let key = |m: &Missing| (m.item_type == "Episode", m.series_name.as_ref().unwrap_or(&m.name).to_ascii_lowercase(), m.season, m.episode, m.id.clone());
+    rows.sort_by_cached_key(key);
+    Ok(rows)
+}
+
+/// The titles of the plays `which` names (a condition on `?1`, which is `of`), one for each id they have.
+fn listed(conn: &Connection, which: &str, of: &str) -> Result<Vec<Missing>> {
     let rows = conn
-        .prepare(
+        .prepare_cached(&format!(
             "SELECT p.item_id, MAX(p.item_type), MAX(p.item_name), MAX(p.series_name), MAX(p.season_number), MAX(p.episode_number), COUNT(*), MAX(p.ended_at),
                     group_concat(DISTINCT p.source)
-             FROM visible_playbacks p WHERE p.item_id IN (SELECT value FROM json_each(?1)) AND p.item_type IN ('Movie', 'Video', 'Episode')
-             GROUP BY p.item_id
-             ORDER BY MAX(p.item_type) = 'Episode', COALESCE(MAX(p.series_name), MAX(p.item_name)) COLLATE NOCASE,
-                      MAX(p.season_number), MAX(p.episode_number), p.item_id",
-        )?
-        .query_map([serde_json::to_string(&orphans)?], |r| {
+             FROM visible_playbacks p WHERE {which} AND p.item_type IN ('Movie', 'Video', 'Episode')
+             GROUP BY p.item_id",
+        ))?
+        .query_map([of], |r| {
             let mut sources: Vec<String> = r.get::<_, Option<String>>(8)?.unwrap_or_default().split(',').filter(|s| !s.is_empty()).map(str::to_string).collect();
             sources.sort_by_key(|s| crate::stats::SOURCES.iter().position(|k| k == s).unwrap_or(usize::MAX));
             Ok(Missing { id: r.get(0)?, item_type: r.get(1)?, name: r.get(2)?, series_name: r.get(3)?, season: r.get(4)?, episode: r.get(5)?, plays: r.get(6)?, last_at: r.get(7)?, sources })
@@ -191,7 +203,9 @@ fn episodes<'a>(lib: &'a Library, m: &Missing, typed: Option<&Query>) -> Vec<(i3
 /// Say that the plays of `from` are of `to`: they move, and the choice is kept for whatever comes under `from` again.
 /// How many plays moved, or why not.
 pub fn locate(conn: &Connection, from: &str, to: &str, by: &str, merge_window_s: i64) -> Result<Result<usize, Refused>> {
-    let from_type: Option<String> = conn.query_row("SELECT MAX(item_type) FROM playbacks WHERE item_id = ?1", [from], |r| r.get(0))?;
+    let title = stand_in(conn, from)?;
+    let plays = title.as_ref().map_or_else(|| Plays::Of(from.to_string()), |t| t.plays.clone());
+    let from_type: Option<String> = conn.query_row(&format!("SELECT MAX(item_type) FROM playbacks WHERE {}", plays.cond()), params![None::<i64>, plays.arg()?], |r| r.get(0))?;
     let here: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1 AND removed = 0)", [from], |r| r.get(0))?;
     let Some(from_type) = from_type.filter(|_| !here) else { return Ok(Err(Refused::NotMissing)) };
     let Some(to_type): Option<String> = conn.query_row("SELECT type FROM items WHERE id = ?1 AND removed = 0", [to], |r| r.get(0)).optional()? else {
@@ -200,20 +214,36 @@ pub fn locate(conn: &Connection, from: &str, to: &str, by: &str, merge_window_s:
     if !PLAYABLE.contains(&from_type.as_str()) || !PLAYABLE.contains(&to_type.as_str()) {
         return Ok(Err(Refused::WrongKind));
     }
-    let (moved, _) = move_onto(conn, merge_window_s, from, to)?;
-    conn.execute(
-        "INSERT INTO located(from_id, to_id, at, by) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(from_id) DO UPDATE SET to_id = excluded.to_id, at = excluded.at, by = excluded.by",
-        params![from, to, crate::db::now(), by],
-    )?;
+    let (moved, _) = move_onto(conn, merge_window_s, &plays, to)?;
+    // A choice for a title under a made-up id says which title: the key alone may be another's tomorrow.
+    let titled = title.as_ref().and_then(|t| Some(format!("{}:{}", stand_in_key(from)?, t.mark))).filter(|id| id != from);
+    for from in std::iter::once(from).chain(titled.as_deref()) {
+        conn.execute(
+            "INSERT INTO located(from_id, to_id, at, by) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(from_id) DO UPDATE SET to_id = excluded.to_id, at = excluded.at, by = excluded.by",
+            params![from, to, crate::db::now(), by],
+        )?;
+    }
     Ok(Ok(moved))
 }
 
-/// Point the plays of `from` at the title `to`, named, typed and placed as the library has it (an episode with its show,
+/// The title that goes by `id`, where an import made `id` up ([`stand_ins`]); `None` for any other id, or with no plays.
+fn stand_in(conn: &Connection, id: &str) -> Result<Option<StandIn>> {
+    let Some(key) = stand_in_key(id) else { return Ok(None) };
+    // Every id of that key: the key's own, and the ones of titles told apart from it (';' comes right after ':').
+    let ids: Vec<String> = conn
+        .prepare_cached("SELECT DISTINCT item_id FROM playbacks WHERE item_id = ?1 OR (item_id > ?1 || ':' AND item_id < ?1 || ';')")?
+        .query_map([key], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(stand_ins(conn, &ids)?.into_iter().find(|s| s.id == id))
+}
+
+/// Point `plays` at the title `to`, named, typed and placed as the library has it (an episode with its show,
 /// season and number, a film with none), through `relink`'s move, which re-applies the rule for a play the history already has.
 /// (plays moved, duplicates removed).
-pub(crate) fn move_onto(conn: &Connection, merge_window_s: i64, from: &str, to: &str) -> Result<(usize, usize)> {
+pub(crate) fn move_onto(conn: &Connection, merge_window_s: i64, plays: &Plays, to: &str) -> Result<(usize, usize)> {
     crate::relink::move_plays(conn, merge_window_s, to, || {
         Ok(conn.execute(
+            &format!(
             "UPDATE playbacks SET item_id = i.id, item_name = i.name, item_type = i.type, library_id = COALESCE(i.library_id, playbacks.library_id),
                     runtime_s = COALESCE(i.runtime_s, playbacks.runtime_s),
                     series_id = CASE WHEN i.type = 'Episode' THEN i.series_id END,
@@ -221,8 +251,8 @@ pub(crate) fn move_onto(conn: &Connection, merge_window_s: i64, from: &str, to: 
                     season_id = CASE WHEN i.type = 'Episode' THEN i.season_id END,
                     season_number = CASE WHEN i.type = 'Episode' THEN i.parent_index_number END,
                     episode_number = CASE WHEN i.type = 'Episode' THEN i.index_number END
-             FROM items i WHERE i.id = ?1 AND playbacks.item_id = ?2",
-            params![to, from],
+             FROM items i WHERE i.id = ?1 AND {}", plays.cond()),
+            params![to, plays.arg()?],
         )?)
     })
 }
@@ -232,6 +262,26 @@ pub fn located(conn: &Connection, from: &str) -> Result<Option<String>> {
     Ok(conn
         .query_row("SELECT l.to_id FROM located l JOIN items i ON i.id = l.to_id AND i.removed = 0 WHERE l.from_id = ?1", [from], |r| r.get(0))
         .optional()?)
+}
+
+/// [`located`], for a title under a made-up id. A choice that says which title it was made for is that title's alone. One
+/// that names only the key was made before choices said so: it is the key's first title's, unless another choice for the
+/// same key says it was another's.
+pub(crate) fn located_title(conn: &Connection, title: &StandIn) -> Result<Option<String>> {
+    let key = stand_in_key(&title.id).unwrap_or(&title.id);
+    if let Some(to) = located(conn, &format!("{key}:{}", title.mark))? {
+        return Ok(Some(to));
+    }
+    if !title.first || named(conn, key)? { Ok(None) } else { located(conn, key) }
+}
+
+/// Whether the choice that names only `key` is known to be some title's: the same place was chosen for a title by name.
+pub(crate) fn named(conn: &Connection, key: &str) -> Result<bool> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT 1 FROM located t JOIN located k ON k.from_id = ?1 AND k.to_id = t.to_id WHERE t.from_id > ?1 || ':' AND t.from_id < ?1 || ';'",
+        )?
+        .exists([key])?)
 }
 
 #[cfg(test)]
@@ -372,5 +422,43 @@ mod tests {
         assert_eq!(locate(&c, "plex:5", "empire", "u", 600).unwrap(), Ok(2));
         let names: Vec<String> = c.prepare("SELECT DISTINCT item_name FROM playbacks WHERE item_id = 'empire'").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(names, ["The Empire Strikes Back"], "called what the library calls it");
+    }
+
+    /// Two titles under one Plex key (a library built again counts its keys from the start) are two missing titles:
+    /// listed apart, located apart, and the choice made for one is never the other's.
+    #[test]
+    fn two_titles_under_one_plex_key_are_listed_and_located_apart() {
+        let c = conn();
+        play(&c, "plex:5", "Star Wars: Episode V - The Empire Strikes Back (1980)", "Movie", None, 1000);
+        play(&c, "plex:5", "Børning 3 (2020)", "Movie", None, 5000);
+        let listed = missing(&c).unwrap();
+        let names: Vec<(&str, i64)> = listed.iter().map(|m| (m.name.as_str(), m.plays)).collect();
+        assert_eq!(names, [("Børning 3 (2020)", 1), ("Star Wars: Episode V - The Empire Strikes Back (1980)", 1)]);
+        assert_ne!(listed[0].id, listed[1].id);
+        let candidates_of = |id: &str| first(&c, id, None);
+        assert_eq!(candidates_of(&listed[0].id).as_deref(), Some("asphalt"));
+        assert_eq!(locate(&c, &listed[0].id, "asphalt", "u", 600).unwrap(), Ok(1));
+        // The other is still there, and its choice is its own.
+        crate::relink::relink_orphans(&c, 600).unwrap();
+        let left = missing(&c).unwrap();
+        assert_eq!(left.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["Star Wars: Episode V - The Empire Strikes Back (1980)"]);
+        assert_eq!(locate(&c, &left[0].id, "empire", "u", 600).unwrap(), Ok(1));
+        // Both come again under the key alone, as an import writes the first title it meets there.
+        play(&c, "plex:5", "Børning 3 (2020)", "Movie", None, 9000);
+        play(&c, "plex:5", "Star Wars: Episode V - The Empire Strikes Back (1980)", "Movie", None, 9900);
+        play(&c, "plex:5", "Some Other Film (1999)", "Movie", None, 10_900);
+        crate::relink::relink_orphans(&c, 600).unwrap();
+        let at: Vec<String> = c.prepare("SELECT item_id FROM playbacks WHERE started_at >= 9000 ORDER BY started_at").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(at, ["asphalt", "empire", "plex:5"]);
+    }
+
+    /// A choice kept before choices knew their title holds the key alone, and still moves what comes under it.
+    #[test]
+    fn a_choice_remembered_by_the_key_alone_still_works() {
+        let c = conn();
+        c.execute_batch("INSERT INTO located(from_id, to_id, at, by) VALUES ('plex:5', 'empire', 1, 'u')").unwrap();
+        play(&c, "plex:5", "Star Wars: Episode V - The Empire Strikes Back (1980)", "Movie", None, 1000);
+        crate::relink::relink_orphans(&c, 600).unwrap();
+        assert!(missing(&c).unwrap().is_empty());
     }
 }

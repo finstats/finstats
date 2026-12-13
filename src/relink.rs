@@ -192,6 +192,148 @@ pub(crate) const ORPHANS_SQL: &str = "WITH RECURSIVE t(id) AS (
         SELECT (SELECT MIN(item_id) FROM playbacks WHERE item_id > t.id) FROM t WHERE t.id IS NOT NULL)
     SELECT id FROM t WHERE id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM items live WHERE live.id = t.id AND live.removed = 0)";
 
+/// What an id an import made up for a title of somebody else's server begins with: `plex:<rating key>` (`tautulli.rs`).
+/// A key is only a counter, so a library built again gives it to another title while the history keeps the first: a
+/// second title met under a key has the id `plex:<rating key>:<mark>` ([`title_mark`]).
+pub(crate) const STAND_IN: &str = "plex:";
+
+/// Which title a play under a made-up id is of, in a few characters: a film by its name and year, an episode by its show
+/// and numbers (a guide renames episodes), or by its own name where it has no numbers.
+pub(crate) fn title_mark(item_type: &str, item_name: &str, series_name: Option<&str>, season: Option<i64>, episode: Option<i64>) -> String {
+    use sha2::{Digest, Sha256};
+    let fold = |name: &str| parse_name(name).without_tags.to_lowercase();
+    let show = || fold(series_name.unwrap_or_default());
+    let of = match (item_type, season, episode) {
+        ("Episode", Some(s), Some(e)) if series_name.is_some() => format!("episode\n{}\n{s}\n{e}", show()),
+        ("Episode", ..) => format!("episode\n{}\n{season:?}\n{episode:?}\n{}", show(), fold(item_name)),
+        _ => format!("film\n{}", fold(item_name)),
+    };
+    hex::encode(&Sha256::digest(of.as_bytes())[..6])
+}
+
+/// The key's own part of a made-up id: `plex:12` of `plex:12:0f3a…`. `None` for an id that is not one.
+pub(crate) fn stand_in_key(id: &str) -> Option<&str> {
+    let rest = id.strip_prefix(STAND_IN)?;
+    Some(&id[..STAND_IN.len() + rest.find(':').unwrap_or(rest.len())])
+}
+
+/// The plays something is done to: every play of an id, or the ones named.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Plays {
+    Of(String),
+    Rows(Vec<i64>),
+}
+
+impl Plays {
+    /// Which rows of `playbacks` they are, as a condition on `?2`, which is [`Plays::arg`]. Each is an index lookup.
+    pub(crate) fn cond(&self) -> &'static str {
+        match self {
+            Plays::Of(_) => "playbacks.item_id = ?2",
+            Plays::Rows(_) => "playbacks.id IN (SELECT value FROM json_each(?2))",
+        }
+    }
+
+    pub(crate) fn arg(&self) -> Result<String> {
+        Ok(match self {
+            Plays::Of(id) => id.clone(),
+            Plays::Rows(ids) => serde_json::to_string(ids)?,
+        })
+    }
+}
+
+/// One title under a made-up id, told apart from any other that shares its key.
+#[derive(Debug, Clone)]
+pub(crate) struct StandIn {
+    /// What it goes by: the id its plays have, or `plex:<key>:<mark>` where another title's plays have that id too.
+    pub id: String,
+    pub mark: String,
+    /// Whether it is the first title the key had, under the key alone: a choice that names only the key is this one's.
+    pub first: bool,
+    pub plays: Plays,
+    item_type: String,
+    name: String,
+    series_name: Option<String>,
+    season: Option<i64>,
+    episode: Option<i64>,
+}
+
+/// The titles under those of `ids` an import made up, each with its own plays, trash included: one key may have been two
+/// titles ([`STAND_IN`]), and everything that moves or lists plays by their title must tell them apart.
+pub(crate) fn stand_ins(conn: &Connection, ids: &[String]) -> Result<Vec<StandIn>> {
+    let ids: Vec<&String> = ids.iter().filter(|id| id.starts_with(STAND_IN)).collect();
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT p.id, p.item_id, p.source, p.item_type, p.item_name, p.series_name, p.season_number, p.episode_number
+         FROM playbacks p WHERE p.item_id IN (SELECT value FROM json_each(?1)) ORDER BY p.item_id, p.ended_at, p.id",
+    )?;
+    let mut rows = stmt.query([serde_json::to_string(&ids)?])?;
+    // Each id's titles in the order their plays came, with where each is in the list.
+    let mut found: Vec<(String, StandIn, Vec<i64>)> = vec![];
+    let mut at: HashMap<(String, String), usize> = HashMap::new();
+    let mut titles_of: HashMap<String, usize> = HashMap::new();
+    while let Some(r) = rows.next()? {
+        let (row, item_id, source): (i64, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        let (item_type, name, series_name, season, episode): (String, String, Option<String>, Option<i64>, Option<i64>) = (r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?);
+        let mut mark = title_mark(&item_type, &name, series_name.as_deref(), season, episode);
+        // Only Tautulli's plays are Plex's to name: one of another source here is of the title its neighbours are.
+        if source != crate::tautulli::SOURCE && let Some((_, first, _)) = found.last().filter(|(id, ..)| *id == item_id) {
+            mark = first.mark.clone();
+        }
+        let key = (item_id.clone(), mark.clone());
+        if let Some(&i) = at.get(&key) {
+            found[i].2.push(row);
+            continue;
+        }
+        at.insert(key, found.len());
+        let titles = titles_of.entry(item_id.clone()).or_default();
+        *titles += 1;
+        let first = *titles == 1 && stand_in_key(&item_id) == Some(item_id.as_str());
+        found.push((item_id.clone(), StandIn { id: item_id, mark, first, plays: Plays::Rows(vec![]), item_type, name, series_name, season, episode }, vec![row]));
+    }
+    let mut out: Vec<StandIn> = vec![];
+    let mut by_id: HashMap<String, usize> = HashMap::new();
+    for (item_id, mut title, rows) in found {
+        let own = format!("{}:{}", stand_in_key(&item_id).unwrap_or(&item_id), title.mark);
+        if titles_of[&item_id] > 1 || titles_of.contains_key(&own) {
+            title.id = own;
+            title.plays = Plays::Rows(rows);
+        } else {
+            title.plays = Plays::Of(item_id);
+        }
+        // The same title under the key alone and under an id of its own is one title.
+        let same = by_id.get(&title.id).map(|&i: &usize| &mut out[i]);
+        match (same, &title.plays) {
+            (Some(StandIn { first, plays: Plays::Rows(all), .. }), Plays::Rows(more)) => {
+                *first |= title.first;
+                all.extend(more);
+            }
+            _ => {
+                by_id.insert(title.id.clone(), out.len());
+                out.push(title);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The id the import writes a play of this title under, `base` being the one its key alone makes: that one, unless the
+/// history's plays under it are another title's. A title that has an id of its own already keeps it.
+pub(crate) fn stand_in_id(conn: &Connection, base: String, mark: &str) -> Result<String> {
+    let own = format!("{base}:{mark}");
+    if conn.prepare_cached("SELECT 1 FROM playbacks WHERE item_id = ?1")?.exists([&own])? {
+        return Ok(own);
+    }
+    let first: Option<String> = conn
+        .prepare_cached("SELECT item_type, item_name, series_name, season_number, episode_number FROM playbacks WHERE item_id = ?1 ORDER BY ended_at, id LIMIT 1")?
+        .query_row([&base], |r| {
+            Ok(title_mark(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?.as_deref(), r.get(3)?, r.get(4)?))
+        })
+        .optional()?;
+    Ok(if first.is_none_or(|m| m == mark) { base } else { own })
+}
+
 /// How long the plays of a library that went missing from Jellyfin's list wait before they are moved onto another
 /// library's copy of their title: one list that left a library out (a bad answer, or an administrator taking it out and
 /// putting it back) moved them at once, and they stayed moved when it came back with the same ids. A library still gone
@@ -217,25 +359,34 @@ pub fn relink_orphans(conn: &Connection, merge_window_s: i64) -> Result<Relinked
     if orphaned.is_empty() {
         return Ok(done);
     }
+    // Titles under a made-up id come apart by what they are; every other id is one title.
+    let stand_ins = stand_ins(conn, &orphaned)?;
+    let orphaned: Vec<String> = orphaned.into_iter().filter(|id| !id.starts_with(STAND_IN)).collect();
     // Only the plays of those titles are read from here on, through the title index.
     let orphaned = serde_json::to_string(&orphaned)?;
     let mut keys = Keys::default();
     const ORPHAN: &str = "p.item_id IN (SELECT value FROM json_each(?1))";
 
     // ---- films and other stand-alone titles
-    type Orphan = (String, String, String, Option<i64>, Option<String>, Option<String>);
-    let orphans: Vec<Orphan> = conn
+    type Orphan<'a> = (Plays, String, String, Option<i64>, Option<String>, Option<String>, Option<&'a StandIn>);
+    let mut orphans: Vec<Orphan> = conn
         .prepare(&format!(
             "SELECT p.item_id, p.item_type, COALESCE(MAX(old.name), MAX(p.item_name)), MAX(old.production_year), MAX(old.album), MAX(old.album_artist)
              FROM playbacks p LEFT JOIN items old ON old.id = p.item_id
              WHERE p.item_type IN ('Movie', 'Video', 'MusicVideo', 'Audio') AND {ORPHAN} GROUP BY p.item_id"
         ))?
-        .query_map([&orphaned], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
+        .query_map([&orphaned], |r| Ok((Plays::Of(r.get(0)?), r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, None)))?
         .collect::<Result<_, _>>()?;
-    for (old_id, item_type, name, year, album, artist) in orphans {
+    orphans.extend(stand_ins.iter().filter(|s| s.item_type != "Episode").map(|s| (s.plays.clone(), s.item_type.clone(), s.name.clone(), None, None, None, Some(s))));
+    let chosen = |plays: &Plays, title: Option<&StandIn>| match (title, plays) {
+        (Some(s), _) => crate::locate::located_title(conn, s),
+        (None, Plays::Of(id)) => crate::locate::located(conn, id),
+        (None, Plays::Rows(_)) => Ok(None),
+    };
+    for (plays, item_type, name, year, album, artist, title) in orphans {
         // The owner said where this one is (`locate`): that, before any rule.
-        if let Some(to) = crate::locate::located(conn, &old_id)? {
-            let (n, dropped) = crate::locate::move_onto(conn, merge_window_s, &old_id, &to)?;
+        if let Some(to) = chosen(&plays, title)? {
+            let (n, dropped) = crate::locate::move_onto(conn, merge_window_s, &plays, &to)?;
             (done.titles, done.duplicates_removed) = (done.titles + n, done.duplicates_removed + dropped);
             done.moved_to.push(to);
             continue;
@@ -257,12 +408,15 @@ pub fn relink_orphans(conn: &Connection, merge_window_s: i64) -> Result<Relinked
         if let Some(new_id) = found {
             let (n, dropped) = move_plays(conn, merge_window_s, &new_id, || {
                 Ok(conn.execute(
-                    "UPDATE playbacks SET item_id = ?1,
+                    &format!(
+                        "UPDATE playbacks SET item_id = ?1,
                             item_name  = (SELECT name FROM items WHERE id = ?1),
                             library_id = (SELECT library_id FROM items WHERE id = ?1),
                             runtime_s  = COALESCE((SELECT runtime_s FROM items WHERE id = ?1), runtime_s)
-                     WHERE item_id = ?2",
-                    params![new_id, old_id],
+                         WHERE {}",
+                        plays.cond()
+                    ),
+                    params![new_id, plays.arg()?],
                 )?)
             })?;
             done.titles += n;
@@ -272,25 +426,30 @@ pub fn relink_orphans(conn: &Connection, merge_window_s: i64) -> Result<Relinked
             // Gone for good, but it can at least be called by its name.
             let cleaned = parse_name(&name).without_tags;
             if !cleaned.is_empty() && cleaned != name {
-                done.names_cleaned += conn.execute("UPDATE playbacks SET item_name = ?1 WHERE item_id = ?2 AND item_name = ?3", params![cleaned, old_id, name])?;
+                done.names_cleaned += conn.execute(&format!("UPDATE playbacks SET item_name = ?1 WHERE {} AND item_name = ?3", plays.cond()), params![cleaned, plays.arg()?, name])?;
             }
         }
     }
 
     // ---- episodes: find the series as it is now, then the same season/episode number in it
-    type EpisodeOrphan = (String, Option<String>, Option<String>, Option<i64>, Option<i64>, Option<i64>);
-    let orphans: Vec<EpisodeOrphan> = conn
+    // Everything is read from one play of it, the latest that knows the most (SQLite takes the other columns from the row
+    // a lone MAX() found): the greatest of each on its own made a season and an episode number no play ever had.
+    type EpisodeOrphan<'a> = (Plays, Option<String>, Option<String>, Option<i64>, Option<i64>, Option<i64>, Option<&'a StandIn>);
+    let mut orphans: Vec<EpisodeOrphan> = conn
         .prepare(&format!(
-            "SELECT p.item_id, MAX(p.series_id), COALESCE(MAX(olds.name), MAX(p.series_name)), MAX(olds.production_year),
-                    MAX(COALESCE(p.season_number, olde.parent_index_number)), MAX(COALESCE(p.episode_number, olde.index_number))
+            "SELECT p.item_id, p.series_id, COALESCE(olds.name, p.series_name), olds.production_year,
+                    COALESCE(p.season_number, olde.parent_index_number), COALESCE(p.episode_number, olde.index_number),
+                    MAX(((COALESCE(p.season_number, olde.parent_index_number) IS NOT NULL AND COALESCE(p.episode_number, olde.index_number) IS NOT NULL) * 2
+                         + (COALESCE(p.series_id, p.series_name) IS NOT NULL)) * (1 << 40) + p.ended_at)
              FROM playbacks p LEFT JOIN items olde ON olde.id = p.item_id LEFT JOIN items olds ON olds.id = p.series_id
              WHERE p.item_type = 'Episode' AND {ORPHAN} GROUP BY p.item_id"
         ))?
-        .query_map([&orphaned], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
+        .query_map([&orphaned], |r| Ok((Plays::Of(r.get(0)?), r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, None)))?
         .collect::<Result<_, _>>()?;
-    for (old_id, series_id, series_name, year, season, episode) in orphans {
-        if let Some(to) = crate::locate::located(conn, &old_id)? {
-            let (n, dropped) = crate::locate::move_onto(conn, merge_window_s, &old_id, &to)?;
+    orphans.extend(stand_ins.iter().filter(|s| s.item_type == "Episode").map(|s| (s.plays.clone(), None, s.series_name.clone(), None, s.season, s.episode, Some(s))));
+    for (plays, series_id, series_name, year, season, episode, title) in orphans {
+        if let Some(to) = chosen(&plays, title)? {
+            let (n, dropped) = crate::locate::move_onto(conn, merge_window_s, &plays, &to)?;
             (done.episodes, done.duplicates_removed) = (done.episodes + n, done.duplicates_removed + dropped);
             done.moved_to.push(to);
             continue;
@@ -313,15 +472,18 @@ pub fn relink_orphans(conn: &Connection, merge_window_s: i64) -> Result<Relinked
         if let [new_id] = hits.as_slice() {
             let (n, dropped) = move_plays(conn, merge_window_s, new_id, || {
                 Ok(conn.execute(
-                    "UPDATE playbacks SET item_id = ?1, series_id = ?2,
+                    &format!(
+                        "UPDATE playbacks SET item_id = ?1, series_id = ?3,
                             season_id   = (SELECT season_id FROM items WHERE id = ?1),
                             item_name   = (SELECT name FROM items WHERE id = ?1),
-                            series_name = (SELECT name FROM items WHERE id = ?2),
+                            series_name = (SELECT name FROM items WHERE id = ?3),
                             library_id  = (SELECT library_id FROM items WHERE id = ?1),
-                            season_number = ?3, episode_number = ?4,
+                            season_number = ?4, episode_number = ?5,
                             runtime_s   = COALESCE((SELECT runtime_s FROM items WHERE id = ?1), runtime_s)
-                     WHERE item_id = ?5",
-                    params![new_id, series_now, season, episode, old_id],
+                         WHERE {}",
+                        plays.cond()
+                    ),
+                    params![new_id, plays.arg()?, series_now, season, episode],
                 )?)
             })?;
             done.episodes += n;
@@ -643,5 +805,52 @@ mod tests {
         assert_eq!(r.moved_to, ["new1"]);
         let left: Vec<i64> = c.prepare("SELECT id FROM playbacks ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(left, [1, 3, 4]);
+    }
+
+    /// History imported before a second title under one Plex key had an id of its own: both are under `plex:12`, and each
+    /// is moved by its own name and numbers, never by the greatest of everything under the key.
+    #[test]
+    fn two_titles_stored_under_one_plex_key_are_moved_each_to_its_own() {
+        let c = migrated();
+        c.execute_batch(
+            "INSERT INTO items(id, type, name, production_year, updated_at) VALUES ('bunny', 'Movie', 'Big Buck Bunny', 2008, 1), ('sintel', 'Movie', 'Sintel', 2010, 1),
+                ('orbit', 'Series', 'Low Orbit', 2021, 1);
+             INSERT INTO items(id, type, name, series_id, parent_index_number, index_number, updated_at) VALUES ('orbit15', 'Episode', 'Fifth', 'orbit', 1, 5, 1), ('orbit35', 'Episode', 'Moon', 'orbit', 3, 5, 1);
+             INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, series_id, series_name, season_number, episode_number, started_at, ended_at, duration_s) VALUES
+                (1, 'tautulli', 'u', 'u', 'plex:12', 'Big Buck Bunny (2008)', 'Movie', NULL, NULL, NULL, NULL, 0, 10, 10),
+                (2, 'tautulli', 'u', 'u', 'plex:12', 'Sintel (2010)', 'Movie', NULL, NULL, NULL, NULL, 100, 110, 10),
+                (3, 'tautulli', 'u', 'u', 'plex:20', 'Fifth', 'Episode', 'plex:9', 'Low Orbit', 1, 5, 200, 210, 10),
+                (4, 'tautulli', 'u', 'u', 'plex:20', 'Old one', 'Episode', 'plex:30', 'Kelp Farm', 3, 2, 300, 310, 10),
+                (5, 'tautulli', 'u', 'u', 'plex:12', 'Old one', 'Episode', 'plex:30', 'Kelp Farm', 3, 2, 400, 410, 10);",
+        )
+        .unwrap();
+        relink_orphans(&c, 600).unwrap();
+        let rows: Vec<(String, String, Option<i64>, Option<i64>)> = c.prepare("SELECT item_id, item_name, season_number, episode_number FROM playbacks ORDER BY id").unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(rows, [
+            ("bunny".into(), "Big Buck Bunny".into(), None, None),
+            ("sintel".into(), "Sintel".into(), None, None),
+            ("orbit15".into(), "Fifth".into(), Some(1), Some(5)),
+            ("plex:20".into(), "Old one".into(), Some(3), Some(2)),
+            ("plex:12".into(), "Old one".into(), Some(3), Some(2)),
+        ], "what is not on the server stays as it was stored");
+    }
+
+    /// A renumbered episode keeps its id, so its plays may say two numbers. It is looked for by the numbers one play has,
+    /// the latest, and never by the greater season of one and the greater episode of another.
+    #[test]
+    fn an_episode_is_looked_for_by_numbers_one_play_really_has() {
+        let c = migrated();
+        c.execute_batch(
+            "INSERT INTO items(id, type, name, updated_at) VALUES ('orbit', 'Series', 'Low Orbit', 1);
+             INSERT INTO items(id, type, name, series_id, parent_index_number, index_number, updated_at) VALUES ('orbit23', 'Episode', 'Third', 'orbit', 2, 3, 1), ('orbit210', 'Episode', 'Tenth', 'orbit', 2, 10, 1);
+             INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, series_id, series_name, season_number, episode_number, started_at, ended_at, duration_s) VALUES
+                (1, 'live', 'u', 'u', 'gone', 'Third', 'Episode', 'orbit', 'Low Orbit', 1, 10, 0, 10, 10),
+                (2, 'live', 'u', 'u', 'gone', 'Third', 'Episode', 'orbit', 'Low Orbit', 2, 3, 100, 110, 10);",
+        )
+        .unwrap();
+        relink_orphans(&c, 600).unwrap();
+        let at: Vec<String> = c.prepare("SELECT item_id FROM playbacks ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(at, ["orbit23", "orbit23"]);
     }
 }

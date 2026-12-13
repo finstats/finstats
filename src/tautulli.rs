@@ -5,7 +5,8 @@
 //!   to a Jellyfin user by hand (Settings → Import), several Plex users may go into one Jellyfin user, and a Plex user
 //!   without a wire is not imported at all.
 //! - **Titles are Plex's too**: every id is `plex://…` or `local://…`, with no TMDB, TVDB or IMDb id beside it. A play
-//!   is written under a stand-in id (`plex:<rating key>`) with the names Jellyfin would give it, and `relink` attaches
+//!   is written under a stand-in id (`plex:<rating key>`, and for a second title met under one key an id of its own,
+//!   `relink::STAND_IN`: a library built again counts its keys from the start) with the names Jellyfin would give it, and `relink` attaches
 //!   it the way it attaches a renamed title: a film by its title and year (written as `Title (2008)` so the year
 //!   travels), an episode by its show and its season and episode number. One that is not on the server stays a play
 //!   of that name, and is attached whenever the title arrives.
@@ -26,7 +27,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::db::rusqlite::{Connection, OpenFlags};
+use crate::db::rusqlite::{Connection, OpenFlags, OptionalExtension};
 #[cfg(test)]
 use crate::db::rusqlite::params;
 use crate::db::{Db, rusqlite};
@@ -551,6 +552,40 @@ fn served(s: &Session) -> (String, Option<Value>) {
     (crate::media::effective_play_method(Some(reported), Some(&transcode)), Some(transcode))
 }
 
+/// The ids a viewing's play is written under, its own and its show's: the key Plex knew each by, or an id of its own for
+/// a title whose key another title had first ([`crate::relink::stand_in_id`]).
+///
+/// `choices` is every key the owner located before a choice said which title it was for ([`untitled_choices`]), with the
+/// first title the backup has under it once one was seen: the choice is that title's, so any other gets its own id.
+fn stand_in_ids(conn: &Connection, rec: &PlayRecord, choices: &mut HashMap<String, Option<String>>) -> Result<(String, Option<String>)> {
+    use crate::relink::{stand_in_id, title_mark};
+    let mark = title_mark(&rec.item_type, &rec.item_name, rec.series_name.as_deref(), rec.season_number, rec.episode_number);
+    let another_s = choices.get_mut(&rec.item_id).is_some_and(|first| *first.get_or_insert_with(|| mark.clone()) != mark);
+    let item_id = if another_s { format!("{}:{mark}", rec.item_id) } else { stand_in_id(conn, rec.item_id.clone(), &mark)? };
+    let Some(show) = &rec.series_id else { return Ok((item_id, None)) };
+    // A show's key is as reusable as a title's. Nothing is remembered by it: the show is found by its name.
+    let first: Option<Option<String>> = conn
+        .prepare_cached("SELECT series_name FROM playbacks WHERE series_id = ?1 ORDER BY ended_at, id LIMIT 1")?
+        .query_row([show], |r| r.get(0))
+        .optional()?;
+    let of = |name: Option<&str>| title_mark("Series", name.unwrap_or_default(), None, None, None);
+    let mark = of(rec.series_name.as_deref());
+    let series_id = if first.is_none_or(|name| of(name.as_deref()) == mark) { show.clone() } else { format!("{show}:{mark}") };
+    Ok((item_id, Some(series_id)))
+}
+
+/// The keys the owner located without saying which title was meant, as every choice was once kept.
+fn untitled_choices(conn: &Connection) -> Result<HashMap<String, Option<String>>> {
+    let keys: Vec<String> = conn.prepare("SELECT from_id FROM located WHERE from_id LIKE 'plex:%'")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let mut out = HashMap::new();
+    for key in keys.into_iter().filter(|k| crate::relink::stand_in_key(k) == Some(k.as_str())) {
+        if !crate::locate::named(conn, &key)? {
+            out.insert(key, None);
+        }
+    }
+    Ok(out)
+}
+
 /// One viewing (the rows of one `reference_id` and one title) as a play of `user` (Jellyfin id, Jellyfin name).
 fn record(rows: &[Session], user: (&str, &str)) -> PlayRecord {
     let (head, last) = (&rows[0], rows.iter().max_by_key(|s| s.stopped).expect("a viewing has a row"));
@@ -649,15 +684,20 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
     // Immediate: the import will write, so it takes the write lock before its first read rather than failing to
     // upgrade later when another connection (the collector, an audit row) commits meanwhile.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let mut choices = untitled_choices(&tx)?;
     for (seen, viewing) in viewings.iter().enumerate() {
         let head = &viewing[0];
         match map.get(&head.user_id) {
             None => res.not_wired += 1,
             Some(_) if !matches!(head.media_type.as_str(), "movie" | "episode") || head.live => res.other_media += 1,
-            Some(id) => match record(viewing, (id, &names[id])).insert_imported(&tx, settings.merge_window_s)? {
-                Some(_) => res.plays_imported += 1,
-                None => res.plays_skipped += 1,
-            },
+            Some(id) => {
+                let mut rec = record(viewing, (id, &names[id]));
+                (rec.item_id, rec.series_id) = stand_in_ids(&tx, &rec, &mut choices)?;
+                match rec.insert_imported(&tx, settings.merge_window_s)? {
+                    Some(_) => res.plays_imported += 1,
+                    None => res.plays_skipped += 1,
+                }
+            }
         }
         if (seen + 1) % 200 == 0 {
             report(&crate::i18n::t("server.import.importing_history", &[]), Some(0.05 + 0.9 * (seen + 1) as f64 / total.max(1) as f64));
@@ -1043,6 +1083,78 @@ mod tests {
         db.conn().unwrap().execute_batch("INSERT INTO items(id, type, name, production_year, updated_at) VALUES ('sintel', 'Movie', 'Sintel', 2010, 2)").unwrap();
         crate::sync::backfill_playbacks(&db.conn().unwrap()).unwrap();
         assert_eq!(plays(&db)[1].2, "sintel");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A Plex library built again counts its rating keys from the start, while Tautulli keeps the history: one key is then
+    /// two titles. Each play is of its own title, however many share its key: both films became the later one, and two
+    /// episodes became a season and an episode number neither of them had.
+    #[test]
+    fn two_titles_that_share_a_rating_key_each_keep_their_own_plays() {
+        let dir = temp("shared-key");
+        let path = backup(&dir);
+        {
+            let c = Connection::open(&path).unwrap();
+            session(&c, 0, 101, "movie", 12, "Big Buck Bunny", None, Some(2008), 1000, 1600, 0, 600_000, 600_000, "direct play");
+            session(&c, 0, 101, "movie", 12, "Sintel", None, Some(2010), 2000, 2600, 0, 600_000, 888_000, "direct play");
+            session(&c, 0, 101, "episode", 20, "Pilot", Some(("Low Orbit", 10, 1, 1)), Some(2021), 3000, 4800, 0, 1_800_000, 1_800_000, "direct play");
+            session(&c, 0, 101, "episode", 20, "Harvest", Some(("Kelp Farm", 10, 3, 2)), Some(2019), 5000, 6800, 0, 1_800_000, 1_800_000, "direct play");
+            // Neither of these is on the server.
+            session(&c, 0, 101, "movie", 30, "Elephants Dream", None, Some(2006), 7000, 7600, 0, 600_000, 600_000, "direct play");
+            session(&c, 0, 101, "movie", 30, "Cosmos Laundromat", None, Some(2015), 8000, 8600, 0, 600_000, 600_000, "direct play");
+        }
+        let db = finstats(&dir);
+        db.conn().unwrap().execute_batch(
+            "INSERT INTO items(id, type, name, production_year, updated_at) VALUES ('sintel', 'Movie', 'Sintel', 2010, 1), ('kelp', 'Series', 'Kelp Farm', 2019, 1);
+             INSERT INTO items(id, type, name, series_id, parent_index_number, index_number, updated_at) VALUES ('kelp32', 'Episode', 'Harvest', 'kelp', 3, 2, 1);",
+        ).unwrap();
+        assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_imported, 6);
+        let got: Vec<(String, String)> = plays(&db).into_iter().map(|p| (p.2, p.3)).collect();
+        let at = |n: usize| (got[n].0.as_str(), got[n].1.as_str());
+        assert_eq!([at(0), at(1), at(2), at(3)], [("film1", "Big Buck Bunny"), ("sintel", "Sintel"), ("ep11", "Pilot"), ("kelp32", "Harvest")]);
+        assert_eq!((at(4).1, at(5).1), ("Elephants Dream (2006)", "Cosmos Laundromat (2015)"));
+        assert_eq!(got[4].0, "plex:30", "the first title of a key has the id it always had");
+        assert!(got[5].0.starts_with("plex:30:"), "and another title an id of its own: {}", got[5].0);
+        // Twice is once, and a later viewing of either goes where the earlier one went.
+        assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_imported, 0);
+        {
+            let c = Connection::open(&path).unwrap();
+            session(&c, 0, 101, "movie", 30, "Elephants Dream", None, Some(2006), 9000, 9600, 0, 600_000, 600_000, "direct play");
+            session(&c, 0, 101, "movie", 30, "Cosmos Laundromat", None, Some(2015), 10_000, 10_600, 0, 600_000, 600_000, "direct play");
+        }
+        assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_imported, 2);
+        let again: Vec<String> = plays(&db).into_iter().map(|p| p.2).collect();
+        assert_eq!((&again[6], &again[7]), (&got[4].0, &got[5].0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A choice made before choices knew their title is the key's alone. It stays with the title the key had first; a
+    /// title the key was given later is not moved there with it.
+    #[test]
+    fn a_remembered_choice_stays_with_the_title_it_was_made_for() {
+        let dir = temp("choice");
+        let path = backup(&dir);
+        {
+            let c = Connection::open(&path).unwrap();
+            session(&c, 0, 101, "movie", 12, "Rabbit Film", None, Some(2008), 1000, 1600, 0, 600_000, 600_000, "direct play");
+            session(&c, 0, 101, "movie", 12, "Sintel", None, Some(2010), 2000, 2600, 0, 600_000, 888_000, "direct play");
+        }
+        let db = finstats(&dir);
+        db.conn().unwrap().execute_batch("INSERT INTO located(from_id, to_id, at, by) VALUES ('plex:12', 'film1', 1, 'ja')").unwrap();
+        run(&db, &path, &[wire(101, "ja")], None).unwrap();
+        let got: Vec<(String, String)> = plays(&db).into_iter().map(|p| (p.2, p.3)).collect();
+        assert_eq!(got[0], ("film1".into(), "Big Buck Bunny".into()), "the remembered choice");
+        assert_eq!(got[1].1, "Sintel (2010)", "another title under the same key");
+        // The first title's plays have moved and are only skipped now, and the key is still not another's.
+        {
+            let c = Connection::open(&path).unwrap();
+            session(&c, 0, 101, "movie", 12, "Elephants Dream", None, Some(2006), 3000, 3600, 0, 600_000, 600_000, "direct play");
+            session(&c, 0, 101, "movie", 12, "Rabbit Film", None, Some(2008), 4000, 4600, 0, 600_000, 600_000, "direct play");
+        }
+        db.conn().unwrap().execute_batch("UPDATE playbacks SET item_id = 'elsewhere' WHERE item_id LIKE 'plex:%'").unwrap();
+        assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_imported, 2);
+        let names: Vec<String> = plays(&db).into_iter().map(|p| p.3).collect();
+        assert_eq!(names[2..], ["Elephants Dream (2006)", "Big Buck Bunny"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

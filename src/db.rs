@@ -1224,13 +1224,18 @@ mod tests {
 
     /// The reads of `playbacks` that are about identity, not history, and so see the trash. Each is the table on
     /// purpose; everything else reads `visible_playbacks`, or says `deleted_at` itself. (file, a phrase of the SQL, why)
-    const IDENTITY_READS: [(&str, &str, &str); 15] = [
+    const IDENTITY_READS: [(&str, &str, &str); 20] = [
         ("playback.rs", "SELECT 1 FROM playbacks WHERE source_id = ?1", "a file imported again is recognised by its id, trash included, or it comes back"),
         ("playback.rs", "SELECT 1 FROM playbacks WHERE user_id = ?1 AND item_id = ?2 AND started_at = ?3", "the same play from another tracker is that play, trash included"),
         ("relink.rs", "WITH RECURSIVE t(id)", "plays in the trash move with their title, so an undo lands on the right item"),
         ("relink.rs", "SELECT p.item_id, p.item_type, COALESCE(MAX(old.name)", "the same: what an orphaned title is called, trash included"),
-        ("relink.rs", "SELECT p.item_id, MAX(p.series_id), COALESCE(MAX(olds.name)", "the same, for episodes"),
-        ("locate.rs", "SELECT MAX(item_type) FROM playbacks WHERE item_id = ?1", "the type of the plays that are moved, the trash among them"),
+        ("relink.rs", "SELECT p.item_id, p.series_id, COALESCE(olds.name", "the same, for episodes"),
+        ("relink.rs", "SELECT p.id, p.item_id, p.source, p.item_type", "two titles under one Plex key are told apart, trash included, since both move"),
+        ("relink.rs", "SELECT 1 FROM playbacks WHERE item_id = ?1", "a title keeps the id it was given, whether or not its plays are in the trash"),
+        ("relink.rs", "SELECT item_type, item_name, series_name, season_number, episode_number FROM playbacks WHERE item_id = ?1", "the same: whose a Plex key is"),
+        ("tautulli.rs", "SELECT series_name FROM playbacks WHERE series_id = ?1", "the same, for a show's key"),
+        ("locate.rs", "SELECT DISTINCT item_id FROM playbacks WHERE item_id = ?1 OR", "every title of one Plex key, the trash among them, since located plays move with it"),
+        ("locate.rs", "SELECT MAX(item_type) FROM playbacks WHERE {}", "the type of the plays that are moved, the trash among them"),
         ("collector.rs", "DELETE FROM playbacks WHERE id = ?1", "an accidental click is dropped by its id"),
         ("collector.rs", "DELETE FROM playbacks WHERE active = 1 AND duration_s < ?1", "a play still running cannot be in the trash"),
         ("network.rs", "SELECT DISTINCT remote_ip FROM playbacks WHERE remote_ip IS NOT NULL", "every row is classified, so an undo comes back local or not"),
