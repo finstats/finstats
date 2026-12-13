@@ -109,15 +109,20 @@ export function useCatalogue(tag, catalogue, source = null) {
   finuiWords({ ...words.finui, units: of ? { ...units, of } : units }, tag);
 }
 
-/** Fetch the chosen language's catalogue and put it in use; the source's words if it cannot be had. */
+let asked = 0;
+/** Fetch the chosen language's catalogue and put it in use; the source's words if it cannot be had. Asked for another
+ *  before the first has come (the welcome), the last one asked for is the one in use, whichever comes last. */
 export async function loadLanguage(tag = chosenLanguage()) {
+  const mine = ++asked;
   const get = async (t) => { const res = await fetch(`/assets/i18n/${t}.json`); if (!res.ok) throw new Error(String(res.status)); return res.json(); };
   try {
     // A language nobody here checks may lack a text: the source's words come along to say it.
     const checked = (LANGUAGES.find((l) => l.tag === tag) || {}).checked;
     const [own, source] = await Promise.all([get(tag), checked || tag === SOURCE ? null : get(SOURCE)]);
+    if (mine !== asked) return current;
     useCatalogue(tag, own, source);
   } catch {
+    if (mine !== asked) return current;
     if (tag !== SOURCE) return loadLanguage(SOURCE);
   }
   if (typeof document !== 'undefined') {

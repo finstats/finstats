@@ -46,7 +46,7 @@ export function welcomeCard({ next = '/', setup = false } = {}) {
   const body = {
     language: () => select('language', t('settings.appearance.language'),
       LANGUAGES.map((l) => [l.tag, l.checked ? l.name : `${l.name} · ${t('welcome.unchecked')}`, { lang: l.tag }]), pick.language,
-      async (tag) => { pick.language = tag; await loadLanguage(tag); draw(); card.querySelector('#w-language')?.focus(); }),
+      async (tag) => { pick.language = tag; await loadLanguage(tag); if (pick.language !== tag) return; draw(); card.querySelector('#w-language')?.focus(); }),
     formats: () => h('div', { class: 'auth-form' },
       select('date', t('settings.appearance.date_format'), DATE_FORMATS.map((f) => [f, dateExample(f)]), pick.date, (v) => { pick.date = v; }),
       select('time', t('settings.appearance.time_format'), TIME_FORMATS.map((f) => [f, timeExample(f)]), pick.time, (v) => { pick.time = v; })),
