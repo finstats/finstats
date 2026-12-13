@@ -3,7 +3,7 @@
 // sortable(table) turns the column headers into sort buttons. It reads what a cell *means*, not what
 // it says: "3d 2h", "1.4 GB", "42%", "2 hours ago" and "1,204" all sort by their value. A cell can
 // state its own value with data-sort; a header opts out with data-nosort. Empty cells go last in
-// either direction, and a third click gives the original order back.
+// either direction, as does a word among dates ("Never"), and a third click gives the original order back.
 //
 // Paginated tables cannot be sorted in the browser (that would only shuffle the page on screen), so
 // they pass `server: {key, dir, onSort}` and mark their headers with data-key; the click is handed
@@ -91,7 +91,7 @@ export function textValue(raw) {
   return plainNumber(text);
 }
 
-/** [number | null, text] for one cell. */
+/** [number | null, text, is it a date] for one cell. */
 function cellValue(cell) {
   if (!cell) return [null, ''];
   const own = cell.dataset.sort != null ? cell : cell.querySelector('[data-sort]');
@@ -99,13 +99,19 @@ function cellValue(cell) {
   const sw = cell.querySelector('[role="switch"], input[type="checkbox"]');
   if (sw) return [sw.getAttribute('aria-checked') === 'true' || sw.checked === true ? 1 : 0, ''];
   const time = cell.querySelector('time[datetime]');
-  if (time) { const t = Date.parse(time.getAttribute('datetime')); return [Number.isFinite(t) ? t : null, '']; }
+  if (time) { const t = Date.parse(time.getAttribute('datetime')); return [Number.isFinite(t) ? t : null, '', true]; }
   // Only what is read as the value counts: not a screen-reader suffix, a second line, or an avatar's initials.
   let text = '';
   const walk = (n) => { for (const c of n.childNodes) { if (c.nodeType === 3) text += c.nodeValue; else if (c.nodeType === 1 && !c.matches('.sr-only, .cell-sub, .perm-sub, [aria-hidden="true"]')) { walk(c); text += ' '; } } };
   walk(cell);
   text = text.replace(/\s+/g, ' ').trim();
   return [textValue(text), text === '–' ? '' : text];
+}
+
+/** Is a column of these cells sorted as numbers? One worded cell makes it text, except among dates: there a word
+ *  ("Never") says there is no date, and goes last like an empty cell. */
+function isNumeric(vals) {
+  return vals.some((v) => v[0] != null) && (vals.some((v) => v[2]) || vals.every((v) => v[0] != null || !v[1]));
 }
 
 const arrow = () => icon('arrowUp', 11, 'fui-data-table__sort-icon');
@@ -138,7 +144,7 @@ export function sortable(table, { server = null } = {}) {
     const rows = original.filter((r) => r.dataset.pin == null);
     if (direction) {
       const vals = new Map(rows.map((r) => [r, cellValue(r.cells[i])]));
-      const numeric = rows.some((r) => vals.get(r)[0] != null) && rows.every((r) => vals.get(r)[0] != null || !vals.get(r)[1]);
+      const numeric = isNumeric([...vals.values()]);
       const sign = direction === 'asc' ? 1 : -1;
       rows.sort((a, b) => {
         const [an, at] = vals.get(a), [bn, bt] = vals.get(b);
@@ -153,8 +159,7 @@ export function sortable(table, { server = null } = {}) {
   /** Numbers open largest first, words open A to Z. */
   function firstDirection(i) {
     const rows = original.filter((r) => r.dataset.pin == null);
-    const vals = rows.map((r) => cellValue(r.cells[i]));
-    return vals.some((v) => v[0] != null) && vals.every((v) => v[0] != null || !v[1]) ? 'desc' : 'asc';
+    return isNumeric(rows.map((r) => cellValue(r.cells[i]))) ? 'desc' : 'asc';
   }
 
   headers.forEach((th, i) => {

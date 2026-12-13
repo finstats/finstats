@@ -299,19 +299,35 @@ export default function serverPage(ctx) {
         label ? h('span', { class: 'cell-sub' }, h('span', { class: 'fui-badge--status ' + cls }, icon(ic, 12), label, job.last_duration_s != null ? ` · ${duration(job.last_duration_s)}` : '')) : null)));
   }
 
+  // The table of the jobs not running, kept while it lists the same jobs: this is drawn every three seconds, and a
+  // table made anew has lost the sort somebody chose, and the focus on its header. Its rows stay and only their cells are
+  // filled again, so a new result shows and "next in 5 min" ages.
+  let idleTable = null;   // { el, jobs, rows }
+  function idleJobs(idle) {
+    if (!idle.length) return (idleTable = null);
+    const jobs = idle.map((j) => j.id).join('|');
+    if (!idleTable || idleTable.jobs !== jobs) {
+      const rows = idle.map(jobRow);
+      idleTable = { jobs, rows, el: plainTable(h('table', { class: 'fui-data-table jobs-table' },
+        h('thead', null, h('tr', null, h('th', null, t('pages.server.jobs.job')), h('th', null, t('pages.server.jobs.runs')), h('th', null, t('pages.server.jobs.last_run')))),
+        h('tbody', null, rows))) };
+    } else idle.forEach((j, i) => idleTable.rows[i].replaceChildren(...jobRow(j).cells));
+    return idleTable.el;
+  }
+
   function renderJobs() {
     if (jobsErr && !jobsData) return mount(jobsSlot, inlineError('jobs-err', jobsErr));
     const jobs = (jobsData && jobsData.jobs) || [];
     const running = jobs.filter((j) => j.running);
     const idle = jobs.filter((j) => !j.running);
-    mount(jobsSlot,
+    const table = idleJobs(idle);
+    const above = [
       jobsData && jobsData.error ? h('p', { class: 'fui-field__help' }, t('pages.server.jobs.stale', { error: jobsData.error })) : null,
       running.length ? h('div', { class: 'job-list' }, running.map(runningJob)) : h('p', { class: 'fui-field__help' }, t('pages.server.jobs.nothing_running')),
-      idle.length
-        ? plainTable(h('table', { class: 'fui-data-table jobs-table' },
-          h('thead', null, h('tr', null, h('th', null, t('pages.server.jobs.job')), h('th', null, t('pages.server.jobs.runs')), h('th', null, t('pages.server.jobs.last_run')))),
-          h('tbody', null, idle.map(jobRow))))
-        : null);
+    ].filter(Boolean);
+    // A table still in its place is not taken out and put back: that too would drop the focus.
+    if (table && table.parentNode === jobsSlot) { while (table.previousSibling) table.previousSibling.remove(); table.before(...above); }
+    else mount(jobsSlot, above, table);
     const want = jobsData ? jobsData.running : 0;
     jobsCount.textContent = t('pages.server.jobs.running_count', { count: want });
     jobsBadge.hidden = !want;
