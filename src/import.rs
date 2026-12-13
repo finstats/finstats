@@ -348,12 +348,17 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
 /// The tables `import_row` writes anything from; a row of any other is counted, and never kept aside.
 const WRITTEN: [&str; 7] = ["jf_playback_activity", "jf_users", "jf_libraries", "jf_library_items", "jf_library_seasons", "jf_library_episodes", "jf_item_info"];
 
+/// The most the rows kept aside may come to: what an upload may be (`api::UPLOAD_MAX`).
+const SPOOL_MAX: u64 = 4 << 30;
+
 /// The rows of an upload worth writing, kept on disk beside it while the upload is read, so the read holds no lock and
 /// the write that follows reads only them. Removed when it is dropped.
 pub(crate) struct Spool {
     path: std::path::PathBuf,
     out: Option<std::io::BufWriter<File>>,
     kept: u64,
+    /// The bytes it may still take.
+    left: u64,
 }
 
 impl Spool {
@@ -365,7 +370,7 @@ impl Spool {
         let open = |path: std::path::PathBuf| -> std::io::Result<Spool> {
             let _ = std::fs::remove_file(&path);
             let file = crate::db::private_new_file().open(&path)?;
-            Ok(Spool { path, out: Some(std::io::BufWriter::new(file)), kept: 0 })
+            Ok(Spool { path, out: Some(std::io::BufWriter::new(file)), kept: 0, left: SPOOL_MAX })
         };
         open(upload.with_file_name(&name))
             .or_else(|_| open(std::env::temp_dir().join(format!("finstats-{}-{}", std::process::id(), name.to_string_lossy()))))
@@ -388,8 +393,11 @@ impl Spool {
     pub(crate) fn push(&mut self, table: &str, row: Value) -> Result<()> {
         use std::io::Write;
         let out = self.out.as_mut().expect("a spool is written before it is read");
-        serde_json::to_writer(&mut *out, &(table, row))?;
-        out.write_all(b"\n")?;
+        let mut line = serde_json::to_vec(&(table, row))?;
+        line.push(b'\n');
+        // A row is written out again, and a number may take many times what it did in the file.
+        self.left = self.left.checked_sub(line.len() as u64).with_context(|| crate::i18n::t("server.api.upload_too_large", &[]))?;
+        out.write_all(&line)?;
         self.kept += 1;
         Ok(())
     }
@@ -796,6 +804,22 @@ mod tests {
         import_row(&c, "jf_library_items", &json!({ "Id": "FILM-1", "Type": "Movie", "Name": "Sintel", "Genres": many }), &mut ImportResult::default(), 300).unwrap();
         let kept: i64 = c.query_row("SELECT json_array_length(genres) FROM items WHERE id = 'film1'", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, 32);
+    }
+
+    /// The rows kept aside are written out again, and a number may be written longer than it came (`1e15` is sixteen digits
+    /// and a point): a file came to four times its size beside itself. They stop where an upload does, and are removed.
+    #[test]
+    fn what_is_kept_aside_never_grows_past_what_an_upload_may_be() {
+        let (_, file, dir) = backup("spool", "x");
+        let mut spool = Spool::beside(&file).unwrap();
+        let path = spool.path.clone();
+        spool.left = 100;
+        assert!(spool.push("t", json!({ "a": "x".repeat(60) })).is_ok());
+        assert!(spool.push("t", json!({ "a": "x".repeat(60) })).is_err());
+        assert!(path.exists());
+        drop(spool);
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Jellystat's seasons table: each season becomes one, under its show by Jellyfin's id, and one Jellystat archived
