@@ -366,8 +366,7 @@ fn open_requests(conn: &Connection, sid: i64) -> Result<Vec<i64>> {
 
 async fn read(app: &App, svc: &Service) -> Result<(usize, usize)> {
     let sid = svc.id;
-    let (cursor_key, full_key, open_key) = (format!("service:{sid}:requests_cursor"), format!("service:{sid}:requests_full_at"), format!("service:{sid}:requests_open_at"));
-    let (ck, fk, ok) = (cursor_key.clone(), full_key.clone(), open_key.clone());
+    let (ck, fk, ok) = (format!("service:{sid}:requests_cursor"), format!("service:{sid}:requests_full_at"), format!("service:{sid}:requests_open_at"));
     let now = db::now();
     let (cursor, full_at, open_at, mut open) = app.db.call(move |c| Ok((known_up_to(c, sid, &ck, now)?, setting_i64(c, &fk)?, setting_i64(c, &ok)?, open_requests(c, sid)?))).await?;
     let full = cursor.is_none() || now - full_at.unwrap_or(0) >= FULL_EVERY_S;
@@ -403,27 +402,50 @@ async fn read(app: &App, svc: &Service) -> Result<(usize, usize)> {
         }
     }
 
-    let newest = services::read_up_to(listing.rows.iter().map(|r| r.updated_at), now);
     let count = listing.rows.len();
-    let rows = listing.rows;
+    let pass = Pass { rows: listing.rows, listed: seen, full, whole, recheck, cursor, now };
+    let url = svc.url.clone();
     let removed = app
         .db
         .call(move |c| {
             let tx = c.transaction()?;
-            store_all(&tx, sid, &rows, now, HELD_MAX)?;
-            let removed = if full { after_full(&tx, sid, &seen, whole, now)? } else { 0 };
-            if let Some(n) = newest.max(cursor) {
-                db::set_setting(&tx, &cursor_key, &n.to_string())?;
-            }
-            if recheck {
-                db::set_setting(&tx, &open_key, &now.to_string())?;
-            }
-            crate::pipeline::link(&tx)?;
+            let removed = keep(&tx, sid, &url, &pass)?;
             tx.commit()?;
             Ok(removed)
         })
         .await?;
-    Ok((count, removed))
+    Ok(removed.map_or((0, 0), |gone| (count, gone)))
+}
+
+/// What one pass read.
+struct Pass {
+    rows: Vec<Request>,
+    /// The ids Seerr named in it.
+    listed: HashSet<i64>,
+    /// The day's full listing, and whether it was whole.
+    full: bool,
+    whole: bool,
+    recheck: bool,
+    cursor: Option<i64>,
+    now: i64,
+}
+
+/// Write a pass down and answer how many requests are gone, or `None` when the connection has been moved since it was
+/// read at `url`: the new instance's requests carry the same numbers and are other requests.
+fn keep(conn: &Connection, sid: i64, url: &str, pass: &Pass) -> Result<Option<usize>> {
+    if !services::still_at(conn, sid, url)? {
+        return Ok(None);
+    }
+    store_all(conn, sid, &pass.rows, pass.now, HELD_MAX)?;
+    let removed = if pass.full { after_full(conn, sid, &pass.listed, pass.whole, pass.now)? } else { 0 };
+    if let Some(n) = services::read_up_to(pass.rows.iter().map(|r| r.updated_at), pass.now).max(pass.cursor) {
+        db::set_setting(conn, &format!("service:{sid}:requests_cursor"), &n.to_string())?;
+    }
+    if pass.recheck {
+        db::set_setting(conn, &format!("service:{sid}:requests_open_at"), &pass.now.to_string())?;
+    }
+    crate::pipeline::link(conn)?;
+    Ok(Some(removed))
 }
 
 /// Titles for requests that are not in the library: Sonarr or Radarr first (they also have the poster), then Seerr.
@@ -882,6 +904,18 @@ mod tests {
         let known = known_up_to(&c, 1, "k", now).unwrap();
         assert_eq!(known, Some(now - 700));
         assert!(anything_changed(Some(now + 3 * 365 * 86_400), known), "it hides whether something else changed: look");
+    }
+
+    /// The connection was pointed at another Seerr while the old one was still answering: its requests are forgotten, and
+    /// what it said afterwards is not written under the new one's numbers, nor is how far it had been read.
+    #[test]
+    fn what_a_seerr_said_before_the_connection_was_moved_is_dropped() {
+        let c = conn();
+        let pass = Pass { rows: vec![parse(&sample()).unwrap()], listed: [41].into(), full: true, whole: true, recheck: false, cursor: None, now: db::now() };
+        let held = |c: &Connection| (c.query_row("SELECT COUNT(*) FROM requests", [], |r| r.get::<_, i64>(0)).unwrap(), setting_i64(c, "service:1:requests_cursor").unwrap().is_some());
+        c.execute("UPDATE services SET url = 'http://new-nas:5055'", []).unwrap();
+        assert_eq!((keep(&c, 1, "http://nas:5055", &pass).unwrap(), held(&c)), (None, (0, false)));
+        assert_eq!((keep(&c, 1, "http://new-nas:5055", &pass).unwrap(), held(&c)), (Some(0), (1, true)));
     }
 
     /// Invented requests, new ones at every read, are not a database that grows without end.

@@ -929,6 +929,12 @@ pub async fn remove(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, 
     Ok(Json(list_json(&app)))
 }
 
+/// Is connection `id` still at `url`, where what is about to be written was read? Asked inside the transaction that writes
+/// it: a read takes seconds, and a connection moved meanwhile has had the old instance's rows forgotten.
+pub fn still_at(conn: &Connection, id: i64, url: &str) -> Result<bool> {
+    Ok(conn.prepare_cached("SELECT 1 FROM services WHERE id = ?1 AND url = ?2")?.exists(params![id, url])?)
+}
+
 /// Everything read from a connection, thrown away: it now points at another instance.
 fn forget(conn: &Connection, id: i64) -> Result<()> {
     for table in CHILD_TABLES {

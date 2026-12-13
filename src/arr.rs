@@ -142,10 +142,13 @@ pub async fn sync_upcoming(app: &App) -> Result<String> {
         match read_calendar(app, svc).await {
             Ok(rows) => {
                 total += rows.len();
-                let service_id = svc.id;
+                let (service_id, url) = (svc.id, svc.url.clone());
                 app.db
                     .call(move |c| {
                         let tx = c.transaction()?;
+                        if !services::still_at(&tx, service_id, &url)? {
+                            return Ok(()); // moved meanwhile: the next read is the new instance's
+                        }
                         tx.execute("DELETE FROM upcoming WHERE service_id = ?1", [service_id])?;
                         {
                             let mut stmt = tx.prepare(
@@ -342,6 +345,31 @@ fn grabs_since(conn: &Connection, sid: i64, key: &str, now: i64) -> Result<Optio
     }
 }
 
+/// Write a piece of history read at `url`, or answer false when the connection has been moved since.
+fn keep_grabs(conn: &Connection, sid: i64, url: &str, rows: &[Grab]) -> Result<bool> {
+    if !services::still_at(conn, sid, url)? {
+        return Ok(false);
+    }
+    let mut stmt = conn.prepare_cached(
+        "INSERT OR REPLACE INTO grabs(service_id, history_id, event, at, media_type, title, source, season, tvdb_id, tmdb_id, size_bytes, quality, indexer, protocol, client, download_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+    )?;
+    for g in rows {
+        stmt.execute(params![sid, g.history_id, g.event, g.at, g.media_type, g.title, g.source, g.season, g.tvdb_id, g.tmdb_id, g.size_bytes, g.quality, g.indexer, g.protocol, g.client, g.download_id])?;
+    }
+    Ok(true)
+}
+
+/// How far the history at `url` has been read, less a second of overlap: an event written while the answer was on its way
+/// is read again, not lost. Nothing when the connection has been moved since.
+fn keep_since(conn: &Connection, sid: i64, url: &str, key: &str, newest: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO settings(key, value) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM services WHERE id = ?3 AND url = ?4) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, (newest - 1).to_string(), sid, url],
+    )?;
+    Ok(())
+}
+
 pub async fn sync_grabs(app: &App) -> Result<String> {
     const ID: &str = "sync_grabs";
     let list = services::enabled(app, Kind::is_arr);
@@ -360,28 +388,28 @@ pub async fn sync_grabs(app: &App) -> Result<String> {
                 total += rows.len();
                 let newest = services::read_up_to(rows.iter().map(|g| g.at), now);
                 // In pieces: a year of history must not hold the write lock while a play is being recorded.
+                let mut moved = false;
                 for chunk in rows.chunks(HISTORY_CHUNK) {
-                    let chunk: Vec<Grab> = chunk.to_vec();
-                    app.db
+                    let (chunk, url) = (chunk.to_vec(), svc.url.clone());
+                    moved = !app
+                        .db
                         .call(move |c| {
                             let tx = c.transaction()?;
-                            {
-                                let mut stmt = tx.prepare(
-                                    "INSERT OR REPLACE INTO grabs(service_id, history_id, event, at, media_type, title, source, season, tvdb_id, tmdb_id, size_bytes, quality, indexer, protocol, client, download_id)
-                                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-                                )?;
-                                for g in &chunk {
-                                    stmt.execute(params![sid, g.history_id, g.event, g.at, g.media_type, g.title, g.source, g.season, g.tvdb_id, g.tmdb_id, g.size_bytes, g.quality, g.indexer, g.protocol, g.client, g.download_id])?;
-                                }
-                            }
+                            let kept = keep_grabs(&tx, sid, &url, &chunk)?;
                             tx.commit()?;
-                            Ok(())
+                            Ok(kept)
                         })
                         .await?;
+                    if moved {
+                        break;
+                    }
+                }
+                if moved {
+                    continue; // to another instance, whose history the next read begins
                 }
                 if let Some(newest) = newest {
-                    // A second of overlap: an event written while the answer was on its way is read again, not lost.
-                    app.db.call(move |c| db::set_setting(c, &key, &(newest - 1).to_string())).await?;
+                    let url = svc.url.clone();
+                    app.db.call(move |c| keep_since(c, sid, &url, &key, newest)).await?;
                 }
                 services::record(app, svc.id, Ok(None)).await;
             }
@@ -480,6 +508,25 @@ mod tests {
         assert_eq!(grabs_since(&c, 1, "k", now).unwrap(), Some(now - 500), "an install it already happened to");
         db::set_setting(&c, "k", &(now - 100).to_string()).unwrap();
         assert_eq!(grabs_since(&c, 1, "k", now).unwrap(), Some(now - 100));
+    }
+
+    /// A year of history takes seconds to answer. The connection was moved meanwhile: the old instance's events were written
+    /// under the new one after its own had been forgotten, and the new one was only asked for what came after them.
+    #[test]
+    fn what_an_instance_said_before_the_connection_was_moved_is_dropped() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'radarr', 'Radarr', 'http://new:7878', 'k', 1)", []).unwrap();
+        let g = grab_from(Kind::Radarr, &json!({ "id": 1, "eventType": "grabbed", "date": "2026-09-19T21:04:11Z" })).unwrap();
+        let held = || (c.query_row("SELECT COUNT(*) FROM grabs", [], |r| r.get::<_, i64>(0)).unwrap(), db::get_setting(&c, "k").unwrap());
+        assert!(!keep_grabs(&c, 1, "http://old:7878", std::slice::from_ref(&g)).unwrap());
+        keep_since(&c, 1, "http://old:7878", "k", 500).unwrap();
+        assert_eq!(held(), (0, None));
+        assert!(keep_grabs(&c, 1, "http://new:7878", &[g]).unwrap());
+        keep_since(&c, 1, "http://new:7878", "k", 500).unwrap();
+        assert_eq!(held(), (1, Some("499".into())));
     }
 
     /// Forty pages of history are kept at once, each within its own limits: cut where it is read, not where it is shown.
