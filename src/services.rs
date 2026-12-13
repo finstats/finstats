@@ -421,6 +421,14 @@ impl Limits {
     pub const READ: Limits = Limits { bytes: JSON_MAX, items: 20_000, nodes: 2_000_000 };
 }
 
+/// Where the next read of a service goes on from: the newest of what was read that is not in the future. A row dated years
+/// ahead (a container whose clock was wrong once) would otherwise stop every read after it. Where everything is ahead of
+/// us it is our clock that is behind, and now is as far as it goes.
+pub fn read_up_to(times: impl Iterator<Item = i64>, now: i64) -> Option<i64> {
+    let mut any = false;
+    times.inspect(|_| any = true).filter(|t| *t <= now).max().or(any.then_some(now))
+}
+
 /// The most of any one text a service sent that is kept: a release's whole file name, and more than any page shows.
 pub const TEXT_MAX: usize = 300;
 

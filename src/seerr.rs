@@ -302,6 +302,15 @@ fn setting_i64(conn: &Connection, key: &str) -> Result<Option<i64>> {
     Ok(db::get_setting(conn, key)?.and_then(|v| v.parse().ok()))
 }
 
+/// The newest change already known, on Seerr's clock. One kept in the future (a request dated ahead) is passed over for the
+/// newest that is not, or nothing asked for since would be read until the day's full listing.
+fn known_up_to(conn: &Connection, sid: i64, key: &str, now: i64) -> Result<Option<i64>> {
+    match setting_i64(conn, key)? {
+        Some(ahead) if ahead > now => Ok(conn.query_row("SELECT MAX(updated_at) FROM requests WHERE service_id = ?1 AND updated_at <= ?2", [sid, now], |r| r.get(0))?),
+        known => Ok(known),
+    }
+}
+
 /// What `available_at` is worked out from: (service, request, asked at, a show, whether it arrived, Seerr's note, first seen available, added to the library).
 type Arrival = (i64, i64, i64, bool, bool, Option<i64>, Option<i64>, Option<i64>);
 
@@ -359,8 +368,8 @@ async fn read(app: &App, svc: &Service) -> Result<(usize, usize)> {
     let sid = svc.id;
     let (cursor_key, full_key, open_key) = (format!("service:{sid}:requests_cursor"), format!("service:{sid}:requests_full_at"), format!("service:{sid}:requests_open_at"));
     let (ck, fk, ok) = (cursor_key.clone(), full_key.clone(), open_key.clone());
-    let (cursor, full_at, open_at, mut open) = app.db.call(move |c| Ok((setting_i64(c, &ck)?, setting_i64(c, &fk)?, setting_i64(c, &ok)?, open_requests(c, sid)?))).await?;
     let now = db::now();
+    let (cursor, full_at, open_at, mut open) = app.db.call(move |c| Ok((known_up_to(c, sid, &ck, now)?, setting_i64(c, &fk)?, setting_i64(c, &ok)?, open_requests(c, sid)?))).await?;
     let full = cursor.is_none() || now - full_at.unwrap_or(0) >= FULL_EVERY_S;
     // One row tells a quiet pass that it is already done. A full listing is going to read everything anyway.
     let changed = full || anything_changed(newest_change(app, svc).await?, cursor);
@@ -394,7 +403,7 @@ async fn read(app: &App, svc: &Service) -> Result<(usize, usize)> {
         }
     }
 
-    let newest = listing.rows.iter().map(|r| r.updated_at).max();
+    let newest = services::read_up_to(listing.rows.iter().map(|r| r.updated_at), now);
     let count = listing.rows.len();
     let rows = listing.rows;
     let removed = app
@@ -859,6 +868,20 @@ mod tests {
         // A page holds what was asked for and no more, whatever came; one that held more is not a whole listing.
         let (rows, whole) = read_page(&vec![sample(); 51], 50);
         assert_eq!((rows.len(), whole), (50, false));
+    }
+
+    /// A declined request dated three years ahead was the newest change known, and nothing after it was ever newer.
+    #[test]
+    fn a_request_from_the_future_does_not_stop_the_reading() {
+        let c = conn();
+        let now = db::now();
+        let r = parse(&sample()).unwrap();
+        store(&c, 1, &Request { id: 1, updated_at: now - 700, ..r.clone() }, now).unwrap();
+        store(&c, 1, &Request { id: 2, updated_at: now + 3 * 365 * 86_400, ..r }, now).unwrap();
+        db::set_setting(&c, "k", &(now + 3 * 365 * 86_400).to_string()).unwrap();
+        let known = known_up_to(&c, 1, "k", now).unwrap();
+        assert_eq!(known, Some(now - 700));
+        assert!(anything_changed(Some(now + 3 * 365 * 86_400), known), "it hides whether something else changed: look");
     }
 
     /// Invented requests, new ones at every read, are not a database that grows without end.

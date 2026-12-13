@@ -11,7 +11,7 @@
 use anyhow::{Result, bail};
 use serde_json::Value;
 
-use crate::db::rusqlite::params;
+use crate::db::rusqlite::{Connection, params};
 use crate::db;
 use crate::i18n::t;
 use crate::services::{self, Kind, Service, text};
@@ -333,6 +333,15 @@ async fn read_history(app: &App, svc: &Service, since: Option<i64>) -> Result<Ve
     Ok(out)
 }
 
+/// Where the last read of this instance's history ended. One kept in the future (a row dated ahead, read before that was
+/// looked at) is passed over for the newest event known, so what was missed since is read after all.
+fn grabs_since(conn: &Connection, sid: i64, key: &str, now: i64) -> Result<Option<i64>> {
+    match db::get_setting(conn, key)?.and_then(|v| v.parse::<i64>().ok()) {
+        Some(ahead) if ahead > now => Ok(conn.query_row("SELECT MAX(at) FROM grabs WHERE service_id = ?1 AND at <= ?2", [sid, now], |r| r.get(0))?),
+        since => Ok(since),
+    }
+}
+
 pub async fn sync_grabs(app: &App) -> Result<String> {
     const ID: &str = "sync_grabs";
     let list = services::enabled(app, Kind::is_arr);
@@ -344,11 +353,12 @@ pub async fn sync_grabs(app: &App) -> Result<String> {
         app.tasks.update(ID, t("server.arr.reading_history", &[("name", svc.name.as_str().into())]), None);
         let key = format!("service:{}:grabs_since", svc.id);
         let (k, sid) = (key.clone(), svc.id);
-        let since: Option<i64> = app.db.call(move |c| Ok(db::get_setting(c, &k)?.and_then(|v| v.parse().ok()))).await?;
+        let now = db::now();
+        let since: Option<i64> = app.db.call(move |c| grabs_since(c, sid, &k, now)).await?;
         match read_history(app, svc, since).await {
             Ok(rows) => {
                 total += rows.len();
-                let newest = rows.iter().map(|g| g.at).max();
+                let newest = services::read_up_to(rows.iter().map(|g| g.at), now);
                 // In pieces: a year of history must not hold the write lock while a play is being recorded.
                 for chunk in rows.chunks(HISTORY_CHUNK) {
                     let chunk: Vec<Grab> = chunk.to_vec();
@@ -446,6 +456,30 @@ mod tests {
         }
         assert!(grab_from(Kind::Radarr, &json!({ "id": 1, "eventType": "episodeFileRenamed", "date": "2026-09-19T21:04:11Z" })).is_none());
         assert!(grab_from(Kind::Radarr, &json!({ "id": 1, "eventType": "grabbed", "date": "not a date" })).is_none());
+    }
+
+    /// One event dated three years ahead was where every later read began: nothing that came in after it was ever read.
+    #[test]
+    fn an_event_from_the_future_does_not_stop_the_history() {
+        let now = 1_800_000_000;
+        let ahead = now + 3 * 365 * 86_400;
+        assert_eq!(services::read_up_to([now - 90, ahead, now - 60].into_iter(), now), Some(now - 60));
+        assert_eq!(services::read_up_to([ahead].into_iter(), now), Some(now), "our own clock is behind");
+        assert_eq!(services::read_up_to([].into_iter(), now), None);
+
+        let c = Connection::open_in_memory().unwrap();
+        for m in db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute_batch(&format!(
+            "INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'radarr', 'Radarr', 'http://nas:7878', 'k', 1);
+             INSERT INTO grabs(service_id, history_id, event, at, media_type) VALUES (1, 1, 'grabbed', {now} - 500, 'movie'), (1, 2, 'grabbed', {ahead}, 'movie');"
+        ))
+        .unwrap();
+        db::set_setting(&c, "k", &(ahead - 1).to_string()).unwrap();
+        assert_eq!(grabs_since(&c, 1, "k", now).unwrap(), Some(now - 500), "an install it already happened to");
+        db::set_setting(&c, "k", &(now - 100).to_string()).unwrap();
+        assert_eq!(grabs_since(&c, 1, "k", now).unwrap(), Some(now - 100));
     }
 
     /// Forty pages of history are kept at once, each within its own limits: cut where it is read, not where it is shown.
