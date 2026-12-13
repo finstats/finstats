@@ -2026,7 +2026,9 @@ fn concurrency(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<Value> {
     // `play_method` may be NULL (a row restored from a backup written before the column existed has nothing to put
     // there), so it is read as an Option: compared in SQL, `NULL = 'Transcode'` was NULL, not a boolean, and made this
     // whole page a 500 for everybody until that one row was found. Such a play counts in the peak and in no split.
-    let sql = format!("SELECT p.started_at, p.ended_at, p.play_method FROM visible_playbacks p {} AND p.ended_at > p.started_at", cond.with_raw("1 = 1").sql());
+    // Tautulli's are left out, as Capacity leaves them out: a viewing resumed weeks later is one row from its first start to
+    // its last stop, and would be a stream for all of them.
+    let sql = format!("SELECT p.started_at, p.ended_at, p.play_method FROM visible_playbacks p {}", cond.with_raw("p.ended_at > p.started_at AND p.source <> 'tautulli'").sql());
     // (when, +1 or -1, which of `METHODS` it played as, if it said)
     let mut points: Vec<(i64, i32, Option<usize>)> = vec![];
     let mut stmt = conn.prepare(&sql)?;
@@ -3033,6 +3035,25 @@ mod tests {
 
     fn everyone() -> Scope {
         Scope { days: 0, since: None, before: None, user_ids: vec![], library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None }
+    }
+
+    /// A Tautulli viewing runs from its first start to its last stop, however many days it waited in between, and says
+    /// nothing of when it stood still: three films finished twenty days later were three streams at once for weeks.
+    #[test]
+    fn a_tautulli_viewing_is_no_stream_of_its_whole_span() {
+        let c = conn();
+        c.execute_batch("DELETE FROM playbacks").unwrap();
+        let now = db::now();
+        for (n, source) in ["tautulli", "tautulli", "tautulli", "live"].iter().enumerate() {
+            let from = now - 40 * 86_400 + n as i64 * 3_600;
+            let to = if *source == "live" { from + 1_800 } else { from + 20 * 86_400 + 1_800 };
+            c.execute("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, play_method, started_at, ended_at, duration_s) VALUES (?1, 'u1', 'alice', ?2, 'A film', 'Movie', 'DirectPlay', ?3, ?4, 3600)",
+                crate::db::rusqlite::params![source, format!("i{n}"), from, to]).unwrap();
+        }
+        let scope = Scope { days: 60, ..everyone() }.resolve(&c).unwrap();
+        let v = concurrency(&c, &scope, &scope.cond()).unwrap();
+        assert_eq!((v["peak"].as_i64(), v["peak_direct_plays"].as_i64()), (Some(1), Some(1)), "the live play alone");
+        assert_eq!(v["series"].as_array().unwrap().iter().filter(|d| d["peak"] != 0).count(), 1);
     }
 
     /// A stream that runs past midnight is live on the day after too: two from half past eleven to two read as a day with
