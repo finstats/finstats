@@ -67,6 +67,15 @@ macro_rules! arrived_sql {
 }
 pub(crate) use arrived_sql;
 
+/// Was here and is not, about the row `$of` names: the media is deleted or blocklisted (6 and 7, in either order by version),
+/// or the request was completed and the title is not here now. An older Seerr says neither.
+macro_rules! gone_sql {
+    ($of:literal) => {
+        concat!("(", $of, ".media_status >= 6 OR (", $of, ".status = 5 AND ", $of, ".media_status < 4))")
+    };
+}
+pub(crate) use gone_sql;
+
 /// Is what was asked for here? A show's media status waits for every season there is, so a request for some of them is
 /// told by its own status: completed, and the show at least partly here.
 pub fn arrived(status: i64, media_status: i64) -> bool {
@@ -244,7 +253,9 @@ fn store(conn: &Connection, service_id: i64, r: &Request, now: i64) -> Result<()
             status = excluded.status, media_status = excluded.media_status, requested_at = excluded.requested_at, updated_at = excluded.updated_at, media_added_at = excluded.media_added_at,
             -- the first time it is seen available, and only then. A row that already said so before FinStats could read it
             -- (\"completed\" once meant nothing to it) arrived some time before: history, as on a first read.
-            seen_available_at = CASE WHEN ", arrived_sql!("excluded"), " THEN COALESCE(requests.seen_available_at, CASE WHEN ", arrived_sql!("requests"), " THEN excluded.updated_at ELSE ?14 END) ELSE NULL END,
+            seen_available_at = CASE WHEN ", arrived_sql!("excluded"), " THEN COALESCE(requests.seen_available_at, CASE WHEN ", arrived_sql!("requests"), " THEN excluded.updated_at ELSE ?14 END)
+                                     -- it did arrive: that it has been deleted since does not change when
+                                     WHEN ", gone_sql!("excluded"), " THEN requests.seen_available_at END,
             seerr_user_id = excluded.seerr_user_id, seerr_user_name = excluded.seerr_user_name, jellyfin_user_id = excluded.jellyfin_user_id,
             jellyfin_username = excluded.jellyfin_username, jellyfin_media_id = excluded.jellyfin_media_id, removed_at = NULL",
     ))?
@@ -290,7 +301,9 @@ pub fn link(conn: &Connection) -> Result<()> {
                       ELSE (SELECT MIN(e.date_created) FROM items e WHERE e.series_id = r.item_id AND e.type = 'Episode' AND e.removed = 0
                               AND (r.seasons = '[]' OR e.parent_index_number IN (SELECT value FROM json_each(r.seasons))))
                     END
-             FROM requests r",
+             FROM requests r
+             -- What is gone keeps the day it arrived.
+             WHERE NOT ", gone_sql!("r")
         ))?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?
         .collect::<Result<_, _>>()?;
@@ -483,13 +496,13 @@ pub fn announce_available(conn: &Connection, bus: &crate::notify::Fanout) -> Res
     type Arrived = (i64, i64, String, String, i64, i64, Option<String>, Option<String>, Option<String>);
     let cutoff = db::now() - crate::notify::HISTORIC_S;
     let rows: Vec<Arrived> = conn
-        .prepare_cached(
+        .prepare_cached(concat!(
             "SELECT r.service_id, r.request_id, COALESCE(r.title, 'Something you asked for'), r.media_type, r.available_at, r.requested_at,
                     r.user_id, COALESCE(u.name, r.jellyfin_username, r.seerr_user_name), r.item_id
              FROM requests r LEFT JOIN users u ON u.id = r.user_id
-             WHERE r.available_at IS NOT NULL AND r.available_at >= ?1 AND r.removed_at IS NULL
+             WHERE r.available_at IS NOT NULL AND r.available_at >= ?1 AND r.removed_at IS NULL AND ", arrived_sql!("r"), "
              ORDER BY r.available_at",
-        )?
+        ))?
         .query_map([cutoff], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
         })?
@@ -770,5 +783,38 @@ mod tests {
         c.execute("UPDATE items SET removed = 1 WHERE id = 'ep-s2'", []).unwrap();
         link(&c).unwrap();
         assert_eq!(at(), Some(now));
+    }
+
+    /// Watched and then deleted: Seerr calls the media deleted (7; Overseerr's number is 6) and the request stays completed.
+    /// That is neither open nor waiting, and the day it arrived is still the day it arrived.
+    #[test]
+    fn a_title_deleted_after_it_arrived_is_gone_and_not_open_again() {
+        use crate::notify::{Kind, tests::{bus, target}};
+        let c = conn();
+        let now = db::now();
+        let film = Request { id: 60, media_type: "movie".into(), tmdb_id: Some(5), tvdb_id: None, jellyfin_media_id: None, seasons: vec![], status: 5, media_status: 5, media_added_at: Some(now - 1_000),
+                             requested_at: now - 9_000, updated_at: now - 900, ..parse(&sample()).unwrap() };
+        store(&c, 1, &film, now - 800).unwrap();
+        crate::pipeline::link(&c).unwrap();
+        let row = || -> (String, Option<i64>, Option<i64>) {
+            c.query_row(&format!("SELECT {}, r.available_at, r.seen_available_at FROM requests r", crate::pipeline::STATE_SQL), [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+        };
+        assert_eq!(row(), ("available".into(), Some(now - 1_000), Some(now - 900)));
+        let f = bus(&c, vec![target(1, None, &[Kind::RequestAvailable])]);
+        // 7 and 6: deleted. 2 and 3: somebody else has asked for it again, and that request is the one that is open.
+        for media_status in [7, 6, 2, 3] {
+            store(&c, 1, &Request { media_status, media_added_at: None, ..film.clone() }, now).unwrap();
+            crate::pipeline::link(&c).unwrap();
+            assert_eq!(row(), ("removed".into(), Some(now - 1_000), Some(now - 900)), "media status {media_status}");
+            assert_eq!(announce_available(&c, &f).unwrap(), 0, "nothing to watch");
+        }
+
+        // Asked for again and waiting for an answer is open, whatever became of the copy that was here.
+        store(&c, 1, &Request { status: 1, media_status: 7, ..film.clone() }, now).unwrap();
+        assert_eq!(row().0, "pending");
+        // An older Seerr has no such numbers: approved and on its way is what it was.
+        store(&c, 1, &Request { status: 2, media_status: 3, ..film }, now).unwrap();
+        crate::pipeline::link(&c).unwrap();
+        assert_eq!(row(), ("processing".into(), None, None));
     }
 }

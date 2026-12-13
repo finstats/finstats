@@ -248,11 +248,12 @@ pub async fn upcoming(State(app): State<App>, user: AuthUser, Query(q): Query<Up
 
 // ---------------------------------------------------------------- requests
 
-/// Seerr's two numbers as one word. A request that vanished from Seerr stays "available" if it had arrived.
+/// Seerr's two numbers as one word. A request that vanished from Seerr stays "available" if it had arrived; one whose title
+/// was deleted later is "removed" too, and is nobody's to wait for.
 pub(crate) const STATE_SQL: &str = concat!("CASE WHEN r.removed_at IS NOT NULL AND NOT ", crate::seerr::arrived_sql!("r"), " THEN 'removed'
       WHEN r.status = 3 THEN 'declined' WHEN r.status = 4 THEN 'failed'
       WHEN ", crate::seerr::arrived_sql!("r"), " THEN 'available' WHEN r.media_status = 4 THEN 'partial'
-      WHEN r.status = 1 THEN 'pending' WHEN r.media_status = 3 THEN 'processing' ELSE 'approved' END");
+      WHEN r.status = 1 THEN 'pending' WHEN ", crate::seerr::gone_sql!("r"), " THEN 'removed' WHEN r.media_status = 3 THEN 'processing' ELSE 'approved' END");
 
 /// Every request with every copy of its title in the library (`ri`), and what was played of it *after* it was
 /// asked for (`w`): by the requester and by anyone. Each branch is driven through an index: a TMDB number means
