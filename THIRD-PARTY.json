@@ -484,7 +484,7 @@
   },
   {
    "name": "email-encoding",
-   "version": "0.4.3",
+   "version": "0.4.4",
    "license": "MIT OR Apache-2.0",
    "repository": "https://github.com/lettre/email-encoding",
    "notices": [
@@ -1080,7 +1080,7 @@
   },
   {
    "name": "lettre",
-   "version": "0.11.24",
+   "version": "0.11.26",
    "license": "MIT",
    "repository": "https://github.com/lettre/lettre",
    "notices": [
@@ -1898,7 +1898,7 @@
   },
   {
    "name": "serde_json",
-   "version": "1.0.154",
+   "version": "1.0.157",
    "license": "MIT OR Apache-2.0",
    "repository": "https://github.com/serde-rs/json",
    "notices": [
