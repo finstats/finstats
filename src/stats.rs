@@ -1253,16 +1253,18 @@ pub async fn library_detail(State(app): State<App>, user: AuthUser, Path(id): Pa
 /// How many of a show's or a season's episodes can be played in each language: what tells a complete dub from one
 /// that stops after season one. A show or a season has no tracks of its own; anything else answers `None`, as does
 /// one without a file.
-fn language_coverage(c: &Connection, item_type: &str, id: &str) -> Result<Option<Value>> {
+fn language_coverage(c: &Connection, item_type: &str, id: &str, access: &crate::access::Access) -> Result<Option<Value>> {
     let parent = match item_type {
         "Series" => "e.series_id",
         "Season" => "e.season_id",
         _ => return Ok(None),
     };
-    let sql = format!("SELECT e.audio_languages, e.subtitle_languages FROM items e WHERE {parent} = ?1 AND e.type = 'Episode' AND e.removed = 0 AND e.size_bytes IS NOT NULL");
+    let (seen, seen_args) = access.items_sql("e");
+    let sql = format!("SELECT e.audio_languages, e.subtitle_languages FROM items e WHERE {parent} = ? AND e.type = 'Episode' AND e.removed = 0 AND e.size_bytes IS NOT NULL AND {seen}");
+    let args: Vec<SqlValue> = std::iter::once(id.to_string().into()).chain(seen_args).collect();
     let languages = |raw: Option<String>| -> Vec<String> { raw.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default() };
     let files: Vec<(Vec<String>, Vec<String>)> =
-        c.prepare_cached(&sql)?.query_map([id], |r| Ok((languages(r.get(0)?), languages(r.get(1)?))))?.collect::<Result<_, _>>()?;
+        c.prepare_cached(&sql)?.query_map(params_from_iter(args.iter()), |r| Ok((languages(r.get(0)?), languages(r.get(1)?))))?.collect::<Result<_, _>>()?;
     if files.is_empty() {
         return Ok(None);
     }
@@ -1364,12 +1366,12 @@ pub async fn item_detail(State(app): State<App>, user: AuthUser, Path(id): Path<
             Value::Null
         };
 
-        let seasons = if is_series { series_seasons(c, &cond, &id, item.get("removed").and_then(Value::as_bool).unwrap_or(false))? } else { vec![] };
+        let seasons = if is_series { series_seasons(c, &cond, &scope.access, &id, item.get("removed").and_then(Value::as_bool).unwrap_or(false))? } else { vec![] };
         // A show or a season has no tracks of its own: say how many of its episodes have each language,
         // which is what tells a complete dub from one that stops after season one.
         let item_type = item.get("type").and_then(Value::as_str).unwrap_or("").to_string();
         let item_type = item_type.as_str();
-        if let Some(coverage) = language_coverage(c, item_type, &id)? {
+        if let Some(coverage) = language_coverage(c, item_type, &id, &scope.access)? {
             item.insert("language_coverage".into(), coverage);
         }
         // Who asked for it, when it arrived: only for the caller's own request, or for someone who may see everyone.
@@ -1531,10 +1533,13 @@ fn item_insights(c: &Connection, cond: &Cond, runtime_s: Option<i64>) -> Result<
 
 /// A show's episodes, season by season, each with its plays in scope, who started it and how many of
 /// those plays finished (stopped at 90 % of the runtime or later). "Everyone quits episode three" is
-/// people who never press play on episode four, which is what `users` in episode order shows.
-fn series_seasons(c: &Connection, cond: &Cond, series_id: &str, series_removed: bool) -> Result<Vec<Value>> {
+/// people who never press play on episode four, which is what `users` in episode order shows. An episode `access` may
+/// not see is not among them, as its own page is not there.
+fn series_seasons(c: &Connection, cond: &Cond, access: &crate::access::Access, series_id: &str, series_removed: bool) -> Result<Vec<Value>> {
     let mut args = cond.args.clone();
     args.push(series_id.to_string().into());
+    let (seen, seen_args) = access.items_sql("e");
+    args.extend(seen_args);
     let eps = rows_json(
         c,
         &format!(
@@ -1547,7 +1552,7 @@ fn series_seasons(c: &Connection, cond: &Cond, series_id: &str, series_removed: 
              LEFT JOIN (SELECT p.item_id, COUNT(*) AS plays, SUM(p.duration_s) AS watch_s, COUNT(DISTINCT p.user_id) AS users,
                                SUM(COALESCE(p.runtime_s, 0) > 0 AND {STOP_S} >= 0.9 * p.runtime_s) AS finished
                         FROM visible_playbacks p {} GROUP BY p.item_id) s ON s.item_id = e.id
-             WHERE e.series_id = ? AND e.type = 'Episode' AND (e.removed = 0 OR {series_removed})
+             WHERE e.series_id = ? AND e.type = 'Episode' AND (e.removed = 0 OR {series_removed}) AND {seen}
              ORDER BY COALESCE(e.parent_index_number, 9999), COALESCE(e.index_number, 9999), e.name",
             cond.sql(),
             series_removed = if series_removed { 1 } else { 0 },
@@ -2546,19 +2551,21 @@ fn library_make_up(c: &Connection, libraries: &[String], viewer: Option<&str>, a
     }
     added.reverse();
 
-    // A series weighs what its episodes weigh.
+    // A series weighs what its episodes weigh, of those that may be seen.
+    let (seen, mut sized_args) = access.items_sql("e");
+    sized_args.extend(args.iter().cloned());
     let sized = format!(
         "SELECT t.id, t.name, t.type, t.production_year AS year, t.date_created, t.id AS image_item_id,
-                COALESCE(t.size_bytes, (SELECT CAST(TOTAL(e.size_bytes) AS INTEGER) FROM items e WHERE e.series_id = t.id AND e.removed = 0), 0) AS size_bytes
+                COALESCE(t.size_bytes, (SELECT CAST(TOTAL(e.size_bytes) AS INTEGER) FROM items e WHERE e.series_id = t.id AND e.removed = 0 AND {seen}), 0) AS size_bytes
          FROM items t WHERE t.removed = 0 AND t.type IN ('Movie', 'Series') {}",
         in_libraries("t")
     );
-    let largest = rows_json(c, &format!("{sized} ORDER BY size_bytes DESC LIMIT 15"), &args)?;
+    let largest = rows_json(c, &format!("{sized} ORDER BY size_bytes DESC LIMIT 15"), &sized_args)?;
     // Nobody has played it here, and nobody has it marked as played in Jellyfin either.
     let whose = if viewer.is_some() { ("AND p.user_id = ?", "AND ui.user_id = ?") } else { ("", "") };
     let never = format!("NOT EXISTS (SELECT 1 FROM visible_playbacks p WHERE (p.item_id = t.id OR p.series_id = t.id) {})
          AND NOT EXISTS (SELECT 1 FROM user_items ui WHERE ui.played = 1 {} AND (ui.item_id = t.id OR ui.item_id IN (SELECT id FROM items WHERE series_id = t.id)))", whose.0, whose.1);
-    let mut never_args = args.clone();
+    let mut never_args = sized_args;
     never_args.extend(viewer.into_iter().flat_map(|v| [SqlValue::from(v.to_string()), SqlValue::from(v.to_string())]));
     let unwatched_items = rows_json(c, &format!("{sized} AND {never} ORDER BY size_bytes DESC LIMIT 25"), &never_args)?;
     let unwatched_totals =
@@ -2847,17 +2854,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            language_coverage(&c, "Series", "s").unwrap(),
+            language_coverage(&c, "Series", "s", &crate::access::Access::everything()).unwrap(),
             Some(json!({ "episodes": 5,
                 "audio": [{ "code": "jpn", "episodes": 3 }, { "code": "eng", "episodes": 2 }, { "code": "dan", "episodes": 1 }, { "code": "ger", "episodes": 1 }, { "code": "fre", "episodes": 1 }],
                 "subtitles": [{ "code": "eng", "episodes": 2 }, { "code": "ger", "episodes": 1 }] }))
         );
         assert_eq!(
-            language_coverage(&c, "Season", "s2").unwrap(),
+            language_coverage(&c, "Season", "s2", &crate::access::Access::everything()).unwrap(),
             Some(json!({ "episodes": 2, "audio": [{ "code": "ger", "episodes": 1 }, { "code": "jpn", "episodes": 1 }], "subtitles": [{ "code": "eng", "episodes": 1 }, { "code": "ger", "episodes": 1 }] }))
         );
-        assert_eq!(language_coverage(&c, "Season", "nothing").unwrap(), None, "no file, no card");
-        assert_eq!(language_coverage(&c, "Movie", "e1").unwrap(), None, "a film has tracks of its own");
+        assert_eq!(language_coverage(&c, "Season", "nothing", &crate::access::Access::everything()).unwrap(), None, "no file, no card");
+        assert_eq!(language_coverage(&c, "Movie", "e1", &crate::access::Access::everything()).unwrap(), None, "a film has tracks of its own");
     }
 
     /// Plays in the language the title was made in, beside those in another. The show's language goes before the
@@ -3501,6 +3508,32 @@ mod tests {
         assert_eq!(curve[50], 0.5, "two reached the end");
     }
 
+    /// An episode Jellyfin hides from somebody (a rating of its own, a tag) is not on its show's page for them, as it is
+    /// not on the shelf: neither its name and id nor its part in the show's languages and size.
+    #[test]
+    fn a_show_is_told_by_the_episodes_jellyfin_lists_for_them() {
+        let mut c = conn();
+        c.execute_batch(
+            r#"INSERT INTO items(id, library_id, type, name, series_id, season_id, parent_index_number, index_number, size_bytes, audio_languages, updated_at) VALUES
+                 ('s1', 'l', 'Series', 'Low Orbit', NULL, NULL, NULL, NULL, NULL, NULL, 1),
+                 ('e1', 'l', 'Episode', 'One', 's1', 'sn', 1, 1, 100, '["eng"]', 1), ('e2', 'l', 'Episode', 'Two', 's1', 'sn', 1, 2, 10, '["eng","nor"]', 1);
+               INSERT INTO users(id, name, is_admin, updated_at) VALUES ('kid', 'kid', 0, 0);"#,
+        )
+        .unwrap();
+        crate::access::store(&c, "kid", &crate::access::Policy { all: true, libraries: vec![], hides: Some("r".into()) }).unwrap();
+        crate::access::store_visible(&mut c, "kid", "r", &["s1".into(), "e1".into()]).unwrap();
+        let kid = crate::access::Access::of(&c, "kid", false).unwrap();
+        let cond = everyone().cond().with("p.series_id = ?", "s1".to_string());
+        let names = |access: &crate::access::Access| -> Vec<String> {
+            series_seasons(&c, &cond, access, "s1", false).unwrap().iter().flat_map(|s| s["episodes"].as_array().unwrap().clone()).map(|e| e["name"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(names(&crate::access::Access::everything()), ["One", "Two"]);
+        assert_eq!(names(&kid), ["One"]);
+        assert_eq!(language_coverage(&c, "Series", "s1", &kid).unwrap(), Some(json!({ "episodes": 1, "audio": [{ "code": "eng", "episodes": 1 }], "subtitles": [] })));
+        assert_eq!(language_coverage(&c, "Season", "sn", &kid).unwrap().unwrap()["episodes"], 1);
+        assert_eq!(library_make_up(&c, &["l".into()], None, &kid).unwrap()["largest"][0]["size_bytes"], 100, "nor does the show weigh what they cannot see");
+    }
+
     /// A Streamystats play keeps where it stopped when the row also has its runtime, and the activity list, the
     /// profile and the completion chart all stop it there; the curve and an episode's "finished" stopped it at its
     /// length instead, so one play was two different plays depending on the page.
@@ -3519,7 +3552,7 @@ mod tests {
         let ins = item_insights(&c, &everyone().cond().with("p.item_id = ?", "e1".to_string()), Some(6000)).unwrap();
         assert_eq!((ins["measured"].as_i64(), ins["estimated"].as_i64()), (Some(2), Some(1)), "a kept position is a measured stop");
         assert_eq!(ins["curve"][11], json!(0.667), "and the curve loses alice at twenty minutes");
-        let seasons = series_seasons(&c, &everyone().cond().with("p.series_id = ?", "s1".to_string()), "s1", false).unwrap();
+        let seasons = series_seasons(&c, &everyone().cond().with("p.series_id = ?", "s1".to_string()), &crate::access::Access::everything(), "s1", false).unwrap();
         assert_eq!(seasons[0]["episodes"][0]["finished"], 2, "bob, and cat's imported length; not alice, who stopped at twenty minutes");
     }
 
@@ -3583,7 +3616,7 @@ mod tests {
         )
         .unwrap();
         let cond = everyone().cond().with("p.series_id = ?", "s1".to_string());
-        let seasons = series_seasons(&c, &cond, "s1", false).unwrap();
+        let seasons = series_seasons(&c, &cond, &crate::access::Access::everything(), "s1", false).unwrap();
         let eps = seasons[0]["episodes"].as_array().unwrap();
         let col = |k: &str| eps.iter().map(|e| e[k].as_i64().unwrap()).collect::<Vec<_>>();
         assert_eq!(col("plays"), [3, 4, 1]);

@@ -32,9 +32,7 @@ pub struct Browse {
 pub const PAGE_SIZE: i64 = 60;
 /// What a library holds as titles of their own; episodes, seasons and tracks belong to one of these.
 const TITLE_TYPES: &str = "'Movie', 'Series', 'MusicAlbum', 'MusicVideo', 'Video', 'Book', 'AudioBook'";
-/// What a show weighs: its episodes' files.
-const SIZE: &str = "COALESCE(t.size_bytes, (SELECT CASE WHEN COUNT(e.size_bytes) > 0 THEN CAST(TOTAL(e.size_bytes) AS INTEGER) END FROM items e WHERE e.series_id = t.id AND e.removed = 0))";
-const SORTS: [(&str, &str); 4] = [("name", "t.name COLLATE NOCASE"), ("year", "t.production_year"), ("added", "t.date_created"), ("size", SIZE)];
+const SORTS: [(&str, &str); 4] = [("name", "t.name COLLATE NOCASE"), ("year", "t.production_year"), ("added", "t.date_created"), ("size", "weight")];
 
 /// The WHERE over `items t`, with the type filter or without it.
 fn filter(b: &Browse, with_kind: bool) -> (String, Vec<SqlValue>) {
@@ -56,13 +54,18 @@ fn filter(b: &Browse, with_kind: bool) -> (String, Vec<SqlValue>) {
 
 /// One page of titles, in `order`.
 fn titles_sql(b: &Browse, order: &str) -> (String, Vec<SqlValue>) {
-    let (wh, mut args) = filter(b, true);
+    let (wh, wh_args) = filter(b, true);
+    // A show has the episodes the person may see, and weighs what their files do.
+    let (seen, seen_args) = b.access.items_sql("e");
+    let mut args: Vec<SqlValue> = seen_args.iter().chain(&seen_args).cloned().chain(wh_args).collect();
     args.push(PAGE_SIZE.into());
     args.push(((crate::stats::page_number(Some(b.page)) - 1) * PAGE_SIZE).into());
     let sql = format!(
-        "SELECT t.id, t.name, t.type, t.production_year, t.date_created, t.image_tag IS NOT NULL, t.runtime_s, t.album_artist, {SIZE},
+        "SELECT t.id, t.name, t.type, t.production_year, t.date_created, t.image_tag IS NOT NULL, t.runtime_s, t.album_artist,
+                COALESCE(t.size_bytes, (SELECT CASE WHEN COUNT(e.size_bytes) > 0 THEN CAST(TOTAL(e.size_bytes) AS INTEGER) END FROM items e
+                    WHERE e.series_id = t.id AND e.removed = 0 AND {seen})) AS weight,
                 CASE WHEN t.type = 'Series' THEN (SELECT COUNT(*) FROM items e WHERE e.series_id = t.id AND e.type = 'Episode' AND e.removed = 0
-                    AND (e.path IS NOT NULL OR e.size_bytes IS NOT NULL) AND COALESCE(e.parent_index_number, 1) > 0) END
+                    AND (e.path IS NOT NULL OR e.size_bytes IS NOT NULL) AND COALESCE(e.parent_index_number, 1) > 0 AND {seen}) END
          FROM items t WHERE {wh} ORDER BY {order} LIMIT ? OFFSET ?"
     );
     (sql, args)
@@ -270,6 +273,19 @@ mod tests {
         assert_eq!((names(&kid), kid["total"].as_i64()), (vec!["Big Buck Bunny".to_string(), "sintel".to_string()], Some(2)));
         assert_eq!(kid["types"], json!([{ "type": "Movie", "count": 2 }]), "nor counted among its kinds");
         assert_eq!(names(&titles(&c, &Browse { library_id: "films".into(), page: 1, ..Default::default() }).unwrap()), Vec::<String>::new(), "a browse that names nobody's access sees nothing");
+    }
+
+    /// A show is counted and weighed by the episodes of it they are listed: an episode hidden inside it does not show in
+    /// the numbers on its card either.
+    #[test]
+    fn a_show_counts_only_the_episodes_they_may_see() {
+        let mut c = library();
+        c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('kid', 'kid', 0, 0);").unwrap();
+        crate::access::store(&c, "kid", &crate::access::Policy { all: true, libraries: vec![], hides: Some("r".into()) }).unwrap();
+        crate::access::store_visible(&mut c, "kid", "r", &["lo".into(), "lo1".into()]).unwrap();
+        let shows = titles(&c, &Browse { access: Access::of(&c, "kid", false).unwrap(), sort: Some("size".into()), ..of("shows") }).unwrap();
+        assert_eq!(names(&shows), ["Low Orbit"]);
+        assert_eq!((shows["items"][0]["episodes"].as_i64(), shows["items"][0]["size_bytes"].as_i64()), (Some(1), Some(700_000_000)));
     }
 
     #[test]
