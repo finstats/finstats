@@ -46,8 +46,10 @@ export function slider({ label, min = 0, max = 100, step = 1, value = min, onCha
       set(i, v); thumbs[i].focus();
       track.setPointerCapture(e.pointerId);
       const move = (ev) => set(i, fromPointer(ev.clientX, track.getBoundingClientRect(), o));
-      const up = () => { track.removeEventListener('pointermove', move); track.removeEventListener('pointerup', up); };
-      track.addEventListener('pointermove', move); track.addEventListener('pointerup', up);
+      // A touch the browser takes over (a scroll, a call) is cancelled, not lifted: that ends it too.
+      const ENDS = ['pointerup', 'pointercancel'];
+      const up = () => { track.removeEventListener('pointermove', move); for (const t of ENDS) track.removeEventListener(t, up); };
+      track.addEventListener('pointermove', move); for (const t of ENDS) track.addEventListener(t, up);
     });
     thumbs.forEach((t, i) => t.addEventListener('keydown', (e) => { const v = keyed(values[i], e.key, o); if (v !== null) { e.preventDefault(); set(i, v); } }));
   }
