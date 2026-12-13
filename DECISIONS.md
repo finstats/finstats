@@ -118,7 +118,9 @@ Contents:
 ## Logging
 
 1. **Names a stranger chose never write a log line of their own**: a device's, a person's or a title's name is logged
-   with its control characters escaped; what a service says it is goes into its last error quoted, short and on one line.
+   with its control characters escaped; what a service says it is goes into its last error quoted, short and on one line. Since 2.4.0
+   the log's own writer does it for every line (`log_fields` in `main.rs`): escaped where each line was written, the
+   next line written forgot it.
 2. The Jellyfin connection and a sign-in's answer have no `Debug` (they hold the API key and an access token).
 
 ## Jellyfin client (`jellyfin.rs`, `socket.rs`)
@@ -881,8 +883,13 @@ Learned from real exports; also documented at the top of `import.rs`.
 13. **Theme songs come through FinStats** (`GET /api/theme/item/{id}`): Jellyfin's key never reaches the browser, the
     page's own policy (`default-src 'self'`) plays it, and a title Jellyfin hides from the person is a 404 like its
     picture. The audio id is taken from Jellyfin's answer only when it is an id (`jellyfin::theme_song_id`), never a path;
-    the file is fetched `static` (never transcoded) and capped at `THEME_MAX`.
+    the file is fetched `static` (never transcoded) and capped at `THEME_MAX`. Only an id FinStats holds is asked about
+    (`artwork::known`, as for a picture): the key reaches every library. At most `THEMES_AT_ONCE` songs are in memory, and
+    a song's place is given back when its reader has taken it, not when it was fetched; past that, `503` and the pad.
 14. **The saved card names nobody** (`share.js`), as every card FinStats draws (6): no login name, not even the owner's.
+15. **The story's volume is always on the screen**, on a phone too, never folded behind the mute button. At nothing it is
+    muted, and unmuting goes back to the last level that could be heard. After a drag the keyboard is the story's again,
+    or the next arrow would turn the sound up instead of the slide.
 
 ## Library health (`health.rs`, Server → Library health, `/server/health`, 2.2.0)
 

@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-13 (2.4.0: the language a title was made in, from Jellyfin 12; before it, "Play your year": the recap as a full-screen story, with theme songs; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.4.0; schema `user_version` 44; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-13 (2.4.0: "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.4.0; schema `user_version` 44; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how

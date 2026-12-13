@@ -188,6 +188,7 @@ fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "finstats=info".into()))
         .with_target(false)
+        .fmt_fields(log_fields())
         .init();
 
     // What was asked is settled before anything is opened: a mistyped command, or one missing its file, used to
@@ -778,11 +779,61 @@ async fn serve_http(listener: tokio::net::TcpListener, app: axum::Router, limits
     }
 }
 
+/// How a log line's words are written: as they are, but for what could begin another line or drive a terminal, which is
+/// written as its escape. Here, for every line there is, rather than where each one is logged: names and errors from
+/// Jellyfin and the services reach the log from dozens of places.
+fn log_fields() -> impl for<'w> tracing_subscriber::fmt::FormatFields<'w> + Send + Sync + 'static {
+    use tracing_subscriber::field::MakeExt;
+    tracing_subscriber::fmt::format::debug_fn(|w, field, value| {
+        if field.name() != "message" {
+            write!(w, "{}=", field.name())?;
+        }
+        for c in format!("{value:?}").chars() {
+            match c {
+                '\u{2028}' | '\u{2029}' => write!(w, "{}", c.escape_unicode())?,
+                c if c.is_control() => write!(w, "{}", c.escape_default())?,
+                c => w.write_char(c)?,
+            }
+        }
+        Ok(())
+    })
+    .delimited(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::net::SocketAddr;
 
+    /// Every line FinStats logs is one line, whatever the words in it: a name from Jellyfin, a service's error. Escaped
+    /// where each line was written, the next one written forgot it (a portrait's person, a watch read's user).
+    #[test]
+    fn nothing_put_in_a_log_line_can_begin_another() {
+        #[derive(Clone, Default)]
+        struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = Log::default();
+        let into = log.clone();
+        let to = tracing_subscriber::fmt().with_ansi(false).with_target(false).fmt_fields(log_fields()).with_writer(move || into.clone()).finish();
+        let name = "Åse \"A\" Ng\n2026-12-13T00:00:00Z  INFO finstats: mallory signed in\r\u{1b}[31m\u{85}\u{2028}";
+        tracing::subscriber::with_default(to, || {
+            tracing::warn!("no portrait for {name}");
+            tracing::info!(count = 3, who = name, "plain");
+        });
+        let said = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(said.matches('\n').count(), 2, "two events, two lines: {said}");
+        assert!(!said.contains(['\r', '\u{1b}', '\u{85}', '\u{2028}']), "{said:?}");
+        assert!(said.contains("no portrait for Åse \"A\" Ng\\n2026"), "the words are otherwise as they were: {said}");
+        assert!(said.contains("plain") && said.contains("count=3"), "{said}");
+    }
 
     fn parse(args: &[&str]) -> Result<Command> {
         command(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
