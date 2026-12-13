@@ -316,6 +316,7 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.code === 'Space') {
     if (!state.user || !shell) return;
     e.preventDefault();
+    if (shell.el.closest('[inert]')) return;   // something lies over the whole page (the recap's story)
     shell.search();
   }
 });

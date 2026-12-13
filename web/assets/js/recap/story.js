@@ -942,6 +942,9 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
       h('header', { class: 'st-top' }, h('div', { class: 'st-bar' }, closeBtn, chip, h('span', { class: 'st-bar-end' }, volBox))),
       slides),
     prevBtn, nextBtn, hint);
+  // The page behind is out of reach while the story is up: Tab stays in the story, and nothing is typed under it.
+  const behind = [...document.body.children].filter((el) => !el.inert);
+  for (const el of behind) el.inert = true;
   document.body.append(root);
   // No picture in the story is dragged out by the browser: a slide across a poster belongs to the story's own gestures.
   root.addEventListener('dragstart', (e) => e.preventDefault());
@@ -1065,7 +1068,7 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
   // After a drag the keyboard is the story's again: the arrows turn slides, not the volume. Tab reaches it for the keys.
   volBox.addEventListener('pointerup', (e) => { if (e.target.closest('.fui-slider')) root.focus({ preventScroll: true }); });
   const onKey = (e) => {
-    if (e.defaultPrevented) return;   // the volume's own arrows
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;   // the volume's own arrows, and the browser's keys
     const onControl = e.target.closest && e.target.closest('button, a');
     if (e.key === 'Escape') { const sheet = root.querySelector('.st-sheet.is-open'); if (sheet) sheet.classList.remove('is-open'); else close(); }
     else if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !onControl)) { e.preventDefault(); forward(); }
@@ -1089,6 +1092,7 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
     root.classList.add('is-closing');
     setTimeout(() => root.remove(), 300);
     document.body.style.overflow = bodyOverflow;
+    for (const el of behind) el.inert = false;
     if (prevFocus && prevFocus.focus) prevFocus.focus();
     onClose();
   }
