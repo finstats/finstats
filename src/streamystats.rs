@@ -93,8 +93,11 @@ struct Timing {
 /// When the play ran, and for how much of that it was actually running.
 fn timing(d: &Value) -> Option<Timing> {
     let start = parse_ts(d["startTime"].as_str()?)?;
-    let end = d["endTime"].as_str().and_then(parse_ts).unwrap_or(start);
     let played = int(&d["playDuration"]).unwrap_or(0).max(0);
+    // No end at all is not the one moment of a play from Jellystat, which is in both fields: it began when it says.
+    let Some(end) = d["endTime"].as_str().and_then(parse_ts) else {
+        return Some(Timing { started_at: start, ended_at: start.saturating_add(played), duration_s: played });
+    };
     if end > start {
         // Two moments: the play began at the first, and nothing can have run for longer than the
         // time between them. What the pair leaves over is time it was paused or simply sitting
@@ -600,6 +603,17 @@ mod tests {
         let t = timing(&came_from_jellystat()).unwrap();
         let end = 1_767_388_800;
         assert_eq!((t.started_at, t.ended_at, t.duration_s), (end - 1200, end, 1200));
+    }
+
+    /// A session that says when it began and never when it ended began then: it was moved back by its own length.
+    #[test]
+    fn a_session_with_no_end_begins_when_it_says_and_ends_once_it_has_run() {
+        for end in [json!(null), json!("not a time")] {
+            let mut row = watched_live();
+            row["endTime"] = end;
+            let t = timing(&row).unwrap();
+            assert_eq!((t.started_at, t.ended_at, t.duration_s), (MIDNIGHT, MIDNIGHT + 600, 600));
+        }
     }
 
     #[test]
