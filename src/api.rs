@@ -240,21 +240,26 @@ async fn same_origin(State(app): State<App>, req: Request, next: Next) -> Respon
 /// which no browser adds on its own: a cross-site page cannot set `Authorization` without a CORS
 /// preflight, and FinStats answers none.
 ///
-/// Where the scheme FinStats is reached by is known, it must match too: a believed proxy's `X-Forwarded-Proto`, or the
+/// Where FinStats is known to be reached by https, the page must be on https too: a believed proxy's `X-Forwarded-Proto`, or the
 /// public address in Settings for a page on that address's own host. A page on plain http on the same host as FinStats
 /// on https is another site.
 pub(crate) fn cross_site(origin: Option<&str>, host: Option<&str>, forwarded: Option<&str>, forwarded_proto: Option<&str>, trust_proxy: bool, public_url: &str) -> bool {
     let (Some(origin), Some(host)) = (origin, host) else { return false };
     let (scheme, origin_host) = origin.split_once("://").unwrap_or(("", origin));
+    // Some proxies pass the port on (`name:443`), which a browser leaves out of its `Origin` when it is the scheme's own.
+    let own_port = if scheme.eq_ignore_ascii_case("https") { ":443" } else { ":80" };
+    let bare = |h| str::strip_suffix(h, own_port).unwrap_or(h);
     // A client can set X-Forwarded-Host itself; only a trusted proxy's copy may vouch for the origin,
     // or `Origin: https://evil` + `X-Forwarded-Host: evil` would defeat the whole check.
-    let forwarded = trust_proxy.then_some(forwarded).flatten();
-    if origin_host != host && Some(origin_host) != forwarded {
+    let forwarded = trust_proxy.then_some(forwarded).flatten().map(bare);
+    if origin_host != bare(host) && Some(origin_host) != forwarded {
         return true;
     }
     let proxied = trust_proxy.then_some(forwarded_proto).flatten().and_then(|p| p.split(',').next()).map(str::trim).filter(|p| !p.is_empty());
     let public = public_url.trim().split_once("://").filter(|(_, rest)| rest.split('/').next().is_some_and(|h| h.eq_ignore_ascii_case(origin_host))).map(|(s, _)| s);
-    proxied.or(public).is_some_and(|expected| !expected.eq_ignore_ascii_case(scheme))
+    // Only the weaker page is another site: an https page where a proxy says http is TLS that ended one proxy earlier.
+    let https = |s: &str| s.eq_ignore_ascii_case("https");
+    !https(scheme) && (proxied.is_some_and(https) || public.is_some_and(https))
 }
 
 async fn security_headers(req: Request, next: Next) -> Response {
@@ -2583,3 +2588,13 @@ mod tests {
         assert!(!cross_site(Some("http://finstats.example"), Some(us), None, Some("https"), false, ""));
     }
 }
+        // TLS that ends one proxy earlier: the believed one says http of its own leg, and the page really is on https.
+        assert!(!cross_site(Some("https://finstats.example"), Some(us), None, Some("http"), true, ""));
+        assert!(!cross_site(Some("https://finstats.example"), Some(us), None, Some("http"), true, "https://finstats.example"));
+        assert!(cross_site(Some("http://finstats.example"), Some(us), None, Some("http"), true, "https://finstats.example"), "what the public address says still holds");
+        // A proxy that passes the port on: the scheme's own port is no port, as the browser's Origin leaves it out.
+        assert!(!cross_site(Some("https://finstats.example"), Some("finstats.example:443"), None, None, false, ""));
+        assert!(!cross_site(Some("http://finstats.example"), Some("finstats.example:80"), None, None, false, ""));
+        assert!(!cross_site(Some("https://finstats.example"), Some("127.0.0.1:8080"), Some("finstats.example:443"), None, true, ""));
+        assert!(cross_site(Some("https://finstats.example"), Some("finstats.example:8443"), None, None, false, ""), "another port is another site");
+        assert!(cross_site(Some("https://finstats.example"), Some("finstats.example:80"), None, None, false, ""));
