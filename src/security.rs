@@ -188,8 +188,10 @@ fn say_alert(alert: &mut Value, lang: &str) {
 }
 
 /// Everything wrong with one person's sightings, which must be in the order they began.
-/// `muted` holds the place pairs (`pair_key`) the owner has declared fine for this person.
-pub fn detect(user_id: &str, sightings: &[Sighting], rules: &Rules, muted: &HashSet<String>) -> Vec<Finding> {
+/// `muted` holds the place pairs (`pair_key`) the owner has declared fine for this person, and `filed` when a trip between
+/// each pair was already reported: a sign-in read after the play it came before shows the same trip a little earlier,
+/// and is not a second one.
+pub fn detect(user_id: &str, sightings: &[Sighting], rules: &Rules, muted: &HashSet<String>, filed: &HashMap<String, Vec<i64>>) -> Vec<Finding> {
     let mut out = vec![];
     let mut countries: HashSet<&str> = HashSet::new();
     let mut last_report: HashMap<String, i64> = HashMap::new();
@@ -221,7 +223,8 @@ pub fn detect(user_id: &str, sightings: &[Sighting], rules: &Rules, muted: &Hash
         }
         if let Some((earlier, km, gap_s, speed)) = worst {
             let pair = pair_key(&earlier.spot, &s.spot);
-            let quiet = last_report.get(&pair).is_some_and(|t| s.at - t < PAIR_QUIET_S);
+            let quiet = last_report.get(&pair).is_some_and(|t| s.at - t < PAIR_QUIET_S)
+                || filed.get(&pair).is_some_and(|at| at.iter().any(|t| (s.at - t).abs() < PAIR_QUIET_S));
             if !muted.contains(&pair) && !quiet {
                 last_report.insert(pair.clone(), s.at);
                 out.push(Finding {
@@ -650,8 +653,16 @@ fn file_alerts(conn: &Connection, rules: &Rules, only_user: Option<&str>, bus: O
             .query_map([&user_id], |r| r.get::<_, String>(0))?
             .filter_map(|d| serde_json::from_str::<Value>(&d.ok()?).ok()?["pair"].as_str().map(str::to_string))
             .collect();
+        let mut reported: HashMap<String, Vec<i64>> = HashMap::new();
+        let mut stmt = conn.prepare_cached("SELECT details, at FROM security_alerts WHERE user_id = ?1 AND kind = 'impossible_travel'")?;
+        for row in stmt.query_map([&user_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
+            let (details, at) = row?;
+            if let Some(pair) = serde_json::from_str::<Value>(&details).ok().and_then(|d| d["pair"].as_str().map(str::to_string)) {
+                reported.entry(pair).or_default().push(at);
+            }
+        }
         let sightings = sightings_of(conn, &user_id, home.as_ref())?;
-        for f in detect(&user_id, &sightings, rules, &muted) {
+        for f in detect(&user_id, &sightings, rules, &muted, &reported) {
             let historic = now - f.at > HISTORIC_S;
             let filed = conn.prepare_cached(
                 "INSERT OR IGNORE INTO security_alerts(kind, severity, user_id, user_name, at, dedupe, details, created_at, resolved_at, resolved_by, note)
@@ -1357,11 +1368,11 @@ mod tests {
     fn a_flight_is_fine_and_a_teleport_is_not() {
         // London, then New York eight hours after the film ended: about 700 km/h.
         let ok = [seen(1, london(), 0, 90), seen(2, new_york(), 90 * 60 + 8 * H, 30)];
-        assert_eq!(kinds(&detect("alice", &ok, &RULES, &HashSet::new())), ["new_country"]);
+        assert_eq!(kinds(&detect("alice", &ok, &RULES, &HashSet::new(), &HashMap::new())), ["new_country"]);
 
         // The same trip in one hour.
         let bad = [seen(1, london(), 0, 90), seen(2, new_york(), 90 * 60 + H, 30)];
-        let found = detect("alice", &bad, &RULES, &HashSet::new());
+        let found = detect("alice", &bad, &RULES, &HashSet::new(), &HashMap::new());
         assert_eq!(kinds(&found), ["impossible_travel", "new_country"]);
         assert_eq!(found[0].dedupe, "travel:alice:play:2");
         assert_eq!(found[0].details["overlap"], false);
@@ -1372,7 +1383,7 @@ mod tests {
     #[test]
     fn two_places_at_once_is_reported_without_a_speed() {
         let both = [seen(1, london(), 0, 120), seen(2, new_york(), 30 * 60, 20)];
-        let found = detect("alice", &both, &RULES, &HashSet::new());
+        let found = detect("alice", &both, &RULES, &HashSet::new(), &HashMap::new());
         assert_eq!(found[0].kind, "impossible_travel");
         assert_eq!(found[0].details["overlap"], true);
         assert!(found[0].details["speed_kmh"].is_null());
@@ -1383,14 +1394,14 @@ mod tests {
         // A film at home until 03:00, a glance at the phone at home, then New York at 03:20.
         // Against the glance it is a slow trip; against the film it is not.
         let s = [seen(1, london(), 0, 180), seen(2, london(), 600, 0), seen(3, new_york(), 3 * H + 20 * 60, 10)];
-        assert_eq!(kinds(&detect("alice", &s, &RULES, &HashSet::new())), ["impossible_travel", "new_country"]);
+        assert_eq!(kinds(&detect("alice", &s, &RULES, &HashSet::new(), &HashMap::new())), ["impossible_travel", "new_country"]);
     }
 
     #[test]
     fn nearby_places_never_count_however_fast() {
         // Home Wi-Fi, then a phone whose carrier is "in" Leeds a minute later: 270 km, under the minimum.
         let s = [seen(1, london(), 0, 10), seen(2, leeds(), 11 * 60, 10)];
-        assert!(detect("alice", &s, &RULES, &HashSet::new()).is_empty());
+        assert!(detect("alice", &s, &RULES, &HashSet::new(), &HashMap::new()).is_empty());
     }
 
     #[test]
@@ -1402,17 +1413,17 @@ mod tests {
         }
         s.push(seen(10, london(), 48 * H, 5));
         s.push(seen(11, new_york(), 48 * H + 600, 5));
-        let found = detect("alice", &s, &RULES, &HashSet::new());
+        let found = detect("alice", &s, &RULES, &HashSet::new(), &HashMap::new());
         assert_eq!(found.iter().filter(|f| f.kind == "impossible_travel").count(), 2);
 
         let muted: HashSet<String> = [pair_key(&london(), &new_york())].into();
-        assert_eq!(kinds(&detect("alice", &s, &RULES, &muted)), ["new_country"]);
+        assert_eq!(kinds(&detect("alice", &s, &RULES, &muted, &HashMap::new())), ["new_country"]);
     }
 
     #[test]
     fn the_first_country_is_home_and_each_new_one_reports_once() {
         let s = [seen(1, london(), 0, 10), seen(2, leeds(), 24 * H, 10), seen(3, paris(), 48 * H, 10), seen(4, paris(), 72 * H, 10), seen(5, london(), 96 * H, 10)];
-        let found = detect("alice", &s, &RULES, &HashSet::new());
+        let found = detect("alice", &s, &RULES, &HashSet::new(), &HashMap::new());
         assert_eq!(kinds(&found), ["new_country"]);
         assert_eq!(found[0].dedupe, "country:alice:FR");
         assert_eq!(found[0].details["known"], 1);
@@ -1460,6 +1471,40 @@ mod tests {
         assert!(woken());
         look(&app, None, Some("u1".into())).await;
         assert!(!woken(), "nothing new: let it sleep");
+    }
+
+    /// The sign-in before a play is read from the activity log up to a quarter of an hour after the play was reported. The
+    /// next scan finds the trip in that sign-in first: the same trip, not a second alert and a second message.
+    #[test]
+    fn a_sign_in_read_after_the_play_does_not_report_the_trip_again() {
+        use crate::notify::tests::{bus, target};
+        let c = conn();
+        let now = db::now();
+        a_trip(&c, now);
+        let f = bus(&c, vec![target(1, None, &[Kind::Travel])]);
+        let travel = || -> (i64, i64) {
+            c.query_row("SELECT (SELECT COUNT(*) FROM security_alerts WHERE kind = 'impossible_travel'), (SELECT COUNT(*) FROM notify_events)", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        };
+        file_alerts(&c, &RULES, None, Some(&f)).unwrap();
+        assert_eq!(travel(), (1, 1));
+        let sign_in = |id: i64, at: i64, ip: &str| c.execute("INSERT INTO server_events(id, date, name, type, severity, user_id, remote_ip) VALUES (?1, ?2, 'alice has connected', 'SessionStarted', 'Information', 'u1', ?3)", params![id, at, ip]).unwrap();
+        sign_in(7, now - 1_260, "198.51.100.2");
+        assert_eq!(file_alerts(&c, &RULES, None, Some(&f)).unwrap(), 0, "the same trip, seen a minute earlier");
+        assert_eq!(travel(), (1, 1));
+    }
+
+    /// What was filed keeps a pair quiet for its day and not a minute more: a trip after that is reported, also when the
+    /// day's first sign of it still fell within the quiet.
+    #[test]
+    fn a_trip_the_day_after_one_already_filed_is_reported() {
+        let pair = pair_key(&london(), &new_york());
+        // Filed at 10:00. The sign-in two minutes before it was read later, and the next day is the same journey again.
+        let filed: HashMap<String, Vec<i64>> = [(pair, vec![10 * H])].into();
+        let s = [seen(1, london(), 9 * H, 10), seen(2, new_york(), 10 * H - 120, 1), seen(3, new_york(), 10 * H, 10), seen(4, london(), 33 * H + 1_800, 10), seen(5, new_york(), 34 * H - 60, 10),
+                 seen(6, london(), 35 * H, 10), seen(7, new_york(), 36 * H, 10)];
+        let found = detect("alice", &s, &RULES, &HashSet::new(), &filed);
+        let trips: Vec<i64> = found.iter().filter(|f| f.kind == "impossible_travel").map(|f| f.at).collect();
+        assert_eq!(trips, [35 * H], "25 hours after the one that was filed");
     }
 
     #[test]
