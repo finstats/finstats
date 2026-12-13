@@ -220,12 +220,54 @@ const READ: [&str; 4] = ["session_history", "session_history_metadata", "session
 /// It is somebody else's file, read while the import holds FinStats' write lock, so SQLite reads it defensively and
 /// trusts nothing its schema says, and every name the import reads must be a plain table: a view could be a recursive
 /// query that never ends, a virtual table runs code of its own, and a generated column an expression on every row.
-pub fn open(path: &Path) -> Result<Connection> {
+///
+/// Whatever is read through it must be done within [`READ_WITHIN`] of its opening.
+pub fn open(path: &Path) -> Result<Backup> {
+    open_within(path, READ_WITHIN)
+}
+
+/// How long one reading of a backup may take. The largest real one is read in seconds, and while one is read no other
+/// import or restore can start and FinStats cannot stop.
+const READ_WITHIN: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// An open backup. Past its time, whatever SQLite is doing with it, and all it is asked afterwards, ends in an error.
+#[derive(Debug)]
+pub struct Backup {
+    db: Connection,
+    /// Dropped with the backup, which ends the thread that keeps the time.
+    _open: std::sync::mpsc::Sender<()>,
+}
+
+impl std::ops::Deref for Backup {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.db
+    }
+}
+
+/// Stop everything asked of `db` from `limit` on, until what this answers is dropped.
+fn stop_after(db: &Connection, limit: std::time::Duration) -> std::sync::mpsc::Sender<()> {
+    use std::sync::mpsc::RecvTimeoutError::Timeout;
+    let (open, closed) = std::sync::mpsc::channel();
+    let stop = db.get_interrupt_handle();
+    std::thread::spawn(move || {
+        let mut wait = limit;
+        while closed.recv_timeout(wait) == Err(Timeout) {
+            // An interrupt ends only what is running now, so it is said again for whatever is asked next.
+            stop.interrupt();
+            wait = std::time::Duration::from_millis(20);
+        }
+    });
+    open
+}
+
+fn open_within(path: &Path, limit: std::time::Duration) -> Result<Backup> {
     let not_one = || anyhow::anyhow!(crate::i18n::t("server.tautulli.not_tautulli", &[]));
     // Immutable: nothing changes the file while it is read, so SQLite needs no journal, and a backup written in WAL mode
     // no longer leaves its `-wal` and `-shm` beside it for good.
     let t = Connection::open_with_flags(immutable_uri(path).ok_or_else(not_one)?, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI)
         .map_err(|_| not_one())?;
+    let open = stop_after(&t, limit);
     t.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true).map_err(|_| not_one())?;
     t.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false).map_err(|_| not_one())?;
     t.execute_batch("PRAGMA cell_size_check = ON;").map_err(|_| not_one())?;
@@ -248,8 +290,13 @@ pub fn open(path: &Path) -> Result<Connection> {
             return Err(not_one());
         }
     }
-    // The import joins these on `id`, which Tautulli keeps unique: repeated, the join is the product of the copies.
+    // The import joins these on `id`, which Tautulli keeps unique: repeated, the join is the product of the copies. And as
+    // integers: of any other kind in one table, no index fits the join, and every row of one is compared with all of another.
     for name in READ.iter().filter(|n| n.starts_with("session_history") && plain(n)) {
+        let kind: Option<String> = t.query_row("SELECT type FROM pragma_table_xinfo(?1) WHERE name = 'id' COLLATE NOCASE", [name], |r| r.get(0)).optional().map_err(|_| not_one())?;
+        if !kind.is_some_and(|k| k.to_ascii_uppercase().contains("INT")) {
+            return Err(not_one());
+        }
         let repeats: bool = t
             .query_row(&format!("SELECT EXISTS (SELECT 1 FROM {name} WHERE id IS NOT NULL GROUP BY id HAVING COUNT(*) > 1)"), [], |r| r.get(0))
             .map_err(|_| not_one())?;
@@ -257,7 +304,7 @@ pub fn open(path: &Path) -> Result<Connection> {
             return Err(not_one());
         }
     }
-    Ok(t)
+    Ok(Backup { db: t, _open: open })
 }
 
 /// The most of any text in the backup that is read: longer than any title, name or address, and a bound on what one row
@@ -318,7 +365,7 @@ pub fn check_wires(wires: &[Wire], plex: &HashSet<i64>, jellyfin: &HashSet<Strin
 
 /// The board: every Plex user in the backup, and every Jellyfin user they can be wired to.
 pub fn board(db: &Db, path: &Path) -> Result<Value> {
-    let plex = plex_users(&open(path)?)?;
+    let plex = plex_users(&*open(path)?)?;
     let jellyfin: Vec<Value> = db
         .conn()?
         .prepare("SELECT id, name, image_tag IS NOT NULL FROM users WHERE removed = 0 ORDER BY name COLLATE NOCASE, id")?
@@ -341,7 +388,7 @@ fn wired(conn: &Connection, t: &Connection, wires: &[Wire]) -> Result<Result<Wir
 
 /// Whether these wires can be imported from the backup at `path`, before anything starts: the inner error says why not.
 pub fn check(db: &Db, path: &Path, wires: &[Wire]) -> Result<Result<(), String>> {
-    Ok(wired(&*db.conn()?, &open(path)?, wires)?.map(|_| ()))
+    Ok(wired(&*db.conn()?, &*open(path)?, wires)?.map(|_| ()))
 }
 
 /// One row of `session_history`, with its metadata and its media info.
@@ -874,6 +921,37 @@ mod tests {
             assert!(plays(&db).is_empty());
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    /// The three tables are joined on ids Tautulli keeps as integers. Kept as text in one of them, no index SQLite has or
+    /// would make fits the join, so every row of the history read that whole table: 20,000 rows took a minute, 200,000 an
+    /// hour and a half, with no other import or restore until then.
+    #[test]
+    fn a_backup_joined_on_text_ids_is_refused() {
+        for table in ["session_history", "session_history_metadata", "session_history_media_info"] {
+            let dir = temp(&format!("text-ids-{table}"));
+            let path = backup(&dir);
+            assert!(open(&path).is_ok());
+            Connection::open(&path).unwrap().execute_batch(&format!("ALTER TABLE {table} RENAME COLUMN id TO old; ALTER TABLE {table} ADD COLUMN id TEXT;")).unwrap();
+            assert!(open(&path).is_err(), "{table}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    /// Whatever else a file holds that makes SQLite's reading of it endless, it is given up: the import keeps its slot, and
+    /// FinStats cannot stop, until it ends.
+    #[test]
+    fn reading_a_backup_ends_at_its_limit() {
+        let dir = temp("limit");
+        let t = open_within(&backup(&dir), std::time::Duration::from_millis(200)).unwrap();
+        let began = std::time::Instant::now();
+        let endless = "WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r) SELECT COUNT(*) FROM r WHERE x < 0";
+        // Again, since one that ends by itself leaves the next to be stopped too.
+        for _ in 0..2 {
+            assert!(t.query_row(endless, [], |r| r.get::<_, i64>(0)).is_err());
+        }
+        assert!(began.elapsed() < std::time::Duration::from_secs(10), "{:?}", began.elapsed());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The board reads the history once for every Plex user together: asked again for each user, as it was, a file of many
