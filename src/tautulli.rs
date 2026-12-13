@@ -318,17 +318,31 @@ const TEXT_MAX: usize = 1000;
 const PEOPLE_MAX: i64 = 10_000;
 
 /// What the board needs, and nothing else from `users`: never a token, never an address.
-/// The history is read once for everybody, never once per person: the file is somebody else's, with no index to help.
-const PLEX_USERS_SQL: &str = "WITH h AS MATERIALIZED (
-        SELECT user_id, MAX(user) AS user, COUNT(DISTINCT CASE WHEN media_type IN ('movie', 'episode') THEN reference_id END) AS plays,
-               MIN(started) AS first_at, MAX(stopped) AS last_at
+/// The history is read for everybody at once, never once per person: the file is somebody else's, with no index to help.
+/// A person's viewings are counted as `read_viewings` makes them: one for each title of a reference, and no Live TV, which
+/// an old backup does not say.
+fn plex_users_sql(t: &Connection) -> Result<String> {
+    let says_live = t.prepare("SELECT 1 FROM pragma_table_info('session_history_metadata') WHERE name = 'live'")?.exists([])?;
+    let (metadata, not_live) = if says_live {
+        ("LEFT JOIN session_history_metadata m ON m.id = h.id", "HAVING COALESCE(MAX(CAST(m.live AS INTEGER) <> 0), 0) = 0")
+    } else {
+        ("", "")
+    };
+    Ok(format!("WITH h AS MATERIALIZED (
+        SELECT user_id, MAX(user) AS user, MIN(started) AS first_at, MAX(stopped) AS last_at
         FROM session_history WHERE user_id IS NOT NULL GROUP BY user_id),
+    v AS MATERIALIZED (
+        SELECT user_id, COUNT(*) AS plays FROM (
+            SELECT h.user_id AS user_id FROM session_history h {metadata}
+            WHERE h.user_id IS NOT NULL AND {SESSION_ROWS} AND {FILM_OR_EPISODE}
+            GROUP BY h.user_id, h.reference_id, h.media_type, h.rating_key {not_live}) GROUP BY user_id),
     people AS (SELECT user_id FROM users WHERE user_id IS NOT NULL UNION SELECT user_id FROM h)
     SELECT CAST(p.user_id AS INTEGER),
            substr(COALESCE(NULLIF(TRIM(u.friendly_name), ''), NULLIF(TRIM(u.username), ''), h.user, 'Plex user ' || p.user_id), 1, 1000) AS name,
-           COALESCE(h.plays, 0), h.first_at, h.last_at
-    FROM people p LEFT JOIN users u ON u.user_id = p.user_id LEFT JOIN h ON h.user_id = p.user_id
-    ORDER BY name COLLATE NOCASE, p.user_id";
+           COALESCE(v.plays, 0), h.first_at, h.last_at
+    FROM people p LEFT JOIN users u ON u.user_id = p.user_id LEFT JOIN h ON h.user_id = p.user_id LEFT JOIN v ON v.user_id = p.user_id
+    ORDER BY name COLLATE NOCASE, p.user_id"))
+}
 
 /// Every Plex user the backup knows, with how many viewings of theirs would come in. Never a token or an address.
 /// A row is read as leniently as a session (`num`): one with no user id is left off, and a name that is not text is the
@@ -343,7 +357,7 @@ pub fn plex_users(t: &Connection) -> Result<Vec<PlexUser>> {
         }
     }
     let rows: Vec<Option<PlexUser>> = t
-        .prepare(PLEX_USERS_SQL)?
+        .prepare(&plex_users_sql(t)?)?
         .query_map([], |r| {
             let Some(id) = num(r, 0)? else { return Ok(None) };
             let name = match r.get_ref(1)? {
@@ -1035,7 +1049,7 @@ mod tests {
     fn the_board_reads_the_history_once_not_once_per_person() {
         let dir = temp("board-plan");
         let t = open(&backup(&dir)).unwrap();
-        let plan: Vec<String> = t.prepare(&format!("EXPLAIN QUERY PLAN {PLEX_USERS_SQL}")).unwrap().query_map([], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+        let plan: Vec<String> = t.prepare(&format!("EXPLAIN QUERY PLAN {}", plex_users_sql(&t).unwrap())).unwrap().query_map([], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
         assert!(!plan.iter().any(|p| p.contains("CORRELATED")), "{plan:#?}");
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1136,6 +1150,30 @@ mod tests {
         for secret in ["SECRET", "SERVER-TOKEN", "@example.com"] {
             assert!(!said.contains(secret), "the board said {secret}");
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The board says what an import would bring, by the import's own rule for what one viewing is: two episodes chained
+    /// under one reference are two, and Live TV and a row with no times are none.
+    #[test]
+    fn the_board_counts_exactly_the_viewings_an_import_brings() {
+        let dir = temp("board-count");
+        let path = backup(&dir);
+        {
+            let c = Connection::open(&path).unwrap();
+            let first = session(&c, 0, 101, "episode", 11, "Pilot", Some(("Low Orbit", 10, 1, 1)), Some(2021), 1000, 2800, 0, 1_800_000, 1_800_000, "direct play");
+            session(&c, first, 101, "episode", 12, "Liftoff", Some(("Low Orbit", 10, 1, 2)), Some(2021), 2800, 4600, 0, 1_800_000, 1_800_000, "direct play");
+            let channel = session(&c, 0, 101, "movie", 13, "A Film on a Channel", None, Some(2008), 9000, 9600, 0, 0, 600_000, "direct play");
+            c.execute("UPDATE session_history_metadata SET live = 1 WHERE id = ?1", [channel]).unwrap();
+            let untimed = session(&c, 0, 101, "movie", 14, "Sintel", None, Some(2010), 12_000, 12_600, 0, 0, 600_000, "direct play");
+            c.execute("UPDATE session_history SET stopped = NULL WHERE id = ?1", [untimed]).unwrap();
+        }
+        let said = plex_users(&open(&path).unwrap()).unwrap()[0].plays;
+        let res = run(&finstats(&dir), &path, &[wire(101, "ja")], None).unwrap();
+        assert_eq!((said as u64, res.plays_imported), (2, 2));
+        // A backup from a Tautulli that did not keep whether a play was live still has a board.
+        Connection::open(&path).unwrap().execute_batch("ALTER TABLE session_history_metadata DROP COLUMN live").unwrap();
+        assert_eq!(plex_users(&open(&path).unwrap()).unwrap()[0].plays, 3);
         let _ = std::fs::remove_dir_all(dir);
     }
 
