@@ -400,13 +400,13 @@ export function countdownScene(d, v, rank, s) {
   };
 }
 
-/** Bars of the twelve months, inside an opened row. */
+/** Bars of the twelve months, inside an opened row. `unit` writes a value with what it counts (an actor's are minutes). */
 function monthBars(values, unit) {
   const max = Math.max(1, ...values);
   const peak = values.indexOf(Math.max(...values));
   const months = MONTHS();
-  return h('div', { class: 'st-minibars' }, h('div', { class: 'st-minibars-in' }, values.map((x, i) => h('span', { class: 'st-minibar' + (i === peak ? ' is-peak' : ''), title: `${months[i]}: ${unit(x)}`, style: { '--h': String(x / max) } },
-    i === peak ? h('i', null, num(x)) : null)), h('span', { class: 'st-minibars-peak' }, peak >= 0 && values[peak] > 0 ? T('most_in', { month: months[peak] }) : '')));
+  return h('div', { class: 'st-minibars' }, h('div', { class: 'st-minibars-in' }, values.map((x, i) => h('span', { class: 'st-minibar' + (i === peak ? ' is-peak' : ''), title: `${months[i]}: ${unit(x)}`, style: { '--h': String(x / max) } })),
+    h('span', { class: 'st-minibars-peak' }, peak >= 0 && values[peak] > 0 ? `${T('most_in', { month: months[peak] })} · ${unit(values[peak])}` : '')));
 }
 
 /** A ranked list of five, with all of it (and the months of each) behind "See all". */
@@ -895,7 +895,7 @@ export function slidesFor(d, v, hooks) {
     add({ key: 'pack', theme: 'violet', mode: 'blobs', hintAfter: 0, track: null, scene: () => { lent = actorCardScene(d, v, firstRank, firstActor); return packScene(d, v, lent); } });
     const cards = people.slice(0, 5).map((a, i) => [i + 1, a]).reverse();
     for (const [rank, a] of cards) add({ key: `actor${rank}`, theme: rank === 1 ? 'gold' : 'violet', mode: rank === 1 ? 'rings' : 'blobs', energy: rank === 1 ? 0.7 : 0.3, track: rank === 1 ? null : 'keep', scene: () => actorCardScene(d, v, rank, a) });
-    add({ key: 'actorlist', theme: 'violet', mode: 'blobs', track: titleOf(people[0].top_title) || 'keep', scene: () => topListScene(d, v, { title: VT(v, 'actors_list'), rows: people, kind: 'person', value: (r) => duration(r.watch_s), unit: (x) => t('pages.recap.hours', { count: Math.round(x / 60) }), round: true }) });
+    add({ key: 'actorlist', theme: 'violet', mode: 'blobs', track: titleOf(people[0].top_title) || 'keep', scene: () => topListScene(d, v, { title: VT(v, 'actors_list'), rows: people, kind: 'person', value: (r) => duration(r.watch_s), unit: (x) => (x < 60 ? duration(x * 60) : t('pages.recap.hours', { count: Math.round(x / 60) })), round: true }) });
   }
   if ((p.new_shows || []).length) add({ key: 'new', theme: 'teal', mode: 'rings', track: 'keep', scene: () => discoveriesScene(d, v) });
   if (records.biggest_binge || (records.longest_play && records.longest_play.duration_s) || records.most_rewatched) add({ key: 'records', theme: 'gold', mode: 'waves', track: 'keep', scene: () => recordsScene(d, v) });
