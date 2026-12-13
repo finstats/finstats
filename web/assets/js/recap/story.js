@@ -1039,7 +1039,8 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
     }
     go(at + 1);
   };
-  const backward = () => { if (!(current && current.prev && current.prev())) go(at - 1); };
+  // Not while a card is being dealt: the deal ends on the slide after the one it left.
+  const backward = () => { if (!handing && !(current && current.prev && current.prev())) go(at - 1); };
 
   // Touch and mouse: a tap on the left goes back, elsewhere on; a swipe goes either way.
   let down = null;
