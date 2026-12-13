@@ -3091,6 +3091,12 @@ mod tests {
         assert_eq!(v["series"].as_array().unwrap().iter().map(|d| d["peak"].as_i64().unwrap()).sum::<i64>(), 2);
     }
 
+    /// Noon today, local time: a play "a minute ago" is yesterday's in the first minute of a day, and a test that asks for
+    /// today then fails.
+    fn today_at_noon(c: &Connection) -> i64 {
+        c.query_row("SELECT CAST(strftime('%s', date('now', 'localtime') || ' 12:00:00', 'utc') AS INTEGER)", [], |r| r.get(0)).unwrap()
+    }
+
     /// The window before begins at a local midnight like the window itself. Counted back in days of 86,400 seconds it began
     /// an hour early or late whenever the clocks changed in between, and a play in that hour was in no window or in both.
     /// (Only a time zone with such a change can tell: in UTC the two are the same.)
@@ -4132,12 +4138,12 @@ mod tests {
         for m in crate::db::MIGRATIONS {
             c.execute_batch(m).unwrap();
         }
-        let now: i64 = c.query_row("SELECT CAST(strftime('%s', 'now') AS INTEGER)", [], |r| r.get(0)).unwrap();
+        let noon = today_at_noon(&c);
         c.execute(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, play_method, started_at, ended_at, duration_s) VALUES
                ('live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 'Transcode', ?1, ?1 + 60, 60),
                ('live', 'u1', 'alice', 'i2', 'Sintel', 'Movie', 'DirectPlay', ?2, ?2 + 60, 60)",
-            [now - 2 * 86_400, now - 60],
+            [noon - 2 * 86_400, noon],
         )
         .unwrap();
         let days = split_of(&c, Group::Day, SplitBy::Method, Rank::Plays, 10);
@@ -4146,12 +4152,12 @@ mod tests {
         assert_eq!(rows.len(), 3, "the empty day between is there");
         assert_eq!((rows[0]["by"]["Transcode"].clone(), rows[1]["plays"].clone(), rows[2]["by"]["DirectPlay"].clone()), (json!([1, 60]), json!(0), json!([1, 60])));
 
-        c.execute("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('live', 'u1', 'alice', 'i3', 'Old', 'Episode', ?1, ?1 + 60, 60)", [now - 75 * 86_400]).unwrap();
+        c.execute("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('live', 'u1', 'alice', 'i3', 'Old', 'Episode', ?1, ?1 + 60, 60)", [noon - 75 * 86_400]).unwrap();
         let months = split_of(&c, Group::Month, SplitBy::Type, Rank::Plays, 10);
         assert_eq!(months["bucket"], json!("month"));
         let rows = months["rows"].as_array().unwrap();
         let this: String = c.query_row("SELECT strftime('%Y-%m', 'now', 'localtime')", [], |r| r.get(0)).unwrap();
-        let first: String = c.query_row("SELECT strftime('%Y-%m', ?1, 'unixepoch', 'localtime')", [now - 75 * 86_400], |r| r.get(0)).unwrap();
+        let first: String = c.query_row("SELECT strftime('%Y-%m', ?1, 'unixepoch', 'localtime')", [noon - 75 * 86_400], |r| r.get(0)).unwrap();
         assert_eq!((rows[0]["date"].as_str().unwrap(), rows.last().unwrap()["date"].as_str().unwrap()), (first.as_str(), this.as_str()));
         assert!((3..=4).contains(&rows.len()), "every month between, even one without a play");
         assert_eq!(rows.iter().map(|r| r["plays"].as_i64().unwrap()).sum::<i64>(), 3);
@@ -4175,13 +4181,13 @@ mod tests {
         for m in crate::db::MIGRATIONS {
             c.execute_batch(m).unwrap();
         }
-        let now: i64 = c.query_row("SELECT CAST(strftime('%s', 'now') AS INTEGER)", [], |r| r.get(0)).unwrap();
+        let noon = today_at_noon(&c);
         c.execute(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, play_method, started_at, ended_at, duration_s) VALUES
                ('live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 'Transcode',  ?1, ?1 + 600, 600),
                ('live', 'u2', 'bob',   'i2', 'Sintel',         'Movie', 'Transcode',  ?1 + 10, ?1 + 600, 590),
                ('live', 'u3', 'carol', 'i3', 'Tears of Steel', 'Movie', 'DirectPlay', ?1 + 20, ?1 + 600, 580)",
-            [now - 3600],
+            [noon],
         )
         .unwrap();
         let scope = Scope { days: 1, ..everyone() }.resolve(&c).unwrap();
@@ -4216,7 +4222,7 @@ mod tests {
         for m in crate::db::MIGRATIONS {
             c.execute_batch(m).unwrap();
         }
-        let now: i64 = c.query_row("SELECT CAST(strftime('%s', 'now') AS INTEGER)", [], |r| r.get(0)).unwrap();
+        let noon = today_at_noon(&c);
         c.execute(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, library_id, started_at, ended_at, duration_s) VALUES
                ('live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 'l1', ?1, ?1 + 600, 600),
@@ -4224,7 +4230,7 @@ mod tests {
                ('live', 'u1', 'alice', 'i3', 'Tears of Steel', 'Movie', 'l1', ?3, ?3 + 200, 200),
                ('live', 'u1', 'alice', 'i4', 'A trailer', 'Movie', 'l1', ?1, ?1 + 10, 10),
                ('live', 'u2', 'bob', 'i1', 'Big Buck Bunny', 'Movie', 'l2', ?1, ?1 + 600, 600)",
-            [now - 60, now - 3 * 86_400, now - 100 * 86_400],
+            [noon, noon - 3 * 86_400, noon - 100 * 86_400],
         )
         .unwrap();
         let scope = Scope { user_ids: vec!["u1".into()], min_play_s: 30, ..everyone() };
