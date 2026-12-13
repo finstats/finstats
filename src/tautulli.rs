@@ -70,6 +70,8 @@ pub struct ImportResult {
     /// Viewings of anything but a film or an episode (music, clips, photos, Live TV), which are not imported.
     pub other_media: u64,
     pub users_wired: u64,
+    /// Viewings from no time a server ran.
+    pub unreadable_rows: u64,
 }
 
 /// If the upload is a zip (Tautulli's download is), put the one database inside in its place. A file that is not a
@@ -823,6 +825,10 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
             Some(_) if !matches!(head.media_type.as_str(), "movie" | "episode") || head.live => res.other_media += 1,
             Some(id) => {
                 let mut rec = record(&viewing, (id, &names[id]));
+                if !rec.could_have_run() {
+                    res.unreadable_rows += 1;
+                    continue;
+                }
                 (rec.item_id, rec.series_id) = stand_in_ids(&tx, &rec, &mut choices)?;
                 rec.source_id = rec.source_id.take().map(|id| source_id(&tx, id, &rec.user_id, rec.started_at)).transpose()?;
                 match rec.insert_imported(&tx, settings.merge_window_s)? {
@@ -1184,7 +1190,7 @@ mod tests {
         }
         let db = finstats(&dir);
         let res = run(&db, &path, &[wire(101, "ja")], None).unwrap();
-        assert_eq!(res, ImportResult { plays_imported: 1, plays_skipped: 0, not_wired: 1, other_media: 1, users_wired: 1 });
+        assert_eq!(res, ImportResult { plays_imported: 1, plays_skipped: 0, not_wired: 1, other_media: 1, users_wired: 1, unreadable_rows: 0 });
         let got = plays(&db);
         assert_eq!(got.len(), 1);
         let p = &got[0];
@@ -1454,6 +1460,22 @@ mod tests {
     fn times(db: &Db) -> Vec<(String, i64, i64, i64)> {
         db.conn().unwrap().prepare("SELECT item_name, started_at, ended_at, duration_s FROM playbacks ORDER BY id").unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().map(Result::unwrap).collect()
+    }
+
+    /// A viewing Tautulli kept no real time for is not one the history already has.
+    #[test]
+    fn a_viewing_from_no_time_a_server_ran_is_unreadable_not_already_here() {
+        let dir = temp("no-time");
+        let path = backup(&dir);
+        {
+            let c = Connection::open(&path).unwrap();
+            session(&c, 0, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 1000, 1600, 0, 600_000, 600_000, "direct play");
+            let id = session(&c, 0, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 9000, 9600, 0, 600_000, 600_000, "direct play");
+            c.execute("UPDATE session_history SET started = 0, stopped = 0 WHERE id = ?1", [id]).unwrap();
+        }
+        let res = run(&finstats(&dir), &path, &[wire(101, "ja")], None).unwrap();
+        assert_eq!((res.plays_imported, res.plays_skipped, res.unreadable_rows), (1, 0, 1));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A play under a stand-in id is only known to be one already here once it has been attached to its title, after it was

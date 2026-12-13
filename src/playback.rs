@@ -130,14 +130,21 @@ impl PlayRecord {
         Ok((n > 0).then(|| conn.last_insert_rowid()))
     }
 
+    /// Whether it ran when some server did. A moment no server of anybody's ran at is no play: year 1 made every all-time
+    /// chart build hundreds of thousands of weekly buckets. Both ends are held to it, and to their order: Tautulli's start
+    /// and end come from different rows, and a start in the year 9999 brought the buckets back.
+    pub fn could_have_run(&self) -> bool {
+        IMPORTED_SINCE <= self.started_at && self.started_at <= self.ended_at && self.ended_at <= crate::db::now() + 86_400
+    }
+
     /// Insert an imported row, unless the history already holds this play. `None` means it did
     /// already: either this very row has been imported before, or another tracker (or the
     /// collector) got there first. See [`already_recorded`].
+    ///
+    /// Nor one from no time it could have run ([`PlayRecord::could_have_run`], which an importer asks first, so as not to
+    /// say such a play was here already).
     pub fn insert_imported(&self, conn: &Connection, merge_window_s: i64) -> Result<Option<i64>> {
-        // A moment no server of anybody's ran at is no play: year 1 made every all-time chart build hundreds of
-        // thousands of weekly buckets. Both ends are held to it, and to their order: Tautulli's start and end come from
-        // different rows, and a start in the year 9999 brought the buckets back.
-        if !(IMPORTED_SINCE <= self.started_at && self.started_at <= self.ended_at && self.ended_at <= crate::db::now() + 86_400) {
+        if !self.could_have_run() {
             return Ok(None);
         }
         let this = Play {

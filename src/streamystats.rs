@@ -50,6 +50,7 @@ pub struct ImportResult {
     /// Rows that were never a play: Jellyfin said the item was watched and Streamystats wrote one.
     pub marked_watched: u64,
     pub users: u64,
+    /// Rows that should be a play and could not be read as one.
     pub unreadable_rows: u64,
 }
 
@@ -348,6 +349,10 @@ fn session(conn: &Connection, d: &Value, res: &mut ImportResult, merge_window_s:
     res.users += conn
         .prepare_cached("INSERT OR IGNORE INTO users(id, name, updated_at) VALUES (?1, ?2, 0)")?
         .execute(params![rec.user_id, rec.user_name])? as u64;
+    if !rec.could_have_run() {
+        res.unreadable_rows += 1;
+        return Ok(());
+    }
     match rec.insert_imported(conn, merge_window_s)? {
         Some(_) => res.plays_imported += 1,
         None => res.plays_skipped += 1,
@@ -836,6 +841,16 @@ mod tests {
         let r = run(&db, &write("overlap.json", &export_file()), None).unwrap();
         // alice's evening was already there, forty-five seconds off. Only bob's is new.
         assert_eq!((r.plays_imported, r.plays_skipped), (1, 1));
+    }
+
+    /// A session from no time a server ran is one nobody can read, not one the history already has.
+    #[test]
+    fn a_session_from_no_time_a_server_ran_is_unreadable_not_already_here() {
+        let db = Db::open_in_memory().unwrap();
+        let mut odd = watched_live();
+        odd["startTime"] = json!("0001-01-01T00:00:00.000Z");
+        let r = run(&db, &write("odd.json", &json!([odd, came_from_jellystat()]).to_string()), None).unwrap();
+        assert_eq!((r.plays_imported, r.plays_skipped, r.unreadable_rows), (1, 0, 1));
     }
 
     #[test]

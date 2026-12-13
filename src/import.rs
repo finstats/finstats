@@ -37,6 +37,8 @@ pub struct ImportResult {
     pub episodes: u64,
     pub item_info: u64,
     pub unknown_rows: u64,
+    /// Rows that should be a play and could not be read as one.
+    pub unreadable_rows: u64,
 }
 
 fn opt_str(v: &Value) -> Option<String> {
@@ -575,13 +577,13 @@ fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult,
 }
 
 fn import_play(conn: &Connection, d: &Value, res: &mut ImportResult, merge_window_s: i64) -> Result<()> {
-    let imported = match record(conn, d)? {
-        Some(rec) => rec.insert_imported(conn, merge_window_s)?.is_some(),
-        None => false,
+    let Some(rec) = record(conn, d)?.filter(PlayRecord::could_have_run) else {
+        res.unreadable_rows += 1;
+        return Ok(());
     };
-    match imported {
-        true => res.plays_imported += 1,
-        false => res.plays_skipped += 1,
+    match rec.insert_imported(conn, merge_window_s)? {
+        Some(_) => res.plays_imported += 1,
+        None => res.plays_skipped += 1,
     }
     Ok(())
 }
@@ -835,6 +837,18 @@ mod tests {
         let res = run(&db, &file, None).unwrap();
         assert_eq!((res.plays_imported, res.plays_skipped), (0, 3));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A row nobody could read is not one that was already here: five of them into an empty history were said to be.
+    #[test]
+    fn a_play_that_cannot_be_read_is_not_said_to_be_here_already() {
+        let db = library();
+        let c = db.conn().unwrap();
+        let mut res = ImportResult::default();
+        for (n, when) in ["2026-03-01 at nine", "0001-01-01T00:00:00Z", "2026-03-01T21:00:00.000Z", "2026-03-01T21:00:00.000Z"].iter().enumerate() {
+            import_row(&c, "jf_playback_activity", &play(json!({ "Id": format!("p{}", n.min(2)), "ActivityDateInserted": when })), &mut res, 600).unwrap();
+        }
+        assert_eq!((res.plays_imported, res.plays_skipped, res.unreadable_rows), (1, 1, 2));
     }
 
     /// What a title from a backup says of its genres is held to what a title can have (`media::genres`).
