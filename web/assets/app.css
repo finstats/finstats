@@ -1721,7 +1721,7 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
 .st-after.is-shown { opacity: 1; transform: none; }
 
 /* Months */
-.st-months { display: grid; grid-template-columns: repeat(12, 1fr); align-items: end; gap: clamp(4px, .8vw, 10px); width: min(88vw, 560px); height: min(34vh, 320px);
+.st-months { display: grid; grid-template-columns: repeat(var(--n, 12), 1fr); align-items: end; gap: clamp(4px, .8vw, 10px); width: min(88vw, 560px); height: min(34vh, 320px);
   transform: perspective(900px) rotateX(14deg); }
 .st-month { display: grid; grid-template-rows: 1fr auto; height: 100%; gap: 6px; }
 .st-month-bar { display: block; position: relative; align-self: end; height: calc(var(--h) * 100%); min-height: 3px; border-radius: var(--radius-control) var(--radius-control) 2px 2px;

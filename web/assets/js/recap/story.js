@@ -157,12 +157,14 @@ function hoursScene(d, v) {
 }
 
 function monthScene(d, v) {
-  const rows = (d.months || []).slice(-12);
-  const vals = rows.map((m) => Math.round(hrs(m.watch_s)));
+  // Every month of the answer (the last twelve months begin inside a thirteenth), and the biggest of them by the seconds,
+  // as the page's own chapter picks it: hours are rounded only where they are written.
+  const rows = d.months || [];
+  const vals = rows.map((m) => Number(m.watch_s) || 0);
   const max = Math.max(1, ...vals);
   const peak = vals.indexOf(Math.max(...vals));
-  const bars = h('div', { class: 'st-months st-in' }, rows.map((m, i) => h('div', { class: 'st-month' + (i === peak ? ' is-peak' : ''), style: { '--h': String(vals[i] / max), '--i': String(i) } },
-    h('span', { class: 'st-month-bar' }, i === peak ? h('span', { class: 'st-month-val' }, num(vals[i])) : null),
+  const bars = h('div', { class: 'st-months st-in', style: { '--n': String(rows.length || 12) } }, rows.map((m, i) => h('div', { class: 'st-month' + (i === peak ? ' is-peak' : ''), style: { '--h': String(vals[i] / max), '--i': String(i) } },
+    h('span', { class: 'st-month-bar' }, i === peak ? h('span', { class: 'st-month-val' }, vals[i] < 3600 ? duration(vals[i]) : hoursNum(vals[i])) : null),
     h('span', { class: 'st-month-name' }, mShortF().format(monthOf(m.month))))));
   const day = d.records && d.records.biggest_day;
   const hours = d.hours || [];
