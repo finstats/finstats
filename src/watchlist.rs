@@ -18,6 +18,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::access::Access;
 use crate::auth::AuthUser;
 use crate::db::rusqlite::{Connection, OptionalExtension, params};
 use crate::db;
@@ -58,7 +59,7 @@ pub enum Refused {
 
 /// Put a title on `user_id`'s list, or find it there already: (entry id, whether it was added now). Run it in a
 /// transaction: it reads before it writes.
-pub fn add(conn: &Connection, user_id: &str, wanted: Wanted, now: i64) -> Result<Result<(i64, bool), Refused>> {
+pub fn add(conn: &Connection, user_id: &str, access: &Access, wanted: Wanted, now: i64) -> Result<Result<(i64, bool), Refused>> {
     let (item_id, t) = match wanted {
         Wanted::Item(id) => {
             let id = crate::db::norm_id(&id);
@@ -68,7 +69,7 @@ pub fn add(conn: &Connection, user_id: &str, wanted: Wanted, now: i64) -> Result
             }
         }
         Wanted::Title(t) => match valid(t) {
-            Ok(t) => (find_title(conn, &t)?, t),
+            Ok(t) => (find_title(conn, access, &t)?, t),
             Err(why) => return Ok(Err(why)),
         },
     };
@@ -88,7 +89,7 @@ pub fn add(conn: &Connection, user_id: &str, wanted: Wanted, now: i64) -> Result
 
 /// Whether somebody with `access` may add this (`access.rs`): a title Jellyfin hides from them is not one they can name by
 /// its id, as one the library does not have is not. Named by its provider ids, it may be added and reads as not here.
-pub fn may_add(conn: &Connection, access: &crate::access::Access, wanted: &Wanted) -> Result<bool> {
+pub fn may_add(conn: &Connection, access: &Access, wanted: &Wanted) -> Result<bool> {
     match wanted {
         Wanted::Item(id) => access.may_see_item(conn, &crate::db::norm_id(id)),
         Wanted::Title(_) => Ok(true),
@@ -208,11 +209,19 @@ const FIND_SQL: &str = "SELECT x.item_id, x.source, x.value FROM item_external x
 /// Pipeline; ids that lead to *different* titles (two TMDB ids among the candidates, say) mean nothing is
 /// sure, and nothing is chosen. Nothing here rewrites history, which is why copies are not refused the way
 /// `relink.rs` refuses them.
-pub fn find_title(conn: &Connection, t: &Title) -> Result<Option<String>> {
-    let rows: Vec<(String, String, String)> = conn
+///
+/// Only what `access` may see is found or weighed: a hidden copy reads as not on the server.
+pub fn find_title(conn: &Connection, access: &Access, t: &Title) -> Result<Option<String>> {
+    let found: Vec<(String, String, String)> = conn
         .prepare_cached(FIND_SQL)?
         .query_map(params![t.kind, t.tmdb_id, t.tvdb_id, t.imdb_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_, _>>()?;
+    let mut rows = vec![];
+    for row in found {
+        if access.may_see_item(conn, &row.0)? {
+            rows.push(row);
+        }
+    }
     let mut said: BTreeMap<&str, &str> = BTreeMap::new();
     for (_, source, value) in &rows {
         if *said.entry(source).or_insert(value) != value.as_str() {
@@ -317,6 +326,20 @@ pub fn restore_row(conn: &Connection, row: &serde_json::Map<String, Value>) -> R
     Ok(true)
 }
 
+/// What of the library the owner of a list may see, for the work that is done for them and not asked by them.
+fn owner_access(conn: &Connection, user_id: &str) -> Result<Access> {
+    let is_admin: bool = conn.query_row("SELECT is_admin FROM users WHERE id = ?1", [user_id], |r| r.get(0)).optional()?.unwrap_or(false);
+    Access::of(conn, user_id, is_admin)
+}
+
+/// `owner_access`, kept in `known` for the next entry of the same list.
+fn access_in<'a>(known: &'a mut HashMap<String, Access>, conn: &Connection, user_id: &str) -> Result<&'a Access> {
+    if !known.contains_key(user_id) {
+        known.insert(user_id.to_string(), owner_access(conn, user_id)?);
+    }
+    Ok(&known[user_id])
+}
+
 /// After a library read: tell each person whose watchlist was waiting for a title that it is here: a title that was
 /// missing at a library read and came after they put it on the list, in the last few hours. A new item alone is not an
 /// arrival: a replaced file is a new path and so a new item, of a title that never left. Re-derived from that window every time, so saying it twice is
@@ -339,8 +362,7 @@ pub fn announce(conn: &Connection, bus: &crate::notify::Fanout) -> Result<usize>
     let mut told = 0;
     for (user_id, user_name, kind, item_id, name, arrived) in rows {
         // Only a title Jellyfin lets them see (`access.rs`).
-        let is_admin: bool = conn.query_row("SELECT is_admin FROM users WHERE id = ?1", [&user_id], |r| r.get(0)).optional()?.unwrap_or(false);
-        if !crate::access::Access::of(conn, &user_id, is_admin)?.may_see_item(conn, &item_id)? {
+        if !owner_access(conn, &user_id)?.may_see_item(conn, &item_id)? {
             continue;
         }
         let event = Event::new(
@@ -358,12 +380,21 @@ pub fn announce(conn: &Connection, bus: &crate::notify::Fanout) -> Result<usize>
     Ok(told)
 }
 
+/// Attach what the library read could not yet, and tell who was waiting for it. Somebody with titles hidden from them has
+/// their list of titles read after the library itself, so a title that just came is theirs to see only now.
+fn arrivals(conn: &mut Connection, bus: &crate::notify::Fanout) -> Result<usize> {
+    let tx = conn.transaction()?;
+    resolve(&tx)?;
+    tx.commit()?;
+    announce(conn, bus)
+}
+
 /// After a library read or a look at what changed: has anything somebody was waiting for arrived?
 pub async fn check_arrivals(app: &App) {
     let bus_app = app.clone();
     let done = app.db.call(move |c| {
         let bus = crate::notify::Fanout::of(c, &bus_app)?;
-        announce(c, &bus)
+        arrivals(c, &bus)
     }).await;
     match done {
         Ok(n) if n > 0 => app.notify_wake.notify_one(),
@@ -384,22 +415,29 @@ const WAITING_SQL: &str = "SELECT w.id, w.user_id, w.kind, w.item_id, w.tmdb_id,
 /// After a library read: attach every entry whose title is in the library now (one that was waiting for it, or one
 /// whose title was renamed into a new item) and merge two entries that turn out to be one title, keeping the older.
 /// Answers how many entries were attached.
+///
+/// Each entry learns only what its owner may see (`access.rs`): attached to a hidden title it would say by its name,
+/// its year and its ids that the title is here.
 pub fn resolve(conn: &Connection) -> Result<usize> {
+    // Each owner's access, read once.
+    let mut owners: HashMap<String, Access> = HashMap::new();
     // What the library calls an attached title, first: an id it has learnt may be what makes a waiting entry the same title.
     let pid = |key: &str| provider_id_sql("i.provider_ids", key);
-    conn.execute(
-        &format!(
-            "UPDATE watchlist SET title = i.name, year = COALESCE(i.production_year, watchlist.year),
-                    tmdb_id = COALESCE({t}, watchlist.tmdb_id), tvdb_id = COALESCE({v}, watchlist.tvdb_id), imdb_id = COALESCE({m}, watchlist.imdb_id)
-             FROM items i WHERE i.id = watchlist.item_id AND i.removed = 0 AND i.type = watchlist.kind
-               AND (watchlist.title, watchlist.year, watchlist.tmdb_id, watchlist.tvdb_id, watchlist.imdb_id)
-                   IS NOT (i.name, COALESCE(i.production_year, watchlist.year), COALESCE({t}, watchlist.tmdb_id), COALESCE({v}, watchlist.tvdb_id), COALESCE({m}, watchlist.imdb_id))",
-            t = pid("Tmdb"),
-            v = pid("Tvdb"),
-            m = pid("Imdb")
-        ),
-        [],
-    )?;
+    let (t, v, m) = (pid("Tmdb"), pid("Tvdb"), pid("Imdb"));
+    let said = format!("i.name, COALESCE(i.production_year, watchlist.year), COALESCE({t}, watchlist.tmdb_id), COALESCE({v}, watchlist.tvdb_id), COALESCE({m}, watchlist.imdb_id)");
+    let behind: Vec<(i64, String, String)> = conn
+        .prepare(&format!(
+            "SELECT watchlist.id, watchlist.user_id, i.id FROM watchlist JOIN items i ON i.id = watchlist.item_id AND i.removed = 0 AND i.type = watchlist.kind
+             WHERE (watchlist.title, watchlist.year, watchlist.tmdb_id, watchlist.tvdb_id, watchlist.imdb_id) IS NOT ({said})"
+        ))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut refresh = conn.prepare(&format!("UPDATE watchlist SET (title, year, tmdb_id, tvdb_id, imdb_id) = (SELECT {said} FROM items i WHERE i.id = watchlist.item_id) WHERE id = ?1"))?;
+    for (id, user_id, item_id) in behind {
+        if access_in(&mut owners, conn, &user_id)?.may_see_item(conn, &item_id)? {
+            refresh.execute([id])?;
+        }
+    }
     let waiting: Vec<(i64, String, Title, i64)> = conn
         .prepare(WAITING_SQL)?
         .query_map([], |r| {
@@ -407,12 +445,19 @@ pub fn resolve(conn: &Connection) -> Result<usize> {
             Ok((r.get(0)?, r.get(1)?, t, r.get(7)?))
         })?
         .collect::<Result<_, _>>()?;
-    let (mut attached, mut merged) = (0, HashSet::new());
+    let (mut attached, mut merged, mut hidden) = (0, HashSet::new(), vec![]);
     for (id, user_id, t, added_at) in waiting {
         if merged.contains(&id) {
             continue; // folded into an older entry of the same title already
         }
-        let Some(found) = find_title(conn, &t)? else { continue };
+        let Some(found) = find_title(conn, access_in(&mut owners, conn, &user_id)?, &t)? else {
+            // Here, and not theirs to see, or not yet: nothing is attached, and nothing has left either, or a replaced file
+            // would be an arrival once Jellyfin lists it for them.
+            if find_title(conn, &Access::everything(), &t)?.is_some() {
+                hidden.push(id);
+            }
+            continue;
+        };
         // Other entries of theirs may already stand for this title: on it, on a copy of it, or by one of its ids. All of
         // them are one entry now, the oldest, and the rest go before it moves: one of them may hold the item.
         let mut same = match snapshot(conn, &found)? {
@@ -436,12 +481,12 @@ pub fn resolve(conn: &Connection) -> Result<usize> {
     }
     // What was missing at the last look and is here now has arrived; then note what is missing now, for the next one.
     conn.execute(&format!("UPDATE watchlist SET arrived_at = ?1, missing = 0 WHERE missing = 1 AND NOT {GONE}"), [db::now()])?;
-    conn.execute(&format!("UPDATE watchlist SET missing = 1 WHERE missing = 0 AND {GONE}"), [])?;
+    conn.execute(&format!("UPDATE watchlist SET missing = 1 WHERE missing = 0 AND {GONE} AND id NOT IN (SELECT value FROM json_each(?1))"), [serde_json::to_string(&hidden)?])?;
     Ok(attached)
 }
 
 /// `keys`, with only the items somebody with `access` may see (`access.rs`).
-pub fn keys_seen(conn: &Connection, user_id: &str, access: &crate::access::Access) -> Result<Vec<Key>> {
+pub fn keys_seen(conn: &Connection, user_id: &str, access: &Access) -> Result<Vec<Key>> {
     let mut out = keys(conn, user_id)?;
     if access.is_everything() {
         return Ok(out);
@@ -464,7 +509,7 @@ pub fn keys_seen(conn: &Connection, user_id: &str, access: &crate::access::Acces
 /// The state is the first of these that holds: `watched` (by the profile's reading of "seen"; a show when every
 /// episode on disk is), `started` or `on_server` (in the library), `requested` (open in Seerr), `coming_up` (Sonarr or
 /// Radarr has a date), `left_library` (it was here and is not any more), `not_on_server`.
-pub fn listing(conn: &Connection, user_id: &str, everyone: bool, access: &crate::access::Access) -> Result<Vec<Value>> {
+pub fn listing(conn: &Connection, user_id: &str, everyone: bool, access: &Access) -> Result<Vec<Value>> {
     let keys = keys_seen(conn, user_id, access)?;
     let mut snapshot: HashMap<i64, (Option<String>, String, Option<i64>, i64)> = conn
         .prepare_cached("SELECT id, item_id, title, year, added_at FROM watchlist WHERE user_id = ?1")?
@@ -596,11 +641,12 @@ pub async fn add_mine(State(app): State<App>, user: AuthUser, Json(body): Json<A
     let (id, created) = app
         .db
         .call(move |c| {
-            if !may_add(c, &crate::access::Access::for_user(c, &user)?, &wanted)? {
+            let access = Access::for_user(c, &user)?;
+            if !may_add(c, &access, &wanted)? {
                 return Ok(Err(Refused::NotATitle));
             }
             let tx = c.transaction()?;
-            let done = add(&tx, &uid, wanted, db::now())?;
+            let done = add(&tx, &uid, &access, wanted, db::now())?;
             tx.commit()?;
             Ok(done)
         })
@@ -626,7 +672,7 @@ pub async fn list_mine(State(app): State<App>, user: AuthUser) -> ApiResult {
             let who = c
                 .query_row("SELECT name, image_tag IS NOT NULL FROM users WHERE id = ?1", [&uid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))
                 .optional()?;
-            Ok((who, listing(c, &uid, everyone, &crate::access::Access::of(c, &uid, is_admin)?)?))
+            Ok((who, listing(c, &uid, everyone, &Access::of(c, &uid, is_admin)?)?))
         })
         .await?;
     let (name, has_image) = who.unwrap_or_else(|| (user.name.clone(), false));
@@ -635,7 +681,7 @@ pub async fn list_mine(State(app): State<App>, user: AuthUser) -> ApiResult {
 
 /// `GET /api/me/watchlist/keys`: what is on the caller's list, for the pages that offer the toggle.
 pub async fn keys_mine(State(app): State<App>, user: AuthUser) -> ApiResult {
-    let entries = app.db.call(move |c| keys_seen(c, &user.id, &crate::access::Access::for_user(c, &user)?)).await?;
+    let entries = app.db.call(move |c| keys_seen(c, &user.id, &Access::for_user(c, &user)?)).await?;
     let entries: Vec<Value> = entries
         .into_iter()
         .map(|k| json!({ "id": k.id, "kind": k.kind, "item_ids": k.item_ids, "tmdb_id": k.tmdb_id, "tvdb_id": k.tvdb_id, "imdb_id": k.imdb_id }))
@@ -660,11 +706,18 @@ mod tests {
                 ('sintel', 'Movie', 'Sintel', 2010, '{"Tmdb":"45745","Imdb":"tt1727587"}', 0, 0),
                 ('show', 'Series', 'Low Orbit', 2021, '{"Tvdb":"370001","Tmdb":"990010"}', 0, 0),
                 ('plain', 'Movie', 'Home Video', 2019, NULL, 0, 0);
-               INSERT INTO items(id, type, name, series_id, updated_at) VALUES ('ep1', 'Episode', 'Pilot', 'show', 0);"#,
+               INSERT INTO items(id, type, name, series_id, updated_at) VALUES ('ep1', 'Episode', 'Pilot', 'show', 0);
+               INSERT INTO users(id, name, is_admin, access_all, access_libraries, updated_at) VALUES
+                ('alice', 'alice', 0, 1, '[]', 0), ('bob', 'bob', 0, 1, '[]', 0), ('kid', 'kid', 0, 0, '[]', 0);"#,
         )
         .unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         c
+    }
+
+    /// Somebody nothing is hidden from, as most of these tests are about.
+    fn add(c: &Connection, user: &str, wanted: Wanted, now: i64) -> Result<Result<(i64, bool), Refused>> {
+        super::add(c, user, &Access::everything(), wanted, now)
     }
 
     fn film(tmdb: Option<&str>, imdb: Option<&str>, title: &str) -> Title {
@@ -743,13 +796,13 @@ mod tests {
     #[test]
     fn copies_of_one_title_are_one_title_and_different_titles_are_nobody_s_guess() {
         let c = conn();
-        assert_eq!(find_title(&c, &film(Some("10378"), None, "")).unwrap().as_deref(), Some("bbb"), "HD and 4K: the lowest id stands for both");
-        assert_eq!(find_title(&c, &film(Some("10378"), Some("tt1254207"), "")).unwrap().as_deref(), Some("bbb"));
-        assert_eq!(find_title(&c, &film(Some("10378"), Some("tt1727587"), "")).unwrap(), None, "the TMDB id says one film, the IMDb id another");
-        assert_eq!(find_title(&c, &film(Some("990010"), None, "")).unwrap(), None, "a show's TMDB id is not a film's");
-        assert_eq!(find_title(&c, &Title { kind: "Series".into(), tvdb_id: Some("370001".into()), ..Default::default() }).unwrap().as_deref(), Some("show"));
+        assert_eq!(find_title(&c, &Access::everything(), &film(Some("10378"), None, "")).unwrap().as_deref(), Some("bbb"), "HD and 4K: the lowest id stands for both");
+        assert_eq!(find_title(&c, &Access::everything(), &film(Some("10378"), Some("tt1254207"), "")).unwrap().as_deref(), Some("bbb"));
+        assert_eq!(find_title(&c, &Access::everything(), &film(Some("10378"), Some("tt1727587"), "")).unwrap(), None, "the TMDB id says one film, the IMDb id another");
+        assert_eq!(find_title(&c, &Access::everything(), &film(Some("990010"), None, "")).unwrap(), None, "a show's TMDB id is not a film's");
+        assert_eq!(find_title(&c, &Access::everything(), &Title { kind: "Series".into(), tvdb_id: Some("370001".into()), ..Default::default() }).unwrap().as_deref(), Some("show"));
         c.execute_batch("UPDATE items SET removed = 1 WHERE id = 'sintel'; DELETE FROM item_external WHERE item_id = 'sintel';").unwrap();
-        assert_eq!(find_title(&c, &film(Some("45745"), None, "")).unwrap(), None, "a removed title is not in the library");
+        assert_eq!(find_title(&c, &Access::everything(), &film(Some("45745"), None, "")).unwrap(), None, "a removed title is not in the library");
     }
 
     #[test]
@@ -819,7 +872,7 @@ mod tests {
     fn household() -> Connection {
         let c = conn();
         c.execute_batch(
-            r#"INSERT INTO users(id, name, updated_at) VALUES ('alice', 'alice', 0), ('bob', 'bob', 0);
+            r#"
                INSERT INTO items(id, type, name, runtime_s, removed, provider_ids, updated_at) VALUES
                  ('gone', 'Movie', 'Old Cut', 6000, 1, '{"Tmdb":"555"}', 0);
                UPDATE items SET runtime_s = 6000 WHERE type = 'Movie';
@@ -923,7 +976,7 @@ mod tests {
         c.execute_batch(
             "UPDATE items SET library_id = 'films' WHERE id IN ('bbb', 'plain');
              UPDATE items SET library_id = 'adult' WHERE id IN ('bbb4k', 'sintel');
-             INSERT INTO users(id, name, is_admin, updated_at, access_all, access_libraries) VALUES ('kid', 'kid', 0, 0, 0, '[\"films\"]');",
+             INSERT OR REPLACE INTO users(id, name, is_admin, updated_at, access_all, access_libraries) VALUES ('kid', 'kid', 0, 0, 0, '[\"films\"]');",
         )
         .unwrap();
         let kid = crate::access::Access::of(&c, "kid", false).unwrap();
@@ -947,7 +1000,7 @@ mod tests {
         c.execute_batch(
             r#"INSERT INTO items(id, library_id, type, name, provider_ids, removed, updated_at) VALUES ('nb', 'adult', 'Series', 'Nightfall Bay', '{"Tvdb":"380002"}', 0, 1);
                UPDATE upcoming SET item_id = 'nb' WHERE tvdb_id = 380002;
-               INSERT INTO users(id, name, is_admin, updated_at, access_all, access_libraries) VALUES ('kid', 'kid', 0, 0, 0, '["films"]');"#,
+               INSERT OR REPLACE INTO users(id, name, is_admin, updated_at, access_all, access_libraries) VALUES ('kid', 'kid', 0, 0, 0, '["films"]');"#,
         )
         .unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
@@ -1072,7 +1125,7 @@ mod tests {
         use crate::notify::{Kind, tests::{bus, target}};
         let c = conn();
         let now = db::now();
-        c.execute_batch(r#"INSERT INTO users(id, name, updated_at, access_all) VALUES ('alice', 'alice', 0, 1);
+        c.execute_batch(r#"INSERT OR REPLACE INTO users(id, name, updated_at, access_all) VALUES ('alice', 'alice', 0, 1);
                INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('alice', '["sign_in"]', 0);"#).unwrap();
         c.execute("UPDATE items SET date_created = ?1 WHERE id = 'sintel'", [now - 365 * 86_400]).unwrap();
         add(&c, "alice", Wanted::Item("sintel".into()), now - 7 * 86_400).unwrap().unwrap();
@@ -1092,7 +1145,7 @@ mod tests {
         use crate::notify::{Kind, tests::{bus, target}};
         let c = conn();
         let now = db::now();
-        c.execute_batch(r#"INSERT INTO users(id, name, updated_at, access_all) VALUES ('alice', 'alice', 0, 1);
+        c.execute_batch(r#"INSERT OR REPLACE INTO users(id, name, updated_at, access_all) VALUES ('alice', 'alice', 0, 1);
                INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('alice', '["sign_in"]', 0);"#).unwrap();
         c.execute("UPDATE items SET date_created = ?1 WHERE id = 'sintel'", [now - 365 * 86_400]).unwrap();
         add(&c, "alice", Wanted::Item("sintel".into()), now - 7 * 86_400).unwrap().unwrap();
@@ -1111,7 +1164,7 @@ mod tests {
         use crate::notify::{Kind, tests::{bus, target}};
         let c = conn();
         let now = db::now();
-        c.execute_batch(r#"INSERT INTO users(id, name, updated_at, access_all) VALUES ('alice', 'alice', 0, 1);
+        c.execute_batch(r#"INSERT OR REPLACE INTO users(id, name, updated_at, access_all) VALUES ('alice', 'alice', 0, 1);
                INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('alice', '["sign_in"]', 0);"#).unwrap();
         c.execute("UPDATE items SET date_created = ?1 WHERE id = 'plain'", [now - 600]).unwrap();
         add(&c, "alice", Wanted::Item("plain".into()), now - 300).unwrap().unwrap();
@@ -1150,7 +1203,7 @@ mod tests {
         let c = conn();
         let now = db::now();
         c.execute_batch(
-            r#"INSERT INTO users(id, name, updated_at, access_all) VALUES ('alice', 'alice', 0, 1), ('bob', 'bob', 0, 1), ('carol', 'carol', 0, 1);
+            r#"INSERT OR REPLACE INTO users(id, name, updated_at, access_all) VALUES ('alice', 'alice', 0, 1), ('bob', 'bob', 0, 1), ('carol', 'carol', 0, 1);
                INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('alice', '["sign_in","notify"]', 0), ('bob', '["sign_in","notify"]', 0), ('carol', '["sign_in","notify"]', 0);"#,
         )
         .unwrap();
@@ -1181,7 +1234,7 @@ mod tests {
         let c = conn();
         let now = db::now();
         c.execute_batch(
-            r#"INSERT INTO users(id, name, updated_at, access_all, access_libraries) VALUES ('kid', 'kid', 0, 0, '["films"]');
+            r#"INSERT OR REPLACE INTO users(id, name, updated_at, access_all, access_libraries) VALUES ('kid', 'kid', 0, 0, '["films"]');
                INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('kid', '["sign_in","notify"]', 0);"#,
         )
         .unwrap();
@@ -1191,5 +1244,100 @@ mod tests {
         resolve(&c).unwrap();
         let f = bus(&c, vec![target(1, Some("kid"), &[Kind::WatchlistAvailable])]);
         assert_eq!(announce(&c, &f).unwrap(), 0);
+    }
+
+    /// A title Jellyfin hides from somebody reads as not on the server, and adding it by its ids must not say otherwise:
+    /// two of its ids were "already on your list" only when the library held the title that has both, and the next library
+    /// read then wrote its name, year and every id into the entry.
+    #[test]
+    fn a_hidden_title_is_never_attached_nor_told_by_its_ids() {
+        let c = conn();
+        let kid = Access::of(&c, "kid", false).unwrap();
+        let (one, created) = super::add(&c, "kid", &kid, Wanted::Title(film(Some("10378"), None, "a")), 1).unwrap().unwrap();
+        assert!(created);
+        let (two, created) = super::add(&c, "kid", &kid, Wanted::Title(film(None, Some("tt1254207"), "b")), 2).unwrap().unwrap();
+        assert!(created && one != two, "a film the library does not have would be two entries as well");
+        assert_eq!(resolve(&c).unwrap(), 0, "a library read attaches nothing they may not see");
+        assert_eq!((row(&c, one).1, row(&c, one).2), (None, film(Some("10378"), None, "a")), "what was typed, and nothing the library knows");
+        assert_eq!((row(&c, two).1, row(&c, two).2), (None, film(None, Some("tt1254207"), "b")));
+        let said = listing(&c, "kid", false, &kid).unwrap();
+        assert!(said.iter().all(|e| e["state"] == "not_on_server" && e["item_id"].is_null()), "{said:?}");
+        // Once Jellyfin opens the library to them it is their title like anybody's, and the two are one.
+        c.execute("UPDATE users SET access_all = 1 WHERE id = 'kid'", []).unwrap();
+        assert_eq!(resolve(&c).unwrap(), 1);
+        assert_eq!((row(&c, one).1.as_deref(), c.query_row("SELECT COUNT(*) FROM watchlist", [], |r| r.get::<_, i64>(0)).unwrap()), (Some("bbb"), 1));
+    }
+
+    /// An entry that was attached while its owner could see the title keeps what it said then: what the library learns
+    /// about a title after it was hidden is not theirs to read.
+    #[test]
+    fn an_entry_whose_title_was_hidden_since_is_not_kept_current() {
+        let c = conn();
+        let (id, _) = add(&c, "bob", Wanted::Item("plain".into()), 1).unwrap().unwrap();
+        c.execute_batch(
+            r#"UPDATE users SET access_all = 0 WHERE id = 'bob';
+               UPDATE items SET name = 'Home Video (Restored)', provider_ids = '{"Imdb":"tt0000777"}' WHERE id = 'plain';"#,
+        )
+        .unwrap();
+        resolve(&c).unwrap();
+        let (_, item, t) = row(&c, id);
+        assert_eq!((item.as_deref(), t.title.as_str(), t.imdb_id), (Some("plain"), "Home Video", None));
+    }
+
+    /// Several copies of which one is open to them: that one, and the hidden one's ids do not make it a doubt.
+    #[test]
+    fn among_copies_only_the_ones_they_may_see_are_found() {
+        let c = conn();
+        c.execute_batch("UPDATE users SET access_all = 1, access_hides = 'h', visible_for = 'h' WHERE id = 'kid'; INSERT INTO visible_items(user_id, item_id) VALUES ('kid', 'bbb4k');").unwrap();
+        let kid = Access::of(&c, "kid", false).unwrap();
+        assert_eq!(find_title(&c, &kid, &film(Some("10378"), None, "")).unwrap().as_deref(), Some("bbb4k"));
+        assert_eq!(find_title(&c, &kid, &film(Some("45745"), None, "")).unwrap(), None);
+        assert_eq!(find_title(&c, &kid, &film(Some("10378"), Some("tt1727587"), "")).unwrap().as_deref(), Some("bbb4k"), "the film the other id means is hidden");
+    }
+
+    /// Somebody with titles hidden from them has their list read from Jellyfin after the library is, so what just came is
+    /// theirs to see only then: it is attached, and told, when the arrivals are looked for, not a library read later.
+    #[test]
+    fn an_arrival_is_found_once_jellyfin_has_listed_it_for_them() {
+        use crate::notify::{Kind, tests::{bus, target}};
+        let mut c = conn();
+        let now = db::now();
+        c.execute_batch(
+            r#"UPDATE users SET access_all = 1, access_hides = 'h', visible_for = 'h' WHERE id = 'kid';
+               INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('kid', '["sign_in","notify"]', 0);"#,
+        )
+        .unwrap();
+        c.execute("INSERT INTO watchlist(user_id, kind, tmdb_id, title, added_at, missing) VALUES ('kid', 'Movie', '990001', 'Winterline', ?1, 1)", [now - 86_400]).unwrap();
+        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('win', 'Movie', 'Winterline', '{"Tmdb":"990001"}', ?1, 0)"#, [now - 600]).unwrap();
+        crate::pipeline::rebuild_external(&c).unwrap();
+        assert_eq!(resolve(&c).unwrap(), 0, "the library read: not on their list yet");
+        crate::access::store_visible(&mut c, "kid", "h", &["win".into()]).unwrap();
+        let f = bus(&c, vec![target(1, Some("kid"), &[Kind::WatchlistAvailable])]);
+        assert_eq!(arrivals(&mut c, &f).unwrap(), 1);
+        assert_eq!(arrivals(&mut c, &f).unwrap(), 0, "told once");
+    }
+
+    /// The same order of reads, for a title that never left: its file was replaced, so it is a new item Jellyfin has not
+    /// listed for them yet. It is here all the same, and finding it a moment later is no arrival.
+    #[test]
+    fn a_replaced_file_not_yet_listed_for_them_is_not_an_arrival() {
+        use crate::notify::{Kind, tests::{bus, target}};
+        let mut c = conn();
+        let now = db::now();
+        c.execute_batch(
+            r#"UPDATE users SET access_all = 1, access_hides = 'h', visible_for = 'h' WHERE id = 'kid';
+               INSERT INTO visible_items(user_id, item_id) VALUES ('kid', 'sintel');
+               INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('kid', '["sign_in","notify"]', 0);"#,
+        )
+        .unwrap();
+        let (id, _) = add(&c, "kid", Wanted::Item("sintel".into()), now - 86_400).unwrap().unwrap();
+        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('sintel2', 'Movie', 'Sintel', '{"Tmdb":"45745"}', ?1, 0)"#, [now - 600]).unwrap();
+        c.execute_batch("UPDATE items SET removed = 1 WHERE id = 'sintel'").unwrap();
+        crate::pipeline::rebuild_external(&c).unwrap();
+        resolve(&c).unwrap();
+        crate::access::store_visible(&mut c, "kid", "h", &["sintel2".into()]).unwrap();
+        let f = bus(&c, vec![target(1, Some("kid"), &[Kind::WatchlistAvailable])]);
+        assert_eq!(arrivals(&mut c, &f).unwrap(), 0);
+        assert_eq!(item_of(&c, id).as_deref(), Some("sintel2"));
     }
 }

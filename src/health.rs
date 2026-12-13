@@ -1316,7 +1316,7 @@ mod tests {
                 .unwrap()
                 .map(Result::unwrap)
                 .collect();
-            match crate::watchlist::find_title(&c, &t).unwrap() {
+            match crate::watchlist::find_title(&c, &crate::access::Access::everything(), &t).unwrap() {
                 Some(chosen) if one.len() > 1 => {
                     let g = group_of(&i.id).unwrap_or_else(|| panic!("find_title takes {one:?} for one title, health found no copies of {}", i.id));
                     assert!(one.iter().all(|x| g.contains(&x.as_str())) && g.contains(&chosen.as_str()), "{one:?} are one title to find_title, {g:?} here");
