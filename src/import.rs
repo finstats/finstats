@@ -455,7 +455,6 @@ fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult,
         // plays it had, never one more live title.
         "jf_library_items" => {
             let Some(id) = d["Id"].as_str() else { return Ok(()) };
-            let genres = d["Genres"].as_array().filter(|g| !g.is_empty()).map(|g| Value::Array(g.clone()).to_string());
             res.items += conn
                 .prepare_cached(
                     "INSERT OR IGNORE INTO items(id, library_id, type, name, runtime_s, production_year, premiere_date,
@@ -472,7 +471,7 @@ fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult,
                     opt_str(&d["PremiereDate"]),
                     d["DateCreated"].as_str().and_then(parse_ts),
                     d["CommunityRating"].as_f64(),
-                    genres,
+                    media::genres(&d["Genres"]),
                     opt_str(&d["ImageTagsPrimary"]),
                     opt_str(&d["BackdropImageTags"]),
                     d["archived"].as_bool().unwrap_or(false),
@@ -786,6 +785,17 @@ mod tests {
         let live: i64 = c.query_row("SELECT COUNT(*) FROM items WHERE library_id = 'lib1' AND removed = 0", [], |r| r.get(0)).unwrap();
         assert_eq!(live, 50, "a backup planted live titles in a library a read had filled");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// What a title from a backup says of its genres is held to what a title can have (`media::genres`).
+    #[test]
+    fn an_imported_title_keeps_only_genres_a_title_could_have() {
+        let db = Db::open_in_memory().unwrap();
+        let c = db.conn().unwrap();
+        let many: Vec<Value> = (0..1_000).map(|n| json!(format!("Genre {n}"))).chain([json!(5)]).collect();
+        import_row(&c, "jf_library_items", &json!({ "Id": "FILM-1", "Type": "Movie", "Name": "Sintel", "Genres": many }), &mut ImportResult::default(), 300).unwrap();
+        let kept: i64 = c.query_row("SELECT json_array_length(genres) FROM items WHERE id = 'film1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, 32);
     }
 
     /// Jellystat's seasons table: each season becomes one, under its show by Jellyfin's id, and one Jellystat archived
