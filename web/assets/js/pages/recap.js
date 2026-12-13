@@ -769,6 +769,9 @@ export default function recapPage(ctx) {
   let scope = scopeOf(ctx.query);
   let reveal = revealer();
   ctx.onCleanup(() => { reveal.stop(); hideTip(); });
+  // The story lies over the page but belongs to it: Back, a name pressed in it or a session that ends takes it along.
+  let closeStory = () => {};
+  ctx.onCleanup(() => closeStory());
 
   const people = isAdmin() ? combobox({ value: userId, allLabel: t('pages.recap.my_recap'), placeholder: t('pages.recap.my_recap'), label: t('pages.recap.whose_recap'),
     load: () => userList(ctx.signal).then((us) => us.filter((u) => !me || u.id !== me.id).map((u) => ({ value: u.id, label: u.name }))),
@@ -808,7 +811,7 @@ export default function recapPage(ctx) {
       // of the years before, and play the same).
       const v = voiceFor(d.scope, me);
       const play = d.play && (d.play.shows || []).length + (d.play.movies || []).length > 0
-        ? button({ class: 'rc-play', variant: 'primary', type: 'button', onClick: () => playStory(d, { ...v, firstName: ((me && me.name) || '').split(/\s+/)[0] || t('pages.recap.play.you_fallback') }) },
+        ? button({ class: 'rc-play', variant: 'primary', type: 'button', onClick: () => { closeStory = playStory(d, { ...v, firstName: ((me && me.name) || '').split(/\s+/)[0] || t('pages.recap.play.you_fallback') }); } },
           icon('play', 14), t(`pages.recap.play.play_button.${form(v)}`, { name: v.who, year: String(d.year === 'last12' ? label : d.year) }))
         : null;
       const actions = play || share ? h('span', { class: 'rc-hero-buttons' }, play, share) : null;
