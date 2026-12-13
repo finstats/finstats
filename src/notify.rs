@@ -567,16 +567,22 @@ fn owner_sees_title(conn: &Connection, t: &Target, e: &Event) -> Result<bool> {
     crate::access::Access::of(conn, owner, is_admin)?.may_see_item(conn, item)
 }
 
-/// `work`, written whole or not at all. A savepoint, because the callers may be inside a transaction of their own.
+/// `work`, written whole or not at all: a savepoint inside a transaction of the caller's, else a transaction of its own.
+/// That one is IMMEDIATE, as every one that writes must be: a savepoint alone begins as a read, and work that looks before
+/// it writes then fails at once when another write came between the two.
 pub(crate) fn whole<T>(conn: &Connection, work: impl FnOnce() -> Result<T>) -> Result<T> {
-    conn.execute_batch("SAVEPOINT whole")?;
+    let (begin, keep, undo) = match conn.is_autocommit() {
+        true => ("BEGIN IMMEDIATE", "COMMIT", "ROLLBACK"),
+        false => ("SAVEPOINT whole", "RELEASE whole", "ROLLBACK TO whole; RELEASE whole"),
+    };
+    conn.execute_batch(begin)?;
     let done = work().and_then(|v| {
-        conn.execute_batch("RELEASE whole")?;
+        conn.execute_batch(keep)?;
         Ok(v)
     });
     if done.is_err() {
         // A full disk may have ended the transaction already, and then there is nothing to go back over.
-        let _ = conn.execute_batch("ROLLBACK TO whole; RELEASE whole");
+        let _ = conn.execute_batch(undo);
     }
     done
 }
@@ -2070,6 +2076,36 @@ pub(crate) mod tests {
         raise_in(&c, &f, &Event::new(Kind::NewCountry, "notify:country:x", "A sign-in from a new country", "Somewhere new.").severity(ALERT)).unwrap();
         c.execute("UPDATE notify_deliveries SET next_at = 0", []).unwrap();
         assert_eq!(due(&c, db::now(), &[]).unwrap()[0].event.severity, ALERT);
+    }
+
+    /// Written whole or not at all, and never begun as a read: work that looks before it writes, outside a transaction of its
+    /// caller's, failed at once when another write came between the two, and what it was about was told to nobody.
+    #[test]
+    fn what_is_written_whole_takes_its_turn_to_write_from_the_start() {
+        let dir = std::env::temp_dir().join(format!("finstats-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.db");
+        let open = || {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 0; CREATE TABLE IF NOT EXISTS t(n)").unwrap();
+            c
+        };
+        let (ours, theirs) = (open(), open());
+        whole(&ours, || {
+            let n: i64 = ours.query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0))?;
+            assert!(theirs.execute("INSERT INTO t VALUES (9)", []).is_err(), "another write came in between");
+            ours.execute("INSERT INTO t VALUES (?1)", [n])?;
+            Ok(())
+        })
+        .unwrap();
+        // Inside a caller's transaction it is a part of that one, and undone alone.
+        ours.execute_batch("BEGIN IMMEDIATE; INSERT INTO t VALUES (1)").unwrap();
+        assert!(whole(&ours, || { ours.execute("INSERT INTO t VALUES (2)", [])?; anyhow::bail!("no") as Result<()> }).is_err());
+        ours.execute_batch("COMMIT").unwrap();
+        assert!(whole(&ours, || { ours.execute("INSERT INTO t VALUES (3)", [])?; anyhow::bail!("no") as Result<()> }).is_err());
+        assert!(ours.is_autocommit());
+        assert_eq!(ours.query_row("SELECT group_concat(n) FROM t", [], |r| r.get::<_, String>(0)).unwrap(), "0,1");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// After a step back to an older FinStats, the queue may hold kinds it has no word for: twenty of them were all a pass
