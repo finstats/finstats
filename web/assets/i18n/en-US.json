@@ -955,6 +955,7 @@
       "result": {
         "plays_imported": "Plays imported",
         "plays_skipped": "Already here",
+        "unreadable_rows": "Could not be read",
         "users": "Users",
         "libraries": "Libraries",
         "items": "Movies, series and tracks",

@@ -527,13 +527,11 @@ pub fn upsert_item(conn: &Connection, library_id: &str, it: &Value, now: i64) ->
     let Some(id) = it["Id"].as_str() else { return Ok(false) };
     let source = &it["MediaSources"][0];
     let streams = Streams::extract(&source["MediaStreams"], &Value::Null);
-    let genres = it["Genres"].as_array().filter(|g| !g.is_empty()).map(|g| Value::Array(g.clone()).to_string());
+    let genres = crate::media::genres(&it["Genres"]);
     let provider_ids = it["ProviderIds"].as_object().filter(|p| !p.is_empty()).map(|_| it["ProviderIds"].to_string());
     let studios = it["Studios"]
         .as_array()
-        .map(|a| a.iter().filter_map(|x| x["Name"].as_str()).collect::<Vec<_>>())
-        .filter(|a| !a.is_empty())
-        .map(|a| json!(a).to_string());
+        .and_then(|a| crate::media::genres(&a.iter().map(|x| x["Name"].clone()).collect()));
     let framerate = source["MediaStreams"]
         .as_array()
         .and_then(|a| a.iter().find(|x| x["Type"].as_str() == Some("Video")))
@@ -1822,6 +1820,21 @@ mod tests {
         assert_eq!(original(&c).as_deref(), Some("오징어 게임"));
         upsert_item(&c, "shows", &json!({ "Id": "s1", "Name": "Squid Game", "OriginalTitle": " ", "Type": "Series" }), 200).unwrap();
         assert_eq!(original(&c), None, "a read that says none says none");
+    }
+
+    /// A title keeps the genres and studios one could have: every page about genres unpacks every title's.
+    #[test]
+    fn a_title_keeps_no_more_genres_and_studios_than_one_could_have() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        let many: Vec<String> = (0..5000).map(|n| format!("Genre {n}")).collect();
+        let studios: Vec<Value> = (0..5000).map(|n| json!({ "Name": format!("Studio {n}") })).collect();
+        upsert_item(&c, "films", &json!({ "Id": "f", "Name": "Sintel", "Type": "Movie", "Genres": many, "Studios": studios }), 100).unwrap();
+        upsert_item(&c, "films", &json!({ "Id": "g", "Name": "Tears of Steel", "Type": "Movie", "Genres": ["Drama", "Sci-Fi"], "Studios": [{ "Name": "Blender" }] }), 100).unwrap();
+        let held = |id: &str| c.query_row("SELECT json_array_length(genres), json_array_length(studios) FROM items WHERE id = ?1", [id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).unwrap();
+        assert_eq!((held("f"), held("g")), ((32, 32), (2, 1)));
     }
 
     /// The language a title was made in (Jellyfin 12) is kept as one code, and a server that does not say leaves none.

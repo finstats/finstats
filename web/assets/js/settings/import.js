@@ -26,7 +26,7 @@ export const IMPORTERS = [
       ['download', 'Actions', 'Download'],
       ['upload'],
     ],
-    rows: ['plays_imported', 'plays_skipped', 'users', 'libraries', 'items', 'seasons', 'episodes', 'item_info'],
+    rows: ['plays_imported', 'plays_skipped', 'unreadable_rows', 'users', 'libraries', 'items', 'seasons', 'episodes', 'item_info'],
   },
   {
     key: 'streamystats', task: 'import_streamystats', name: 'Streamystats', endpoint: '/import/streamystats', accept: '.json,application/json', pattern: /\.json$/i,
@@ -37,7 +37,7 @@ export const IMPORTERS = [
       ['click_download', 'Download Backup'],
       ['upload'],
     ],
-    rows: ['plays_imported', 'plays_skipped', 'marked_watched', 'users', 'sessions_read'],
+    rows: ['plays_imported', 'plays_skipped', 'unreadable_rows', 'marked_watched', 'users', 'sessions_read'],
   },
   {
     key: 'tautulli', task: 'import_tautulli', name: 'Tautulli', endpoint: '/import/tautulli', accept: '.db,.zip,application/zip', pattern: /\.(db|zip)$/i,
@@ -51,7 +51,7 @@ export const IMPORTERS = [
       ['copy'],
       ['upload_then_wire'],
     ],
-    rows: ['plays_imported', 'plays_skipped', 'users_wired', 'not_wired', 'other_media'],
+    rows: ['plays_imported', 'plays_skipped', 'unreadable_rows', 'users_wired', 'not_wired', 'other_media'],
   },
 ].map((imp) => ({ ...imp,
   file: t(`settings.import.${imp.key}.file`), title: t('settings.import.title', { name: imp.name }), sub: t(`settings.import.${imp.key}.sub`), note: t(`settings.import.${imp.key}.note`),
@@ -202,7 +202,7 @@ export default {
           outcome = h('div', { class: 'import-result' },
             h('div', { class: 'fui-badge--status fui-badge--good' }, icon('check', 14), t('settings.import.finished'), task.finished_at ? h('span', { class: 'muted mono', title: dateTime(task.finished_at) }, ' ' + relTime(task.finished_at)) : null),
             task.message ? h('p', { class: 'fui-field__help' }, task.message) : null,
-            h('table', { class: 'fui-data-table fui-data-table--dense result-table' }, h('tbody', null, imp.rows.filter(([k]) => task.result[k] != null).map(([k, label]) =>
+            h('table', { class: 'fui-data-table fui-data-table--dense result-table' }, h('tbody', null, imp.rows.filter(([k]) => task.result[k] != null && (k !== 'unreadable_rows' || task.result[k] > 0)).map(([k, label]) =>
               h('tr', null, h('th', { scope: 'row' }, label), h('td', { class: 'mono r' }, num(task.result[k])))))),
             button({ size: 'sm', href: '/' }, t('settings.import.see_stats'), icon('chevronRight', 14)));
         } else if (task && task.state === 'error') {

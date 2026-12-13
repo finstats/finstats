@@ -955,6 +955,7 @@
       "result": {
         "plays_imported": "Avspelingar importerte",
         "plays_skipped": "Fanst alt",
+        "unreadable_rows": "Kunne ikkje lesast",
         "users": "Brukarar",
         "libraries": "Bibliotek",
         "items": "Filmar, seriar og spor",

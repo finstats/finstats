@@ -87,9 +87,9 @@ impl Streams {
 
 /// The most genres a title keeps, and the longest name one has: well past what any catalogue gives.
 const GENRES_MAX: usize = 32;
-const GENRE_TEXT_MAX: usize = 64;
+const GENRE_TEXT_MAX: usize = 100;
 
-/// A title's genres as they are kept, a JSON array of names: the first [`GENRES_MAX`] that are short texts. `None` when
+/// A title's genres (or the names of its studios) as they are kept, a JSON array of names: the first [`GENRES_MAX`] that are short texts. `None` when
 /// there are none. They come from a server or somebody's file, and every page about genres unpacks every title's.
 pub fn genres(v: &Value) -> Option<String> {
     let kept: Vec<&str> = v.as_array()?.iter().filter_map(Value::as_str).filter(|g| g.chars().count() <= GENRE_TEXT_MAX).take(GENRES_MAX).collect();
@@ -473,8 +473,8 @@ mod tests {
         let many: Vec<String> = (0..1_000).map(|n| format!("Genre {n}")).collect();
         let kept: Vec<String> = serde_json::from_str(&genres(&serde_json::json!(many)).unwrap()).unwrap();
         assert_eq!((kept.len(), kept[0].as_str()), (32, "Genre 0"));
-        assert_eq!(genres(&serde_json::json!(["Comedy", 7, null, ["Drama"], { "Name": "Crime" }, "x".repeat(65), "Sci-Fi & Fantasy"])).as_deref(), Some(r#"["Comedy","Sci-Fi & Fantasy"]"#));
-        assert_eq!(genres(&serde_json::json!(["\u{e6}".repeat(64)])), Some(format!("[\"{}\"]", "\u{e6}".repeat(64))), "characters, not bytes");
+        assert_eq!(genres(&serde_json::json!(["Comedy", 7, null, ["Drama"], { "Name": "Crime" }, "x".repeat(101), "Sci-Fi & Fantasy"])).as_deref(), Some(r#"["Comedy","Sci-Fi & Fantasy"]"#));
+        assert_eq!(genres(&serde_json::json!(["\u{e6}".repeat(100)])), Some(format!("[\"{}\"]", "\u{e6}".repeat(100))), "characters, not bytes");
         for none in [serde_json::json!([]), serde_json::json!([1]), Value::Null, serde_json::json!("Comedy")] {
             assert_eq!(genres(&none), None, "{none}");
         }

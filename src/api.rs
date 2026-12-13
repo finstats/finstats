@@ -1430,10 +1430,10 @@ async fn set_backup_deleted(State(app): State<App>, JellyfinAdmin(user): Jellyfi
 }
 
 /// How an import ended, for the audit log; written from the worker thread.
-fn import_finished(app: &App, actor: Actor, tracker: &str, outcome: Result<(u64, u64), String>) {
+fn import_finished(app: &App, actor: Actor, tracker: &str, outcome: Result<(u64, u64, u64), String>) {
     let Ok(c) = app.db.conn() else { return };
     let entry = match outcome {
-        Ok((imported, skipped)) => audit::Entry::new("import_finished", actor).target(tracker).detail(json!({ "plays_imported": imported, "plays_skipped": skipped })),
+        Ok((imported, skipped, unreadable)) => audit::Entry::new("import_finished", actor).target(tracker).detail(json!({ "plays_imported": imported, "plays_skipped": skipped, "unreadable_rows": unreadable })),
         Err(e) => audit::Entry::new("import_finished", actor).target(tracker).detail(json!({ "error": e })).outcome("failed"),
     };
     audit::record_quietly(&c, &entry);
@@ -1595,7 +1595,7 @@ async fn import_jellystat(State(app): State<App>, Manager(user): Manager, req: R
     blocking(move || {
         let outcome = import::run(&worker.db, &path, Some(&worker.tasks));
         let _ = std::fs::remove_file(&path);
-        import_finished(&worker, actor, "jellystat", outcome.as_ref().map(|r| (r.plays_imported, r.plays_skipped)).map_err(|e| format!("{e:#}")));
+        import_finished(&worker, actor, "jellystat", outcome.as_ref().map(|r| (r.plays_imported, r.plays_skipped, r.unreadable_rows)).map_err(|e| format!("{e:#}")));
         worker.tasks.finish("import", outcome.map(|r| (i18n::say(lang, "server.api.imported", &[("count", r.plays_imported.into()), ("skipped", r.plays_skipped.into())]), serde_json::to_value(&r).ok())));
         held.done();
     });
@@ -1611,7 +1611,7 @@ async fn import_streamystats(State(app): State<App>, Manager(user): Manager, req
     blocking(move || {
         let outcome = streamystats::run(&worker.db, &path, Some(&worker.tasks));
         let _ = std::fs::remove_file(&path);
-        import_finished(&worker, actor, "streamystats", outcome.as_ref().map(|r| (r.plays_imported, r.plays_skipped)).map_err(|e| format!("{e:#}")));
+        import_finished(&worker, actor, "streamystats", outcome.as_ref().map(|r| (r.plays_imported, r.plays_skipped, r.unreadable_rows)).map_err(|e| format!("{e:#}")));
         worker.tasks.finish(
             "import_streamystats",
             outcome.map(|r| {
@@ -1839,7 +1839,7 @@ async fn tautulli_run(State(app): State<App>, Manager(user): Manager, Json(body)
     blocking(move || {
         let outcome = crate::tautulli::run(&worker.db, &path, &body.wires, Some(&worker.tasks));
         crate::tautulli::sweep(&worker.data_dir, std::time::Duration::ZERO);
-        import_finished(&worker, actor, "tautulli", outcome.as_ref().map(|r| (r.plays_imported, r.plays_skipped)).map_err(|e| format!("{e:#}")));
+        import_finished(&worker, actor, "tautulli", outcome.as_ref().map(|r| (r.plays_imported, r.plays_skipped, r.unreadable_rows)).map_err(|e| format!("{e:#}")));
         worker.tasks.finish(
             crate::tautulli::TASK,
             outcome.map(|r| (i18n::say(lang, "server.api.imported", &[("count", r.plays_imported.into()), ("skipped", r.plays_skipped.into())]), serde_json::to_value(&r).ok())),

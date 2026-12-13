@@ -955,6 +955,7 @@
       "result": {
         "plays_imported": "Avspillinger importert",
         "plays_skipped": "Fantes allerede",
+        "unreadable_rows": "Kunne ikke leses",
         "users": "Brukere",
         "libraries": "Biblioteker",
         "items": "Filmer, serier og spor",
