@@ -593,12 +593,13 @@ pub(crate) fn people(c: &Connection, w: &Window, kind: &str) -> Result<Vec<Map<S
     )
 }
 
-/// A rewatch is a film or episode coming back on a later day. Picking a play up again the same day is not one.
+/// A rewatch is one person's film or episode coming back on a later day. Picking a play up again the same day is not one,
+/// and neither, on the server's year, is somebody else watching it.
 fn rewatch(c: &Connection, w: &Window) -> Result<Value> {
     let (sittings, items): (i64, i64) = c.query_row(
         &format!(
-            "SELECT COUNT(*), COUNT(DISTINCT item_id) FROM (
-                SELECT p.item_id AS item_id FROM visible_playbacks p {} GROUP BY p.item_id, date(p.started_at, 'unixepoch', 'localtime'))",
+            "SELECT COALESCE(SUM(days), 0), COUNT(*) FROM (
+                SELECT COUNT(DISTINCT date(p.started_at, 'unixepoch', 'localtime')) AS days FROM visible_playbacks p {} GROUP BY p.user_id, p.item_id)",
             w.with("p.item_type IN ('Movie', 'Episode') AND p.duration_s >= 300")
         ),
         params_from_iter(w.args.iter()),
@@ -763,12 +764,13 @@ fn records(c: &Connection, w: &Window) -> Result<Value> {
         ),
         &w.args,
     )?;
+    // One person's days with one title.
     let most_rewatched = one_json(
         c,
         &format!(
             "SELECT p.item_id AS id, CASE WHEN p.item_type = 'Episode' AND MAX(p.series_name) IS NOT NULL THEN MAX(p.series_name) || ' · ' || MAX(p.item_name) ELSE MAX(p.item_name) END AS name,
                     p.item_type AS type, {TITLE_ID} AS image_item_id, COUNT(DISTINCT {day}) AS plays
-             FROM visible_playbacks p {} GROUP BY p.item_id HAVING plays >= 2 ORDER BY plays DESC, SUM(p.duration_s) DESC LIMIT 1",
+             FROM visible_playbacks p {} GROUP BY p.item_id, p.user_id HAVING plays >= 2 ORDER BY plays DESC, SUM(p.duration_s) DESC LIMIT 1",
             w.with("p.item_type IN ('Movie', 'Episode') AND p.duration_s >= 300")
         ),
         &w.args,
@@ -1321,5 +1323,26 @@ pub(crate) mod tests {
         // The edges of the night are what the line says: 22:00 counts, 04:00 does not.
         assert_eq!(said(&year(100, 10, 10, 0, 60), &at(&[(22, 35), (12, 65)]), &even).0, "night_owl");
         assert_ne!(said(&year(100, 10, 10, 0, 60), &at(&[(4, 35), (12, 65)]), &even).0, "night_owl");
+    }
+
+    /// A rewatch is one person coming back to a title. On the server's year two people watching one film on two days read
+    /// as one, and nearly everything on a shared server was "something they had already seen".
+    #[test]
+    fn two_people_watching_one_film_is_no_rewatch() {
+        let c = year_db();
+        play(&c, "ua", "m1", "Movie", "2025-03-01", 600, None);
+        play(&c, "ub", "m1", "Movie", "2025-04-01", 600, None);
+        let y = year_of(&c, None, "2025");
+        assert_eq!(y["rewatch"], json!({ "sittings": 2, "rewatches": 0, "share": 0.0 }));
+        assert_eq!(y["records"]["most_rewatched"], Value::Null);
+        // The same evening beside each other is a sitting each; bob coming back twice is his alone.
+        play(&c, "ua", "m2", "Movie", "2025-05-01", 900, None);
+        play(&c, "ub", "m2", "Movie", "2025-05-01", 900, None);
+        play(&c, "ub", "m2", "Movie", "2025-05-02", 900, None);
+        play(&c, "ub", "m2", "Movie", "2025-05-03", 900, None);
+        let y = year_of(&c, None, "2025");
+        assert_eq!((&y["rewatch"]["sittings"], &y["rewatch"]["rewatches"]), (&json!(6), &json!(2)));
+        assert_eq!((&y["records"]["most_rewatched"]["id"], &y["records"]["most_rewatched"]["plays"]), (&json!("m2"), &json!(3)));
+        assert_eq!(year_of(&c, Some("ub"), "2025")["rewatch"]["rewatches"], 2, "one person's year counts as it did");
     }
 }
