@@ -1288,6 +1288,20 @@ fn link_base(public: &str, inside: Option<String>, is_admin: bool) -> Option<Str
     Some(public.trim().to_string()).filter(|u| !u.is_empty()).or(inside.filter(|_| is_admin))
 }
 
+/// Who Jellyfin says has played a title (for a series, at least one of its episodes), `only` one person when named, with
+/// the heart of whoever likes it. Jellyfin keeps a favourite in the same row, played or not: alone it is not a play.
+fn played_by(c: &Connection, id: &str, only: Option<&str>) -> Result<Vec<Map<String, Value>>> {
+    rows_json(
+        c,
+        "SELECT ui.user_id, COALESCE(u.name, 'Unknown') AS user_name, MAX(ui.last_played_at) AS last_played_at,
+                MAX(ui.is_favorite) AS is_favorite
+         FROM user_items ui LEFT JOIN users u ON u.id = ui.user_id
+         WHERE (ui.item_id = ?1 OR ui.item_id IN (SELECT id FROM items WHERE series_id = ?1)) AND (?2 IS NULL OR ui.user_id = ?2)
+         GROUP BY ui.user_id HAVING MAX(ui.played) = 1 ORDER BY last_played_at DESC",
+        &[id.to_string().into(), only.map(str::to_string).into()],
+    )
+}
+
 pub async fn item_detail(State(app): State<App>, user: AuthUser, Path(id): Path<String>, Query(q): Query<FilterQuery>) -> ApiResult {
     let id = db::norm_id(&id);
     let (caller, min_play) = (user.id.clone(), app.settings().min_play_s.max(120));
@@ -1391,26 +1405,9 @@ pub async fn item_detail(State(app): State<App>, user: AuthUser, Path(id): Path<
         }
         let (series, bucket) = daily(c, scope, &cond)?;
         // Jellyfin's own flags. For a series: anyone who has finished at least one episode.
-        let mut pb_args: Vec<SqlValue> = vec![id.clone().into()];
         // Without "see everyone" the scope is exactly the caller, so there is one id to pin to.
-        let only_me = match scope.user_ids.first() {
-            Some(u) if !scope.perms.see_everyone => {
-                pb_args.push(u.clone().into());
-                "AND ui.user_id = ?2"
-            }
-            _ => "",
-        };
-        let played_by = rows_json(
-            c,
-            &format!(
-                "SELECT ui.user_id, COALESCE(u.name, 'Unknown') AS user_name, MAX(ui.last_played_at) AS last_played_at,
-                        MAX(ui.is_favorite) AS is_favorite
-                 FROM user_items ui LEFT JOIN users u ON u.id = ui.user_id
-                 WHERE (ui.item_id = ?1 OR ui.item_id IN (SELECT id FROM items WHERE series_id = ?1)) {only_me}
-                 GROUP BY ui.user_id ORDER BY last_played_at DESC"
-            ),
-            &pb_args,
-        )?;
+        let only = scope.user_ids.first().filter(|_| !scope.perms.see_everyone);
+        let played_by = played_by(c, &id, only.map(String::as_str))?;
         // Cast and crew are kept per film and show; an episode or season answers with its show's.
         let credited = item.get("series_id").and_then(Value::as_str).filter(|_| !is_series).map(str::to_string).unwrap_or_else(|| id.clone());
         let people = rows_json(
@@ -3393,6 +3390,28 @@ mod tests {
         assert_eq!(page["rows"][0]["user_name"], "alexandra");
         assert_eq!(find("alice sintel")["total"], 3, "and by the name they had then");
         assert_eq!(find("nobody")["total"], 0);
+    }
+
+    /// Jellyfin keeps a favourite in the same row as the played flag, and one that was never played stood in the list of
+    /// people who had.
+    #[test]
+    fn a_favourite_alone_is_not_played() {
+        let c = conn();
+        c.execute_batch(
+            "INSERT INTO items(id, type, name, series_id, updated_at) VALUES ('s1', 'Series', 'Low Orbit', NULL, 1), ('e1', 'Episode', 'One', 's1', 1);
+             INSERT INTO users(id, name, is_admin, updated_at) VALUES ('ann', 'ann', 0, 1), ('ben', 'ben', 0, 1), ('cat', 'cat', 0, 1);
+             INSERT INTO user_items(user_id, item_id, played, play_count, is_favorite, last_played_at) VALUES
+               ('ann', 'film', 0, 0, 1, NULL), ('ben', 'film', 1, 1, 0, 50),
+               ('ann', 's1', 0, 0, 1, NULL), ('ben', 's1', 0, 0, 1, NULL), ('ben', 'e1', 1, 1, 0, 60), ('cat', 'e1', 0, 0, 0, 70);",
+        )
+        .unwrap();
+        let said = |id: &str, only: Option<&str>| -> Vec<(String, bool)> {
+            played_by(&c, id, only).unwrap().iter().map(|r| (r["user_name"].as_str().unwrap().to_string(), r["is_favorite"].as_bool().unwrap())).collect()
+        };
+        assert_eq!(said("film", None), [("ben".to_string(), false)]);
+        assert_eq!(said("s1", None), [("ben".to_string(), true)], "an episode played, and the show itself a favourite: the heart beside his name");
+        assert_eq!(said("film", Some("ann")), []);
+        assert_eq!(said("film", Some("ben")).len(), 1);
     }
 
     /// A device id is `see_network`'s, like an address: on the user page as everywhere else.
