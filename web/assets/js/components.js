@@ -97,6 +97,30 @@ export function setBusy(btn, busy, busyLabel) {
 export function nameHeader(slot, title) { if (slot.querySelector('.fui-skeleton')) mount(slot, pageHeader(title)); }
 
 /**
+ * Draw (`draw()`) without taking the keyboard's focus away. A filter, a sort header or a pager drawn again by the answer it
+ * asked for is another element than the one pressed, and the focus fell back to the top of the page. The focus goes to
+ * the control standing in the same place, or to the one of the same name. Only a focus that shows (`:focus-visible`):
+ * after a click there is nothing to lose.
+ */
+export function keepFocus(draw) {
+  const had = document.activeElement;
+  if (!had || had === document.body || !had.matches(':focus-visible')) { draw(); return; }
+  const said = (el) => el.getAttribute('aria-label') || el.textContent.trim();
+  const tag = had.tagName, name = said(had), path = [];
+  for (let el = had; el.parentElement; el = el.parentElement) path.push([el.parentElement, [...el.parentElement.children].indexOf(el)]);
+  draw();
+  if (had.isConnected || document.activeElement !== document.body) return;
+  const from = path.findIndex(([parent]) => parent.isConnected);
+  if (from < 0) return;
+  let place = path[from][0];
+  const around = place;
+  for (let i = from; i >= 0 && place; i--) place = place.children[Math.min(path[i][1], place.children.length - 1)];
+  if (place && place.tagName !== tag) place = null;
+  const to = place && said(place) === name ? place : [...around.querySelectorAll(tag)].find((el) => said(el) === name) || place;
+  if (to) to.focus({ preventScroll: true });
+}
+
+/**
  * First load → skeleton (kept ≥300ms so it never flashes).
  * Later loads → keep the previous render, dimmed, until the new data lands.
  * `onError`: told when a load failed and said so, for what a page drew outside `container` while it waited (nameHeader).
@@ -119,7 +143,7 @@ export function dataView({ container, skeleton, fetch, render, signal, onError =
         // Been here before: show what we had at once, refresh quietly behind it.
         loaded = true;
         shownJson = JSON.stringify(remembered);
-        mount(container, render(remembered));
+        keepFocus(() => mount(container, render(remembered)));
       } else {
         // A skeleton that flashes for a few milliseconds is worse than none: only show it when
         // loading is actually slow, and once shown keep it long enough to read as deliberate.
@@ -131,7 +155,7 @@ export function dataView({ container, skeleton, fetch, render, signal, onError =
       const json = remembered === undefined ? null : JSON.stringify(remembered);
       if (json !== null && json !== shownJson) {
         shownJson = json;
-        mount(container, render(remembered));
+        keepFocus(() => mount(container, render(remembered)));
       } else if (json === null) {
         container.classList.add('is-stale');
       }
@@ -152,7 +176,7 @@ export function dataView({ container, skeleton, fetch, render, signal, onError =
       if (!loaded) container.classList.add('fade-in');
       loaded = true;
       shownJson = json;
-      mount(container, render(data));
+      keepFocus(() => mount(container, render(data)));
     } catch (e) {
       clearTimeout(skeletonTimer);
       if (isAbort(e) || my !== seq) return;
@@ -177,7 +201,7 @@ export function dataView({ container, skeleton, fetch, render, signal, onError =
     if (loaded && json === shownJson) return;
     loaded = true;
     shownJson = json;
-    mount(container, render(data));
+    keepFocus(() => mount(container, render(data)));
   }
   return { load, show, get loaded() { return loaded; } };
 }

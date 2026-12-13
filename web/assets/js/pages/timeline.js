@@ -3,7 +3,7 @@
 import { h, icon, duration, durationExact, dateTime, clockTime } from '../dom.js';
 import { api } from '../api.js';
 import { replaceQuery } from '../router.js';
-import { dataView, nameHeader, sk, avatar, poster, emptyState, errorState } from '../components.js';
+import { dataView, keepFocus, nameHeader, sk, avatar, poster, emptyState, errorState } from '../components.js';
 import { userTabs } from './users.js';
 import { button } from '../../finui/components/button/button.js';
 import { t, lang } from '../i18n.js';
@@ -63,7 +63,7 @@ export function timelinePage(ctx) {
     const set = (next) => {
       picked = !next.size || next.size === all.length ? null : next;
       replaceQuery({ libraries: picked ? [...picked].join(',') : null });
-      paintFilter(libraries);
+      keepFocus(() => paintFilter(libraries));
       dv.load();
     };
     filterSlot.replaceChildren(h('div', { class: 'filters trail-filter', role: 'group', 'aria-label': t('nav.libraries') },
