@@ -527,22 +527,41 @@ async fn item_image(State(app): State<App>, user: AuthUser, Path(id): Path<Strin
     current_picture(&app, pic, id, pick_width(q.w), &headers).await
 }
 
+/// The theme songs held in memory at once, each up to `jellyfin::THEME_MAX`: a song stays until its reader has taken it, and
+/// without a ceiling slow readers held one each for every connection there may be.
+pub(crate) const THEMES_AT_ONCE: usize = 8;
+/// How long a song waits for a place. The story plays its own score while it waits, and instead when there is none.
+const THEME_WAIT: Duration = Duration::from_secs(10);
+
+/// A theme song on its way to its reader, and the place it takes: both are let go when the last of it has been sent.
+struct HeldSong(Vec<u8>, #[allow(dead_code)] tokio::sync::OwnedSemaphorePermit);
+
+impl AsRef<[u8]> for HeldSong {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 /// A title's theme song, for the recap's story ("Play your year"): through FinStats, so Jellyfin's key never reaches the
 /// browser and the page's own policy plays it. Only what Jellyfin lets this person open (`access.rs`), the same 404 as an
-/// unknown id; a title without one is a 404 too, and the story plays its own score instead.
+/// unknown id; a title without one is a 404 too, and the story plays its own score instead. Only an id FinStats holds is
+/// asked about (`artwork::known`): the key Jellyfin is asked with reaches every library, those FinStats never reads included.
 async fn item_theme(State(app): State<App>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Response> {
     let id = valid_id(&id).map_err(|_| ApiError::not_found("Theme song"))?;
     let asked = id.clone();
-    if !app.db.call(move |c| artwork::may_show(c, &crate::access::Access::for_user(c, &user)?, &asked)).await? {
+    if !app.db.call(move |c| Ok(artwork::known(c, Picture::Primary, &asked)? && artwork::may_show(c, &crate::access::Access::for_user(c, &user)?, &asked)?)).await? {
         return Err(ApiError::not_found("Theme song"));
     }
     let jf = app.jellyfin().ok_or_else(|| ApiError::not_found("Theme song"))?;
+    let Ok(Ok(place)) = tokio::time::timeout(THEME_WAIT, app.theme_permits.clone().acquire_owned()).await else {
+        return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "Too many theme songs are playing just now".to_string()));
+    };
     let song = jf.theme_song(&id).await.map_err(|e| {
         tracing::debug!("theme song fetch failed: {e:#}");
         ApiError::new(StatusCode::BAD_GATEWAY, "Could not load the theme song from Jellyfin".to_string())
     })?;
     let Some((bytes, ct)) = song else { return Err(ApiError::not_found("Theme song")) };
-    let mut r = (StatusCode::OK, bytes).into_response();
+    let mut r = (StatusCode::OK, axum::body::Bytes::from_owner(HeldSong(bytes, place))).into_response();
     let h = r.headers_mut();
     if let Ok(v) = HeaderValue::from_str(&ct) {
         h.insert(axum::http::header::CONTENT_TYPE, v);
@@ -1896,6 +1915,70 @@ async fn receive(app: &App, req: Request, task: &'static str, name: &str) -> Api
 
 #[cfg(test)]
 mod tests {
+    /// A Jellyfin whose every title has a theme song, and the theme songs it was asked about.
+    async fn jellyfin_with_themes(app: &super::App) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let count = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 8192];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let (ct, body) = if String::from_utf8_lossy(&buf[..n]).contains("/ThemeSongs") {
+                    count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    ("application/json", format!(r#"{{"Items":[{{"Id":"{}"}}]}}"#, "a".repeat(32)))
+                } else {
+                    ("audio/mpeg", "x".repeat(1000))
+                };
+                let _ = sock.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+            }
+        });
+        *app.config.write().unwrap() = Some(crate::state::JfConfig { url, api_key: "k".into(), server_name: "Jellyfin".into(), server_version: String::new(), from_env: false });
+        asked
+    }
+
+    fn theme_of(app: &super::App, id: &str) -> impl Future<Output = super::ApiResult<super::Response>> + use<> {
+        let user = super::AuthUser { id: "boss".into(), name: "boss".into(), is_admin: true, perms: Default::default(), credential: Default::default(), ip: None };
+        super::item_theme(super::State(app.clone()), user, super::Path(id.to_string()))
+    }
+
+    /// A theme song is asked for with the administrator's key, which reaches every library, those FinStats never reads
+    /// included: as for a picture, only an id FinStats holds is asked about.
+    #[tokio::test]
+    async fn a_theme_song_is_asked_for_only_for_a_title_finstats_knows() {
+        let app = crate::state::test_app();
+        let asked = jellyfin_with_themes(&app).await;
+        let (known, unknown) = ("1".repeat(32), "f".repeat(32));
+        let id = known.clone();
+        app.db.call(move |c| Ok(c.execute("INSERT INTO items(id, type, name, updated_at) VALUES (?1, 'Movie', 'Big Buck Bunny', 0)", [id])?)).await.unwrap();
+        assert_eq!(theme_of(&app, &unknown).await.expect_err("an id FinStats does not hold").0, super::StatusCode::NOT_FOUND);
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0, "Jellyfin was asked about it");
+        assert_eq!(theme_of(&app, &known).await.unwrap().status(), super::StatusCode::OK);
+    }
+
+    /// A theme song is held whole until its reader has taken it, so readers who take their time held as many as there were
+    /// connections: 150 of them came to gigabytes. Only so many are held at once, and a place is free when its song is.
+    #[tokio::test]
+    async fn only_so_many_theme_songs_are_held_at_once() {
+        let app = crate::state::test_app();
+        jellyfin_with_themes(&app).await;
+        let id = "1".repeat(32);
+        let item = id.clone();
+        app.db.call(move |c| Ok(c.execute("INSERT INTO items(id, type, name, updated_at) VALUES (?1, 'Movie', 'Big Buck Bunny', 0)", [item])?)).await.unwrap();
+        let mut held = vec![];
+        for _ in 0..super::THEMES_AT_ONCE {
+            held.push(theme_of(&app, &id).await.unwrap());
+        }
+        let soon = std::time::Duration::from_millis(400);
+        assert!(tokio::time::timeout(soon, theme_of(&app, &id)).await.is_err(), "a ninth song was held beside eight nobody had read");
+        let read = axum::body::to_bytes(held.pop().unwrap().into_body(), 1 << 20).await.unwrap();
+        assert_eq!(read.len(), 1000);
+        drop(read);
+        assert!(tokio::time::timeout(soon * 5, theme_of(&app, &id)).await.expect("a song read gives its place back").is_ok());
+    }
+
     /// An upload is written to disk as it arrives and given up on, and its file removed, once it passes the most an upload
     /// may be: with no limit at all, anybody allowed to import could fill the disk FinStats' own database lives on.
     #[tokio::test]

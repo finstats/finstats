@@ -60,6 +60,8 @@ pub struct AppState {
     /// thing a reader without an account can make FinStats work for.
     pub public_cards: crate::card::Cache,
     pub card_permits: tokio::sync::Semaphore,
+    /// The theme songs held at once (`api::item_theme`): a place is taken before one is fetched and given back when its reader has it.
+    pub theme_permits: Arc<tokio::sync::Semaphore>,
     /// Wakes background loops when configuration or settings change.
     pub wake: Notify,
     /// A controlled, fail-closed shutdown: when FinStats reads something from Jellyfin it refuses to
@@ -446,6 +448,7 @@ pub fn test_app() -> App {
         live_feed: Default::default(),
         public_cards: Default::default(),
         card_permits: tokio::sync::Semaphore::new(2),
+        theme_permits: Arc::new(tokio::sync::Semaphore::new(crate::api::THEMES_AT_ONCE)),
         jf_jobs: Mutex::new(Default::default()),
         notify_targets: Default::default(),
         notify_wake: Notify::new(),

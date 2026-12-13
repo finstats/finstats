@@ -350,6 +350,7 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
         live_feed: Default::default(),
         public_cards: Default::default(),
         card_permits: tokio::sync::Semaphore::new(2),
+        theme_permits: Arc::new(tokio::sync::Semaphore::new(api::THEMES_AT_ONCE)),
         jf_jobs: Mutex::new(Default::default()),
         notify_targets: Default::default(),
         notify_wake: Notify::new(),
@@ -781,6 +782,7 @@ async fn serve_http(listener: tokio::net::TcpListener, app: axum::Router, limits
 mod tests {
     use super::*;
     use std::net::SocketAddr;
+
 
     fn parse(args: &[&str]) -> Result<Command> {
         command(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
