@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-05 ("Play your year": the recap as a full-screen story, with theme songs; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.3.3; schema `user_version` 43; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-13 (2.4.0: the language a title was made in, from Jellyfin 12; before it, "Play your year": the recap as a full-screen story, with theme songs; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.4.0; schema `user_version` 44; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -233,7 +233,7 @@ MISC
 | Table | PK | Key columns | Notes |
 |---|---|---|---|
 | **libraries** | id | name, collection_type, removed | A library leaving Jellyfin takes its titles with it |
-| **items** | id | library_id, type, name, original_title, series_id, season_id, index_number, index_number_end, parent_index_number, album, album_artist, runtime_s, date_created, provider_ids, image_tag, backdrop_tag, path, size_bytes, codecs, width/height, audio/subtitle_languages, removed | A file exists when `path`/`size_bytes` are set |
+| **items** | id | library_id, type, name, original_title, series_id, season_id, index_number, index_number_end, parent_index_number, album, album_artist, runtime_s, date_created, provider_ids, image_tag, backdrop_tag, path, size_bytes, codecs, width/height, audio/subtitle_languages, original_language (Jellyfin 12), removed | A file exists when `path`/`size_bytes` are set |
 | **item_people** | (item_id, person_id, kind) | name, role, sort, image_tag | Actors (first 12) and directors of films/shows only |
 | **item_external** | (item_id, source) | value | Rebuilt from `provider_ids` by `pipeline::rebuild_external` |
 | **user_items** | (user_id, item_id) | played, is_favorite, play_count | Jellyfin's flags |
