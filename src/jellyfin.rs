@@ -140,8 +140,18 @@ use crate::services::Limits;
 /// little gzip under the byte cap was millions of values and gigabytes of memory. No list is cut short (`items`): a
 /// list read in part would be taken for the whole; an answer past its values is refused instead.
 const READ: Limits = Limits { bytes: JSON_MAX, items: usize::MAX, nodes: 2_000_000 };
-/// The sessions: a few kilobytes a person, read every few seconds.
-const SESSIONS: Limits = Limits { bytes: 8 << 20, items: usize::MAX, nodes: 1_000_000 };
+/// The sessions, read every few seconds, whether asked for or pushed: a few kilobytes a person of what is kept. The bytes
+/// allow for the queues read past (`QUEUES`); the values are what forty people watching the largest files at once hold.
+pub(crate) const SESSIONS: Limits = Limits { bytes: 64 << 20, items: usize::MAX, nodes: 400_000 };
+/// What a session carries that nobody here reads, and that its player decides the size of: everything it has queued, by id
+/// and, up to Jellyfin 10.11, each title in full. One long queue was larger than all sessions may be, and while it lasted
+/// nobody's plays were recorded.
+const QUEUES: &[&str] = &["NowPlayingQueue", "NowPlayingQueueFullItems"];
+
+/// A list of sessions, or a message with one in it, within `SESSIONS`.
+pub(crate) fn parse_sessions(bytes: &[u8]) -> serde_json::Result<Value> {
+    crate::services::parse_past(bytes, SESSIONS, QUEUES)
+}
 /// The values one item of a page may hold on average, each key counted: a film in two versions of forty streams each,
 /// with a hundred people, holds about 7,500, and an episode a tenth of that.
 const PER_ITEM: usize = 10_000;
@@ -330,7 +340,11 @@ impl Jellyfin {
         if !resp.status().is_success() {
             bail!(i18n::t("server.jellyfin.answered_for", &[("status", resp.status().to_string().into()), ("path", "/Sessions".into())]));
         }
-        json_of(resp, SESSIONS).await
+        let body = crate::services::body_at_most(resp, SESSIONS.bytes).await?.ok_or_else(|| anyhow!("the answer is larger than {} MB", SESSIONS.bytes >> 20))?;
+        match tokio::task::spawn_blocking(move || parse_sessions(&body)).await?? {
+            Value::Array(list) => Ok(list),
+            _ => bail!("unexpected /Sessions response"),
+        }
     }
 
     pub async fn users(&self) -> Result<Vec<Value>> {
@@ -842,7 +856,7 @@ mod tests {
             async move { ([("content-type", "application/json")], body) }
         });
         tokio::spawn(async move { axum::serve(listener, app).await });
-        Jellyfin::new(Client::new(), &format!("http://{addr}"), Some("key".into()), "test")
+        Jellyfin::new(http_client(), &format!("http://{addr}"), Some("key".into()), "test")
     }
 
     /// `n` empty objects in a list, the cheapest values JSON can hold: a few kilobytes of gzip become millions of them.
@@ -860,6 +874,24 @@ mod tests {
     async fn a_flood_of_sessions_is_refused() {
         let jf = answering(empties(3_000_000, false)).await;
         assert!(jf.sessions().await.is_err(), "nine megabytes of empty sessions were read");
+    }
+
+    /// Jellyfin repeats in every session the whole queue its player reported, each title in full up to 10.11: somebody who
+    /// queued a long show took the list past any limit, and nobody's plays were recorded for as long as it was queued.
+    /// Nobody reads the queue, so it is read past.
+    #[tokio::test]
+    async fn a_long_queue_in_one_session_hides_nobody_else() {
+        let queue = format!(r#"[{}]"#, vec![format!(r#"{{"Id":"e","MediaStreams":[{{}},{{}},{{}}],"Overview":"{}"}}"#, "x".repeat(40_000)); 500].join(","));
+        let body = format!(
+            r#"[{{"Id":"a","UserId":"u1","NowPlayingQueue":{queue},"NowPlayingItem":{{"Id":"e"}}}},{{"Id":"b","UserId":"u2","NowPlayingQueueFullItems":{queue},"NowPlayingItem":{{"Id":"f"}}}}]"#
+        );
+        assert!(body.len() > 20 << 20);
+        let frame = format!(r#"{{"MessageType":"Sessions","Data":{}}}"#, body.replace("NowPlayingQueue", "nowPlayingQueue"));
+        let got = answering(body.into_bytes()).await.sessions().await.unwrap();
+        assert_eq!(got.iter().map(|s| s["NowPlayingItem"]["Id"].as_str().unwrap()).collect::<Vec<_>>(), ["e", "f"]);
+        assert!(got.iter().all(|s| s.get("NowPlayingQueue").is_none() && s.get("NowPlayingQueueFullItems").is_none()), "a queue was kept");
+        let crate::socket::Msg::Sessions(pushed) = crate::socket::parse(&frame) else { panic!("a pushed list with a long queue was not read") };
+        assert_eq!(pushed, got);
     }
 
     /// A page of the library is paid for by the items it asked for: a page of one item holding a million values is

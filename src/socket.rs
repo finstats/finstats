@@ -62,8 +62,11 @@ const NOT_ANSWERING: Duration = Duration::from_secs(10);
 const HANDSHAKE_MAX: Duration = Duration::from_secs(10);
 /// A snapshot is a whole picture, so an old one is worthless; a few in hand is plenty.
 const QUEUE: usize = 8;
-/// One snapshot of 50 sessions is a few hundred kB. Anything near this is not a session list.
-const MAX_MESSAGE: usize = 8 << 20;
+/// One snapshot of 50 sessions is a few hundred kB, and what their players have queued comes with it. The same as an
+/// answer of `/Sessions` may be.
+const MAX_MESSAGE: usize = crate::jellyfin::SESSIONS.bytes;
+/// A message larger than this is read off the threads that serve requests.
+const LARGE: usize = 256 << 10;
 
 /// What the socket task tells the collector. One channel for both, so "it died" can never be
 /// observed before the last snapshot that arrived before it.
@@ -234,14 +237,17 @@ fn field<'a>(v: &'a Value, pascal: &str, camel: &str) -> &'a Value {
 }
 
 pub fn parse(text: &str) -> Msg {
-    let Ok(v) = serde_json::from_str::<Value>(text) else { return Msg::Unreadable };
+    let Ok(mut v) = crate::jellyfin::parse_sessions(text.as_bytes()) else { return Msg::Unreadable };
     let kind = field(&v, "MessageType", "messageType").as_str().unwrap_or_default().to_string();
+    if kind == "Sessions" {
+        let data = if v.get("Data").is_some() { v["Data"].take() } else { v.get_mut("data").map(Value::take).unwrap_or_default() };
+        return match data {
+            Value::Array(list) => Msg::Sessions(list.into_iter().map(pascal_keys).collect()),
+            _ => Msg::Unreadable,
+        };
+    }
     let data = field(&v, "Data", "data");
     match kind.as_str() {
-        "Sessions" => match data.as_array() {
-            Some(list) => Msg::Sessions(list.iter().map(pascal_keys).collect()),
-            None => Msg::Unreadable,
-        },
         // Sent as a number by every server seen so far, as a string by the odd one.
         "ForceKeepAlive" => Msg::ForceKeepAlive(data.as_u64().or_else(|| data.as_str()?.parse().ok()).unwrap_or(60)),
         "KeepAlive" => Msg::KeepAlive,
@@ -252,22 +258,22 @@ pub fn parse(text: &str) -> Msg {
 /// Jellyfin answers HTTP in PascalCase because every read asks for it; the socket cannot ask.
 /// `nowPlayingItem` → `NowPlayingItem`, all the way down. A key that is already PascalCase is
 /// untouched, so a server that speaks it pays nothing but a walk of the tree.
-fn pascal_keys(v: &Value) -> Value {
+fn pascal_keys(v: Value) -> Value {
     match v {
         Value::Object(map) => Value::Object(
-            map.iter()
+            map.into_iter()
                 .map(|(k, val)| {
                     let mut c = k.chars();
                     let key = match c.next() {
                         Some(first) if first.is_lowercase() => first.to_uppercase().collect::<String>() + c.as_str(),
-                        _ => k.clone(),
+                        _ => k,
                     };
                     (key, pascal_keys(val))
                 })
                 .collect(),
         ),
-        Value::Array(list) => Value::Array(list.iter().map(pascal_keys).collect()),
-        other => other.clone(),
+        Value::Array(list) => Value::Array(list.into_iter().map(pascal_keys).collect()),
+        other => other,
     }
 }
 
@@ -377,7 +383,7 @@ pub fn spawn(jf: Jellyfin) -> Handle {
 /// One connection, from the handshake to whatever ends it. `Ok(reason)` is an ordinary end.
 async fn serve(jf: &Jellyfin, tx: &mpsc::Sender<Event>, want: &mut watch::Receiver<bool>, wire: &Wire) -> Result<End> {
     let (url, auth) = jf.socket_handshake()?;
-    let config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE));
+    let config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE)).max_frame_size(Some(MAX_MESSAGE));
 
     let mut req = url.clone().into_client_request().context("building the socket request")?;
     req.headers_mut().insert("Authorization", auth.parse().context("the Jellyfin key is not a header value")?);
@@ -434,7 +440,11 @@ async fn serve(jf: &Jellyfin, tx: &mpsc::Sender<Event>, want: &mut watch::Receiv
                 Some(Err(e)) => return Ok(End::Broken(Why::Failed(e.to_string()))),
                 Some(Ok(Message::Text(text))) => {
                     heard = Some(Instant::now());
-                    match parse(text.as_str()) {
+                    let said = match text.len() > LARGE {
+                        true => tokio::task::spawn_blocking(move || parse(text.as_str())).await.unwrap_or(Msg::Unreadable),
+                        false => parse(text.as_str()),
+                    };
+                    match said {
                     Msg::Sessions(list) => {
                         // Before a single row comes from the socket: does it say what /Sessions says?
                         if !checked {
@@ -536,6 +546,14 @@ async fn serve(jf: &Jellyfin, tx: &mpsc::Sender<Event>, want: &mut watch::Receiv
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A frame of the socket is held to what an answer of `/Sessions` is: eight megabytes of one-key objects were built,
+    /// twice over, into more than a gigabyte.
+    #[test]
+    fn a_pushed_list_of_millions_of_values_is_not_read() {
+        let flood = format!(r#"{{"MessageType":"Sessions","Data":[{}]}}"#, vec![r#"{"a":0}"#; 1_000_000].join(","));
+        assert_eq!(parse(&flood), Msg::Unreadable);
+    }
 
     /// The collector notes why the socket stopped outside any request, so it keeps what happened and says it
     /// in the words of whoever reads the status; the log keeps the English.

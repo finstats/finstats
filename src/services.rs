@@ -424,8 +424,13 @@ impl Limits {
 /// JSON read within `limits` (`bytes` aside, which is the reader's). Every list keeps its first `items` and skips the
 /// rest without building them, and more than `nodes` values in all is an error.
 pub fn parse_within(bytes: &[u8], limits: Limits) -> serde_json::Result<Value> {
+    parse_past(bytes, limits, &[])
+}
+
+/// The same, reading past these fields wherever they stand, in either casing, without building them or paying for them.
+pub fn parse_past(bytes: &[u8], limits: Limits, unread: &'static [&'static str]) -> serde_json::Result<Value> {
     use serde::de::DeserializeSeed;
-    let budget = Budget { items: limits.items, nodes: std::cell::Cell::new(limits.nodes) };
+    let budget = Budget { unread, items: limits.items, nodes: std::cell::Cell::new(limits.nodes) };
     let mut de = serde_json::Deserializer::from_slice(bytes);
     let value = Node(&budget).deserialize(&mut de)?;
     de.end()?;
@@ -433,6 +438,7 @@ pub fn parse_within(bytes: &[u8], limits: Limits) -> serde_json::Result<Value> {
 }
 
 struct Budget {
+    unread: &'static [&'static str],
     items: usize,
     nodes: std::cell::Cell<usize>,
 }
@@ -511,6 +517,10 @@ impl<'de> serde::de::Visitor<'de> for Node<'_> {
         self.pay()?;
         let mut kept = serde_json::Map::new();
         while let Some(key) = map.next_key::<String>()? {
+            if self.0.unread.iter().any(|f| f.eq_ignore_ascii_case(&key)) {
+                map.next_value::<serde::de::IgnoredAny>()?;
+                continue;
+            }
             self.pay()?;
             let value = map.next_value_seed(Node(self.0))?;
             kept.insert(key, value);
