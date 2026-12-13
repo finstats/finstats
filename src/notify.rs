@@ -838,7 +838,7 @@ fn sleep_until(next: Option<i64>) -> Duration {
 }
 
 /// Note how one delivery went, and how the destination is doing. `Ok` means it was accepted.
-fn record(conn: &Connection, event_id: i64, target_id: i64, attempts: i64, outcome: std::result::Result<(), (String, Option<i64>)>) -> Result<()> {
+fn record(conn: &Connection, event_id: i64, target_id: i64, attempts: i64, outcome: Outcome) -> Result<()> {
     let now = db::now();
     match outcome {
         Ok(()) => {
@@ -887,6 +887,8 @@ const MAIL_TIMEOUT: Duration = Duration::from_secs(30);
 /// A destination that timed out this many times in a row is not tried for a while, and costs nobody anything meanwhile.
 const TIMEOUTS_TO_PAUSE: u32 = 3;
 const PAUSE_S: i64 = 600;
+/// How long a destination rests when what happened to its message could not be written down.
+const HOLD_S: i64 = 10;
 
 /// What the sender remembers between messages: each destination's minute, and how many times in a row it timed out.
 #[derive(Default)]
@@ -894,7 +896,15 @@ pub struct Sending {
     used: HashMap<i64, (i64, usize)>,
     /// Timeouts in a row, and until when the destination is left alone.
     timeouts: HashMap<i64, (u32, i64)>,
+    /// How a send went that could not be written down (a full disk), by event and destination: written when it can be,
+    /// and never sent a second time.
+    unwritten: HashMap<(i64, i64), (i64, Outcome)>,
+    /// Destinations left alone until a moment because something about them could not be written.
+    held: HashMap<i64, i64>,
 }
+
+/// How a send went: accepted, or why not and how long it asked to be left alone.
+type Outcome = std::result::Result<(), (String, Option<i64>)>;
 
 impl Sending {
     /// Note how a send went; true when this destination is now to be left alone for a while.
@@ -910,6 +920,12 @@ impl Sending {
             return true;
         }
         false
+    }
+
+    /// The destinations that rest now, and when the first of them may be tried again.
+    fn resting(&self, now: i64) -> (Vec<i64>, Option<i64>) {
+        let held = self.held.iter().filter(|(_, until)| **until > now);
+        (held.clone().map(|(id, _)| *id).collect(), held.map(|(_, until)| *until).min())
     }
 
     fn paused_until(&self, target_id: i64, now: i64) -> Option<i64> {
@@ -932,7 +948,9 @@ async fn drain_side_by_side(app: &App, sending: &std::sync::Mutex<Sending>) {
     let mut running = futures_util::stream::FuturesUnordered::new();
     let mut busy: Vec<i64> = vec![];
     loop {
-        let (now, skip) = (db::now(), busy.clone());
+        let now = db::now();
+        let (mut skip, rested) = locked(sending).resting(now);
+        skip.extend(&busy);
         let mut next = None;
         match app.db.call(move |c| Ok((due(c, now, &skip)?, next_due_at(c, &skip)?))).await {
             Ok((ready, _)) if !ready.is_empty() => match who_may_be_told(app).await {
@@ -945,7 +963,7 @@ async fn drain_side_by_side(app: &App, sending: &std::sync::Mutex<Sending>) {
                 }
                 Err(e) => tracing::warn!("could not read who may be told what: {e:#}"),
             },
-            Ok((_, at)) => next = at,
+            Ok((_, at)) => next = at.into_iter().chain(rested).min(),
             Err(e) => tracing::warn!("could not read the notification queue: {e:#}"),
         }
         if running.is_empty() {
@@ -955,6 +973,23 @@ async fn drain_side_by_side(app: &App, sending: &std::sync::Mutex<Sending>) {
             Some(free) = running.next() => busy.retain(|id| *id != free),
             _ = app.notify_wake.notified() => {}
             _ = tokio::time::sleep(sleep_until(next)) => {}
+        }
+    }
+}
+
+fn locked(sending: &std::sync::Mutex<Sending>) -> std::sync::MutexGuard<'_, Sending> {
+    sending.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Write something down about a destination. What cannot be written (a full disk) is as due as before, so the destination
+/// rests a moment rather than being gone round again and again.
+async fn noted(app: &App, sending: &std::sync::Mutex<Sending>, target_id: i64, write: impl FnOnce(&Connection) -> Result<()> + Send + 'static) -> bool {
+    match app.db.call(move |c| write(c)).await {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!("could not note how a notification went: {e:#}");
+            locked(sending).held.insert(target_id, db::now() + HOLD_S);
+            false
         }
     }
 }
@@ -989,19 +1024,27 @@ async fn send_apart(app: &App, target: &Arc<Target>, msg: Message) -> Result<(),
 /// destination alone for a while.
 async fn send_one(app: &App, item: Due, fanout: Arc<Fanout>, sending: &std::sync::Mutex<Sending>) -> i64 {
     let (event_id, target_id) = (item.event.id, item.target_id);
+    // Sent already, and only the writing down failed.
+    let before = locked(sending).unwritten.get(&(event_id, target_id)).cloned();
+    if let Some((attempts, outcome)) = before {
+        if noted(app, sending, target_id, move |c| whole(c, || record(c, event_id, target_id, attempts, outcome))).await {
+            locked(sending).unwritten.remove(&(event_id, target_id));
+        }
+        return target_id;
+    }
     let Some(target) = fanout.targets.iter().find(|t| t.id == target_id).cloned() else {
         // The destination was deleted while this was queued; the row goes with it on the next write.
-        let _ = app.db.call(move |c| Ok(c.execute("DELETE FROM notify_deliveries WHERE target_id = ?1", [target_id])?)).await;
+        noted(app, sending, target_id, move |c| Ok(c.execute("DELETE FROM notify_deliveries WHERE target_id = ?1", [target_id]).map(drop)?)).await;
         return target_id;
     };
     let owner = target.owner_id.as_ref().and_then(|o| fanout.perms.get(o).copied());
     let Some(with_addresses) = deliverable(&target, &item.event, owner) else {
-        let _ = app.db.call(move |c| Ok(c.execute("DELETE FROM notify_deliveries WHERE event_id = ?1 AND target_id = ?2", params![event_id, target_id])?)).await;
+        noted(app, sending, target_id, move |c| Ok(c.execute("DELETE FROM notify_deliveries WHERE event_id = ?1 AND target_id = ?2", params![event_id, target_id]).map(drop)?)).await;
         return target_id;
     };
     let now = db::now();
     let later = {
-        let mut s = sending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut s = locked(sending);
         match s.paused_until(target_id, now) {
             Some(until) => Some(until),
             None => over_the_minute(&mut s.used, target_id, now).then_some((now / 60 + 1) * 60),
@@ -1009,14 +1052,14 @@ async fn send_one(app: &App, item: Due, fanout: Arc<Fanout>, sending: &std::sync
     };
     if let Some(next) = later {
         // Everything that is due here waits together, and the most severe is first again when it ends.
-        let _ = app.db.call(move |c| Ok(c.execute("UPDATE notify_deliveries SET next_at = ?2 WHERE target_id = ?1 AND state = 'queued' AND next_at < ?2", params![target_id, next])?)).await;
+        noted(app, sending, target_id, move |c| Ok(c.execute("UPDATE notify_deliveries SET next_at = ?2 WHERE target_id = ?1 AND state = 'queued' AND next_at < ?2", params![target_id, next]).map(drop)?)).await;
         return target_id;
     }
     let public_url = app.settings().public_url.clone();
     let msg = message(&item.event, with_addresses, Some(&public_url));
     let outcome = send_apart(app, &target, msg).await;
     let timed_out = outcome.as_ref().err().is_some_and(|e| e.timed_out);
-    let paused = sending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).timed_out(target_id, timed_out, db::now());
+    let paused = locked(sending).timed_out(target_id, timed_out, db::now());
     let attempts = item.attempts + 1;
     let outcome = match outcome {
         Ok(()) => Ok(()),
@@ -1025,8 +1068,9 @@ async fn send_one(app: &App, item: Due, fanout: Arc<Fanout>, sending: &std::sync
             Err((e.message, e.retry_after))
         }
     };
-    if let Err(e) = app.db.call(move |c| record(c, event_id, target_id, attempts, outcome)).await {
-        tracing::warn!("could not note how a notification went: {e:#}");
+    let kept = outcome.clone();
+    if !noted(app, sending, target_id, move |c| whole(c, || record(c, event_id, target_id, attempts, outcome))).await {
+        locked(sending).unwritten.insert((event_id, target_id), (attempts, kept));
     }
     if paused {
         tracing::warn!("{} timed out {TIMEOUTS_TO_PAUSE} times in a row: not sent to for {} minutes", target.name, PAUSE_S / 60);
@@ -1048,7 +1092,8 @@ pub async fn run(app: App) {
                 tracing::debug!("could not thin out the notification history: {e:#}");
             }
         }
-        let next = app.db.call(|c| next_due_at(c, &[])).await.ok().flatten();
+        let (resting, rested) = sending.resting(db::now());
+        let next = app.db.call(move |c| next_due_at(c, &resting)).await.ok().flatten().into_iter().chain(rested).min();
         tokio::select! {
             _ = app.notify_wake.notified() => {}
             _ = tokio::time::sleep(sleep_until(next)) => {}
@@ -2326,6 +2371,27 @@ pub(crate) mod tests {
         }
         let before = got.load(std::sync::atomic::Ordering::SeqCst);
         assert!(before <= 4, "{} messages went out before the alert", before - 1);
+    }
+
+    /// On a full disk a message went out and that it did could not be written down, so it was due again at once: the same
+    /// message twenty times a minute, for as long as the disk was full, with the sender never at rest. It is sent once,
+    /// and written down when there is room.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_message_that_could_not_be_written_down_as_sent_is_not_sent_again() {
+        let (hook, got) = webhook("200 OK", Duration::ZERO).await;
+        let app = app_with(vec![(1, hook, "[\"new_items\"]")]).await;
+        raise(&app, Event::new(Kind::NewItems, "new:1", "Sintel", "Added to the library.")).await;
+        let full = "CREATE TRIGGER full BEFORE UPDATE ON notify_deliveries BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END";
+        app.db.call(move |c| Ok(c.execute_batch(full)?)).await.unwrap();
+        let mut sending = Sending::default();
+        let rested = tokio::time::timeout(Duration::from_secs(5), drain(&app, &mut sending)).await;
+        assert_eq!(got.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(rested.is_ok(), "the sender went round and round");
+
+        app.db.call(|c| Ok(c.execute_batch("DROP TRIGGER full")?)).await.unwrap();
+        sending.held.clear(); // a moment later
+        drain(&app, &mut sending).await;
+        assert_eq!((state_of(&app, "new:1", 1).await.as_str(), got.load(std::sync::atomic::Ordering::SeqCst)), ("sent", 1));
     }
 
     /// The sender is one task for every destination, started once. A destination whose far end makes sending panic (a mail
