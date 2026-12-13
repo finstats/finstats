@@ -427,6 +427,9 @@ impl Drop for Spool {
     }
 }
 
+/// Whether the library the show `?3` is in has been filled by a library read.
+const SHOW_WAS_READ: &str = "EXISTS (SELECT 1 FROM items s JOIN items r ON r.library_id = s.library_id AND r.updated_at > 0 WHERE s.id = ?3)";
+
 fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult, merge_window_s: i64) -> Result<()> {
     match table {
         "jf_playback_activity" => import_play(conn, d, res, merge_window_s),
@@ -490,12 +493,13 @@ fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult,
                 ])? as u64;
             Ok(())
         }
+        // So is a season or an episode of a show in such a library ([`SHOW_WAS_READ`]).
         "jf_library_seasons" => {
             let Some(id) = d["Id"].as_str() else { return Ok(()) };
             res.seasons += conn
                 .prepare_cached(
-                    "INSERT OR IGNORE INTO items(id, type, name, series_id, series_name, index_number, removed, updated_at)
-                     VALUES (?1, 'Season', ?2, ?3, ?4, ?5, ?6, 0)",
+                    &format!("INSERT OR IGNORE INTO items(id, type, name, series_id, series_name, index_number, removed, updated_at)
+                     VALUES (?1, 'Season', ?2, ?3, ?4, ?5, ?6 OR {SHOW_WAS_READ}, 0)"),
                 )?
                 .execute(params![
                     norm_id(id),
@@ -512,10 +516,10 @@ fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult,
             let Some(id) = d["EpisodeId"].as_str() else { return Ok(()) };
             res.episodes += conn
                 .prepare_cached(
-                    "INSERT OR IGNORE INTO items(id, type, name, series_id, season_id, series_name, index_number,
+                    &format!("INSERT OR IGNORE INTO items(id, type, name, series_id, season_id, series_name, index_number,
                         parent_index_number, runtime_s, production_year, premiere_date, date_created,
                         community_rating, official_rating, removed, index_number_end, updated_at)
-                     VALUES (?1, 'Episode', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 0)",
+                     VALUES (?1, 'Episode', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14 OR {SHOW_WAS_READ}, ?15, 0)"),
                 )?
                 .execute(params![
                     norm_id(id),
@@ -849,6 +853,30 @@ mod tests {
             import_row(&c, "jf_playback_activity", &play(json!({ "Id": format!("p{}", n.min(2)), "ActivityDateInserted": when })), &mut res, 600).unwrap();
         }
         assert_eq!((res.plays_imported, res.plays_skipped, res.unreadable_rows), (1, 1, 2));
+    }
+
+    /// An episode under an id it no longer has, in a show a library read has filled, is gone like a film would be: it came
+    /// in as a second live one, and its plays stayed on it until the next read.
+    #[test]
+    fn an_episode_a_read_library_no_longer_has_is_not_a_live_one() {
+        let text = r#"{"type":"table","table":"jf_library_seasons"}
+{"type":"row","data":{"Id":"OLD-S1","Name":"Season 1","SeriesId":"ORB","SeriesName":"Low Orbit","IndexNumber":1}}
+{"type":"table","table":"jf_library_episodes"}
+{"type":"row","data":{"Id":"k","EpisodeId":"OLD-15","Name":"Fifth","SeriesId":"ORB","SeriesName":"Low Orbit","IndexNumber":5,"ParentIndexNumber":1}}
+{"type":"table","table":"jf_playback_activity"}
+{"type":"row","data":{"Id":"e1","UserId":"AAAA-1111","UserName":"alice","NowPlayingItemId":"ORB","EpisodeId":"OLD-15","NowPlayingItemName":"Fifth","SeriesName":"Low Orbit","ActivityDateInserted":"2026-03-02T20:30:00.000Z","PlaybackDuration":1500}}
+"#;
+        let (db, file, dir) = backup("old-episode", text);
+        db.conn().unwrap().execute_batch(
+            "INSERT INTO items(id, library_id, type, name, updated_at) VALUES ('orb', 'lib1', 'Series', 'Low Orbit', 1000);
+             INSERT INTO items(id, library_id, type, name, series_id, parent_index_number, index_number, updated_at) VALUES ('orb15', 'lib1', 'Episode', 'Fifth', 'orb', 1, 5, 1000);",
+        ).unwrap();
+        run(&db, &file, None).unwrap();
+        let c = db.conn().unwrap();
+        let live: i64 = c.query_row("SELECT COUNT(*) FROM items WHERE series_id = 'orb' AND removed = 0", [], |r| r.get(0)).unwrap();
+        assert_eq!(live, 1, "the old episode or season came in as a live one");
+        assert_eq!(c.query_row("SELECT item_id FROM playbacks", [], |r| r.get::<_, String>(0)).unwrap(), "orb15");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// What a title from a backup says of its genres is held to what a title can have (`media::genres`).
