@@ -106,6 +106,8 @@ fn close_ended(c: &mut crate::db::rusqlite::Connection, finished: &[(i64, PlayRe
 /// continued after a short break, with what that row had already counted.
 #[derive(Debug)]
 struct Started {
+    /// A continued row that needed transcoding stays a transcode, as a play does while it runs (`carry_over`).
+    was_transcode: bool,
     row_id: i64,
     started_at: i64,
     watched: f64,
@@ -136,13 +138,14 @@ fn start_plays(c: &mut crate::db::rusqlite::Connection, plays: Vec<PlayRecord>, 
         // one carries a `restored:` id).
         let resumed = tx
             .prepare_cached(
-                "SELECT id, started_at, duration_s, paused_s, pause_count, seek_count, start_position_s FROM visible_playbacks
+                "SELECT id, started_at, duration_s, paused_s, pause_count, seek_count, start_position_s, play_method FROM visible_playbacks
                  WHERE source = 'live' AND source_id IS NULL AND active = 0 AND user_id = ?1 AND item_id = ?2
                    AND device_id IS ?3 AND ended_at >= ?4
                  ORDER BY ended_at DESC LIMIT 1",
             )?
             .query_row(params![probe.user_id, probe.item_id, probe.device_id, now - merge_window_s], |r| {
                 Ok(Started {
+                    was_transcode: r.get::<_, Option<String>>(7)?.as_deref() == Some("Transcode"),
                     row_id: r.get(0)?,
                     started_at: r.get(1)?,
                     watched: r.get::<_, i64>(2)? as f64,
@@ -161,7 +164,7 @@ fn start_plays(c: &mut crate::db::rusqlite::Connection, plays: Vec<PlayRecord>, 
         } else {
             let row_id = probe.insert(&tx)?.expect("live rows have no source_id and cannot collide");
             insert_events(&tx, row_id, &[start(None)])?;
-            out.push(Started { row_id, started_at: probe.started_at, watched: 0.0, paused: 0.0, counters: None, is_local, user_has_image });
+            out.push(Started { was_transcode: false, row_id, started_at: probe.started_at, watched: 0.0, paused: 0.0, counters: None, is_local, user_has_image });
         }
     }
     tx.commit()?;
@@ -274,7 +277,31 @@ impl Reachable {
 /// A position that lands further than this from where steady playback would be is a skip.
 const SEEK_TOLERANCE_S: f64 = 20.0;
 
+/// Paused plays that ended, by key: when their session last did anything, as Jellyfin writes it, and when they ended.
+type Gone = HashMap<String, (String, Instant)>;
+
+/// A play as its player last told Jellyfin of it.
+#[derive(Clone)]
+struct Heard {
+    /// Jellyfin's `LastPlaybackCheckIn`, compared with itself only: the two clocks need not agree.
+    check_in: Option<String>,
+    at: Instant,
+    wall: i64,
+    watched: f64,
+    position_s: Option<i64>,
+}
+
+/// A player silent for longer than this when its play ends never said it stopped: players report every few seconds, and
+/// Jellyfin itself gives one up after five minutes, moving its position on until then.
+const SILENT: Duration = Duration::from_secs(240);
+/// How long an ended, paused play is remembered, to know it again in a list that still holds it: Jellyfin lets go of one
+/// within ten minutes.
+const GONE_FOR: Duration = Duration::from_secs(1200);
+
 struct Tracked {
+    heard: Heard,
+    /// When its session last did anything, as Jellyfin writes it.
+    activity: Option<String>,
     row_id: i64,
     rec: PlayRecord,
     watched: f64,
@@ -942,6 +969,7 @@ pub async fn run(app: App) {
 
     let mut tracked: HashMap<String, Tracked> = HashMap::new();
     let mut devices_seen: HashMap<(String, String), Instant> = HashMap::new();
+    let mut gone = Gone::new();
     let mut reach = Reachable::default();
     let mut sock: Option<crate::socket::Handle> = None;
     // The socket said it is carrying. Not "a session list arrived lately": Jellyfin sends one when
@@ -1124,7 +1152,7 @@ pub async fn run(app: App) {
                 if recovery.was_failing {
                     tracing::info!("connection to Jellyfin restored");
                 }
-                if let Err(e) = tick(&app, &mut tracked, &mut devices_seen, &sessions, settings.merge_window_s, settings.group_window_s).await {
+                if let Err(e) = tick(&app, &mut tracked, &mut devices_seen, &mut gone, &sessions, settings.merge_window_s, settings.group_window_s).await {
                     tracing::error!("collector tick failed: {e:#}");
                 }
                 // What this list means for the transport. Every reading decides, pushed or asked for.
@@ -1281,6 +1309,7 @@ async fn tick(
     app: &App,
     tracked: &mut HashMap<String, Tracked>,
     devices_seen: &mut HashMap<(String, String), Instant>,
+    gone: &mut Gone,
     sessions: &[Value],
     merge_window_s: i64,
     group_window_s: i64,
@@ -1288,12 +1317,13 @@ async fn tick(
     let now = db::now();
     let tick_at = Instant::now();
     forget_stale_devices(devices_seen, tick_at);
+    gone.retain(|_, (_, ended)| tick_at.saturating_duration_since(*ended) <= GONE_FOR);
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut device_rows: Vec<DeviceRow> = vec![];
     // What this pass has to write, written once after the list is read: one transaction each, not one call per play.
     let mut due: Vec<(i64, PlayRecord, Vec<PlayEvent>)> = vec![];
     let mut due_keys: Vec<String> = vec![];
-    let mut arrived: Vec<(String, PlayRecord, bool, Option<f64>)> = vec![];
+    let mut arrived: Vec<(String, PlayRecord, bool, Option<f64>, Option<String>, Option<String>)> = vec![];
 
     for s in sessions {
         // Remember every device that talks to the server, playing or not.
@@ -1309,6 +1339,11 @@ async fn tick(
         let key = format!("{}:{}", s["Id"].as_str().unwrap_or(rec.device_id.as_deref().unwrap_or("?")), rec.item_id);
         let is_paused = s["PlayState"]["IsPaused"].as_bool().unwrap_or(false);
         let transcode_progress = s["TranscodingInfo"]["CompletionPercentage"].as_f64().map(|p| (p / 100.0).clamp(0.0, 1.0));
+        let (check_in, activity) = (opt_str(&s["LastPlaybackCheckIn"]).filter(|c| !c.starts_with("0001-")), opt_str(&s["LastActivityDate"]));
+        // A paused play that ended and has not stirred since: an older list still holds it, and it is not begun again.
+        if is_paused && !tracked.contains_key(&key) && activity.is_some() && gone.get(&key).map(|(a, _)| a) == activity.as_ref() {
+            continue;
+        }
         seen.insert(key.clone());
 
         if let Some(t) = tracked.get_mut(&key) {
@@ -1327,13 +1362,17 @@ async fn tick(
             let was_paused = is_paused != pause_flipped;
             t.unsaved.extend(diff_events(&t.rec, &mut rec, was_paused, is_paused, dt, now));
             t.rec = rec;
+            t.activity = activity;
+            if t.heard.check_in != check_in {
+                t.heard = Heard { check_in, at: tick_at, wall: now, watched: t.watched, position_s: t.rec.position_s };
+            }
 
             if !t.unsaved.is_empty() || t.last_persist.elapsed() >= PERSIST_EVERY {
                 due.push((t.row_id, t.rec.clone(), t.unsaved.clone()));
                 due_keys.push(key.clone());
             }
         } else {
-            arrived.push((key, rec, is_paused, transcode_progress));
+            arrived.push((key, rec, is_paused, transcode_progress, check_in, activity));
         }
     }
 
@@ -1346,11 +1385,14 @@ async fn tick(
         }
     }
     if !arrived.is_empty() {
-        let probes: Vec<PlayRecord> = arrived.iter().map(|(_, rec, _, _)| rec.clone()).collect();
+        let probes: Vec<PlayRecord> = arrived.iter().map(|(_, rec, ..)| rec.clone()).collect();
         let started = app.db.call(move |c| start_plays(c, probes, now, merge_window_s)).await?;
-        for ((key, mut rec, is_paused, transcode_progress), s) in arrived.into_iter().zip(started) {
+        for ((key, mut rec, is_paused, transcode_progress, check_in, activity), s) in arrived.into_iter().zip(started) {
             let row_id = s.row_id;
             rec.started_at = s.started_at;
+            if s.was_transcode {
+                rec.play_method = "Transcode".into();
+            }
             if let Some((pauses, seeks, start_position)) = s.counters {
                 rec.pause_count = pauses;
                 rec.seek_count = seeks;
@@ -1363,9 +1405,10 @@ async fn tick(
             // …and, for whoever asked to hear about it, somebody has started watching something.
             let (teller, event) = (app.clone(), play_event(&rec, true, row_id, s.watched.round() as i64));
             tokio::spawn(async move { crate::notify::raise(&teller, event).await; });
+            let heard = Heard { check_in, at: tick_at, wall: now, watched: s.watched, position_s: rec.position_s };
             tracked.insert(
                 key,
-                Tracked { row_id, rec, watched: s.watched, paused: s.paused, is_paused, is_local: s.is_local, user_has_image: s.user_has_image, last_tick: tick_at, last_persist: tick_at, transcode_progress, unsaved: vec![] },
+                Tracked { heard, activity, row_id, rec, watched: s.watched, paused: s.paused, is_paused, is_local: s.is_local, user_has_image: s.user_has_image, last_tick: tick_at, last_persist: tick_at, transcode_progress, unsaved: vec![] },
             );
         }
     }
@@ -1382,13 +1425,19 @@ async fn tick(
                 rec.active = false;
                 rec.duration_s = t.watched.round() as i64;
                 rec.paused_s = t.paused.round() as i64;
+                // Its player went silent and Jellyfin played on without it: it ended when it was last heard.
+                if !t.is_paused && t.heard.check_in.is_some() && tick_at.saturating_duration_since(t.heard.at) > SILENT {
+                    (rec.duration_s, rec.ended_at, rec.position_s) = (t.heard.watched.round() as i64, t.heard.wall.max(rec.started_at), t.heard.position_s);
+                }
                 (t.row_id, rec, t.unsaved.clone())
             })
             .collect();
         let closed = finished.clone();
         app.db.call(move |c| close_ended(c, &closed, group_window_s)).await?;
         for key in &ended {
-            tracked.remove(key);
+            if let Some(Tracked { is_paused: true, activity: Some(activity), .. }) = tracked.remove(key) {
+                gone.insert(key.clone(), (activity, tick_at));
+            }
         }
         for (row_id, rec, _) in finished {
             tracing::info!("{} stopped {} after {}s", for_log(&rec.user_name), for_log(&rec.item_name), rec.duration_s);
@@ -1439,16 +1488,16 @@ mod tests {
         let session = json!({ "Id": "s1", "UserId": "ua", "UserName": "alice", "DeviceId": "d1", "Client": "Jellyfin Web",
             "NowPlayingItem": { "Id": "m1", "Name": "Big Buck Bunny", "Type": "Movie", "RunTimeTicks": 6_000_000_000i64 },
             "PlayState": { "IsPaused": false, "PositionTicks": 100_000_000 } });
-        tick(&app, &mut tracked, &mut devices, &[session], 0, 60).await.unwrap();
+        tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &[session], 0, 60).await.unwrap();
         assert_eq!(tracked.len(), 1);
         tracked.values_mut().for_each(|t| t.watched = 600.0);
 
         app.db.call(|c| Ok(c.execute_batch("ALTER TABLE playback_events RENAME TO playback_events_away")?)).await.unwrap();
-        assert!(tick(&app, &mut tracked, &mut devices, &[], 0, 60).await.is_err(), "the end could not be written");
+        assert!(tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &[], 0, 60).await.is_err(), "the end could not be written");
         assert_eq!(tracked.len(), 1, "and the play is still known, to be closed later");
 
         app.db.call(|c| Ok(c.execute_batch("ALTER TABLE playback_events_away RENAME TO playback_events")?)).await.unwrap();
-        tick(&app, &mut tracked, &mut devices, &[], 0, 60).await.unwrap();
+        tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &[], 0, 60).await.unwrap();
         assert!(tracked.is_empty());
         let (active, duration): (i64, i64) = app.db.call(|c| Ok(c.query_row("SELECT active, duration_s FROM playbacks", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).await.unwrap();
         assert_eq!((active, duration), (0, 600));
@@ -1463,18 +1512,70 @@ mod tests {
         let session = |paused: bool| json!({ "Id": "s1", "UserId": "ua", "UserName": "alice", "DeviceId": "d1", "Client": "Jellyfin Web",
             "NowPlayingItem": { "Id": "m1", "Name": "Big Buck Bunny", "Type": "Movie", "RunTimeTicks": 6_000_000_000i64 },
             "PlayState": { "IsPaused": paused, "PositionTicks": 100_000_000 } });
-        tick(&app, &mut tracked, &mut devices, &[session(false)], 0, 60).await.unwrap();
+        tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &[session(false)], 0, 60).await.unwrap();
 
         app.db.call(|c| Ok(c.execute_batch("ALTER TABLE playback_events RENAME TO playback_events_away")?)).await.unwrap();
-        assert!(tick(&app, &mut tracked, &mut devices, &[session(true)], 0, 60).await.is_err(), "the pause could not be written");
+        assert!(tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &[session(true)], 0, 60).await.is_err(), "the pause could not be written");
 
         app.db.call(|c| Ok(c.execute_batch("ALTER TABLE playback_events_away RENAME TO playback_events")?)).await.unwrap();
-        tick(&app, &mut tracked, &mut devices, &[session(true)], 0, 60).await.unwrap();
+        tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &[session(true)], 0, 60).await.unwrap();
         let kinds: Vec<String> = app.db.call(|c| Ok(c.prepare("SELECT kind FROM playback_events ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)).await.unwrap();
         assert_eq!(kinds, ["start", "pause"], "the pause written once, by the pass after");
     }
 
     /// …and when the play ends before another save comes round, its end writes it.
+    fn film(paused: bool, check_in: &str, activity: &str) -> Value {
+        json!({ "Id": "s1", "UserId": "ua", "UserName": "alice", "DeviceId": "d1", "Client": "Jellyfin Web", "LastPlaybackCheckIn": check_in, "LastActivityDate": activity,
+            "NowPlayingItem": { "Id": "m1", "Name": "Big Buck Bunny", "Type": "Movie", "RunTimeTicks": 60_000_000_000i64 },
+            "PlayState": { "IsPaused": paused, "PositionTicks": 100_000_000 } })
+    }
+
+    /// A player that loses power says nothing, and Jellyfin moves its position on by itself for another five to ten
+    /// minutes: what it says it was told last does not move, and the play ended there.
+    #[tokio::test]
+    async fn a_player_that_went_silent_is_counted_to_when_it_was_last_heard() {
+        for (silent_s, watched) in [(400u64, 600i64), (100, 1000)] {
+            let app = crate::state::test_app();
+            let (mut tracked, mut devices, mut gone) = (HashMap::new(), HashMap::new(), Gone::new());
+            tick(&app, &mut tracked, &mut devices, &mut gone, &[film(false, "12:00:00", "a")], 0, 60).await.unwrap();
+            tracked.values_mut().for_each(|t| t.watched = 600.0);
+            tick(&app, &mut tracked, &mut devices, &mut gone, &[film(false, "12:00:10", "b")], 0, 60).await.unwrap();
+            // Jellyfin goes on reporting it, with the same last word from the player.
+            let wall = db::now() - silent_s as i64;
+            for t in tracked.values_mut() {
+                (t.watched, t.heard.at, t.heard.wall) = (1000.0, Instant::now() - Duration::from_secs(silent_s), wall);
+                t.rec.started_at = wall - 600;
+            }
+            tick(&app, &mut tracked, &mut devices, &mut gone, &[film(false, "12:00:10", "c")], 0, 60).await.unwrap();
+            tick(&app, &mut tracked, &mut devices, &mut gone, &[], 0, 60).await.unwrap();
+            let (d, ended): (i64, i64) = app.db.call(|c| Ok(c.query_row("SELECT duration_s, ended_at FROM playbacks", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).await.unwrap();
+            assert_eq!(d, watched, "silent for {silent_s} s");
+            assert_eq!(ended == wall, silent_s == 400, "silent for {silent_s} s");
+        }
+    }
+
+    /// A paused play left alone drops out of what a read answers after five minutes, and stays in what is pushed for up to
+    /// five more: every push began it again and every read ended it.
+    #[tokio::test]
+    async fn an_abandoned_play_is_not_begun_again_by_a_list_that_still_holds_it() {
+        let app = crate::state::test_app();
+        let (mut tracked, mut devices, mut gone) = (HashMap::new(), HashMap::new(), Gone::new());
+        tick(&app, &mut tracked, &mut devices, &mut gone, &[film(true, "12:00", "a")], 600, 60).await.unwrap();
+        tracked.values_mut().for_each(|t| t.watched = 600.0);
+        for _ in 0..3 {
+            tick(&app, &mut tracked, &mut devices, &mut gone, &[], 600, 60).await.unwrap();
+            tick(&app, &mut tracked, &mut devices, &mut gone, &[film(true, "12:00", "a")], 600, 60).await.unwrap();
+        }
+        let starts = || app.db.call(|c| Ok(c.query_row("SELECT COUNT(*) FROM playback_events WHERE kind = 'start'", [], |r| r.get::<_, i64>(0))?));
+        assert_eq!(starts().await.unwrap(), 1, "the same abandoned play was begun again");
+        // Somebody comes back to it: its session moves, and it is the same viewing continued.
+        tick(&app, &mut tracked, &mut devices, &mut gone, &[film(true, "12:09", "b")], 600, 60).await.unwrap();
+        assert_eq!((starts().await.unwrap(), tracked.len()), (2, 1));
+        tick(&app, &mut tracked, &mut devices, &mut gone, &[], 600, 60).await.unwrap();
+        tick(&app, &mut tracked, &mut devices, &mut gone, &[film(false, "12:09", "b")], 600, 60).await.unwrap();
+        assert_eq!(tracked.len(), 1, "one that is running is never left out");
+    }
+
     #[tokio::test]
     async fn what_a_failed_save_held_is_written_when_the_play_ends() {
         let app = crate::state::test_app();
@@ -1482,12 +1583,12 @@ mod tests {
         let session = |paused: bool| json!({ "Id": "s1", "UserId": "ua", "UserName": "alice", "DeviceId": "d1", "Client": "Jellyfin Web",
             "NowPlayingItem": { "Id": "m1", "Name": "Big Buck Bunny", "Type": "Movie", "RunTimeTicks": 6_000_000_000i64 },
             "PlayState": { "IsPaused": paused, "PositionTicks": 100_000_000 } });
-        tick(&app, &mut tracked, &mut devices, &[session(false)], 0, 60).await.unwrap();
+        tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &[session(false)], 0, 60).await.unwrap();
         tracked.values_mut().for_each(|t| t.watched = 600.0);
         app.db.call(|c| Ok(c.execute_batch("ALTER TABLE playback_events RENAME TO playback_events_away")?)).await.unwrap();
-        assert!(tick(&app, &mut tracked, &mut devices, &[session(true)], 0, 60).await.is_err());
+        assert!(tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &[session(true)], 0, 60).await.is_err());
         app.db.call(|c| Ok(c.execute_batch("ALTER TABLE playback_events_away RENAME TO playback_events")?)).await.unwrap();
-        tick(&app, &mut tracked, &mut devices, &[], 0, 60).await.unwrap();
+        tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &[], 0, 60).await.unwrap();
         let kinds: Vec<String> = app.db.call(|c| Ok(c.prepare("SELECT kind FROM playback_events ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)).await.unwrap();
         assert_eq!(kinds, ["start", "pause", "stop"]);
     }
@@ -1575,12 +1676,14 @@ mod tests {
         // bob stopped this a minute ago on the same television: pressing play again is the same viewing.
         let mut earlier = playing("bob", "film", "tv");
         (earlier.started_at, earlier.ended_at, earlier.active, earlier.duration_s, earlier.paused_s, earlier.pause_count) = (3000, 4950, false, 1900, 30, 2);
+        earlier.play_method = "Transcode".into();
         let old = earlier.insert(&c).unwrap().unwrap();
         let started = start_plays(&mut c, vec![playing("alice", "film", "phone"), playing("bob", "film", "tv")], 5000, 600).unwrap();
         assert_eq!(started.len(), 2);
         assert!(started[0].row_id != old && started[0].started_at == 5000 && started[0].watched == 0.0 && started[0].counters.is_none());
         assert_eq!((started[1].row_id, started[1].started_at, started[1].watched, started[1].paused), (old, 3000, 1900.0, 30.0));
         assert_eq!(started[1].counters, Some((2, 0, None)));
+        assert_eq!((started[0].was_transcode, started[1].was_transcode), (false, true), "a transcode stays one when it is continued");
         let active: i64 = c.query_row("SELECT COUNT(*) FROM playbacks WHERE active = 1", [], |r| r.get(0)).unwrap();
         assert_eq!(active, 2);
         let starts: Vec<(i64, Option<String>)> = c.prepare("SELECT playback_id, detail FROM playback_events WHERE kind = 'start' ORDER BY playback_id").unwrap()
@@ -1614,7 +1717,7 @@ mod tests {
         let from = |user: &str, ip: Option<&str>| PlayRecord { remote_ip: ip.map(str::to_string), ..playing(user, "film", user) };
         let started = start_plays(&mut c, vec![from("alice", Some("192.168.1.10")), from("bob", Some("203.0.113.41")), from("carol", Some("198.51.100.7")), from("dave", None)], 5000, 600).unwrap();
         assert_eq!(started.iter().map(|s| s.is_local).collect::<Vec<_>>(), vec![Some(true), Some(false), Some(true), None]);
-        let tracked = Tracked { row_id: started[1].row_id, rec: from("bob", Some("203.0.113.41")), watched: 0.0, paused: 0.0, is_paused: false, is_local: started[1].is_local,
+        let tracked = Tracked { heard: Heard { check_in: None, at: Instant::now(), wall: 0, watched: 0.0, position_s: None }, activity: None, row_id: started[1].row_id, rec: from("bob", Some("203.0.113.41")), watched: 0.0, paused: 0.0, is_paused: false, is_local: started[1].is_local,
                                 user_has_image: false, last_tick: Instant::now(), last_persist: Instant::now(), transcode_progress: None, unsaved: vec![] };
         assert_eq!(live_json("k", &tracked)["is_local"], json!(false), "the live session says it too");
     }
@@ -1627,7 +1730,7 @@ mod tests {
         c.execute_batch("INSERT INTO users(id, name, is_admin, image_tag, updated_at) VALUES ('alice', 'alice', 0, 'abc', 0), ('bob', 'bob', 0, NULL, 0);").unwrap();
         let started = start_plays(&mut c, vec![playing("alice", "film", "phone"), playing("bob", "film", "tv"), playing("carol", "film", "pc")], 5000, 600).unwrap();
         assert_eq!(started.iter().map(|s| s.user_has_image).collect::<Vec<_>>(), vec![true, false, false]);
-        let tracked = Tracked { row_id: started[0].row_id, rec: playing("alice", "film", "phone"), watched: 0.0, paused: 0.0, is_paused: false, is_local: None,
+        let tracked = Tracked { heard: Heard { check_in: None, at: Instant::now(), wall: 0, watched: 0.0, position_s: None }, activity: None, row_id: started[0].row_id, rec: playing("alice", "film", "phone"), watched: 0.0, paused: 0.0, is_paused: false, is_local: None,
                                 user_has_image: started[0].user_has_image, last_tick: Instant::now(), last_persist: Instant::now(), transcode_progress: None, unsaved: vec![] };
         assert_eq!(live_json("k", &tracked)["user_has_image"], json!(true), "the live session says it too");
     }
