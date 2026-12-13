@@ -47,8 +47,6 @@ const MAX_TARGETS: usize = 20;
 const MAX_OWN_TARGETS: usize = 5;
 /// A destination is sent at most this many messages a minute; the rest wait for the next one.
 const PER_MINUTE: usize = 20;
-/// How many due deliveries one pass takes on.
-const BATCH: usize = 20;
 /// How long the history of what was sent is kept. Long enough to answer "did I hear about that?", and
 /// short enough that a server where every play is announced does not keep a row for each one for ever.
 /// Nothing depends on an old row: every source either re-derives only the last few hours or raises an
@@ -754,48 +752,64 @@ pub struct Due {
     pub attempts: i64,
 }
 
-/// What is due now, the most severe first: a destination sends a few a minute, and a flood of warnings queued first
-/// kept a real alert waiting behind them.
-fn due(conn: &Connection, now: i64, limit: usize) -> Result<Vec<Due>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT e.id, e.kind, e.severity, e.at, e.user_name, e.title, e.body, e.link, e.data, e.private, d.target_id, d.attempts, e.user_id
-         FROM notify_deliveries d JOIN notify_events e ON e.id = d.event_id
-         WHERE d.state = 'queued' AND d.next_at <= ?1
-         ORDER BY CASE e.severity WHEN 'alert' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, d.next_at, d.event_id LIMIT ?2",
-    )?;
-    let rows = stmt
-        .query_map(params![now, limit as i64], |r| {
-            let kind: String = r.get(1)?;
-            let (data, private): (String, String) = (r.get(8)?, r.get(9)?);
-            Ok((
-                Due {
-                    event: Stored {
-                        id: r.get(0)?,
-                        kind: Kind::from_key(&kind).unwrap_or(Kind::Test),
-                        severity: r.get(2)?,
-                        at: r.get(3)?,
-                        user_id: r.get(12)?,
-                        user_name: r.get(4)?,
-                        title: r.get(5)?,
-                        body: r.get(6)?,
-                        link: r.get(7)?,
-                        data: pairs_of(&data),
-                        private: pairs_of(&private),
-                    },
-                    target_id: r.get(10)?,
-                    attempts: r.get(11)?,
-                },
-                kind,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    // A kind this version does not know (a database from a newer FinStats) is left in the queue untouched.
-    Ok(rows.into_iter().filter(|(_, key)| Kind::from_key(key).is_some()).map(|(d, _)| d).collect())
+/// The kinds this version knows, for SQL. One it does not (a database from a newer FinStats) stays in the queue untouched,
+/// and in nobody's way.
+fn known_kinds() -> String {
+    json!(Kind::ALL.map(Kind::key)).to_string()
 }
 
-/// When the next queued delivery is due, so the loop can sleep until then instead of asking every second.
-fn next_due_at(conn: &Connection) -> Result<Option<i64>> {
-    Ok(conn.query_row("SELECT MIN(next_at) FROM notify_deliveries WHERE state = 'queued'", [], |r| r.get(0))?)
+/// The next delivery due at each destination but the `busy` ones: the most severe first, since a destination sends a few
+/// a minute, and a flood of warnings queued first kept a real alert waiting behind them.
+fn due(conn: &Connection, now: i64, busy: &[i64]) -> Result<Vec<Due>> {
+    const SEVEREST: &str = "CASE e.severity WHEN 'alert' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END";
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT e.id, e.kind, e.severity, e.at, e.user_name, e.title, e.body, e.link, e.data, e.private, d.target_id, d.attempts, e.user_id
+         FROM (SELECT d.event_id, d.target_id, d.attempts, ROW_NUMBER() OVER (PARTITION BY d.target_id ORDER BY {SEVEREST}, d.next_at, d.event_id) AS turn
+               FROM notify_deliveries d JOIN notify_events e ON e.id = d.event_id
+               WHERE d.state = 'queued' AND d.next_at <= ?1 AND d.target_id NOT IN (SELECT value FROM json_each(?2)) AND e.kind IN (SELECT value FROM json_each(?3))) d
+         JOIN notify_events e ON e.id = d.event_id
+         WHERE d.turn = 1 ORDER BY {SEVEREST}, d.target_id"
+    ))?;
+    let rows = stmt
+        .query_map(params![now, json!(busy).to_string(), known_kinds()], |r| {
+            let kind: String = r.get(1)?;
+            let (data, private): (String, String) = (r.get(8)?, r.get(9)?);
+            Ok(Due {
+                event: Stored {
+                    id: r.get(0)?,
+                    kind: Kind::from_key(&kind).unwrap_or(Kind::Test),
+                    severity: r.get(2)?,
+                    at: r.get(3)?,
+                    user_id: r.get(12)?,
+                    user_name: r.get(4)?,
+                    title: r.get(5)?,
+                    body: r.get(6)?,
+                    link: r.get(7)?,
+                    data: pairs_of(&data),
+                    private: pairs_of(&private),
+                },
+                target_id: r.get(10)?,
+                attempts: r.get(11)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// When the next queued delivery is due at any destination but the `busy` ones, so the loop can sleep until then instead
+/// of asking every second.
+fn next_due_at(conn: &Connection, busy: &[i64]) -> Result<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT MIN(d.next_at) FROM notify_deliveries d JOIN notify_events e ON e.id = d.event_id
+         WHERE d.state = 'queued' AND d.target_id NOT IN (SELECT value FROM json_each(?1)) AND e.kind IN (SELECT value FROM json_each(?2))",
+        params![json!(busy).to_string(), known_kinds()],
+        |r| r.get(0),
+    )?)
+}
+
+/// How long to sleep when the next thing to do is at `next`: never past five minutes, never a busy loop.
+fn sleep_until(next: Option<i64>) -> Duration {
+    Duration::from_secs(next.map_or(300, |at| (at - db::now()).clamp(1, 300) as u64))
 }
 
 /// Note how one delivery went, and how the destination is doing. `Ok` means it was accepted.
@@ -845,13 +859,11 @@ fn over_the_minute<K: std::hash::Hash + Eq>(used: &mut HashMap<K, (i64, usize)>,
 /// given up on in seconds, not in reqwest's fifteen. A letter is several exchanges with a mail server.
 pub(crate) const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 const MAIL_TIMEOUT: Duration = Duration::from_secs(30);
-/// How many destinations are sent to at once.
-const SENDING_AT_ONCE: usize = 4;
 /// A destination that timed out this many times in a row is not tried for a while, and costs nobody anything meanwhile.
 const TIMEOUTS_TO_PAUSE: u32 = 3;
 const PAUSE_S: i64 = 600;
 
-/// What the sender remembers between batches: each destination's minute, and how many times in a row it timed out.
+/// What the sender remembers between messages: each destination's minute, and how many times in a row it timed out.
 #[derive(Default)]
 pub struct Sending {
     used: HashMap<i64, (i64, usize)>,
@@ -880,8 +892,10 @@ impl Sending {
     }
 }
 
-/// Everything queued that is due, sent once each. Returns when there is nothing left to do now. Destinations are sent
-/// to side by side and each one's in order: one that never answers holds up only itself.
+/// Everything queued that is due, sent once each. Returns when there is nothing left to do now. Every destination has
+/// one message on its way at a time and all of them go side by side (there are at most `MAX_TARGETS`), so one that is
+/// slow, or never answers, holds up only itself; and each one's next message is chosen when it is free, so an alert
+/// raised meanwhile goes before the rest of its queue.
 async fn drain(app: &App, sending: &mut Sending) {
     let shared = std::sync::Mutex::new(std::mem::take(sending));
     drain_side_by_side(app, &shared).await;
@@ -889,53 +903,41 @@ async fn drain(app: &App, sending: &mut Sending) {
 }
 
 async fn drain_side_by_side(app: &App, sending: &std::sync::Mutex<Sending>) {
+    use futures_util::StreamExt;
+    let mut running = futures_util::stream::FuturesUnordered::new();
+    let mut busy: Vec<i64> = vec![];
     loop {
-        let now = db::now();
-        let batch = match app.db.call(move |c| due(c, now, BATCH)).await {
-            Ok(b) if !b.is_empty() => b,
-            Ok(_) => return,
-            Err(e) => {
-                tracing::warn!("could not read the notification queue: {e:#}");
-                return;
-            }
-        };
-        let targets = all(app);
-        let settings = app.settings();
-        let fanout = match app.db.call({
-            let targets = targets.clone();
-            move |c| Fanout::build(c, targets, &settings)
-        })
-        .await
-        {
-            Ok(f) => f,
-            Err(e) => {
-                tracing::warn!("could not read who may be told what: {e:#}");
-                return;
-            }
-        };
-        // Each destination's deliveries in the order they came, the destinations side by side.
-        let mut groups: Vec<(i64, Vec<Due>)> = vec![];
-        for item in batch {
-            match groups.iter_mut().find(|(id, _)| *id == item.target_id) {
-                Some((_, list)) => list.push(item),
-                None => groups.push((item.target_id, vec![item])),
-            }
+        let (now, skip) = (db::now(), busy.clone());
+        let mut next = None;
+        match app.db.call(move |c| Ok((due(c, now, &skip)?, next_due_at(c, &skip)?))).await {
+            Ok((ready, _)) if !ready.is_empty() => match who_may_be_told(app).await {
+                Ok(fanout) => {
+                    for item in ready {
+                        busy.push(item.target_id);
+                        running.push(send_one(app, item, fanout.clone(), sending));
+                    }
+                    continue; // and when the next one is due, for those still free
+                }
+                Err(e) => tracing::warn!("could not read who may be told what: {e:#}"),
+            },
+            Ok((_, at)) => next = at,
+            Err(e) => tracing::warn!("could not read the notification queue: {e:#}"),
         }
-        let permits = tokio::sync::Semaphore::new(SENDING_AT_ONCE);
-        futures_util::future::join_all(groups.into_iter().map(|(target_id, items)| {
-            let (targets, fanout, permits) = (&targets, &fanout, &permits);
-            async move {
-                let Ok(_permit) = permits.acquire().await else { return };
-                let Some(target) = targets.iter().find(|t| t.id == target_id).cloned() else {
-                    // The destination was deleted while this was queued; the row goes with it on the next write.
-                    let _ = app.db.call(move |c| Ok(c.execute("DELETE FROM notify_deliveries WHERE target_id = ?1", [target_id])?)).await;
-                    return;
-                };
-                send_to(app, &target, items, fanout, sending).await;
-            }
-        }))
-        .await;
+        if running.is_empty() {
+            return;
+        }
+        tokio::select! {
+            Some(free) = running.next() => busy.retain(|id| *id != free),
+            _ = app.notify_wake.notified() => {}
+            _ = tokio::time::sleep(sleep_until(next)) => {}
+        }
     }
+}
+
+/// The destinations as they are now, and what each personal one's owner may see.
+async fn who_may_be_told(app: &App) -> Result<Arc<Fanout>> {
+    let (targets, settings) = (all(app), app.settings());
+    app.db.call(move |c| Ok(Arc::new(Fanout::build(c, targets, &settings)?))).await
 }
 
 /// One send, in a task of its own and within its time limit. The sender is one task for every destination, started
@@ -958,51 +960,53 @@ async fn send_apart(app: &App, target: &Arc<Target>, msg: Message) -> Result<(),
     }
 }
 
-/// One destination's share of a batch, in order. A timeout leaves the rest of it queued for the next batch, so a
-/// destination that never answers costs one timeout a batch, and after a few in a row it is left alone for a while.
-async fn send_to(app: &App, target: &Arc<Target>, items: Vec<Due>, fanout: &Fanout, sending: &std::sync::Mutex<Sending>) {
-    for item in items {
-        let (event_id, target_id) = (item.event.id, target.id);
-        let owner = target.owner_id.as_ref().and_then(|o| fanout.perms.get(o).copied());
-        let Some(with_addresses) = deliverable(target, &item.event, owner) else {
-            let _ = app.db.call(move |c| Ok(c.execute("DELETE FROM notify_deliveries WHERE event_id = ?1 AND target_id = ?2", params![event_id, target_id])?)).await;
-            continue;
-        };
-        let later = {
-            let mut s = sending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let now = db::now();
-            match s.paused_until(target_id, now) {
-                Some(until) => Some(until),
-                None => over_the_minute(&mut s.used, target_id, now).then_some((now / 60 + 1) * 60),
-            }
-        };
-        if let Some(next) = later {
-            let _ = app.db.call(move |c| Ok(c.execute("UPDATE notify_deliveries SET next_at = ?3 WHERE event_id = ?1 AND target_id = ?2", params![event_id, target_id, next])?)).await;
-            continue;
+/// One delivery, and its destination's id again when that is free for the next. A few timeouts in a row leave the
+/// destination alone for a while.
+async fn send_one(app: &App, item: Due, fanout: Arc<Fanout>, sending: &std::sync::Mutex<Sending>) -> i64 {
+    let (event_id, target_id) = (item.event.id, item.target_id);
+    let Some(target) = fanout.targets.iter().find(|t| t.id == target_id).cloned() else {
+        // The destination was deleted while this was queued; the row goes with it on the next write.
+        let _ = app.db.call(move |c| Ok(c.execute("DELETE FROM notify_deliveries WHERE target_id = ?1", [target_id])?)).await;
+        return target_id;
+    };
+    let owner = target.owner_id.as_ref().and_then(|o| fanout.perms.get(o).copied());
+    let Some(with_addresses) = deliverable(&target, &item.event, owner) else {
+        let _ = app.db.call(move |c| Ok(c.execute("DELETE FROM notify_deliveries WHERE event_id = ?1 AND target_id = ?2", params![event_id, target_id])?)).await;
+        return target_id;
+    };
+    let now = db::now();
+    let later = {
+        let mut s = sending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match s.paused_until(target_id, now) {
+            Some(until) => Some(until),
+            None => over_the_minute(&mut s.used, target_id, now).then_some((now / 60 + 1) * 60),
         }
-        let public_url = app.settings().public_url.clone();
-        let msg = message(&item.event, with_addresses, Some(&public_url));
-        let outcome = send_apart(app, target, msg).await;
-        let timed_out = outcome.as_ref().err().is_some_and(|e| e.timed_out);
-        let paused = sending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).timed_out(target_id, timed_out, db::now());
-        let attempts = item.attempts + 1;
-        let outcome = match outcome {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                tracing::warn!("{} did not take a notification: {}", target.name, e.message);
-                Err((e.message, e.retry_after))
-            }
-        };
-        if let Err(e) = app.db.call(move |c| record(c, event_id, target_id, attempts, outcome)).await {
-            tracing::warn!("could not note how a notification went: {e:#}");
-        }
-        if paused {
-            tracing::warn!("{} timed out {TIMEOUTS_TO_PAUSE} times in a row: not sent to for {} minutes", target.name, PAUSE_S / 60);
-        }
-        if timed_out {
-            return; // the rest wait for the next batch, behind nobody
-        }
+    };
+    if let Some(next) = later {
+        // Everything that is due here waits together, and the most severe is first again when it ends.
+        let _ = app.db.call(move |c| Ok(c.execute("UPDATE notify_deliveries SET next_at = ?2 WHERE target_id = ?1 AND state = 'queued' AND next_at < ?2", params![target_id, next])?)).await;
+        return target_id;
     }
+    let public_url = app.settings().public_url.clone();
+    let msg = message(&item.event, with_addresses, Some(&public_url));
+    let outcome = send_apart(app, &target, msg).await;
+    let timed_out = outcome.as_ref().err().is_some_and(|e| e.timed_out);
+    let paused = sending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).timed_out(target_id, timed_out, db::now());
+    let attempts = item.attempts + 1;
+    let outcome = match outcome {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            tracing::warn!("{} did not take a notification: {}", target.name, e.message);
+            Err((e.message, e.retry_after))
+        }
+    };
+    if let Err(e) = app.db.call(move |c| record(c, event_id, target_id, attempts, outcome)).await {
+        tracing::warn!("could not note how a notification went: {e:#}");
+    }
+    if paused {
+        tracing::warn!("{} timed out {TIMEOUTS_TO_PAUSE} times in a row: not sent to for {} minutes", target.name, PAUSE_S / 60);
+    }
+    target_id
 }
 
 /// The loop that empties the queue: woken when something is raised, and otherwise asleep until the next
@@ -1019,14 +1023,10 @@ pub async fn run(app: App) {
                 tracing::debug!("could not thin out the notification history: {e:#}");
             }
         }
-        let next = app.db.call(|c| next_due_at(c)).await.ok().flatten();
-        let wait = match next {
-            Some(at) => (at - db::now()).clamp(1, 300) as u64,
-            None => 300,
-        };
+        let next = app.db.call(|c| next_due_at(c, &[])).await.ok().flatten();
         tokio::select! {
             _ = app.notify_wake.notified() => {}
-            _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
+            _ = tokio::time::sleep(sleep_until(next)) => {}
         }
     }
 }
@@ -1979,7 +1979,25 @@ pub(crate) mod tests {
         }
         raise_in(&c, &f, &Event::new(Kind::NewCountry, "notify:country:x", "A sign-in from a new country", "Somewhere new.").severity(ALERT)).unwrap();
         c.execute("UPDATE notify_deliveries SET next_at = 0", []).unwrap();
-        assert_eq!(due(&c, db::now(), 10).unwrap()[0].event.severity, ALERT);
+        assert_eq!(due(&c, db::now(), &[]).unwrap()[0].event.severity, ALERT);
+    }
+
+    /// After a step back to an older FinStats, the queue may hold kinds it has no word for: twenty of them were all a pass
+    /// ever read, and everything else waited behind them.
+    #[test]
+    fn a_kind_from_a_newer_finstats_is_left_alone_and_blocks_nobody() {
+        let c = conn();
+        let f = bus(&c, vec![target(1, None, &[Kind::NewItems])]);
+        for n in 0..30 {
+            raise_in(&c, &f, &Event::new(Kind::NewItems, format!("later:{n}"), "From later", "Unknown here.").severity(ALERT)).unwrap();
+        }
+        c.execute("UPDATE notify_events SET kind = 'from_a_later_version'", []).unwrap();
+        assert_eq!(next_due_at(&c, &[]).unwrap(), None, "nothing to wake up for");
+        raise_in(&c, &f, &Event::new(Kind::NewItems, "new:1", "Sintel", "Added to the library.")).unwrap();
+        let next = due(&c, db::now(), &[]).unwrap();
+        assert_eq!(next.iter().map(|d| d.event.title.as_str()).collect::<Vec<_>>(), ["Sintel"]);
+        assert!(due(&c, db::now(), &[1]).unwrap().is_empty(), "busy with one already");
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM notify_deliveries", [], |r| r.get::<_, i64>(0)).unwrap(), 31, "and they stay for the version that knows them");
     }
 
     #[test]
@@ -2146,6 +2164,100 @@ pub(crate) mod tests {
             assert!(started.elapsed() < Duration::from_secs(2), "the quick destination waited behind the one that never answers ({sent} of 3 sent)");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+
+    /// A webhook that answers every message with `status` after `wait`, and how many it has been sent.
+    async fn webhook(status: &'static str, wait: Duration) -> (std::net::SocketAddr, Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (at, got) = (listener.local_addr().unwrap(), Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+        let counted = got.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let counted = counted.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0; 65_536];
+                    let _ = s.read(&mut buf).await;
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    tokio::time::sleep(wait).await;
+                    let _ = s.write_all(format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").as_bytes()).await;
+                });
+            }
+        });
+        (at, got)
+    }
+
+    /// An app with these webhooks (id, address, what it wants), in memory as in the database.
+    async fn app_with(hooks: Vec<(i64, std::net::SocketAddr, &'static str)>) -> App {
+        let app = crate::state::test_app();
+        app.db
+            .call(move |c| {
+                for (id, at, events) in hooks {
+                    c.execute(
+                        "INSERT INTO notify_targets(id, kind, name, url, secret, events, min_severity, created_at) VALUES (?1, 'webhook', ?2, ?3, '', ?4, 'info', 0)",
+                        params![id, format!("Destination {id}"), format!("http://{at}/hook"), events],
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        reload(&app).await.unwrap();
+        app
+    }
+
+    /// How a delivery to `target` of the event `dedupe` stands, or "" when there is none.
+    async fn state_of(app: &App, dedupe: &'static str, target: i64) -> String {
+        app.db
+            .call(move |c| {
+                Ok(c.query_row("SELECT d.state FROM notify_deliveries d JOIN notify_events e ON e.id = d.event_id WHERE e.dedupe = ?1 AND d.target_id = ?2", params![dedupe, target], |r| r.get(0))
+                    .optional()?
+                    .unwrap_or_default())
+            })
+            .await
+            .unwrap()
+    }
+
+    /// One that answers slowly, and inside its time, is no timeout: the batch it was in was waited for to its end, so one
+    /// person's slow mail server held up everybody's messages for minutes, alerts included. Nobody waits for another's.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_destination_that_answers_slowly_holds_up_no_alert() {
+        let (slow, _) = webhook("500 Internal Server Error", Duration::from_secs(2)).await;
+        let (quick, _) = webhook("200 OK", Duration::ZERO).await;
+        let app = app_with(vec![(1, slow, "[\"new_items\"]"), (2, quick, "[\"travel\"]")]).await;
+        for n in 0..10 {
+            raise(&app, Event::new(Kind::NewItems, format!("new:{n}"), "Sintel", "Added to the library.")).await;
+        }
+        let sender = app.clone();
+        tokio::spawn(async move { drain(&sender, &mut Default::default()).await });
+        tokio::time::sleep(Duration::from_millis(500)).await; // the slow one has its first
+        let raised = std::time::Instant::now();
+        raise(&app, Event::new(Kind::Travel, "alert", "Impossible travel: alice", "Oslo and London.")).await;
+        while state_of(&app, "alert", 2).await != "sent" {
+            assert!(raised.elapsed() < Duration::from_millis(1_400), "the alert waited behind another destination");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// An alert for the very destination that is busy goes out next, not after everything that was already in its batch.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn an_alert_goes_next_at_a_destination_with_a_backlog() {
+        let (hook, got) = webhook("200 OK", Duration::from_millis(300)).await;
+        let app = app_with(vec![(1, hook, "[\"new_items\",\"travel\"]")]).await;
+        for n in 0..10 {
+            raise(&app, Event::new(Kind::NewItems, format!("new:{n}"), "Sintel", "Added to the library.")).await;
+        }
+        let sender = app.clone();
+        tokio::spawn(async move { drain(&sender, &mut Default::default()).await });
+        while got.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        raise(&app, Event::new(Kind::Travel, "alert", "Impossible travel: alice", "Oslo and London.")).await;
+        while state_of(&app, "alert", 1).await != "sent" {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let before = got.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(before <= 4, "{} messages went out before the alert", before - 1);
     }
 
     /// The sender is one task for every destination, started once. A destination whose far end makes sending panic (a mail
