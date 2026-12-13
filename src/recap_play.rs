@@ -88,9 +88,12 @@ fn within(w: &Window, extra: &str, key: &str, vals: &[String]) -> (String, Vec<S
     (format!("{} AND {extra} AND {key} IN ({})", w.wh, marks(vals.len())), args)
 }
 
-/// For each of these titles (or people), the days it was played and the measure per month: `(days, months)`.
-fn calendar(c: &Connection, sql: &str, args: &[SqlValue]) -> Result<HashMap<String, (BTreeSet<NaiveDate>, [i64; 12])>> {
+/// For each of these titles (or people), the days it was played and the measure per month: `(days, months)`. The months
+/// are the window's last twelve: "the last twelve months" begin in this month a year ago, and two months of one name
+/// are not one bar.
+fn calendar(c: &Connection, w: &Window, sql: &str, args: &[SqlValue]) -> Result<HashMap<String, (BTreeSet<NaiveDate>, [i64; 12])>> {
     let mut out: HashMap<String, (BTreeSet<NaiveDate>, [i64; 12])> = HashMap::new();
+    let since: String = c.query_row("SELECT date(?1 - 1, 'unixepoch', 'localtime', 'start of month', '-11 months')", [w.to], |r| r.get(0))?;
     let mut stmt = c.prepare(sql)?;
     let mut rows = stmt.query(params_from_iter(args.iter()))?;
     while let Some(r) = rows.next()? {
@@ -99,7 +102,9 @@ fn calendar(c: &Connection, sql: &str, args: &[SqlValue]) -> Result<HashMap<Stri
         if let Ok(d) = NaiveDate::parse_from_str(&day, "%Y-%m-%d") {
             e.0.insert(d);
         }
-        e.1[(m.clamp(1, 12) - 1) as usize] += n;
+        if day >= since {
+            e.1[(m.clamp(1, 12) - 1) as usize] += n;
+        }
     }
     Ok(out)
 }
@@ -133,7 +138,7 @@ fn shows(c: &Connection, w: &Window) -> Result<Vec<Value>> {
         HashMap::new()
     } else {
         let (wh, args) = within(w, "p.item_type = 'Episode'", "p.series_id", &ids);
-        calendar(c, &format!("SELECT p.series_id, {DAY}, {MONTH}, COUNT(*) FROM visible_playbacks p {wh} GROUP BY 1, 2"), &args)?
+        calendar(c, w, &format!("SELECT p.series_id, {DAY}, {MONTH}, COUNT(*) FROM visible_playbacks p {wh} GROUP BY 1, 2"), &args)?
     };
     Ok(rows
         .into_iter()
@@ -211,7 +216,7 @@ fn people(c: &Connection, w: &Window, user: Option<&str>, min_play_s: i64) -> Re
         HashMap::new()
     } else {
         let (sql, args) = people_calendar(w, &ids);
-        calendar(c, &sql, &args)?
+        calendar(c, w, &sql, &args)?
     };
     let mut out = vec![];
     for (i, mut r) in rows.into_iter().enumerate() {
@@ -641,5 +646,34 @@ mod tests {
         assert_eq!(five[0]["watch_s"], 16 * 400 * 60);
         assert_eq!((list.as_array().unwrap().len(), &list[0]["watch_s"], &list[0]["plays"]), (20, &five[0]["watch_s"], &five[0]["plays"]));
         assert_eq!((genres.as_array().unwrap().len(), &genres[0]["plays"], &genres[0]["watch_s"]), (3, &json!(8000), &json!(480_000)));
+    }
+
+    /// "The last twelve months" begin with the first of this month a year ago, so the window holds thirteen months, two of
+    /// one name. A bar has room for one: this year's, or a show was "most watched in" a month made of two.
+    #[test]
+    fn the_last_twelve_months_keep_this_month_and_its_namesake_apart() {
+        let c = shows_db();
+        let day = |sql: &str| -> String { c.query_row(&format!("SELECT date('now', 'localtime', {sql})"), [], |r| r.get(0)).unwrap() };
+        let month = |d: &str| d[5..7].parse::<usize>().unwrap() - 1;
+        let (namesake, before) = (day("'start of month', '-12 months', '+1 day'"), day("'start of month', '-1 month'"));
+        for n in 0..3 {
+            episode(&c, "ua", "s1", &format!("e{n}"), &namesake, 3600);
+        }
+        for n in 0..2 {
+            episode(&c, "ua", "s1", &format!("f{n}"), &before, 3600);
+        }
+        episode(&c, "ua", "s1", "now", &before, 3600);
+        c.execute("UPDATE playbacks SET started_at = ?1, ended_at = ?1 + 3600 WHERE item_id = 'now'", [crate::db::now()]).unwrap();
+        let s = story(&c, Some("ua"), "last12");
+        let show = &s["shows"][0];
+        assert_eq!((&show["months"][month(&day("'+0 days'"))], &show["months"][month(&before)]), (&json!(1), &json!(2)), "{show}");
+        assert_eq!(show["best_month"], json!(month(&before) + 1));
+        assert_eq!((&show["plays"], &show["days"], &show["first_day"]), (&json!(6), &json!(3), &json!(namesake)), "the window itself is all of it");
+        assert_eq!(s["people"][0]["months"][month(&namesake)], 60, "an actor's minutes the same");
+        // A calendar year has each month once, its January with it.
+        episode(&c, "ub", "s2", "x1", "2025-01-01", 3600);
+        episode(&c, "ub", "s2", "x2", "2025-12-31", 3600);
+        let s = story(&c, Some("ub"), "2025");
+        assert_eq!((&s["shows"][0]["months"][0], &s["shows"][0]["months"][11]), (&json!(1), &json!(1)));
     }
 }
