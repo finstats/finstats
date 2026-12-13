@@ -497,17 +497,62 @@ impl Wishes {
     }
 }
 
-/// Keep the failure and client name, but not a URL's private network address.
+/// Keep the failure and client name, but no private network address: not a URL's, not one written alone or in brackets
+/// (`Connection refused (192.168.1.50:8080)`), and not a machine's shared folder (`\\nas\films`).
 fn error_for(s: &str, viewer: &crate::auth::AuthUser) -> String {
     if viewer.is_admin { return s.to_string() }
+    let s = blank_shares(s);
     let mut out = String::with_capacity(s.len());
-    let mut rest = s;
+    let mut rest = s.as_str();
     while let Some(i) = rest.find("://") {
         let (head, tail) = rest.split_at(i + 3);
         out.push_str(head);
         out.push_str("***");
         let end = tail.find(|c: char| c.is_whitespace() || matches!(c, ')' | '(' | '"' | '\'' | ',' | '<' | '>')).unwrap_or(tail.len());
         rest = &tail[end..];
+    }
+    out.push_str(rest);
+    blank_addresses(&out)
+}
+
+/// `\\machine\folder\file` as `***`. A folder's name may hold spaces, so it ends with the quotes around it, or with the
+/// word its last backslash is in.
+fn blank_shares(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find(r"\\") {
+        let (head, tail) = rest.split_at(i);
+        out.push_str(head);
+        out.push_str("***");
+        let quoted = tail.find(['"', '\'', '<', '>', '\n']).unwrap_or(tail.len());
+        let last = tail[..quoted].rfind('\\').unwrap_or(0);
+        let end = tail[last..quoted].find(|c: char| c.is_whitespace() || matches!(c, ',' | ')')).map_or(quoted, |n| last + n);
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Every IP address, its port with it, and every `(name:port)` as `***`.
+fn blank_addresses(s: &str) -> String {
+    let part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_' | '[' | ']' | '%');
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find(part) {
+        let (head, tail) = rest.split_at(start);
+        out.push_str(head);
+        let end = tail.find(|c| !part(c)).unwrap_or(tail.len());
+        let word = tail[..end].trim_end_matches(['.', ':']);
+        let ip = word.parse::<std::net::IpAddr>().is_ok() || word.parse::<std::net::SocketAddr>().is_ok() || word.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok();
+        let bracketed = head.ends_with('(') && tail[end..].starts_with(')')
+            && word.split_once(':').is_some_and(|(name, port)| name.contains(|c: char| c.is_ascii_alphabetic()) && port.parse::<u16>().is_ok());
+        out.push_str(if ip || bracketed { "***" } else { word });
+        rest = &tail[word.len()..];
+        if word.is_empty() {
+            // Only dots and colons: past them as they are.
+            out.push_str(&tail[..end]);
+            rest = &tail[end..];
+        }
     }
     out.push_str(rest);
     out
@@ -773,6 +818,27 @@ mod tests {
         let body = services::parse_within(&million, QUEUE_LIMITS).unwrap();
         assert!(body["records"].as_array().unwrap().len() <= QUEUE_LIMITS.items);
         assert_eq!(queue_records(1, "Sonarr", Kind::Sonarr, &body).len(), MAX_ROWS);
+    }
+
+    /// Sonarr and Radarr do not always write an address as a URL: a refused connection has it in brackets, and a folder on
+    /// the network has its machine in front. Seeing the queue is not seeing how the network is laid out.
+    #[test]
+    fn an_address_that_is_not_a_url_is_hidden_from_who_is_not_an_administrator_too() {
+        let viewer = |is_admin: bool| crate::auth::AuthUser { id: "u1".into(), name: "alice".into(), is_admin, perms: crate::auth::Perms { see_downloads: true, ..Default::default() }, credential: crate::auth::Credential::Session, ip: None };
+        for (said, shown) in [
+            ("Unable to connect to qBittorrent. Connection refused (192.168.1.50:8080)", "Unable to connect to qBittorrent. Connection refused (***)"),
+            ("Name or service not known (qbittorrent:8080)", "Name or service not known (***)"),
+            ("No route to host: 10.0.0.5.", "No route to host: ***."),
+            ("Connection refused ([fd00::50]:8080) and fd00::51", "Connection refused (***) and ***"),
+            (r"No files found are eligible for import in \\nas01\private\my torrents\a.mkv today", r"No files found are eligible for import in *** today"),
+            (r#"Import failed, path "\\nas01\private" does not exist"#, r#"Import failed, path "***" does not exist"#),
+            ("http://192.168.1.50:8080/x failed", "http://*** failed"),
+            ("Sample (S01E02) at 12:30, HTTP 503: [503:ServiceUnavailable] (2 of 10)", "Sample (S01E02) at 12:30, HTTP 503: [503:ServiceUnavailable] (2 of 10)"),
+            ("Ikke funnet på æøå: 日本語", "Ikke funnet på æøå: 日本語"),
+        ] {
+            assert_eq!(error_for(said, &viewer(false)), shown);
+            assert_eq!(error_for(said, &viewer(true)), said);
+        }
     }
 
     /// A connection's address and where it redirects are an administrator's to read: seeing the queue is seeing what is
