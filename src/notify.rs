@@ -733,7 +733,8 @@ fn service_state_event(name: &str, what: &str, down: Option<&str>) -> Event {
             Kind::ServiceBack,
             daily("back", name),
             format!("{name} is answering again"),
-            format!("FinStats can read from {name} ({what}) again."),
+            // The last word of the day about it, also when it stops again (`daily`): so it says where the truth is.
+            format!("FinStats can read from {name} ({what}) again. An outage is told once a day at most: Settings shows how it is now."),
         ),
     };
     event.field("Connection", name.to_string()).link("/settings/connections")
@@ -2137,6 +2138,16 @@ pub(crate) mod tests {
         write_changes(&c, 1, &was, &edited(&|t| (t.events, t.name, t.with_addresses, t.min_severity) = (vec!["travel".into()], "Phone".into(), true, WARN.into()))).unwrap();
         let now = stored_target(&c, 1).unwrap().unwrap();
         assert_eq!((now.url.as_str(), now.enabled, now.events, now.name, now.with_addresses, now.min_severity), ("https://example.com/new", false, vec!["travel".into()], "Phone".into(), true, WARN.into()));
+    }
+
+    /// Each of the two is said once a day, so a service that stops, comes back and stops again has "answering again" as the
+    /// last word about it. That message says so, since no other will.
+    #[test]
+    fn answering_again_says_that_it_is_said_once_a_day() {
+        let back = service_state_event("Sonarr", "Sonarr", None);
+        assert!(back.body.contains("once a day") && back.body.contains("Settings"), "{}", back.body);
+        assert_eq!(back.link.as_deref(), Some("/settings/connections"));
+        assert!(!service_state_event("Sonarr", "Sonarr", Some("502")).body.contains("once a day"));
     }
 
     /// Two edits at once: each reads the destinations and then puts them in memory, and the older reading could land last
