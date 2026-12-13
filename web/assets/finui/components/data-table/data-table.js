@@ -1,7 +1,7 @@
 // FinUI: data-table. Sorting and filtering for every table in the app.
 //
 // sortable(table) turns the column headers into sort buttons. It reads what a cell *means*, not what
-// it says: "3d 2h", "1.4 GB", "42%", "2 hours ago" and "1,204" all sort by their value. A cell can
+// it says: "3d 2h", "1.4 GB", "42%", "1:02:03", "2 hours ago" and "1,204" all sort by their value. A cell can
 // state its own value with data-sort; a header opts out with data-nosort. Empty cells go last in
 // either direction, as does a word among dates ("Never"), and a third click gives the original order back.
 //
@@ -86,6 +86,8 @@ export function textValue(raw) {
   if ((m = /^([\d.,\s]+?)\s*(B|KB|MB|GB|TB|PB)$/.exec(text))) return plainNumber(m[1]) * BYTES[m[2]];
   if ((m = /^([\d.,\s]+?)\s*(kbps|Mbps)$/.exec(text))) return plainNumber(m[1]) * (m[2] === 'Mbps' ? 1e6 : 1e3);
   if ((m = /^([\d.,]+)(K|M|B)$/.exec(text))) return plainNumber(m[1]) * SCALE[m[2]];
+  // A place in a film: h:mm:ss, and m:ss within its first hour.
+  if ((m = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(text))) return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
   if ((m = /^★\s*([\d.,]+)$/.exec(text))) return plainNumber(m[1]);
   if ((m = /^([\d.,\s\u00a0\u202f]+?)\s+(?:of|av)\s+[\d.,\s\u00a0\u202f]+$/.exec(text))) return plainNumber(m[1]);
   return plainNumber(text);
