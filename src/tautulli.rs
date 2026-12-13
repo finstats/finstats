@@ -586,6 +586,21 @@ fn untitled_choices(conn: &Connection) -> Result<HashMap<String, Option<String>>
     Ok(out)
 }
 
+/// The id a viewing is kept under, so that the same one is known when it comes again: `tautulli:<row id>`, unless that is
+/// another play's here. A row id is a counter that every Tautulli begins at 1, so it says which play it is only beside
+/// whose it is and when it began: with another person or start under it, the play has `tautulli:<row id>:<person>:<start>`.
+/// Nothing is done to the play that has the plain one.
+fn source_id(conn: &Connection, plain: String, user_id: &str, started_at: i64) -> Result<String> {
+    let own = format!("{plain}:{user_id}:{started_at}");
+    // First, or the same play would take the plain id once whatever had it is gone, and be here twice.
+    if conn.prepare_cached("SELECT 1 FROM playbacks WHERE source_id = ?1")?.exists([&own])? {
+        return Ok(own);
+    }
+    let there: Option<(String, i64)> =
+        conn.prepare_cached("SELECT user_id, started_at FROM playbacks WHERE source_id = ?1")?.query_row([&plain], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    Ok(if there.is_none_or(|(user, at)| user == user_id && at == started_at) { plain } else { own })
+}
+
 /// One viewing (the rows of one `reference_id` and one title) as a play of `user` (Jellyfin id, Jellyfin name).
 fn record(rows: &[Session], user: (&str, &str)) -> PlayRecord {
     let (head, last) = (&rows[0], rows.iter().max_by_key(|s| s.stopped).expect("a viewing has a row"));
@@ -600,7 +615,8 @@ fn record(rows: &[Session], user: (&str, &str)) -> PlayRecord {
     let (play_method, transcode) = served(head);
     PlayRecord {
         source: SOURCE,
-        // The viewing's first row, which is its reference for every chain but one Plex began with a theme song.
+        // The viewing's first row, which is its reference for every chain but one Plex began with a theme song
+        // (`source_id` tells it from another Tautulli's row of the same number).
         source_id: Some(format!("tautulli:{}", head.id)),
         active: false,
         user_id: user.0.to_string(),
@@ -693,6 +709,7 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
             Some(id) => {
                 let mut rec = record(viewing, (id, &names[id]));
                 (rec.item_id, rec.series_id) = stand_in_ids(&tx, &rec, &mut choices)?;
+                rec.source_id = rec.source_id.take().map(|id| source_id(&tx, id, &rec.user_id, rec.started_at)).transpose()?;
                 match rec.insert_imported(&tx, settings.merge_window_s)? {
                     Some(_) => res.plays_imported += 1,
                     None => res.plays_skipped += 1,
@@ -1265,6 +1282,72 @@ mod tests {
         assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_imported, 1);
         let again = run(&db, &path, &[wire(101, "ja")], None).unwrap();
         assert_eq!((again.plays_imported, again.plays_skipped), (0, 1));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// What each play is of, and when and how long it ran, in the order they were stored.
+    fn times(db: &Db) -> Vec<(String, i64, i64, i64)> {
+        db.conn().unwrap().prepare("SELECT item_name, started_at, ended_at, duration_s FROM playbacks ORDER BY id").unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().map(Result::unwrap).collect()
+    }
+
+    /// A history row's id is a plain counter, so a second Tautulli, or one installed again, counts its own from 1: its
+    /// plays are other plays, whatever their ids. Only the same person's same start under that id is the play already here.
+    #[test]
+    fn another_tautulli_s_plays_are_not_the_first_one_s_for_having_their_ids() {
+        let (one, two) = (temp("ids-one"), temp("ids-two"));
+        let (first, second) = (backup(&one), backup(&two));
+        session(&Connection::open(&first).unwrap(), 0, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 1000, 1600, 0, 600_000, 600_000, "direct play");
+        session(&Connection::open(&second).unwrap(), 0, 101, "movie", 70, "Sintel", None, Some(2010), 90_000, 90_600, 0, 600_000, 600_000, "direct play");
+        let db = finstats(&one);
+        assert_eq!(run(&db, &first, &[wire(101, "ja")], None).unwrap().plays_imported, 1);
+        let before = times(&db);
+        assert_eq!(run(&db, &second, &[wire(101, "ja")], None).unwrap().plays_imported, 1, "the same id at another start");
+        assert_eq!(times(&db)[0], before[0], "the play already here is left as it was");
+        // Each file again, in either order, adds nothing.
+        for file in [&second, &first, &second] {
+            let again = run(&db, file, &[wire(101, "ja")], None).unwrap();
+            assert_eq!((again.plays_imported, again.plays_skipped), (0, 1));
+        }
+        // Nor does it once the play that had the plain id is gone and the id is free again.
+        db.conn().unwrap().execute("DELETE FROM playbacks WHERE source_id = 'tautulli:1'", []).unwrap();
+        assert_eq!(run(&db, &second, &[wire(101, "ja")], None).unwrap().plays_imported, 0);
+        let _ = std::fs::remove_dir_all(one);
+        let _ = std::fs::remove_dir_all(two);
+    }
+
+    /// Wired to the wrong person and then to the right one: the right one gets the play. What was written for the first
+    /// stays, for the owner to delete.
+    #[test]
+    fn a_corrected_wire_brings_the_play_to_the_person_it_now_names() {
+        let dir = temp("rewired");
+        let path = backup(&dir);
+        session(&Connection::open(&path).unwrap(), 0, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 1000, 1600, 0, 600_000, 600_000, "direct play");
+        let db = finstats(&dir);
+        run(&db, &path, &[wire(101, "jb")], None).unwrap();
+        for imported in [1, 0] {
+            assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_imported, imported);
+        }
+        let mut whose: Vec<String> = plays(&db).into_iter().map(|p| p.0).collect();
+        whose.sort();
+        assert_eq!(whose, ["ja", "jb"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A newer backup in which a viewing already here was resumed: it is the same viewing, and what is stored is not
+    /// rewritten.
+    #[test]
+    fn a_viewing_resumed_since_the_last_import_is_still_the_viewing_already_here() {
+        let dir = temp("resumed-since");
+        let path = backup(&dir);
+        let first = session(&Connection::open(&path).unwrap(), 0, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 1000, 1300, 0, 300_000, 600_000, "direct play");
+        let db = finstats(&dir);
+        run(&db, &path, &[wire(101, "ja")], None).unwrap();
+        let before = times(&db);
+        session(&Connection::open(&path).unwrap(), first, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 90_000, 90_300, 0, 600_000, 600_000, "direct play");
+        let again = run(&db, &path, &[wire(101, "ja")], None).unwrap();
+        assert_eq!((again.plays_imported, again.plays_skipped), (0, 1));
+        assert_eq!(times(&db), before);
         let _ = std::fs::remove_dir_all(dir);
     }
 
