@@ -204,6 +204,34 @@ pub struct SeenBody {
     seen: bool,
 }
 
+/// Whether the show this episode belongs to is on `user_id`'s profile already (`episodes`): they played some of it, it is
+/// marked as played in Jellyfin, or they marked it here.
+fn on_profile(c: &Connection, user_id: &str, episode: &str) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM items m JOIN items e ON e.series_id = m.series_id WHERE m.id = ?2 AND (
+                    EXISTS (SELECT 1 FROM visible_playbacks p WHERE p.user_id = ?1 AND p.item_id = e.id)
+                    OR EXISTS (SELECT 1 FROM user_items ui WHERE ui.user_id = ?1 AND ui.item_id = e.id AND ui.played = 1)
+                    OR EXISTS (SELECT 1 FROM manual_seen ms WHERE ms.user_id = ?1 AND ms.item_id = e.id)))";
+    Ok(c.prepare_cached(sql)?.query_row(params![user_id, episode], |r| r.get(0))?)
+}
+
+/// Set or take back `user_id`'s marks on these episodes: how many changed. A mark brings the whole show onto their
+/// profile, so it is set on an episode `access` may see, or on one of a show that is there already.
+fn mark(c: &Connection, user_id: &str, access: &crate::access::Access, ids: &[String], seen: bool, now: i64) -> Result<usize> {
+    let mut add = c.prepare("INSERT OR IGNORE INTO manual_seen(user_id, item_id, created_at) SELECT ?1, id, ?3 FROM items WHERE id = ?2 AND type = 'Episode'")?;
+    let mut del = c.prepare("DELETE FROM manual_seen WHERE user_id = ?1 AND item_id = ?2")?;
+    let mut n = 0;
+    for id in ids {
+        n += if !seen {
+            del.execute(params![user_id, id])?
+        } else if access.may_see_item(c, id)? || on_profile(c, user_id, id)? {
+            add.execute(params![user_id, id, now])?
+        } else {
+            0
+        };
+    }
+    Ok(n)
+}
+
 /// Mark episodes as seen (or take the mark back) for yourself. Stays inside FinStats:
 /// nothing is written to Jellyfin, and plays that were really recorded are never touched.
 pub async fn mark_seen(State(app): State<App>, user: AuthUser, Json(body): Json<SeenBody>) -> ApiResult {
@@ -214,22 +242,13 @@ pub async fn mark_seen(State(app): State<App>, user: AuthUser, Json(body): Json<
     if ids.len() != body.item_ids.len() {
         return Err(ApiError::bad_request(crate::i18n::t("server.profile.bad_ids", &[])));
     }
-    let (uid, seen) = (user.id.clone(), body.seen);
+    let seen = body.seen;
     let changed = app
         .db
         .call(move |c| {
+            let access = crate::access::Access::for_user(c, &user)?;
             let tx = c.transaction()?;
-            let mut n = 0;
-            {
-                let mut add = tx.prepare(
-                    "INSERT OR IGNORE INTO manual_seen(user_id, item_id, created_at)
-                     SELECT ?1, id, ?3 FROM items WHERE id = ?2 AND type = 'Episode'",
-                )?;
-                let mut del = tx.prepare("DELETE FROM manual_seen WHERE user_id = ?1 AND item_id = ?2")?;
-                for id in &ids {
-                    n += if seen { add.execute(params![uid, id, db::now()])? } else { del.execute(params![uid, id])? };
-                }
-            }
+            let n = mark(&tx, &user.id, &access, &ids, seen, db::now())?;
             tx.commit()?;
             Ok(n)
         })
@@ -314,5 +333,29 @@ mod tests {
             ("m1".into(), "seen", Some("played")), ("m2".into(), "started", None), ("m3".into(), "seen", Some("jellyfin")),
             ("m4".into(), "seen", Some("manual")), ("m5".into(), "none", None), ("m6".into(), "seen", Some("played")),
         ]);
+    }
+
+    /// A mark opens its whole show on the person's profile, so it takes an episode Jellyfin lets them see, or one of a
+    /// show that is there already: an id alone, of a show hidden from them, marks nothing.
+    #[test]
+    fn only_an_episode_somebody_may_see_or_of_a_show_they_began_can_be_marked() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO items(id, library_id, type, name, series_id, path, updated_at) VALUES
+               ('s', 'shows', 'Series', 'Low Orbit', NULL, NULL, 1), ('e1', 'shows', 'Episode', 'One', 's', '/1', 1), ('e2', 'shows', 'Episode', 'Two', 's', '/2', 1);
+             INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, series_id, started_at, ended_at, duration_s) VALUES
+               ('live', 'dan', 'dan', 'e2', 'Two', 'Episode', 's', 100, 200, 100);",
+        )
+        .unwrap();
+        let (none, all) = (crate::access::Access::nothing(), crate::access::Access::everything());
+        let ids = ["e1".to_string(), "e2".to_string()];
+        assert_eq!(mark(&c, "kid", &none, &ids, true, 5).unwrap(), 0);
+        assert!(user_shows(&c, "kid").unwrap().is_empty(), "and their profile says nothing of the show");
+        assert_eq!(mark(&c, "dan", &none, &ids, true, 5).unwrap(), 2, "dan has played one of them: the show is on his profile, with both to mark");
+        assert_eq!(mark(&c, "ann", &all, &ids, true, 5).unwrap(), 2);
+        assert_eq!(mark(&c, "ann", &none, &ids, false, 6).unwrap(), 2, "a mark can always be taken back");
     }
 }
