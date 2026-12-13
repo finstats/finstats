@@ -2017,7 +2017,8 @@ impl<F: FnMut(i64) -> Result<String>> LocalDays<F> {
 const METHODS: [&str; 3] = ["Transcode", "DirectStream", "DirectPlay"];
 
 /// Sweep over play intervals: the most streams that ever overlapped, the most of each of `METHODS` (each its own
-/// maximum, not the split at the peak), and the peak per bucket, with the most of each way of playing in it.
+/// maximum, not the split at the peak), and the peak per bucket, with the most of each way of playing in it. A stream is in
+/// every bucket it runs through, not only the one it began in.
 fn concurrency(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<Value> {
     // `play_method` may be NULL (a row restored from a backup written before the column existed has nothing to put
     // there), so it is read as an Option: compared in SQL, `NULL = 'Transcode'` was NULL, not a boolean, and made this
@@ -2048,28 +2049,43 @@ fn concurrency(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<Value> {
         "SELECT date(?1, 'unixepoch', 'localtime')"
     })?;
     let mut days = LocalDays::new(|at| Ok(date_stmt.query_row([at], |r| r.get(0))?));
-    for (at, delta, method) in points {
+    let mut note = |date: &str, live: i32, live_by: [i32; METHODS.len()]| {
+        if !per_bucket.contains_key(date) {
+            per_bucket.insert(date.to_string(), Default::default());
+        }
+        let Some((peak, by)) = per_bucket.get_mut(date) else { return };
+        *peak = (*peak).max(live);
+        for (b, l) in by.iter_mut().zip(live_by) {
+            *b = (*b).max(l);
+        }
+    };
+    let day = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+    let first_day = series_template.first().and_then(|d| d["date"].as_str()).and_then(day);
+    let (step, now) = (chrono::Duration::days(if weekly { 7 } else { 1 }), db::now());
+    for (i, &(at, delta, method)) in points.iter().enumerate() {
         live += delta;
         if let Some(m) = method {
             live_by[m] += delta;
             peak_by[m] = peak_by[m].max(live_by[m]);
         }
-        if delta > 0 {
-            if live > peak {
-                peak = live;
-                peak_at = Some(at);
-            }
-            let date = days.of(at)?;
-            match per_bucket.get_mut(date) {
-                Some((e, by)) => {
-                    *e = (*e).max(live);
-                    for (b, l) in by.iter_mut().zip(live_by) {
-                        *b = (*b).max(l);
-                    }
-                }
-                None => {
-                    per_bucket.insert(date.to_string(), (live, live_by));
-                }
+        if live > peak {
+            peak = live;
+            peak_at = Some(at);
+        }
+        // What is live now stays so until the next point: in this bucket, and in every one that begins before then. A
+        // play that says it ends after today ends today here, where the series does.
+        let until = points.get(i + 1).map_or(at, |next| next.0);
+        if live == 0 || until == at {
+            continue;
+        }
+        let from = days.of(at)?.to_string();
+        note(&from, live, live_by);
+        let to = days.of((until - 1).min(now.max(at)))?.to_string();
+        if from != to && let (Some(from), Some(to)) = (day(&from), day(&to)) {
+            let mut on = first_day.map_or(from + step, |f| f.max(from + step));
+            while on <= to {
+                note(&on.format("%Y-%m-%d").to_string(), live, live_by);
+                on += step;
             }
         }
     }
@@ -3001,6 +3017,41 @@ mod tests {
 
     fn everyone() -> Scope {
         Scope { days: 0, since: None, user_ids: vec![], library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None }
+    }
+
+    /// A stream that runs past midnight is live on the day after too: two from half past eleven to two read as a day with
+    /// nobody on it. One that ends at midnight is not on the next day, and one between two midnights is on every day between.
+    #[test]
+    fn a_stream_past_midnight_counts_on_the_day_it_runs_into() {
+        let c = conn();
+        c.execute_batch("DELETE FROM playbacks").unwrap();
+        let at = |day: i64, clock: &str| -> i64 {
+            c.query_row(&format!("SELECT CAST(strftime('%s', date('now', 'localtime', '-{day} days') || ' {clock}', 'utc') AS INTEGER)"), [], |r| r.get(0)).unwrap()
+        };
+        let play = |from: i64, to: i64, method: &str| {
+            c.execute("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, play_method, started_at, ended_at, duration_s) VALUES ('live', 'u1', 'alice', 'i1', 'Sintel', 'Movie', ?3, ?1, ?2, ?2 - ?1)",
+                crate::db::rusqlite::params![from, to, method]).unwrap();
+        };
+        play(at(8, "23:30:00"), at(7, "02:00:00"), "Transcode");
+        play(at(8, "23:30:00"), at(7, "00:00:00"), "DirectPlay");
+        play(at(8, "23:45:00"), at(7, "01:00:00"), "DirectPlay");
+        play(at(5, "12:00:00"), at(3, "12:00:00"), "DirectPlay");
+        let of = |days: i64| {
+            let scope = Scope { days, ..everyone() }.resolve(&c).unwrap();
+            concurrency(&c, &scope, &scope.cond()).unwrap()
+        };
+        let v = of(9);
+        let peaks: Vec<i64> = v["series"].as_array().unwrap().iter().map(|d| d["peak"].as_i64().unwrap()).collect();
+        assert_eq!(peaks, [3, 2, 0, 1, 1, 1, 0, 0, 0], "{}", v["series"]);
+        assert_eq!(v["series"][1]["by"], json!({ "Transcode": 1, "DirectStream": 0, "DirectPlay": 1 }));
+        assert_eq!((v["peak"].as_i64(), v["peak_at"].as_i64()), (Some(3), Some(at(8, "23:45:00"))));
+        // By the week the same: a stream from Sunday evening into Monday is in both weeks.
+        c.execute_batch("DELETE FROM playbacks").unwrap();
+        let sunday: i64 = c.query_row("SELECT CAST(strftime('%s', date('now', 'localtime', 'weekday 0', '-14 days') || ' 23:00:00', 'utc') AS INTEGER)", [], |r| r.get(0)).unwrap();
+        play(sunday, sunday + 7200, "DirectPlay");
+        let v = of(200);
+        assert_eq!(v["bucket"], "week");
+        assert_eq!(v["series"].as_array().unwrap().iter().map(|d| d["peak"].as_i64().unwrap()).sum::<i64>(), 2);
     }
 
     #[test]
