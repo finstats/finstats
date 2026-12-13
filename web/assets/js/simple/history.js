@@ -5,8 +5,9 @@
 import { h, icon, debounce, episodeCode, store } from '../dom.js';
 import { api } from '../api.js';
 import { can } from '../state.js';
+import { replaceQuery } from '../router.js';
 import { t, tParts } from '../i18n.js';
-import { dataView, segmented, userCombobox, sk } from '../components.js';
+import { dataView, leaveEmptyPage, segmented, userCombobox, sk } from '../components.js';
 import { dataTable } from '../tables.js';
 import { pagination } from '../../finui/components/pagination/pagination.js';
 
@@ -52,9 +53,20 @@ function table(rows, sort) {
 }
 
 /** A history list: `fixed` narrows it for good (a library, a person, a title), `id` names its search field; the filters a reader may
- *  change are the media kind, the search, the person (with see_everyone, when no person is fixed), the order and the page. */
+ *  change are the media kind, the search, the person (with see_everyone, when no person is fixed), the order and the page.
+ *  They are kept in the address, as the FinStats layout's Activity keeps its own, so Back from a title finds them again. */
 export function historyList(ctx, { id, fixed = {} } = {}) {
-  const f = { type: '', q: '', user_id: '', sort: null, dir: null, page: 1, per_page: SIZES.includes(Number(store.get(SIZE_KEY))) ? Number(store.get(SIZE_KEY)) : 25 };
+  const asked = new URLSearchParams(location.search);
+  const anyone = can('see_everyone') && !fixed.user_id;
+  const f = { type: KINDS.some((k) => k.value === asked.get('type')) ? asked.get('type') : '', q: asked.get('q') || '', user_id: (anyone && asked.get('user_id')) || '',
+    sort: asked.get('sort') || '', dir: asked.get('dir') || '', page: Math.max(1, Number(asked.get('page')) || 1), per_page: SIZES.includes(Number(store.get(SIZE_KEY))) ? Number(store.get(SIZE_KEY)) : 25 };
+  /** Ask again after a change; anything but a step to another page starts from the first. The page's own part of the address
+   *  (its tab) stays. */
+  const apply = (toPage = 1) => {
+    f.page = toPage;
+    replaceQuery({ ...Object.fromEntries(new URLSearchParams(location.search)), type: f.type, q: f.q, ...(anyone ? { user_id: f.user_id } : {}), sort: f.sort, dir: f.dir, page: f.page > 1 ? f.page : '' });
+    view.load();
+  };
   const body = h('div');
   const view = dataView({
     container: body, signal: ctx.signal,
@@ -63,22 +75,25 @@ export function historyList(ctx, { id, fixed = {} } = {}) {
       sort: f.sort || undefined, dir: f.dir || undefined, page: f.page, per_page: f.per_page }, { signal: ctx.signal }),
     render: (d) => {
       const from = d.total ? (f.page - 1) * f.per_page + 1 : 0, to = Math.min(d.total, f.page * f.per_page);
+      if (leaveEmptyPage({ shown: d.rows.length, page: f.page, perPage: f.per_page, total: d.total }, apply)) return null;
       return [
-        d.rows.length ? table(d.rows, { key: f.sort, dir: f.dir, onSort: (key, dir) => { f.sort = key; f.dir = dir; f.page = 1; view.load(); } })
+        d.rows.length ? table(d.rows, { key: f.sort, dir: f.dir, onSort: (key, dir) => { f.sort = key; f.dir = dir; apply(); } })
           : h('p', { class: 'simple-empty' }, t('simple.history.empty')),
         h('div', { class: 'simple-table__foot' }, h('span', { class: 'simple-table__count' }, t('simple.history.showing', { from, to, total: d.total })),
-          d.total > f.per_page ? pagination({ page: f.page, perPage: f.per_page, total: d.total, onPage: (p) => { f.page = p; view.load(); } }) : null),
+          d.total > f.per_page ? pagination({ page: f.page, perPage: f.per_page, total: d.total, onPage: apply }) : null),
       ];
     },
   });
   const size = h('select', { class: 'fui-field__input simple-table__size', 'aria-label': t('simple.history.per_page') }, SIZES.map((n) => h('option', { value: String(n) }, String(n))));
   size.value = String(f.per_page);
-  size.addEventListener('change', () => { f.per_page = Number(size.value); store.set(SIZE_KEY, size.value); f.page = 1; view.load(); });
-  const search = h('input', { class: 'fui-field__input simple-table__search', id: `${id}-q`, type: 'search', placeholder: t('search.label'), 'aria-label': t('simple.history.search_aria'), autocomplete: 'off' });
-  search.addEventListener('input', debounce(() => { f.q = search.value.trim(); f.page = 1; view.load(); }, 250));
-  const who = can('see_everyone') && !fixed.user_id
-    ? h('div', { class: 'simple-history__who' }, userCombobox({ value: '', signal: ctx.signal, onChange: (v) => { f.user_id = v; f.page = 1; view.load(); } })) : null;
-  const tools = [who, segmented({ label: t('simple.history.media'), value: f.type, options: KINDS, onChange: (v) => { f.type = v; f.page = 1; view.load(); } })];
+  size.addEventListener('change', () => { f.per_page = Number(size.value); store.set(SIZE_KEY, size.value); apply(); });
+  const search = h('input', { class: 'fui-field__input simple-table__search', id: `${id}-q`, type: 'search', value: f.q, placeholder: t('search.label'), 'aria-label': t('simple.history.search_aria'), autocomplete: 'off' });
+  const onSearch = debounce(() => { f.q = search.value.trim(); apply(); }, 250);
+  search.addEventListener('input', onSearch);
+  ctx.onCleanup(() => onSearch.cancel());   // or it would write this list's address over the next page's
+  const who = anyone
+    ? h('div', { class: 'simple-history__who' }, userCombobox({ value: f.user_id, signal: ctx.signal, onChange: (v) => { f.user_id = v; apply(); } })) : null;
+  const tools = [who, segmented({ label: t('simple.history.media'), value: f.type, options: KINDS, onChange: (v) => { f.type = v; apply(); } })];
   const bar = h('div', { class: 'simple-table__bar' }, h('label', { class: 'simple-table__show' }, ...tParts('simple.history.show_entries', { size }).map((x) => (typeof x === 'string' ? x.trim() : x)).filter((x) => x !== '')), h('label', { class: 'simple-table__find' }, t('simple.history.search_label'), search));
   view.load();
   return { tools, el: h('div', { class: 'simple-panel' }, bar, body) };
