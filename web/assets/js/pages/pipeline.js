@@ -52,6 +52,9 @@ function tabBar(current) {
 const PER_PAGE = 25;
 const monthShort = new Intl.DateTimeFormat(lang(), { month: 'short' });
 const monthLong = new Intl.DateTimeFormat(lang(), { month: 'long', year: 'numeric' });
+// Hours to arrive and gigabytes a day are worked out to one decimal.
+const tenths = new Intl.NumberFormat(lang(), { maximumFractionDigits: 1 });
+const tenth = (n) => tenths.format(n);
 // A colour always comes with an icon and a word.
 const STATE = {
   pending: { cls: 'fui-badge--warning', icon: 'clock', label: t('pages.pipeline.state.pending') },
@@ -154,7 +157,7 @@ function requestsTab(ctx, root) {
           statTile({ label: t('pages.pipeline.tile.watched_after'), value: tot.arrived ? pct(watched / tot.arrived) : '–', hint: t('pages.pipeline.tile.watched_after_hint', { watched, arrived: tot.arrived }) })),
         trend.length > 1 ? chartCard({ title: t('pages.pipeline.trend.title'), sub: t('pages.pipeline.trend.sub'),
           chart: () => simpleColumns({ rows: trend, unit: (n) => t('pages.pipeline.trend.hours', { count: n }), ariaLabel: t('pages.pipeline.trend.aria') }),
-          table: () => simpleColumnsTable({ rows: trend, head: [t('pages.pipeline.trend.month'), t('pages.pipeline.trend.hours_to_arrive')] }) }) : null,
+          table: () => simpleColumnsTable({ rows: trend, head: [t('pages.pipeline.trend.month'), t('pages.pipeline.trend.hours_to_arrive')], write: tenth }) }) : null,
         card({ cls: 'fui-card--flush', body: [table, list.total > PER_PAGE ? pagination({ page: list.page, perPage: list.per_page, total: list.total, onPage: toPage }) : null] }),
         never.length ? card({ title: t('pages.pipeline.never.title'), sub: t('pages.pipeline.never.sub'), cls: 'fui-card--flush',
           body: dataTable(h('table', { class: 'fui-data-table' },
@@ -246,7 +249,7 @@ function historySection(ctx) {
           statTile({ label: t('pages.pipeline.history.failed'), value: num(tot.failed), hint: tot.grabbed ? t('pages.pipeline.history.of_grabbed', { grabbed: tot.grabbed }) : ' ' })),
         chartCard({ title: t('pages.pipeline.history.per_day_title'), sub: t('pages.pipeline.history.per_day_sub'),
           chart: () => simpleColumns({ rows: daily, unit: (n) => t('pages.pipeline.history.gb', { count: n }), ariaLabel: t('pages.pipeline.history.per_day_aria') }),
-          table: () => simpleColumnsTable({ rows: daily, head: [t('pages.pipeline.history.day'), 'GB'] }) }),
+          table: () => simpleColumnsTable({ rows: daily, head: [t('pages.pipeline.history.day'), 'GB'], write: tenth }) }),
         h('div', { class: 'grid-3' },
           bucket(t('pages.pipeline.history.indexers'), t('pages.pipeline.history.indexers_sub'), d.indexers, t('charts.files')),
           bucket(t('pages.pipeline.history.quality'), t('pages.pipeline.history.quality_sub'), d.quality, t('charts.files')),

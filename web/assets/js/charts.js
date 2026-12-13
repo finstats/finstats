@@ -438,11 +438,12 @@ export function simpleColumns({ rows, unit = (n) => t('charts.items', { count: n
   return wrap;
 }
 
-export function simpleColumnsTable({ rows, head = [t('charts.period'), t('charts.count')] }) {
+/** simpleColumns' table. `write` says a value: whole numbers, unless the chart's have a decimal. */
+export function simpleColumnsTable({ rows, head = [t('charts.period'), t('charts.count')], write = num }) {
   return chartTable(h('table', { class: 'fui-data-table' },
     h('thead', null, h('tr', null, h('th', null, head[0]), h('th', { class: 'r' }, head[1]))),
     h('tbody', null, (rows || []).map((d, i) => [d, i]).reverse().map(([d, i]) => h('tr', null,
-      h('td', { class: 'mono', dataset: { sort: String(i) } }, d.title || d.label), h('td', { class: 'mono r' }, num(d.value)))))));
+      h('td', { class: 'mono', dataset: { sort: String(i) } }, d.title || d.label), h('td', { class: 'mono r' }, write(d.value)))))));
 }
 
 // ---------------------------------------------------------------- retention: a title on a position axis
