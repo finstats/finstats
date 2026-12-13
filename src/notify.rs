@@ -1578,6 +1578,34 @@ pub async fn create(State(app): State<App>, user: AuthUser, Json(body): Json<Tar
     Ok(one(&app, &user, id).await?)
 }
 
+/// Write what an edit changed and nothing else: what it began from (`was`) may be seconds old, since a new address is looked
+/// up first, and another edit may have been saved meanwhile. The address and what is sent there are one thing.
+fn write_changes(conn: &Connection, id: i64, was: &Target, next: &Target) -> Result<()> {
+    let set = |column: &str, value: &dyn crate::db::rusqlite::ToSql| conn.execute(&format!("UPDATE notify_targets SET {column} = ?2 WHERE id = ?1"), params![id, value]);
+    if next.name != was.name {
+        set("name", &next.name)?;
+    }
+    if next.events != was.events {
+        set("events", &serde_json::to_string(&next.events)?)?;
+    }
+    if next.with_addresses != was.with_addresses {
+        set("with_addresses", &next.with_addresses)?;
+    }
+    if next.min_severity != was.min_severity {
+        set("min_severity", &next.min_severity)?;
+    }
+    if next.enabled != was.enabled {
+        set("enabled", &next.enabled)?;
+    }
+    if next.url != was.url || next.secret != was.secret || next.topic != was.topic || next.options != was.options || next.accept_invalid_certs != was.accept_invalid_certs {
+        conn.execute(
+            "UPDATE notify_targets SET url = ?2, secret = ?3, topic = ?4, options = ?5, accept_invalid_certs = ?6 WHERE id = ?1",
+            params![id, next.url, next.secret, next.topic, serde_json::to_string(&next.options)?, next.accept_invalid_certs],
+        )?;
+    }
+    Ok(())
+}
+
 pub async fn update(State(app): State<App>, user: AuthUser, Path(id): Path<i64>, Json(body): Json<TargetBody>) -> FormResult {
     gate(&user)?;
     crate::keys::only_a_session(&user)?;
@@ -1589,19 +1617,10 @@ pub async fn update(State(app): State<App>, user: AuthUser, Path(id): Path<i64>,
     if next.owner_id.is_some() && next.url != stored.url {
         must_be_public(next.url()).await.map_err(|e| FormError::at("url", format!("{e}")))?;
     }
-    app.db
-        .call(move |c| {
-            c.execute(
-                "UPDATE notify_targets SET name = ?2, url = ?3, secret = ?4, topic = ?5, events = ?6, with_addresses = ?7,
-                    min_severity = ?8, accept_invalid_certs = ?9, enabled = ?10, options = ?11 WHERE id = ?1",
-                params![id, next.name, next.url, next.secret, next.topic, serde_json::to_string(&next.events)?,
-                    next.with_addresses, next.min_severity, next.accept_invalid_certs, next.enabled, serde_json::to_string(&next.options)?],
-            )?;
-            Ok(())
-        })
-        .await?;
+    let detail = target_detail(&stored.name, stored.channel, stored.owner_id.is_some());
+    app.db.call(move |c| whole(c, || write_changes(c, id, &stored, &next))).await?;
     reload(&app).await?;
-    crate::audit::record(&app, crate::audit::Entry::new("target_changed", crate::audit::Actor::from(&user)).target(id.to_string()).detail(target_detail(&stored.name, stored.channel, stored.owner_id.is_some())));
+    crate::audit::record(&app, crate::audit::Entry::new("target_changed", crate::audit::Actor::from(&user)).target(id.to_string()).detail(detail));
     Ok(one(&app, &user, id).await?)
 }
 
@@ -2094,6 +2113,30 @@ pub(crate) mod tests {
         c.execute_batch("DROP TRIGGER full").unwrap();
         assert!(raise_in(&c, &f, &alert()).unwrap(), "the next pass finds it again, and it is still news");
         assert_eq!(c.query_row("SELECT COUNT(*) FROM notify_deliveries", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    /// Saving a new address looks its name up first; the destination was switched off meanwhile, and the slower edit put
+    /// back everything it had read before that.
+    #[test]
+    fn a_slow_edit_writes_only_what_it_changed() {
+        let c = conn();
+        bus(&c, vec![target(1, None, &[Kind::NewItems])]);
+        let was = stored_target(&c, 1).unwrap().unwrap();
+        let edited = |change: &dyn Fn(&mut Target)| {
+            let mut t = stored_target(&c, 1).unwrap().unwrap();
+            t.enabled = true;
+            t.name = was.name.clone();
+            change(&mut t);
+            t
+        };
+        let (slow, quick) = (edited(&|t| t.url = "https://example.com/new".into()), edited(&|t| t.enabled = false));
+        write_changes(&c, 1, &was, &quick).unwrap();
+        write_changes(&c, 1, &was, &slow).unwrap();
+        let now = stored_target(&c, 1).unwrap().unwrap();
+        assert_eq!((now.url.as_str(), now.enabled, now.secret.as_str()), ("https://example.com/new", false, "s3cret-token"));
+        write_changes(&c, 1, &was, &edited(&|t| (t.events, t.name, t.with_addresses, t.min_severity) = (vec!["travel".into()], "Phone".into(), true, WARN.into()))).unwrap();
+        let now = stored_target(&c, 1).unwrap().unwrap();
+        assert_eq!((now.url.as_str(), now.enabled, now.events, now.name, now.with_addresses, now.min_severity), ("https://example.com/new", false, vec!["travel".into()], "Phone".into(), true, WARN.into()));
     }
 
     /// Two edits at once: each reads the destinations and then puts them in memory, and the older reading could land last

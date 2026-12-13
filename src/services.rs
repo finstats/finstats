@@ -884,23 +884,48 @@ pub async fn create(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, 
     Ok(Json(list_json(&app)))
 }
 
+/// Write what an edit changed and nothing else, and answer whether the connection now points at another instance. What the
+/// edit began from (`was`) may be many seconds old, since a new address or key is tried first, and another edit may have been
+/// saved meanwhile. The address, its key and whether its certificate is checked are one thing: a key is never left
+/// beside an address it was not saved for.
+fn write_changes(conn: &Connection, id: i64, was: &Service, next: &Service) -> Result<bool> {
+    if next.name != was.name {
+        conn.execute("UPDATE services SET name = ?1 WHERE id = ?2", params![next.name, id])?;
+    }
+    if next.enabled != was.enabled {
+        conn.execute("UPDATE services SET enabled = ?1 WHERE id = ?2", params![next.enabled, id])?;
+    }
+    if !reconnects(was, next) {
+        return Ok(false);
+    }
+    let now_at: Option<String> = conn.query_row("SELECT url FROM services WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+    conn.execute(
+        "UPDATE services SET url = ?1, username = ?2, secret = ?3, accept_invalid_certs = ?4 WHERE id = ?5",
+        params![next.url, next.username, next.secret, next.accept_invalid_certs, id],
+    )?;
+    Ok(now_at.is_some_and(|url| !same_instance(&next.url, &url)))
+}
+
+/// Does `next` talk to its service another way than `was`?
+fn reconnects(was: &Service, next: &Service) -> bool {
+    next.url != was.url || next.secret != was.secret || next.username != was.username || next.accept_invalid_certs != was.accept_invalid_certs
+}
+
 pub async fn update(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Path(id): Path<i64>, Json(body): Json<ServiceBody>) -> FormResult {
     crate::keys::needs_a_session(&user)?;
     let stored = find(&app, id)?;
     let taken: Vec<String> = names(&app).into_iter().filter(|n| *n != stored.name).collect();
     let svc = describe(body, Some(&stored), &taken)?;
-    let reconnect = svc.url != stored.url || svc.secret != stored.secret || svc.username != stored.username || svc.accept_invalid_certs != stored.accept_invalid_certs;
+    let reconnect = reconnects(&stored, &svc);
     let moved = !same_instance(&svc.url, &stored.url);
     let version = if reconnect && svc.enabled { Some(test(&app, &svc).await.map_err(unreachable_service)?.1) } else { None };
     let now = db::now();
     crate::audit::record(&app, crate::audit::Entry::new("service_changed", crate::audit::Actor::from(&user)).target(id.to_string()).detail(json!({ "kind": svc.kind.key(), "name": svc.name, "reconnected": reconnect, "moved": moved })));
-    app.db
+    let moved = app
+        .db
         .call(move |c| {
             let tx = c.transaction()?;
-            tx.execute(
-                "UPDATE services SET name = ?1, url = ?2, username = ?3, secret = ?4, accept_invalid_certs = ?5, enabled = ?6 WHERE id = ?7",
-                params![svc.name, svc.url, svc.username, svc.secret, svc.accept_invalid_certs, svc.enabled, id],
-            )?;
+            let moved = write_changes(&tx, id, &stored, &svc)?;
             if let Some(v) = &version {
                 tx.execute("UPDATE services SET version = ?1, last_ok_at = ?2, last_error = NULL WHERE id = ?3", params![v, now, id])?;
             }
@@ -908,7 +933,7 @@ pub async fn update(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, 
                 forget(&tx, id)?;
             }
             tx.commit()?;
-            Ok(())
+            Ok(moved)
         })
         .await?;
     app.service_health.write().unwrap().remove(&id);
@@ -968,6 +993,27 @@ async fn changed(app: &App) -> Result<()> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// Saving a new key waits for the service to answer; the connection was switched off and renamed meanwhile, and the
+    /// slower edit wrote back everything it had read before that: on again, under its old name.
+    #[test]
+    fn a_slow_edit_writes_only_what_it_changed() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'radarr', 'Radarr', 'http://nas:7878', 'k', 1)", []).unwrap();
+        let svc = |name: &str, url: &str, secret: &str, enabled: bool| Service { id: 1, kind: Kind::Radarr, name: name.into(), url: url.into(), username: None, secret: secret.into(), accept_invalid_certs: false, enabled };
+        let row = || c.query_row("SELECT name, url, secret, enabled FROM services", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, bool>(3)?))).unwrap();
+        let was = svc("Radarr", "http://nas:7878", "k", true);
+        assert!(!write_changes(&c, 1, &was, &svc("Films", "http://nas:7878", "k", false)).unwrap());
+        assert!(!write_changes(&c, 1, &was, &svc("Radarr", "http://nas:7878", "new", true)).unwrap());
+        assert_eq!(row(), ("Films".into(), "http://nas:7878".into(), "new".into(), false));
+        // An address goes with the key it was tried with, whatever was saved meanwhile, and what moved is asked of the row.
+        assert!(write_changes(&c, 1, &was, &svc("Radarr", "http://other:7878", "theirs", true)).unwrap());
+        assert!(write_changes(&c, 1, &was, &svc("Radarr", "http://nas:7878", "newest", true)).unwrap(), "back from where another edit had moved it");
+        assert_eq!(row(), ("Films".into(), "http://nas:7878".into(), "newest".into(), false));
+    }
 
     /// Two edits at once: each reads the connections and then puts them in memory, and the older reading could land last
     /// and stay, so what the page showed and the jobs read was not what was saved. One waits for the other.
