@@ -197,24 +197,17 @@ pub(crate) fn build(c: &Connection, scope_user: Option<String>, min_play_s: i64,
     out["top_series"] = json!(top_titles(c, &w, "Episode")?);
     out["top_movies"] = json!(top_titles(c, &w, "Movie")?);
     out["top_tracks"] = json!(top_titles(c, &w, "Audio")?);
-    out["top_genres"] = json!(rows_json(
-        c,
-        &format!(
-            "SELECT g.value AS name, COUNT(*) AS plays, COALESCE(SUM(p.duration_s), 0) AS watch_s
-             FROM visible_playbacks p JOIN items gi ON gi.id = {TITLE_ID}, json_each(gi.genres) g {} GROUP BY 1 ORDER BY watch_s DESC LIMIT 6",
-            w.wh
-        ),
-        &w.args,
-    )?);
+    out["top_genres"] = json!(genres(c, &w, 6)?);
     out["genres"] = json!(one_json(
         c,
         &format!(
-            "SELECT (SELECT COUNT(DISTINCT g.value) FROM visible_playbacks p JOIN items gi ON gi.id = {TITLE_ID}, json_each(gi.genres) g {wh}) AS count,
-                    COUNT(*) AS plays, COALESCE(SUM(p.duration_s), 0) AS watch_s
-             FROM visible_playbacks p JOIN items gi ON gi.id = {TITLE_ID} {wh} AND gi.genres IS NOT NULL",
-            wh = w.wh
+            "WITH watched AS MATERIALIZED ({})
+             SELECT (SELECT COUNT(DISTINCT g.value) FROM watched t CROSS JOIN items gi ON gi.id = t.item_id, json_each(gi.genres) g) AS count,
+                    COALESCE(SUM(t.plays), 0) AS plays, COALESCE(SUM(t.watch_s), 0) AS watch_s
+             FROM watched t CROSS JOIN items gi ON gi.id = t.item_id WHERE gi.genres IS NOT NULL",
+            titles_sql(&w)
         ),
-        &[w.args.clone(), w.args.clone()].concat(),
+        &w.args,
     )?);
     out["people"] = json!({ "actors": people(c, &w, "Actor")?, "directors": people(c, &w, "Director")? });
     out["rewatch"] = rewatch(c, &w)?;
@@ -552,31 +545,49 @@ fn top_titles(c: &Connection, w: &Window, item_type: &str) -> Result<Vec<Map<Str
     )
 }
 
+/// The window's plays added up per title, an episode for its show: `(item_id, plays, watch_s)`. What people and genres
+/// are counted from: every title has some forty credits, so counted per play a server's year was millions of rows to
+/// sort where its titles are thousands.
+pub(crate) fn titles_sql(w: &Window) -> String {
+    format!("SELECT {TITLE_ID} AS item_id, COUNT(*) AS plays, SUM(p.duration_s) AS watch_s FROM visible_playbacks p {} GROUP BY 1", w.wh)
+}
+
+/// The genres watched longest. A title counts for each of its own.
+pub(crate) fn genres(c: &Connection, w: &Window, most: i64) -> Result<Vec<Map<String, Value>>> {
+    rows_json(
+        c,
+        &format!(
+            "SELECT g.value AS name, SUM(t.plays) AS plays, SUM(t.watch_s) AS watch_s
+             FROM ({}) t CROSS JOIN items gi ON gi.id = t.item_id, json_each(gi.genres) g GROUP BY 1 ORDER BY watch_s DESC LIMIT {most}",
+            titles_sql(w)
+        ),
+        &w.args,
+    )
+}
+
 /// The people seen (or, for directors, watched) the most: watch time across every title they are in.
-fn people(c: &Connection, w: &Window, kind: &str) -> Result<Vec<Map<String, Value>>> {
+pub(crate) fn people(c: &Connection, w: &Window, kind: &str) -> Result<Vec<Map<String, Value>>> {
     // How long each title was watched, added up once; the five; and each one's title out of those sums. Asked the way it
     // reads ("which of their titles was watched most", for everybody in the year), it walked every title of theirs in
     // the library against every play of the year: 132 ms of a real recap, and seconds in a big one.
     let mut args = w.args.clone();
-    args.extend(w.args.iter().cloned());
     args.push(kind.to_string().into());
     args.push(kind.to_string().into());
     rows_json(
         c,
         &format!(
-            "WITH watched AS MATERIALIZED (
-                SELECT {TITLE_ID} AS item_id, SUM(p.duration_s) AS watch_s FROM visible_playbacks p {wh} GROUP BY 1),
+            "WITH watched AS MATERIALIZED ({titles}),
              five AS (
-                SELECT ip.person_id AS id, MAX(ip.name) AS name, MAX(ip.has_image) AS has_image, COUNT(*) AS plays,
-                       COALESCE(SUM(p.duration_s), 0) AS watch_s, COUNT(DISTINCT ip.item_id) AS titles
-                FROM visible_playbacks p JOIN item_people ip ON ip.item_id = {TITLE_ID} {wh} AND ip.kind = ?
+                SELECT ip.person_id AS id, MAX(ip.name) AS name, MAX(ip.has_image) AS has_image, SUM(t.plays) AS plays,
+                       SUM(t.watch_s) AS watch_s, COUNT(*) AS titles
+                FROM watched t CROSS JOIN item_people ip ON ip.item_id = t.item_id AND ip.kind = ?
                 GROUP BY ip.person_id ORDER BY watch_s DESC LIMIT 5)
              SELECT five.*,
                     (SELECT COALESCE(i.name, 'Unknown title') FROM items i WHERE i.id = (
                         SELECT t.item_id FROM watched t JOIN item_people ip2 ON ip2.item_id = t.item_id AND ip2.person_id = five.id AND ip2.kind = ?
                         ORDER BY t.watch_s DESC LIMIT 1)) AS top_title
              FROM five ORDER BY watch_s DESC",
-            wh = w.wh
+            titles = titles_sql(w)
         ),
         &args,
     )

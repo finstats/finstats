@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::db::SqlValue;
 use crate::db::rusqlite::{Connection, params_from_iter};
-use crate::recap::{NOT_LIVE_TV, TITLE_ID, Window};
+use crate::recap::{NOT_LIVE_TV, TITLE_ID, Window, titles_sql};
 use crate::stats::{one_json, rows_json};
 
 /// Shows on the story's list, and the ones whose months and weeks are told.
@@ -38,12 +38,10 @@ pub fn build(c: &Connection, w: &Window, user: Option<&str>, year: Option<i64>, 
         "shows": shows(c, w)?,
         "movies": movies(c, w)?,
         "people": people(c, w, user, min_play_s)?,
-        "people_count": c.query_row(
-            &format!("SELECT COUNT(DISTINCT ip.person_id) FROM visible_playbacks p JOIN item_people ip ON ip.item_id = {TITLE_ID} AND ip.kind = 'Actor' {}", w.wh),
-            params_from_iter(w.args.iter()), |r| r.get::<_, i64>(0))?,
+        "people_count": people_count(c, w)?,
         "genres": genres(c, w)?,
         "genres_count": c.query_row(
-            &format!("SELECT COUNT(DISTINCT g.value) FROM visible_playbacks p JOIN items gi ON gi.id = {TITLE_ID}, json_each(gi.genres) g {}", w.wh),
+            &format!("SELECT COUNT(DISTINCT g.value) FROM ({}) t CROSS JOIN items gi ON gi.id = t.item_id, json_each(gi.genres) g", titles_sql(w)),
             params_from_iter(w.args.iter()), |r| r.get::<_, i64>(0))?,
         "wall": wall(c, w)?,
         "era": era(c, w)?,
@@ -91,9 +89,9 @@ fn within(w: &Window, extra: &str, key: &str, vals: &[String]) -> (String, Vec<S
 }
 
 /// For each of these titles (or people), the days it was played and the measure per month: `(days, months)`.
-fn calendar(c: &Connection, from: &str, wh: &str, args: &[SqlValue], key: &str, measure: &str) -> Result<HashMap<String, (BTreeSet<NaiveDate>, [i64; 12])>> {
+fn calendar(c: &Connection, sql: &str, args: &[SqlValue]) -> Result<HashMap<String, (BTreeSet<NaiveDate>, [i64; 12])>> {
     let mut out: HashMap<String, (BTreeSet<NaiveDate>, [i64; 12])> = HashMap::new();
-    let mut stmt = c.prepare(&format!("SELECT {key}, {DAY}, {MONTH}, {measure} FROM {from} {wh} GROUP BY 1, 2"))?;
+    let mut stmt = c.prepare(sql)?;
     let mut rows = stmt.query(params_from_iter(args.iter()))?;
     while let Some(r) = rows.next()? {
         let (id, day, m, n): (String, String, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
@@ -114,23 +112,28 @@ fn first_day(days: &BTreeSet<NaiveDate>) -> Value {
     days.first().map_or(Value::Null, |d| json!(d.to_string()))
 }
 
-fn shows(c: &Connection, w: &Window) -> Result<Vec<Value>> {
-    let rows = rows_json(
+/// The shows watched longest in the window.
+fn show_list(c: &Connection, w: &Window, most: i64) -> Result<Vec<Map<String, Value>>> {
+    rows_json(
         c,
         &format!(
             "SELECT p.series_id AS id, COALESCE(i.name, MAX(p.series_name), 'Unknown series') AS name, CAST(i.production_year AS TEXT) AS sub,
                     p.series_id AS image_item_id, COUNT(*) AS plays, COALESCE(SUM(p.duration_s), 0) AS watch_s, COUNT(DISTINCT p.item_id) AS episodes
-             FROM visible_playbacks p LEFT JOIN items i ON i.id = p.series_id {} GROUP BY p.series_id ORDER BY watch_s DESC LIMIT {SHOWS}",
+             FROM visible_playbacks p LEFT JOIN items i ON i.id = p.series_id {} GROUP BY p.series_id ORDER BY watch_s DESC LIMIT {most}",
             w.with("p.item_type = 'Episode' AND p.series_id IS NOT NULL")
         ),
         &w.args,
-    )?;
+    )
+}
+
+fn shows(c: &Connection, w: &Window) -> Result<Vec<Value>> {
+    let rows = show_list(c, w, SHOWS)?;
     let ids = ids(&rows);
     let cal = if ids.is_empty() {
         HashMap::new()
     } else {
         let (wh, args) = within(w, "p.item_type = 'Episode'", "p.series_id", &ids);
-        calendar(c, "visible_playbacks p", &wh, &args, "p.series_id", "COUNT(*)")?
+        calendar(c, &format!("SELECT p.series_id, {DAY}, {MONTH}, COUNT(*) FROM visible_playbacks p {wh} GROUP BY 1, 2"), &args)?
     };
     Ok(rows
         .into_iter()
@@ -179,24 +182,36 @@ fn top_title(c: &Connection, w: &Window, extra: &str, extra_args: Vec<SqlValue>)
     .map_or(Value::Null, Value::Object))
 }
 
-fn people(c: &Connection, w: &Window, user: Option<&str>, min_play_s: i64) -> Result<Vec<Value>> {
-    let from = format!("visible_playbacks p JOIN item_people ip ON ip.item_id = {TITLE_ID} AND ip.kind = 'Actor'");
-    let rows = rows_json(
+/// Every actor of the window, counted once.
+fn people_count(c: &Connection, w: &Window) -> Result<i64> {
+    Ok(c.query_row(
+        &format!("SELECT COUNT(DISTINCT ip.person_id) FROM ({}) t CROSS JOIN item_people ip ON ip.item_id = t.item_id AND ip.kind = 'Actor'", titles_sql(w)),
+        params_from_iter(w.args.iter()),
+        |r| r.get(0),
+    )?)
+}
+
+/// The actors watched longest in the window.
+fn people_list(c: &Connection, w: &Window) -> Result<Vec<Map<String, Value>>> {
+    rows_json(
         c,
         &format!(
-            "SELECT ip.person_id AS id, MAX(ip.name) AS name, MAX(ip.has_image) AS has_image, COUNT(*) AS plays,
-                    COALESCE(SUM(p.duration_s), 0) AS watch_s, COUNT(DISTINCT ip.item_id) AS titles
-             FROM {from} {} GROUP BY ip.person_id ORDER BY watch_s DESC LIMIT {PEOPLE}",
-            w.wh
+            "SELECT ip.person_id AS id, MAX(ip.name) AS name, MAX(ip.has_image) AS has_image, SUM(t.plays) AS plays, SUM(t.watch_s) AS watch_s, COUNT(*) AS titles
+             FROM ({}) t CROSS JOIN item_people ip ON ip.item_id = t.item_id AND ip.kind = 'Actor' GROUP BY ip.person_id ORDER BY watch_s DESC LIMIT {PEOPLE}",
+            titles_sql(w)
         ),
         &w.args,
-    )?;
+    )
+}
+
+fn people(c: &Connection, w: &Window, user: Option<&str>, min_play_s: i64) -> Result<Vec<Value>> {
+    let rows = people_list(c, w)?;
     let ids = ids(&rows);
     let cal = if ids.is_empty() {
         HashMap::new()
     } else {
-        let (wh, args) = within(w, "1", "ip.person_id", &ids);
-        calendar(c, &from, &wh, &args, "ip.person_id", "COALESCE(SUM(p.duration_s), 0)")?
+        let (sql, args) = people_calendar(w, &ids);
+        calendar(c, &sql, &args)?
     };
     let mut out = vec![];
     for (i, mut r) in rows.into_iter().enumerate() {
@@ -210,7 +225,7 @@ fn people(c: &Connection, w: &Window, user: Option<&str>, min_play_s: i64) -> Re
             let theirs = format!("{TITLE_ID} IN (SELECT item_id FROM item_people WHERE person_id = ? AND kind = 'Actor')");
             r.insert("top_title".into(), top_title(c, w, &theirs, vec![id.clone().into()])?);
             r.insert("place".into(), match user {
-                Some(u) => place(c, w, &from, &id, u, min_play_s)?,
+                Some(u) => place(c, w, &id, u, min_play_s)?,
                 None => Value::Null,
             });
         }
@@ -219,13 +234,42 @@ fn people(c: &Connection, w: &Window, user: Option<&str>, min_play_s: i64) -> Re
     Ok(out)
 }
 
+/// The days and the minutes of these actors: the plays once, each looked up among the titles the twenty are in.
+/// `CROSS JOIN` is the order, and holds on a database SQLite has never measured: left to choose, it began with the
+/// actors and read every play on the server once per credit of theirs, over a minute of the server's year.
+fn people_calendar(w: &Window, ids: &[String]) -> (String, Vec<SqlValue>) {
+    let mut args: Vec<SqlValue> = ids.iter().map(|v| v.clone().into()).collect();
+    args.extend(w.args.iter().cloned());
+    let sql = format!(
+        "WITH them AS MATERIALIZED (SELECT item_id, person_id FROM item_people WHERE kind = 'Actor' AND person_id IN ({}))
+         SELECT ip.person_id, {DAY}, {MONTH}, COALESCE(SUM(p.duration_s), 0)
+         FROM visible_playbacks p CROSS JOIN them ip ON ip.item_id = {TITLE_ID} {} GROUP BY 1, 2",
+        marks(ids.len()), w.wh
+    );
+    (sql, args)
+}
+
+/// Everyone who watched an actor in a window, longest first: (actor, from, to, shortest play). From the actor's titles
+/// to the plays of each, through the two indexes a title's plays have (an episode counts for its show, `TITLE_ID`):
+/// nothing finds plays by when they began, so starting there walks the whole history of everybody.
+fn place_sql() -> String {
+    let of = |title: &str| {
+        format!(
+            "SELECT p.user_id, p.duration_s FROM item_people ip CROSS JOIN visible_playbacks p ON {title}
+             WHERE ip.person_id = ?1 AND ip.kind = 'Actor' AND {NOT_LIVE_TV} AND +p.started_at >= ?2 AND +p.started_at < ?3 AND p.duration_s >= ?4"
+        )
+    };
+    format!(
+        "SELECT user_id FROM ({} UNION ALL {}) GROUP BY user_id ORDER BY SUM(duration_s) DESC",
+        of("p.series_id = ip.item_id"),
+        of("p.item_id = ip.item_id AND p.series_id IS NULL")
+    )
+}
+
 /// Where this person stands among everyone here who watched this actor in the window: a place, never anybody's name.
 /// Alone with them there is none.
-fn place(c: &Connection, w: &Window, from: &str, person: &str, user: &str, min_play_s: i64) -> Result<Value> {
-    let mut stmt = c.prepare(&format!(
-        "SELECT p.user_id FROM {from} WHERE {NOT_LIVE_TV} AND ip.person_id = ?1 AND p.started_at >= ?2 AND p.started_at < ?3 AND p.duration_s >= ?4
-         GROUP BY p.user_id ORDER BY SUM(p.duration_s) DESC"
-    ))?;
+fn place(c: &Connection, w: &Window, person: &str, user: &str, min_play_s: i64) -> Result<Value> {
+    let mut stmt = c.prepare(&place_sql())?;
     let order: Vec<String> = stmt.query_map(crate::db::rusqlite::params![person, w.from, w.to, min_play_s], |x| x.get(0))?.collect::<Result<_, _>>()?;
     Ok(match order.iter().position(|x| x == user) {
         Some(p) if order.len() > 1 => json!({ "position": p + 1, "of": order.len() }),
@@ -234,15 +278,7 @@ fn place(c: &Connection, w: &Window, from: &str, person: &str, user: &str, min_p
 }
 
 fn genres(c: &Connection, w: &Window) -> Result<Vec<Value>> {
-    let rows = rows_json(
-        c,
-        &format!(
-            "SELECT g.value AS name, COUNT(*) AS plays, COALESCE(SUM(p.duration_s), 0) AS watch_s
-             FROM visible_playbacks p JOIN items gi ON gi.id = {TITLE_ID}, json_each(gi.genres) g {} GROUP BY 1 ORDER BY watch_s DESC LIMIT {GENRES}",
-            w.wh
-        ),
-        &w.args,
-    )?;
+    let rows = crate::recap::genres(c, w, GENRES)?;
     let mut out = vec![];
     for mut r in rows {
         let name = r.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -340,7 +376,7 @@ fn past(c: &Connection, w: &Window, year: i64) -> Result<Vec<Value>> {
         let then = Window { wh: format!("{} AND p.started_at >= ? AND p.started_at < ?", w.scope_wh), args, scope_wh: w.scope_wh.clone(), scope_args: w.scope_args.clone(), from: 0, to: 0 };
         out.push(json!({
             "year": y, "watch_s": r["watch_s"],
-            "show": shows(c, &then)?.into_iter().next().map(|mut s| { if let Some(o) = s.as_object_mut() { o.retain(|k, _| ["id", "name", "image_item_id", "watch_s", "episodes"].contains(&k.as_str())); } s }).unwrap_or(Value::Null),
+            "show": show_list(c, &then, 1)?.into_iter().next().map_or(Value::Null, |mut s| { s.retain(|k, _| ["id", "name", "image_item_id", "watch_s", "episodes"].contains(&k.as_str())); Value::Object(s) }),
             "movie": movies(c, &then)?.into_iter().next().unwrap_or(Value::Null),
         }));
     }
@@ -522,5 +558,88 @@ mod tests {
         let s = story(&c, None, "2025");
         assert_eq!(s["people"][0]["watch_s"], 10800);
         assert!(s["people"][0].get("place").is_none_or(Value::is_null));
+    }
+
+    /// The steps of a statement's plan, as SQLite takes them.
+    fn plan(c: &Connection, sql: &str) -> Vec<String> {
+        let mut stmt = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let holes = stmt.parameter_count();
+        stmt.query_map(params_from_iter((0..holes).map(|_| "x")), |r| r.get(3)).unwrap().map(Result::unwrap).collect()
+    }
+
+    /// The same database as an install that never imported has it, and as one SQLite has measured: the plans below must
+    /// hold on both, since nobody runs `ANALYZE` on the first.
+    fn measured_and_not(check: impl Fn(&Connection, &str)) {
+        let c = shows_db();
+        for (i, user) in ["ua", "ub", "uc"].iter().cycle().take(600).enumerate() {
+            episode(&c, user, if i % 3 == 0 { "s1" } else { "s2" }, &format!("e{}", i % 50), &format!("2025-{:02}-{:02}", i % 12 + 1, i % 28 + 1), 600);
+        }
+        check(&c, "never measured");
+        c.execute_batch("ANALYZE").unwrap();
+        check(&c, "measured");
+    }
+
+    /// The server's year took a minute where SQLite had no statistics: it began with the twenty actors and read every play
+    /// on the server once per credit of theirs. The plays are read once, whatever SQLite knows about the tables.
+    #[test]
+    fn the_calendar_of_the_actors_reads_the_plays_once() {
+        measured_and_not(|c, how| {
+            let (_, _, w) = crate::recap::window(c, None, 0, "2025", None).unwrap();
+            let steps = plan(c, &people_calendar(&w, &vec!["pa".to_string(); 20]).0);
+            let plays = steps.iter().position(|s| s.contains("playbacks")).unwrap();
+            let credits = steps.iter().position(|s| s.contains(" ip ") && !s.contains("SUBQUERY")).unwrap_or(usize::MAX);
+            assert!(plays < credits, "{how}: every play is read again for each credit: {steps:?}");
+        });
+    }
+
+    /// Where somebody stands among an actor's viewers is asked five times for one year, and each walked every play on
+    /// the server: 2 s each of 764,000. It starts from the actor's titles and reads only their plays.
+    #[test]
+    fn an_actors_viewers_are_found_from_their_titles() {
+        measured_and_not(|c, how| {
+            let steps = plan(c, &place_sql());
+            assert!(steps[..].iter().all(|s| !s.contains("SCAN playbacks") && !s.contains("ANY(")), "{how}: the whole history is walked: {steps:?}");
+        });
+    }
+
+    /// A server's year is many plays of few titles. Its actors and genres are added up per title and not per play: a
+    /// credit counted once for each of 250,000 plays was nine million rows to sort, and minutes.
+    #[test]
+    fn the_people_and_genres_of_a_busy_year_are_added_up_per_title() {
+        let c = shows_db();
+        let tx = c.unchecked_transaction().unwrap();
+        for s in 0..20 {
+            tx.execute("INSERT INTO items(id, type, name, genres, updated_at) VALUES (?1, 'Series', ?1, '[\"Drama\",\"Crime\",\"Family\"]', 1)", [format!("b{s}")]).unwrap();
+            for a in 0..60 {
+                tx.execute("INSERT INTO item_people(item_id, person_id, kind, name, sort, has_image) VALUES (?1, ?2, 'Actor', ?2, ?3, 0)",
+                    crate::db::rusqlite::params![format!("b{s}"), format!("p{}", (s * 7 + a) % 90), a]).unwrap();
+            }
+        }
+        let start = at(&c, "2025-05-01");
+        for n in 0..8000 {
+            tx.execute(
+                "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, series_id, started_at, ended_at, duration_s)
+                 VALUES ('live', 'ua', 'ua', ?1, 'An episode', 'Episode', ?2, ?3, ?3 + 60, 60)",
+                crate::db::rusqlite::params![format!("e{}", n % 200), format!("b{}", n % 20), start + n * 60],
+            ).unwrap();
+        }
+        tx.commit().unwrap();
+        let (_, _, w) = crate::recap::window(&c, None, 0, "2025", None).unwrap();
+        let of = |what: &str, f: &dyn Fn() -> Value| -> Value {
+            let started = std::time::Instant::now();
+            let out = f();
+            assert!(started.elapsed() < std::time::Duration::from_millis(500), "{what} took {:?}", started.elapsed());
+            out
+        };
+        let five = of("the five", &|| json!(crate::recap::people(&c, &w, "Actor").unwrap()));
+        let list = of("the twenty", &|| json!(people_list(&c, &w).unwrap()));
+        assert_eq!(of("how many", &|| json!(people_count(&c, &w).unwrap())), 90);
+        let genres = of("the genres", &|| json!(crate::recap::genres(&c, &w, GENRES).unwrap()));
+        // The busiest actor is in 16 of the 20 shows, each of them 400 plays of a minute.
+        assert_eq!(five[0]["titles"], 16);
+        assert_eq!(five[0]["plays"], 16 * 400);
+        assert_eq!(five[0]["watch_s"], 16 * 400 * 60);
+        assert_eq!((list.as_array().unwrap().len(), &list[0]["watch_s"], &list[0]["plays"]), (20, &five[0]["watch_s"], &five[0]["plays"]));
+        assert_eq!((genres.as_array().unwrap().len(), &genres[0]["plays"], &genres[0]["watch_s"]), (3, &json!(8000), &json!(480_000)));
     }
 }
