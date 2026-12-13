@@ -2843,6 +2843,7 @@
     "recap": {
       "play": {
         "play_button": { "you": "Spill av {year}", "user": "Spill av {year} for {name}", "server": "Spill av {year} på serveren" },
+        "play_button_last12": { "you": "Spill av de siste 12 månedene", "user": "Spill av de siste 12 månedene for {name}", "server": "Spill av de siste 12 månedene på serveren" },
         "you_fallback": "du",
         "story_aria": "{year} på skjermen",
         "mute": "Lyd av",
@@ -2861,6 +2862,7 @@
         "first_eyebrow": { "you": "Vi begynner helt fra starten", "user": "Det begynte helt fra starten", "server": "Det begynte helt fra starten" },
         "first_when": "{day} klokken {time}",
         "first_title": { "you": "Det første du så i {year}", "user": "Det første {name} så i {year}", "server": "Det første som ble spilt på serveren i {year}" },
+        "first_title_last12": { "you": "Det første du så de siste 12 månedene", "user": "Det første {name} så de siste 12 månedene", "server": "Det første som ble spilt på serveren de siste 12 månedene" },
         "praise": { "0": "Varmer opp", "1": "Kommer i gang", "2": "Fint", "3": "Imponerende", "4": "Bemerkelsesverdig", "5": "Fenomenalt" },
         "hours_title": { "you": "Du så mye i år", "user": "{name} så mye i år", "server": "Serveren spilte mye i år" },
         "hours_kept": "Vi holdt tellingen.",

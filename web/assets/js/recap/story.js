@@ -13,7 +13,7 @@ import { t, tParts, lang } from '../i18n.js';
 import { slider } from '../../finui/components/slider/slider.js';
 import { createBackdrop } from './backdrop.js';
 import { createSound } from './sound.js';
-import { saveCard, heroOf } from './share.js';
+import { saveCard, heroOf, periodOf } from './share.js';
 import { createCube } from './cube.js';
 import { createPack } from './pack.js';
 
@@ -92,13 +92,14 @@ function introScene(d, v) {
   const el = h('div', { class: 'st-slide st-center' },
     mark,
     big(v.you ? P('intro_title.you', { name: ac(v.firstName) }) : P(`intro_title.${form(v)}`, { name: ac(v.who) })),
-    line(T(d.in_progress ? 'intro_line_so_far' : 'intro_line', { year: String(d.year) })));
+    line(T(d.in_progress ? 'intro_line_so_far' : 'intro_line', { year: periodOf(d) })));
   return { el };
 }
 
 function firstScene(d, v) {
   const f = d.records.first_play;
-  const start = new Date(Number(d.year) || new Date().getFullYear(), 0, 1).getTime() / 1000;
+  // The clock runs from the period's first day to the first play.
+  const start = Number(d.year) ? new Date(Number(d.year), 0, 1).getTime() / 1000 : d.from;
   const stamp = (sec) => `${dayF().format(atDate(sec))} · ${clockTime(atDate(sec))}`;
   const when = h('p', { class: 'st-ticker st-in' }, stamp(start));
   const intro = h('div', { class: 'st-phase' }, eyebrow(VT(v, 'first_eyebrow')), when);
@@ -107,7 +108,7 @@ function firstScene(d, v) {
     h('div', { class: 'st-art' }, cover),
     h('div', { class: 'st-words' },
       eyebrow(T('first_when', { day: dayLongF().format(atDate(f.at)), time: clockTime(atDate(f.at)) })),
-      big(V(v, 'first_title', { year: String(d.year) })),
+      big(d.year === 'last12' ? V(v, 'first_title_last12') : V(v, 'first_title', { year: periodOf(d) })),
       line(b(f.name || t('pages.recap.unknown_title')))));
   const el = h('div', { class: 'st-slide st-center' }, intro, reveal);
   return {
@@ -568,7 +569,7 @@ function packScene(d, v, dealt) {
         api.later(reduced() ? 0 : 1500, () => { fan.classList.add('is-fanned'); });
         api.later(reduced() ? 0 : 2500, () => { fanned = true; api.hint(); });
       };
-      pack = createPack(canvas, { print: { band: T('pack_band'), title: T('pack_print_title', { year: String(d.year) }), foot: T('pack_print_foot') }, reducedMotion: reduced(), onOpen: opened });
+      pack = createPack(canvas, { print: { band: T('pack_band'), title: T('pack_print_title', { year: periodOf(d) }), foot: T('pack_print_foot') }, reducedMotion: reduced(), onOpen: opened });
       if (!pack) {
         // No WebGL: the cards are simply shown on a tap.
         canvas.remove();
@@ -651,7 +652,7 @@ function packScene(d, v, dealt) {
 
 function actorCardScene(d, v, rank, a) {
   const place = a.place;
-  const strip = T('card_strip', { year: String(d.year), rank: String(rank) });
+  const strip = T('card_strip', { year: periodOf(d), rank: String(rank) });
   const front = h('div', { class: 'st-card-face st-card-front' },
     h('span', { class: 'st-card-strip' }, strip),
     pic(a.has_image ? a.id : null, 480, 'st-card-photo'),
@@ -848,13 +849,13 @@ function summaryCard(d, v) {
     h('div', { class: 'st-summary-cols' },
       h('div', null, h('i', null, T('sum_hours')), h('b', null, hoursNum(tot.watch_s))),
       h('div', null, h('i', null, persona ? T('sum_viewer') : t('pages.recap.plays_label')), h('b', null, persona ? t(`pages.recap.persona.name.${d.persona.key}`) : num(tot.plays)))),
-    h('p', { class: 'st-summary-foot' }, h('img', { src: '/assets/mark-dark.svg', alt: '' }), T('sum_foot', { year: String(d.year) })));
+    h('p', { class: 'st-summary-foot' }, h('img', { src: '/assets/mark-dark.svg', alt: '' }), T('sum_foot', { year: periodOf(d) })));
 }
 
 function outroScene(d, v, controls) {
   const el = h('div', { class: 'st-slide st-split st-outro' },
     h('div', { class: 'st-words' },
-      eyebrow(d.in_progress ? T('outro_eyebrow_so_far', { year: String(d.year) }) : String(d.year)),
+      eyebrow(d.in_progress ? T('outro_eyebrow_so_far', { year: periodOf(d) }) : periodOf(d)),
       big(T(d.in_progress ? 'outro_big_so_far' : 'outro_big')),
       line(VT(v, 'outro_line')),
       h('div', { class: 'st-actions st-in' },
@@ -935,7 +936,7 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
   const prevBtn = h('button', { type: 'button', class: 'st-edge st-edge-prev', 'aria-label': T('prev') }, icon('chevronLeft', 26));
   const nextBtn = h('button', { type: 'button', class: 'st-edge st-edge-next', 'aria-label': T('next') }, icon('chevronRight', 26));
   const hint = h('p', { class: 'st-next-hint', 'aria-hidden': 'true' }, T(coarse ? 'hint_tap' : 'hint_click'), icon('chevronRight', 14));
-  const root = h('div', { class: 'st', role: 'dialog', 'aria-modal': 'true', tabindex: '-1', 'aria-label': T('story_aria', { year: String(d.year) }) },
+  const root = h('div', { class: 'st', role: 'dialog', 'aria-modal': 'true', tabindex: '-1', 'aria-label': T('story_aria', { year: periodOf(d) }) },
     canvas,
     h('div', { class: 'st-frame' },
       h('header', { class: 'st-top' }, h('div', { class: 'st-bar' }, closeBtn, chip, h('span', { class: 'st-bar-end' }, volBox))),

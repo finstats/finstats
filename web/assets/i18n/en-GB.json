@@ -2842,6 +2842,7 @@
     "recap": {
       "play": {
         "play_button": { "you": "Play your {year}", "user": "Play {name}’s {year}", "server": "Play this server’s {year}" },
+        "play_button_last12": { "you": "Play your last 12 months", "user": "Play {name}’s last 12 months", "server": "Play this server’s last 12 months" },
         "you_fallback": "you",
         "story_aria": "{year} on screen",
         "mute": "Mute",
@@ -2860,6 +2861,7 @@
         "first_eyebrow": { "you": "Let’s start at the very beginning", "user": "It started at the very beginning", "server": "It started at the very beginning" },
         "first_when": "{day} at {time}",
         "first_title": { "you": "The first thing you watched in {year}", "user": "The first thing {name} watched in {year}", "server": "The first thing played on this server in {year}" },
+        "first_title_last12": { "you": "The first thing you watched in the last 12 months", "user": "The first thing {name} watched in the last 12 months", "server": "The first thing played on this server in the last 12 months" },
         "praise": { "0": "Warming up", "1": "Getting going", "2": "Nice", "3": "Impressive", "4": "Remarkable", "5": "Stupendous" },
         "hours_title": { "you": "You watched a lot this year", "user": "{name} watched a lot this year", "server": "This server played a lot this year" },
         "hours_kept": "We kept count.",

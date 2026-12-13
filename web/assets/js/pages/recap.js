@@ -812,7 +812,7 @@ export default function recapPage(ctx) {
       const v = voiceFor(d.scope, me);
       const play = d.play && (d.play.shows || []).length + (d.play.movies || []).length > 0
         ? button({ class: 'rc-play', variant: 'primary', type: 'button', onClick: () => { closeStory = playStory(d, { ...v, firstName: ((me && me.name) || '').split(/\s+/)[0] || t('pages.recap.play.you_fallback') }); } },
-          icon('play', 14), t(`pages.recap.play.play_button.${form(v)}`, { name: v.who, year: String(d.year === 'last12' ? label : d.year) }))
+          icon('play', 14), d.year === 'last12' ? t(`pages.recap.play.play_button_last12.${form(v)}`, { name: v.who }) : t(`pages.recap.play.play_button.${form(v)}`, { name: v.who, year: String(d.year) }))
         : null;
       const actions = play || share ? h('span', { class: 'rc-hero-buttons' }, play, share) : null;
       const story = buildStory(d, me, label, picker, actions);

@@ -41,6 +41,9 @@ function fit(ctx, text, max) {
 /** The year's picture: its most watched show, else its most watched film. */
 export const heroOf = (d) => ((d.play || {}).shows || [])[0] || ((d.play || {}).movies || [])[0] || null;
 
+/** The period as the story says it: the year, or "Last 12 months" (the answer's `last12` is an id, never shown). */
+export const periodOf = (d) => (d.year === 'last12' ? t('pages.recap.last_12_months') : String(d.year));
+
 export async function drawCard(d, v) {
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -108,7 +111,7 @@ export async function drawCard(d, v) {
 
   ctx.fillStyle = soft;
   ctx.font = '600 32px "Inter Variable", sans-serif';
-  ctx.fillText(t('pages.recap.play.sum_foot', { year: String(d.year) }), 110, H - 110);
+  ctx.fillText(t('pages.recap.play.sum_foot', { year: periodOf(d) }), 110, H - 110);
   return canvas;
 }
 
@@ -117,10 +120,10 @@ export async function saveCard(d, v) {
   const canvas = await drawCard(d, v);
   const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
   if (!blob) return;
-  const name = `finstats-${d.year}.png`;
+  const name = `finstats-${d.year === 'last12' ? 'last-12-months' : d.year}.png`;
   const file = typeof File === 'function' ? new File([blob], name, { type: 'image/png' }) : null;
   if (file && navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
-    try { await navigator.share({ files: [file], title: t('pages.recap.play.story_aria', { year: String(d.year) }) }); return; } catch { /* closed, or refused: download it */ }
+    try { await navigator.share({ files: [file], title: t('pages.recap.play.story_aria', { year: periodOf(d) }) }); return; } catch { /* closed, or refused: download it */ }
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
