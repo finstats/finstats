@@ -334,12 +334,22 @@ fn request_ip(parts: &Parts, app: &App) -> (Option<IpAddr>, Option<IpAddr>) {
     }
 }
 
-/// The address whether somebody is at home is judged by: the client's, unless a peer FinStats does not believe as a proxy
-/// says it forwards somebody else's. Then every request is that proxy's own private address, home for everybody, and
-/// the rule must have nothing to judge by rather than let everybody in.
+/// What a reverse proxy adds to a request it passes on, and a browser at home never sends.
+const PROXY_SIGNS: [&str; 6] = ["x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-real-ip", "forwarded", "via"];
+
+/// The address whether somebody is at home is judged by: the client's, unless the request came through a proxy that
+/// FinStats does not believe, or that does not say whose it is. Then every request is that proxy's own private address,
+/// home for everybody, and the rule must have nothing to judge by rather than let everybody in.
 pub(crate) fn judged_ip(app: &App, headers: &HeaderMap, peer: SocketAddr) -> Option<IpAddr> {
-    let forwarded = headers.contains_key("x-forwarded-for");
-    (!forwarded || app.trust_proxy.trusts(canonical(peer.ip()))).then(|| client_ip(app, headers, peer))
+    if !PROXY_SIGNS.iter().any(|h| headers.contains_key(*h)) {
+        return Some(client_ip(app, headers, peer));
+    }
+    (app.trust_proxy.trusts(canonical(peer.ip())) && names_a_client(headers)).then(|| client_ip(app, headers, peer))
+}
+
+/// Whether `X-Forwarded-For` ends in an address, as the proxy in front writes it.
+fn names_a_client(headers: &HeaderMap) -> bool {
+    headers.get_all("x-forwarded-for").iter().next_back().and_then(|v| v.to_str().ok()).and_then(|l| l.rsplit(',').next()).and_then(forwarded_entry).is_some()
 }
 
 /// The same resolution for a connection that outlives its request (the live channel), which keeps what it presented
@@ -484,6 +494,7 @@ pub fn client_ip(app: &App, headers: &HeaderMap, peer: SocketAddr) -> IpAddr {
         warn_unbelieved(proxies, headers, peer_ip);
         return peer_ip;
     }
+    warn_unnamed(headers, peer_ip);
     let lines: Vec<&str> = headers.get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect();
     let mut entries = lines.iter().flat_map(|l| l.split(',')).collect::<Vec<_>>().into_iter().rev();
     if *proxies == Proxies::Local {
@@ -511,6 +522,17 @@ fn warn_unbelieved(proxies: &Proxies, headers: &HeaderMap, peer: IpAddr) {
     {
         tracing::warn!(
             "a request from {peer} carried X-Forwarded-For, but FINSTATS_TRUST_PROXY is not set: every request through that proxy counts as the proxy's own address, sign-in limit included. Set FINSTATS_TRUST_PROXY to the proxy's address"
+        );
+    }
+}
+
+/// Once per run: a believed proxy passes requests on without saying whose they are (nginx adds no `X-Forwarded-For` by
+/// itself), so everybody shares its address and its one sign-in limit, and nobody kept to the home network gets in.
+fn warn_unnamed(headers: &HeaderMap, peer: IpAddr) {
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if PROXY_SIGNS.iter().any(|h| headers.contains_key(*h)) && !names_a_client(headers) && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        tracing::warn!(
+            "the proxy at {peer} passes requests on without X-Forwarded-For: everybody behind it counts as one address, sign-in limit included, and people Jellyfin keeps to the home network cannot sign in through it. Have it send X-Forwarded-For"
         );
     }
 }
@@ -1879,6 +1901,13 @@ mod key_tests {
         let by_key = resolve_key_in(&c, &open(), &key, 1000, Some(true)).unwrap().expect("the key is good");
         assert_eq!((by_key.id.as_str(), by_key.name.as_str(), by_key.is_admin, by_key.perms), (by_session.id.as_str(), by_session.name.as_str(), by_session.is_admin, by_session.perms));
         assert!(by_key.perms.see_everyone && !by_key.perms.manage);
+        // A proxy that does not say whose request it passes on: its own address is nobody's home.
+        for (name, value) in [("x-forwarded-for", "unknown"), ("x-forwarded-proto", "https"), ("x-forwarded-host", "f.example"), ("x-real-ip", "203.0.113.5"), ("forwarded", "for=203.0.113.5"), ("via", "1.1 proxy")] {
+            let mut h = HeaderMap::new();
+            h.insert(name, value.parse().unwrap());
+            assert_eq!(judged_ip(&app, &h, peer), None, "a believed proxy that sent only {name}: {value}");
+            assert_eq!(judged_ip(&crate::state::test_app(), &h, peer), None, "one nobody named, only {name}");
+        }
         assert_eq!(by_session.credential, Credential::Session);
         assert!(matches!(by_key.credential, Credential::Key { scope: KeyScope::Full, .. }));
         assert_eq!(by_key.key_id(), Some(1));
