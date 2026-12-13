@@ -977,8 +977,9 @@ pub(crate) fn may_try(c: &Connection, settings: &crate::state::Settings, name: &
     Ok(Some(false))
 }
 
-/// How long Jellyfin typically takes to turn a password down (it hashes what it was sent), so that a name refused without
-/// asking it is answered no sooner: an answer that came at once would tell which names are somebody.
+/// How long Jellyfin takes to turn a password down (it hashes what it was sent) at its slower of late, so that a name
+/// refused without asking it is answered no sooner: an answer quicker than Jellyfin ever gives would tell that the name is
+/// nobody. Its average did that for every other try.
 #[derive(Clone, Copy)]
 pub(crate) struct FailureTime(std::time::Duration);
 
@@ -994,7 +995,8 @@ impl FailureTime {
     /// No refusal waits longer than this, however slow one answer was.
     pub const LONGEST: std::time::Duration = std::time::Duration::from_secs(5);
 
-    /// One more refusal Jellyfin took this long over: a running average, each new one a tenth of it.
+    /// One more refusal Jellyfin took this long over: a slower one counts at once, a quicker one brings it down by a tenth
+    /// of the difference.
     pub fn saw(&mut self, took: std::time::Duration) {
         let took = took.min(Self::LONGEST);
         self.0 = (self.0 * 9 + took) / 10;
@@ -1012,11 +1014,11 @@ fn kept_home(remote_access: bool, local: Option<bool>) -> bool {
     !remote_access && local != Some(true)
 }
 
-/// Wait until about `typical` has passed since `began` (give or take 15%), and no longer if it has: every refusal, of a
+/// Wait until `typical` and a little more (5 to 35%) has passed since `began`, and no longer if it has: every refusal, of a
 /// name refused here or one Jellyfin turned down, is answered at one deadline from the start of the request, or how soon
 /// it came would tell which names are somebody.
 async fn refuse_no_sooner(began: tokio::time::Instant, typical: std::time::Duration) {
-    let jitter = rand::RngExt::random_range(&mut rand::rng(), 0.85..1.15);
+    let jitter = rand::RngExt::random_range(&mut rand::rng(), 1.05..1.35);
     tokio::time::sleep_until(began + typical.mul_f64(jitter)).await;
 }
 
@@ -2136,7 +2138,7 @@ mod key_tests {
             tokio::time::sleep(already).await;
             refuse_no_sooner(began, typical).await;
             let took = began.elapsed();
-            assert!(took >= typical.mul_f64(0.85) && took <= typical.mul_f64(1.6), "{already:?} in, answered after {took:?}");
+            assert!(took >= typical && took <= typical.mul_f64(1.8), "{already:?} in, answered after {took:?}: sooner than Jellyfin ever is means nobody");
         }
         let began = tokio::time::Instant::now();
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
@@ -2178,6 +2180,10 @@ mod key_tests {
 
     #[test]
     fn bearer_scheme_is_case_insensitive_and_spacing_tolerant() {
+        // Not about as long on average: a refusal sooner than Jellyfin's slower ones would still be nobody's.
+        took.saw(std::time::Duration::from_millis(1400));
+        took.saw(std::time::Duration::from_millis(900));
+        assert!(took.typical() >= std::time::Duration::from_millis(1300), "{:?}", took.typical());
         let h = |v: &'static str| { let mut m = HeaderMap::new(); m.insert(AUTHORIZATION, HeaderValue::from_static(v)); m };
         assert_eq!(bearer_token(&h("bearer x")).unwrap().unwrap(), "x");
         assert_eq!(bearer_token(&h("BEARER   x  ")).unwrap().unwrap(), "x");
