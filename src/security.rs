@@ -670,17 +670,20 @@ fn file_alerts(conn: &Connection, rules: &Rules, only_user: Option<&str>, bus: O
         let sightings = sightings_of(conn, &user_id, home.as_ref())?;
         for f in detect(&user_id, &sightings, rules, &muted, &reported) {
             let historic = now - f.at > HISTORIC_S;
-            let filed = conn.prepare_cached(
-                "INSERT OR IGNORE INTO security_alerts(kind, severity, user_id, user_name, at, dedupe, details, created_at, resolved_at, resolved_by, note)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            )?
-            .execute(params![f.kind, f.severity, user_id, user_name, f.at, f.dedupe, f.details.to_string(), now,
-                historic.then_some(now), historic.then_some("finstats"), historic.then(|| crate::i18n::say(FILED_IN, "server.security.found_in_older_history", &[]))])?;
-            added += filed;
-            // An alert nobody is looking at is the whole reason notifications exist.
-            if filed > 0 && let Some(bus) = bus {
-                notify::raise_in(conn, bus, &as_event(&f, &user_id, &user_name))?;
-            }
+            // An alert nobody is looking at is the whole reason notifications exist: filed with its message, or neither, so
+            // that the next scan finds it again.
+            added += notify::whole(conn, || {
+                let filed = conn.prepare_cached(
+                    "INSERT OR IGNORE INTO security_alerts(kind, severity, user_id, user_name, at, dedupe, details, created_at, resolved_at, resolved_by, note)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                )?
+                .execute(params![f.kind, f.severity, user_id, user_name, f.at, f.dedupe, f.details.to_string(), now,
+                    historic.then_some(now), historic.then_some("finstats"), historic.then(|| crate::i18n::say(FILED_IN, "server.security.found_in_older_history", &[]))])?;
+                if filed > 0 && let Some(bus) = bus {
+                    notify::raise_in(conn, bus, &as_event(&f, &user_id, &user_name))?;
+                }
+                Ok(filed)
+            })?;
         }
     }
     Ok(added)
@@ -1535,6 +1538,22 @@ mod tests {
         let found = detect("alice", &s, &RULES, &HashSet::new(), &filed);
         let trips: Vec<i64> = found.iter().filter(|f| f.kind == "impossible_travel").map(|f| f.at).collect();
         assert_eq!(trips, [35 * H], "25 hours after the one that was filed");
+    }
+
+    /// An alert on file whose message could not be queued was never raised again, since the next scan knew the alert: it is
+    /// filed with its message or not at all, and the next scan files both.
+    #[test]
+    fn an_alert_whose_message_could_not_be_queued_is_found_again() {
+        use crate::notify::tests::{bus, target};
+        let c = conn();
+        a_trip(&c, db::now());
+        let f = bus(&c, vec![target(1, None, &[Kind::Travel])]);
+        c.execute_batch("CREATE TRIGGER full BEFORE INSERT ON notify_deliveries BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END").unwrap();
+        assert!(file_alerts(&c, &RULES, None, Some(&f)).is_err());
+        c.execute_batch("DROP TRIGGER full").unwrap();
+        file_alerts(&c, &RULES, None, Some(&f)).unwrap();
+        let n = |t: &str| c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!((n("security_alerts"), n("notify_deliveries")), (2, 1), "the trip and the new country, and the one message asked for");
     }
 
     #[test]

@@ -459,9 +459,13 @@ fn load(conn: &Connection) -> Result<Vec<Target>> {
     Ok(rows.into_iter().flatten().collect())
 }
 
+/// One reading of the destinations into memory at a time ([`reload`]).
+static LOADING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Read the destinations into memory: at start-up and after every change. The bus asks memory, never the
 /// database, because `raise` is called from inside transactions that are already holding a connection.
 pub async fn reload(app: &App) -> Result<()> {
+    let _one = LOADING.lock().await;
     let rows = app.db.call(|c| load(c)).await?;
     *app.notify_targets.write().unwrap() = Arc::new(rows.into_iter().map(Arc::new).collect());
     Ok(())
@@ -563,12 +567,30 @@ fn owner_sees_title(conn: &Connection, t: &Target, e: &Event) -> Result<bool> {
     crate::access::Access::of(conn, owner, is_admin)?.may_see_item(conn, item)
 }
 
-/// Write an event down and queue it for every destination that wants it. `false` when it was already
+/// `work`, written whole or not at all. A savepoint, because the callers may be inside a transaction of their own.
+pub(crate) fn whole<T>(conn: &Connection, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    conn.execute_batch("SAVEPOINT whole")?;
+    let done = work().and_then(|v| {
+        conn.execute_batch("RELEASE whole")?;
+        Ok(v)
+    });
+    if done.is_err() {
+        // A full disk may have ended the transaction already, and then there is nothing to go back over.
+        let _ = conn.execute_batch("ROLLBACK TO whole; RELEASE whole");
+    }
+    done
+}
+
+/// Write an event down and queue it for every destination that wants it, or neither. `false` when it was already
 /// known, which is the normal answer, because most sources re-derive the same events every pass.
 pub fn raise_in(conn: &Connection, f: &Fanout, e: &Event) -> Result<bool> {
     if !f.anyone_wants(e.kind) {
         return Ok(false); // nobody is listening: nothing to write down
     }
+    whole(conn, || raise_whole(conn, f, e))
+}
+
+fn raise_whole(conn: &Connection, f: &Fanout, e: &Event) -> Result<bool> {
     let now = db::now();
     let historic = now - e.at > HISTORIC_S;
     let inserted = conn.prepare_cached(
@@ -586,7 +608,10 @@ pub fn raise_in(conn: &Connection, f: &Fanout, e: &Event) -> Result<bool> {
         return Ok(true); // recorded, and nobody is told: it is history, not news
     }
     let event_id = conn.last_insert_rowid();
-    let mut queue = conn.prepare_cached("INSERT OR IGNORE INTO notify_deliveries(event_id, target_id, state, next_at) VALUES (?1, ?2, 'queued', ?3)")?;
+    // Only for one that still exists: memory may hold a destination for a moment after it was removed.
+    let mut queue = conn.prepare_cached(
+        "INSERT OR IGNORE INTO notify_deliveries(event_id, target_id, state, next_at) SELECT ?1, id, 'queued', ?3 FROM notify_targets WHERE id = ?2",
+    )?;
     for t in f.targets.iter() {
         let owner = t.owner_id.as_ref().and_then(|o| f.perms.get(o)).copied();
         if wanted_by(t, e.kind, e.severity, e.at, e.user_id.as_deref(), owner) && owner_sees_title(conn, t, e)? {
@@ -1998,6 +2023,49 @@ pub(crate) mod tests {
         assert_eq!(next.iter().map(|d| d.event.title.as_str()).collect::<Vec<_>>(), ["Sintel"]);
         assert!(due(&c, db::now(), &[1]).unwrap().is_empty(), "busy with one already");
         assert_eq!(c.query_row("SELECT COUNT(*) FROM notify_deliveries", [], |r| r.get::<_, i64>(0)).unwrap(), 31, "and they stay for the version that knows them");
+    }
+
+    /// A destination removed a moment ago may still be in memory. Queueing for it failed, and with it everybody after it on
+    /// the list, for an event that was already written down and so was never raised again: the message was lost.
+    #[test]
+    fn a_destination_that_is_gone_does_not_keep_the_next_one_from_being_told() {
+        let c = conn();
+        c.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        let f = bus(&c, vec![target(1, None, &[Kind::Travel]), target(2, None, &[Kind::Travel])]);
+        c.execute("DELETE FROM notify_targets WHERE id = 1", []).unwrap();
+        assert!(raise_in(&c, &f, &Event::new(Kind::Travel, "alert", "Impossible travel: alice", "Oslo and London.")).unwrap());
+        let told: Vec<i64> = c.prepare("SELECT target_id FROM notify_deliveries").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(told, [2]);
+    }
+
+    /// Written down and queued, or neither: an event whose queueing failed was known from then on and never sent.
+    #[test]
+    fn an_event_that_could_not_be_queued_is_raised_again() {
+        let c = conn();
+        let f = bus(&c, vec![target(1, None, &[Kind::Travel])]);
+        let alert = || Event::new(Kind::Travel, "alert", "Impossible travel: alice", "Oslo and London.");
+        c.execute_batch("CREATE TRIGGER full BEFORE INSERT ON notify_deliveries BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END").unwrap();
+        assert!(raise_in(&c, &f, &alert()).is_err());
+        c.execute_batch("DROP TRIGGER full").unwrap();
+        assert!(raise_in(&c, &f, &alert()).unwrap(), "the next pass finds it again, and it is still news");
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM notify_deliveries", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    /// Two edits at once: each reads the destinations and then puts them in memory, and the older reading could land last
+    /// and stay, so a destination that was removed was held until a restart. One waits for the other, and reads after it.
+    #[tokio::test]
+    async fn the_destinations_are_read_after_whoever_is_already_reading_them() {
+        let app = crate::state::test_app();
+        let first = LOADING.lock().await;
+        let second = tokio::spawn({
+            let app = app.clone();
+            async move { reload(&app).await }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        app.db.call(|c| Ok(c.execute("INSERT INTO notify_targets(id, kind, name, url, secret, events, min_severity, created_at) VALUES (1, 'webhook', 'Hook', 'https://example.com', '', '[]', 'info', 0)", [])?)).await.unwrap();
+        drop(first);
+        second.await.unwrap().unwrap();
+        assert_eq!(all(&app).len(), 1);
     }
 
     #[test]

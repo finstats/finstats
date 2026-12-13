@@ -609,8 +609,12 @@ fn load(conn: &Connection) -> Result<Vec<(Service, Health)>> {
     Ok(rows.into_iter().flatten().collect())
 }
 
+/// One reading of the connections into memory at a time ([`reload`]).
+static LOADING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Read the connections into memory: at start-up and after every change. Loops ask memory, not the database.
 pub async fn reload(app: &App) -> Result<()> {
+    let _one = LOADING.lock().await;
     let rows = app.db.call(|c| load(c)).await?;
     // One lock at a time: the outbound page holds the connections while it asks for each one's health, and
     // holding the health here while waiting for the connections was the other half of a deadlock.
@@ -941,6 +945,23 @@ async fn changed(app: &App) -> Result<()> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// Two edits at once: each reads the connections and then puts them in memory, and the older reading could land last
+    /// and stay, so what the page showed and the jobs read was not what was saved. One waits for the other.
+    #[tokio::test]
+    async fn the_connections_are_read_after_whoever_is_already_reading_them() {
+        let app = crate::state::test_app();
+        let first = LOADING.lock().await;
+        let second = tokio::spawn({
+            let app = app.clone();
+            async move { reload(&app).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        app.db.call(|c| Ok(c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'sonarr', 'Sonarr', 'http://nas:8989', 'k', 1)", [])?)).await.unwrap();
+        drop(first);
+        second.await.unwrap().unwrap();
+        assert_eq!(all(&app).len(), 1);
+    }
 
     /// A system with no certificate authorities at all (a minimal image, or `SSL_CERT_DIR` pointed at an empty folder)
     /// once stopped FinStats at start: building a client failed, and that was a panic. The built-in set is always there.
