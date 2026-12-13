@@ -286,13 +286,22 @@ Contents:
    once, `und` for an untagged one), written by both item producers (`sync::upsert_item`, the import's `jf_item_info`).
 2. A series or season has none of its own: `item_detail` answers `language_coverage` (episodes per language, files only;
    the count is `media::language_counts`, shared with Library health), which is what shows a dub that stops half way.
-3. FinStats never claims "dubbed": it does not know a title's original language, so it lists the languages and lets the
-   reader decide.
+3. FinStats never claims "dubbed" about a title's files: it lists the languages and lets the reader decide. What it can
+   compare since 2.4.0 is what was heard with what the title was made in (6).
 4. Names come from the browser (`languageName` in `dom.js`: `Intl.DisplayNames` plus the bibliographic codes it lacks),
    so no language table is shipped.
 5. On the title page the hero names at most four languages per kind, one line each that never wraps, and the Languages
    card (`#languages`, only when the hero could not say it all) lists every one with its episodes: a long show carries two
    dozen subtitle languages, and listing them in the hero pushed the artwork down a screen.
+
+6. `items.original_language` (2.4.0, migration 44) is `OriginalLanguage`, which Jellyfin answers since 12.0 (10.11 and
+   older leave it NULL), as `media::language_code` writes it: providers say `ja`, `jpn` or `Japanese`, and a track's code
+   may be the bibliographic one, so both sides are brought to one code before they are compared. A value it cannot read
+   is none, not itself. **A show's language goes before its episode's own**: on a real library of 24,153 episodes about
+   600 disagreed with their show, most of them wrongly (264 episodes of Japanese shows as English, 128 of one English
+   show as "Brazilian Sign"). `stats::original_audio` counts video plays in it and in another; a play whose title or
+   track names no language is in neither, and with nothing to compare the card is not drawn. The tracks' own `IsOriginal`
+   is not read: it is a flag in the file, set on some 3% of tracks there.
 
 ## Collector (`collector.rs`, `socket.rs`)
 

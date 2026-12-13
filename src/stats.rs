@@ -958,6 +958,28 @@ pub async fn heatmap_handler(State(app): State<App>, user: AuthUser, Query(q): Q
 /// server that did not say) are both Software there.
 const HW_ACCEL_SQL: &str = "CASE WHEN COALESCE(json_extract(p.transcode, '$.hw_accel'), 'none') = 'none' THEN 'Software' ELSE json_extract(p.transcode, '$.hw_accel') END";
 
+/// Video plays in the language their title was made in (`original`) and those in another (`another`), in that order; a
+/// play whose title or selected track names no language is in neither, and an empty list is nothing to compare. A show's
+/// language goes before its episode's own, which the metadata providers often have wrong.
+fn original_audio(c: &Connection, cond: &Cond) -> Result<Vec<Value>> {
+    let sql = format!(
+        "SELECT COALESCE(sh.original_language, i.original_language), p.audio_language, COUNT(*), COALESCE(SUM(p.duration_s), 0)
+         FROM visible_playbacks p LEFT JOIN items i ON i.id = p.item_id LEFT JOIN items sh ON sh.id = COALESCE(p.series_id, i.series_id) {} GROUP BY 1, 2",
+        cond.with_raw("p.video_codec IS NOT NULL AND p.audio_language IS NOT NULL").sql()
+    );
+    let mut sums = [(0i64, 0i64); 2];
+    let mut st = c.prepare_cached(&sql)?;
+    let mut rows = st.query(params_from_iter(&cond.args))?;
+    while let Some(r) = rows.next()? {
+        let (made_in, heard): (Option<String>, String) = (r.get(0)?, r.get(1)?);
+        let (Some(made_in), Some(heard)) = (made_in, media::language_code(&heard)) else { continue };
+        let sum = &mut sums[usize::from(made_in != heard)];
+        sum.0 += r.get::<_, i64>(2)?;
+        sum.1 = sum.1.saturating_add(r.get(3)?);
+    }
+    Ok(["original", "another"].into_iter().zip(sums).filter(|(_, (plays, _))| *plays > 0).map(|(name, (plays, watch_s))| json!({ "name": name, "plays": plays, "watch_s": watch_s })).collect())
+}
+
 pub async fn playback(State(app): State<App>, user: AuthUser, Query(q): Query<FilterQuery>) -> ApiResult {
     let out = scoped(&app, &user, &q, |c, scope| {
         let cond = scope.cond();
@@ -975,6 +997,7 @@ pub async fn playback(State(app): State<App>, user: AuthUser, Query(q): Query<Fi
             "audio_channels": buckets(c, &cond, CHANNELS_SQL, "", 12)?,
             "clients": buckets(c, &cond, "p.client", "", 12)?,
             "subtitles": buckets(c, &video, "COALESCE(p.subtitle_language, 'None')", "", 12)?,
+            "original_audio": original_audio(c, &cond)?,
         }))
     })
     .await?;
@@ -1279,6 +1302,7 @@ pub async fn item_detail(State(app): State<App>, user: AuthUser, Path(id): Path<
                     i.album, i.album_artist, i.container, i.size_bytes, i.bitrate, i.path,
                     i.video_codec, i.width, i.height, i.video_range, i.audio_codec, i.audio_channels,
                     i.bit_depth, i.framerate, i.studios, i.provider_ids, i.audio_languages, i.subtitle_languages,
+                    COALESCE((SELECT sh.original_language FROM items sh WHERE sh.id = i.series_id), i.original_language) AS original_language,
                     (i.image_tag IS NOT NULL) AS has_image, (i.backdrop_tag IS NOT NULL) AS has_backdrop
              FROM items i LEFT JOIN libraries l ON l.id = i.library_id WHERE i.id = ?1",
             &[id.clone().into()],
@@ -2834,6 +2858,35 @@ mod tests {
         );
         assert_eq!(language_coverage(&c, "Season", "nothing").unwrap(), None, "no file, no card");
         assert_eq!(language_coverage(&c, "Movie", "e1").unwrap(), None, "a film has tracks of its own");
+    }
+
+    /// Plays in the language the title was made in, beside those in another. The show's language goes before the
+    /// episode's own, which Jellyfin's providers often have wrong (an anime's episodes as English); a play whose title or
+    /// track nobody named a language for is in neither, and so is music.
+    #[test]
+    fn plays_are_counted_by_whether_they_were_in_the_original_language() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO items(id, type, name, series_id, original_language, updated_at) VALUES
+               ('s', 'Series', 'Anime', NULL, 'jpn', 0), ('e1', 'Episode', 'One', 's', 'eng', 0), ('e2', 'Episode', 'Two', 'gone', 'kor', 0),
+               ('f', 'Movie', 'Film', NULL, 'fra', 0), ('u', 'Movie', 'Nobody said', NULL, NULL, 0);
+             INSERT INTO playbacks(source, user_id, user_name, item_id, series_id, item_name, item_type, started_at, ended_at, duration_s, video_codec, audio_language) VALUES
+               ('live', 'u1', 'a', 'e1', 's', 'One', 'Episode', 100, 200, 100, 'h264', 'jpn'),
+               ('live', 'u1', 'a', 'e1', 's', 'One', 'Episode', 300, 350, 50, 'h264', 'eng'),
+               ('live', 'u1', 'a', 'e2', 'gone', 'Two', 'Episode', 400, 410, 10, 'h264', 'kor'),
+               ('live', 'u1', 'a', 'f', NULL, 'Film', 'Movie', 500, 505, 5, 'h264', 'fre'),
+               ('live', 'u1', 'a', 'f', NULL, 'Film', 'Movie', 600, 700, 100, 'h264', 'und'),
+               ('live', 'u1', 'a', 'f', NULL, 'Film', 'Movie', 800, 900, 100, 'h264', NULL),
+               ('live', 'u1', 'a', 'u', NULL, 'Nobody said', 'Movie', 900, 999, 99, 'h264', 'eng'),
+               ('live', 'u1', 'a', 'f', NULL, 'Song', 'Audio', 900, 999, 99, NULL, 'fra');",
+        )
+        .unwrap();
+        assert_eq!(original_audio(&c, &Cond::default()).unwrap(), vec![json!({ "name": "original", "plays": 3, "watch_s": 115 }), json!({ "name": "another", "plays": 1, "watch_s": 50 })]);
+        let none = Cond::default().with("p.user_id = ?", "u2".to_string());
+        assert!(original_audio(&c, &none).unwrap().is_empty(), "nothing measured, nothing said");
     }
 
     fn caller(id: &str, see_everyone: bool) -> AuthUser {

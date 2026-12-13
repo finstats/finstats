@@ -753,6 +753,13 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     r#"
     CREATE INDEX idx_audit_double ON audit(at, kind, COALESCE(user_id, ''), COALESCE(target, ''), detail);
     "#,
+    // user_version 44: The language a title was made in (2.4.0), which Jellyfin says since 12.0, as `media::language_code`
+    //      writes it. Only a library read brings it, so the last one is forgotten, as in 34.
+    r#"
+    ALTER TABLE items ADD COLUMN original_language TEXT;
+    DELETE FROM settings WHERE key = 'library_synced_at';
+    DELETE FROM task_runs WHERE task = 'sync_libraries';
+    "#,
 ];
 
 /// One look at the file before anything opens it for real. The pool retries a connection that fails for its whole

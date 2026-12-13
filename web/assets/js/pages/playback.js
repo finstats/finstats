@@ -70,7 +70,9 @@ export default function playback(ctx) {
           b(t('pages.playback.audio_channels'), t('pages.playback.selected_audio'), d.audio_channels, chLabel),
           b(t('pages.playback.containers'), t('pages.playback.source_files'), d.containers, upper)),
         h('div', { class: 'grid-3' },
-          b(t('pages.playback.subtitles'), t('pages.playback.selected_subtitle'), d.subtitles, (x) => (x === 'None' ? t('pages.playback.off') : x))),
+          b(t('pages.playback.subtitles'), t('pages.playback.selected_subtitle'), d.subtitles, (x) => (x === 'None' ? t('pages.playback.off') : x)),
+          // Only a server that names the language a title was made in (Jellyfin 12) has anything to compare.
+          (d.original_audio || []).length ? b(t('pages.playback.original_title'), t('pages.playback.original_sub'), d.original_audio, (x) => t(x === 'original' ? 'pages.playback.original_yes' : 'pages.playback.original_no')) : null),
       ];
     },
   });

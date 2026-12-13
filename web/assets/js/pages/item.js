@@ -62,7 +62,7 @@ export default function itemPage(ctx) {
           h('div', { class: 'fui-chip__set' }, meta),
           it.genres && it.genres.length ? h('p', { class: 'item-genres' }, it.genres.join(' · ')) : null,
           Array.isArray(it.studios) && it.studios.length ? h('p', { class: 'item-studios' }, it.studios.slice(0, 4).join(' · ')) : null,
-          languageLines(langs),
+          languageLines(langs, it.original_language),
           externalLinks(it.external),
           itemActions(it),
           it.overview ? h('p', { class: 'item-overview' }, it.overview) : null,
@@ -169,7 +169,7 @@ function jumpTo(id, text) {
   } }, text);
 }
 
-function languageLines(L) {
+function languageLines(L, original) {
   const card = needsCard(L);
   const line = (label, rows) => {
     if (!rows.length) return null;
@@ -179,7 +179,7 @@ function languageLines(L) {
         partial(L, r) ? h('span', { class: 'lang-partial', title: ofEpisodes(L, r) }, languageName(r.code)) : languageName(r.code)]).filter((n) => n != null)),
       rest ? jumpTo('languages', t('pages.item.n_more', { count: rest })) : card && rows.some((r) => partial(L, r)) ? jumpTo('languages', t('pages.item.by_episode')) : null);
   };
-  const lines = [line(t('pages.item.audio'), L.audio), line(t('pages.item.subtitles'), L.subtitles)].filter(Boolean);
+  const lines = [original ? line(t('pages.item.original_language'), [{ code: original, episodes: L.total }]) : null, line(t('pages.item.audio'), L.audio), line(t('pages.item.subtitles'), L.subtitles)].filter(Boolean);
   return lines.length ? h('div', { class: 'item-langs-box' }, lines) : null;
 }
 

@@ -99,6 +99,43 @@ pub fn track_languages(media_streams: &Value, kind: &str) -> Option<String> {
     (!out.is_empty()).then(|| serde_json::json!(out).to_string())
 }
 
+/// Languages as they arrive, each under the one code it is compared by: ISO 639-2/T, then every other spelling of it
+/// (two letters, the bibliographic three, the parts of a macrolanguage tracks are tagged with, the name in English).
+/// `cn` is TMDb's own for Cantonese.
+const LANGUAGES: &[(&str, &[&str])] = &[
+    ("afr", &["af", "afrikaans"]), ("amh", &["am", "amharic"]), ("ara", &["ar", "arabic"]), ("aze", &["az", "azerbaijani"]), ("bel", &["be", "belarusian"]),
+    ("ben", &["bn", "bengali"]), ("bos", &["bs", "bosnian"]), ("bul", &["bg", "bulgarian"]), ("cat", &["ca", "catalan"]), ("ces", &["cs", "cze", "czech"]),
+    ("cym", &["cy", "wel", "welsh"]), ("dan", &["da", "danish"]), ("deu", &["de", "ger", "german"]), ("ell", &["el", "gre", "greek"]), ("eng", &["en", "english"]),
+    ("epo", &["eo", "esperanto"]), ("est", &["et", "estonian"]), ("eus", &["eu", "baq", "basque"]), ("fas", &["fa", "per", "persian"]), ("fil", &["tl", "tgl", "filipino", "tagalog"]),
+    ("fin", &["fi", "finnish"]), ("fra", &["fr", "fre", "french"]), ("gle", &["ga", "irish"]), ("glg", &["gl", "galician"]), ("heb", &["he", "iw", "hebrew"]),
+    ("hin", &["hi", "hindi"]), ("hrv", &["hr", "croatian"]), ("hun", &["hu", "hungarian"]), ("hye", &["hy", "arm", "armenian"]), ("ind", &["id", "indonesian"]),
+    ("isl", &["is", "ice", "icelandic"]), ("ita", &["it", "italian"]), ("jpn", &["ja", "japanese"]), ("kan", &["kn", "kannada"]), ("kat", &["ka", "geo", "georgian"]),
+    ("kaz", &["kk", "kazakh"]), ("khm", &["km", "khmer"]), ("kor", &["ko", "korean"]), ("kur", &["ku", "kurdish"]), ("lat", &["la", "latin"]),
+    ("lav", &["lv", "latvian"]), ("lit", &["lt", "lithuanian"]), ("mal", &["ml", "malayalam"]), ("mar", &["mr", "marathi"]), ("mkd", &["mk", "mac", "macedonian"]),
+    ("mon", &["mn", "mongolian"]), ("msa", &["ms", "may", "malay"]), ("mya", &["my", "bur", "burmese"]), ("nep", &["ne", "nepali"]), ("nld", &["nl", "dut", "dutch"]),
+    ("nor", &["no", "nb", "nn", "nob", "nno", "norwegian"]), ("pan", &["pa", "punjabi"]), ("pol", &["pl", "polish"]), ("por", &["pt", "portuguese"]), ("ron", &["ro", "rum", "romanian"]),
+    ("rus", &["ru", "russian"]), ("sin", &["si", "sinhala"]), ("slk", &["sk", "slo", "slovak"]), ("slv", &["sl", "slovenian"]), ("sme", &["se", "northern sami"]),
+    ("spa", &["es", "spanish"]), ("sqi", &["sq", "alb", "albanian"]), ("srp", &["sr", "serbian"]), ("swa", &["sw", "swahili"]), ("swe", &["sv", "swedish"]),
+    ("tam", &["ta", "tamil"]), ("tel", &["te", "telugu"]), ("tha", &["th", "thai"]), ("tur", &["tr", "turkish"]), ("ukr", &["uk", "ukrainian"]),
+    ("urd", &["ur", "urdu"]), ("uzb", &["uz", "uzbek"]), ("vie", &["vi", "vietnamese"]), ("yid", &["yi", "yiddish"]), ("zho", &["zh", "cn", "chi", "cmn", "yue", "chinese", "mandarin", "cantonese"]),
+    ("zul", &["zu", "zulu"]),
+];
+
+/// One code for a language however it was written, so a title's and a track's can be compared: `ja`, `jpn` and
+/// `Japanese` are `jpn`; a region (`pt-BR`) is left off. A three-letter code the table lacks is itself; what names no
+/// language (`und`), or none FinStats can read, is `None`.
+pub fn language_code(raw: &str) -> Option<String> {
+    let whole = raw.trim().to_ascii_lowercase();
+    let code = whole.split(['-', '_']).next().unwrap_or_default();
+    if matches!(code, "" | "und" | "unk" | "zxx" | "mis" | "mul") {
+        return None;
+    }
+    if let Some((known, _)) = LANGUAGES.iter().find(|(known, others)| *known == code || others.contains(&code)) {
+        return Some(known.to_string());
+    }
+    (code.len() == 3 && code.bytes().all(|b| b.is_ascii_lowercase())).then(|| code.to_string())
+}
+
 /// How many episodes can be played in each language, from each episode's `track_languages`: most episodes first,
 /// then the language that comes earliest in any track list, then by code. One rule for the Languages card and for
 /// Library health's dub check, so the two never disagree about a show.
@@ -247,6 +284,23 @@ pub fn subtitle_label(codec: Option<&str>, language: Option<&str>) -> Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A title's original language comes as TMDb writes it ("ja"), as TVDB does ("Spanish"), or as a tag; a track's comes
+    /// in either of ISO 639-2's two spellings. Only one spelling of each can be compared.
+    #[test]
+    fn a_language_is_one_code_however_it_is_written() {
+        for (raw, code) in [
+            ("ja", "jpn"), ("jpn", "jpn"), ("Japanese", "jpn"), ("en", "eng"), ("en-US", "eng"), ("ENG", "eng"), (" Spanish ", "spa"), ("Greek", "ell"), ("gre", "ell"),
+            ("fre", "fra"), ("fra", "fra"), ("ger", "deu"), ("no", "nor"), ("nb", "nor"), ("nno", "nor"), ("zh", "zho"), ("chi", "zho"), ("cn", "zho"), ("pt-BR", "por"),
+            ("yor", "yor"),
+        ] {
+            assert_eq!(language_code(raw).as_deref(), Some(code), "{raw}");
+        }
+        for raw in ["", " ", "und", "unk", "zxx", "mul", "mis", "xx", "Sindarin", "Brazilian Sign", "q1x", "日本語"] {
+            assert_eq!(language_code(raw), None, "{raw}");
+        }
+    }
+
 
     /// A file's size is a number of bytes a disk could hold: `"9e18"` read through `int` saturated, and two such sizes
     /// summed past what SQLite holds.
