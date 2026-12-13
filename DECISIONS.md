@@ -134,7 +134,9 @@ Contents:
    itself; the header also keeps `content_length` honest, and setting it at all turns reqwest's own decoding off), and the
    WebSocket carries none (frame compression is `permessage-deflate`, which tungstenite does not implement).
 5. The socket's handshake cannot ask for `profile="PascalCase"`, so `socket.rs` re-cases keys and holds the first pushed
-   snapshot against one real `/Sessions` read before a row is written from it.
+   snapshot against one real `/Sessions` read before a row is written from it. Where a server refuses the header on the
+   upgrade, the retry names the key `?ApiKey=`: Jellyfin 12 switched its legacy authorization off (`?api_key=`,
+   `X-Emby-Token`, `X-MediaBrowser-Token`, the `Emby` scheme) and answers it 401, while 10.9 and newer all take `ApiKey`.
 6. `jellyfin::APP_NAME` is how FinStats finds its own API key in Jellyfin; it stays `finstats`, or every install would
    create a second key.
 7. **Every answer is read within a budget of values, not only of bytes** (`json_of` through `services::parse_within`,

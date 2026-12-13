@@ -181,17 +181,18 @@ impl Jellyfin {
     }
 
     /// What `socket.rs` needs to open `/socket`: the URL and the same `Authorization` every read carries.
-    /// The header, not `?api_key=`, so the key stays out of proxy logs and out of any message naming the URL.
+    /// The header, not `?ApiKey=`, so the key stays out of proxy logs and out of any message naming the URL.
     pub fn socket_handshake(&self) -> Result<(String, String)> {
         Ok((socket_url_of(&self.base)?, self.auth_header(self.token.as_deref())))
     }
 
     /// The same URL with the key in the query, for the one server that refuses the header on an upgrade.
-    /// Never logged, never stored: it is built at the moment of the retry and dropped with it.
+    /// Never logged, never stored: it is built at the moment of the retry and dropped with it. `ApiKey`, not the older
+    /// `api_key`: Jellyfin 12 answers that one 401 unless its legacy authorization is switched back on.
     pub fn socket_url_with_key(&self) -> Result<String> {
         let url = socket_url_of(&self.base)?;
         Ok(match self.token.as_deref() {
-            Some(t) => format!("{url}?api_key={}&deviceId={}", urlencode(t), urlencode(&self.device_id)),
+            Some(t) => format!("{url}?ApiKey={}&deviceId={}", urlencode(t), urlencode(&self.device_id)),
             None => url,
         })
     }
@@ -815,6 +816,14 @@ mod tests {
         assert_eq!(socket_url_of("https://media.example/jellyfin").unwrap(), "wss://media.example/jellyfin/socket");
         assert_eq!(socket_url_of("http://192.168.1.10:8096/").unwrap(), "ws://192.168.1.10:8096/socket");
         assert!(socket_url_of("box:8096").is_err(), "an address without a scheme never reaches here");
+    }
+
+    /// Jellyfin 12 turns its old ways of signing in off, `?api_key=` among them, and answers it 401; `?ApiKey=` is the one
+    /// every version FinStats supports (10.9 and newer) takes.
+    #[test]
+    fn the_key_in_the_sockets_address_is_named_as_jellyfin_12_takes_it() {
+        let jf = Jellyfin::new(Client::new(), "http://box:8096", Some("a b".into()), "dev 1");
+        assert_eq!(jf.socket_url_with_key().unwrap(), "ws://box:8096/socket?ApiKey=a%20b&deviceId=dev%201");
     }
 
     #[test]
