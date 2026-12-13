@@ -1504,7 +1504,7 @@ mod tests {
     #[tokio::test]
     async fn an_alert_wakes_the_sender() {
         let app = crate::state::test_app();
-        app.db.call(|c| Ok(a_trip(c, db::now()))).await.unwrap();
+        app.db.call(|c| { a_trip(c, db::now()); Ok(()) }).await.unwrap();
         let woken = || futures_util::FutureExt::now_or_never(app.notify_wake.notified()).is_some();
         look(&app, None, Some("u1".into())).await;
         let filed: i64 = app.db.call(|c| Ok(c.query_row("SELECT COUNT(*) FROM security_alerts", [], |r| r.get(0))?)).await.unwrap();

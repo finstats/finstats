@@ -56,13 +56,10 @@ const LOOKUPS_PER_PASS: usize = 30;
 const LOOKUP_REST_S: i64 = 30 * 60;
 const LOOKUP_REST_SETTLED_S: i64 = 24 * 3600;
 
-/// Seerr's numbers (`server/constants/media.ts`). The media's 5 is the whole film or show. A request's 5, "completed", came
-/// later (Overseerr's 1.x and Jellyseerr's up to 2.0 stop at 4) and is about the seasons that were asked for: all there.
-const MEDIA_PARTLY_AVAILABLE: i64 = 4;
-pub const MEDIA_AVAILABLE: i64 = 5;
-const REQUEST_COMPLETED: i64 = 5;
-
-/// [`arrived`] as SQL, about the row `$of` names.
+/// Is what was asked for here? About the row `$of` names, in Seerr's numbers (`server/constants/media.ts`). The media's
+/// status is about the whole film or show (4 partly available, 5 available), so for a request for some seasons it waits
+/// for every season there is. The request's own 5, "completed", is about the seasons asked for. It came later: Overseerr's
+/// 1.x and Jellyseerr's up to 2.0 stop at 4.
 macro_rules! arrived_sql {
     ($of:literal) => {
         concat!("(", $of, ".media_status = 5 OR (", $of, ".status = 5 AND ", $of, ".media_status = 4))")
@@ -78,12 +75,6 @@ macro_rules! gone_sql {
     };
 }
 pub(crate) use gone_sql;
-
-/// Is what was asked for here? A show's media status waits for every season there is, so a request for some of them is
-/// told by its own status: completed, and the show at least partly here.
-pub fn arrived(status: i64, media_status: i64) -> bool {
-    media_status == MEDIA_AVAILABLE || (status == REQUEST_COMPLETED && media_status == MEDIA_PARTLY_AVAILABLE)
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
@@ -657,10 +648,15 @@ mod tests {
 
     #[test]
     fn what_was_asked_for_is_here_by_either_of_seerrs_numbers() {
-        assert!(arrived(2, 5), "an older Overseerr or Jellyseerr, which has no \"completed\"");
-        assert!(arrived(5, 5) && arrived(5, 4), "every season asked for, of a show with more");
-        assert!(!arrived(2, 4) && !arrived(1, 4), "some of it");
-        assert!(!arrived(5, 7) && !arrived(5, 3), "completed once, and gone since");
+        let c = Connection::open_in_memory().unwrap();
+        let says = |status: i64, media_status: i64| -> (bool, bool) {
+            c.query_row(concat!("SELECT ", arrived_sql!("r"), ", ", gone_sql!("r"), " FROM (SELECT ?1 AS status, ?2 AS media_status) r"), [status, media_status], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        };
+        let (here, gone, neither) = ((true, false), (false, true), (false, false));
+        assert_eq!(says(2, 5), here, "an older Overseerr or Jellyseerr, which has no \"completed\"");
+        assert_eq!((says(5, 5), says(5, 4)), (here, here), "every season asked for, of a show with more");
+        assert_eq!((says(2, 4), says(1, 4), says(2, 3)), (neither, neither, neither), "some of it, or on its way");
+        assert_eq!((says(5, 7), says(5, 6), says(5, 3)), (gone, gone, gone), "completed once, and not here now");
     }
 
     #[test]
