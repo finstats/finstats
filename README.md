@@ -10,7 +10,7 @@ generated library FinStats' own test suite runs against.
 
 ## How it works
 
-- `index.html` and `assets/` are FinStats' web app as it ships (2.3.0), with a few small changes for living under
+- `index.html` and `assets/` are FinStats' web app as it ships (2.3.3), with a few small changes for living under
   a path and without a server: in `router.js`, `shell.js`, `prefetch.js`, `menus.js`, `main.js` and `api.js` (the
   router and the code that reads links work in the app's own paths), and the word "Demo" in the status bar, a
   phone's top bar and the Tautulli-style layout's bar. `assets/finui.css` and `assets/finmotion.css` are the stylesheets FinStats builds when asked.

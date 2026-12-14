@@ -22,6 +22,10 @@ export function route(pattern, page, opts = {}) {
 export function setLayout(fn) { layoutFn = fn; }
 export function onRouteChange(fn) { listeners.add(fn); }
 
+// A parameter is one segment of an address, and pages put it into an API path: decoded to a separator, a `.` or `..`, or
+// the start of a query or a fragment, it would reach another endpoint than the page's own ("/items/..%2Fbackups").
+const PATHLIKE = /[/\\?#]|^\.\.?$/;
+
 function match(pathname) {
   for (const r of routes) {
     const m = r.re.exec(pathname);
@@ -29,6 +33,7 @@ function match(pathname) {
       const params = {};
       // A broken %-escape ("/items/%ZZ") is an address nothing lives at, not a reason to stop drawing pages.
       try { r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); }); } catch { continue; }
+      if (Object.values(params).some((v) => PATHLIKE.test(v))) continue;
       return { route: r, params };
     }
   }
@@ -77,9 +82,20 @@ const depth = () => (history.state && history.state.depth) || 0;
 /** Is the history entry behind this one a page of FinStats? */
 export const canGoBack = () => depth() > 0;
 
+/** `next` as one of FinStats' own pages, else `fallback`. Read the way the browser will read it, never by its first
+ *  characters, and with the path's leading slashes made one: normalising `/.//host` or `/a/..//host` leaves a path of
+ *  `//host`, which the browser then takes for another site. */
+export function ownPage(next, fallback = '/') {
+  let to;
+  try { to = new URL(next || fallback, location.origin); } catch { return fallback; }
+  return to.origin === location.origin ? '/' + to.pathname.replace(/^\/+/, '') + to.search + to.hash : fallback;
+}
+
 export function navigate(to, { replace = false, scroll = true } = {}) {
   const url = new URL(to, location.origin);
-  const target = app(url.pathname) + url.search + url.hash;
+  if (url.origin !== location.origin) return;
+  const own = new URL(ownPage(url.href), location.origin);
+  const target = app(own.pathname) + own.search + own.hash;
   if (replace) history.replaceState({ depth: depth() }, '', target);
   else if (target !== app(location.pathname) + location.search + location.hash) history.pushState({ depth: depth() + 1 }, '', target);
   render(scroll);

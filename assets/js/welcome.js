@@ -7,6 +7,7 @@ import { h, icon, mount, logo, dateExample, timeExample, setFormats } from './do
 import { setLayoutChoice, markWelcomed, themeChoice, setTheme } from './state.js';
 import { t, lang, LANGUAGES, keepLanguage, loadLanguage } from './i18n.js';
 import { DATE_FORMATS, TIME_FORMATS } from './when.js';
+import { ownPage } from './router.js';
 import { button } from '../finui/components/button/button.js';
 import { choiceGroup } from '../finui/components/choice/choice.js';
 
@@ -14,8 +15,11 @@ import { choiceGroup } from '../finui/components/choice/choice.js';
 export const DEFAULTS = { language: 'en-GB', date: 'dd/mm/yyyy', time: 'HH:mm', theme: 'device', layout: 'finstats' };
 const STEPS = ['language', 'formats', 'theme', 'layout'];
 
-/** Where to go once done: `next` if it is one of FinStats' own pages, else home. */
-const safeNext = (next) => (next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/welcome') ? next : '/');
+/** Where to go once done: `next` if it is one of FinStats' own pages (and not this one), else home. */
+const safeNext = (next) => {
+  const to = ownPage(next);
+  return to.startsWith('/welcome') ? '/' : to;
+};
 
 /** The card. `setup` draws setup's two steps above, done. */
 export function welcomeCard({ next = '/', setup = false } = {}) {
