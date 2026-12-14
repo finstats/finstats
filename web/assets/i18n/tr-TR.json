@@ -111,6 +111,7 @@
     "together": "Birlikte",
     "users": "Kullanıcılar",
     "libraries": "Kütüphaneler",
+    "people": "Kişiler",
     "playback": "Oynatma",
     "pipeline": "Yolda",
     "server": "Sunucu",
@@ -816,6 +817,10 @@
           "name": "Konum veritabanı",
           "what": "Daha yeni bir ay çıktığında DB-IP’nin ücretsiz şehir dosyasını indirir (yaklaşık 60 MB). Güvenlik sayfasında adresleri konumlandırır"
         },
+        "people_images": {
+          "name": "Eksik portreleri getir",
+          "what": "Kütüphanelerinizdeki fotoğrafı olmayan her kişi için Jellyfin’den bir fotoğraf indirmesini ister. FinStats’in Jellyfin’de değiştirdiği tek şey; yalnızca yöneticiler"
+        },
         "import": {
           "name": "Jellystat içe aktarması",
           "what": "İçe aktar bölümünde bir Jellystat yedeği yüklediğinizde çalışır"
@@ -949,7 +954,9 @@
       },
       "result": {
         "plays_imported": "İçe aktarılan oynatmalar",
+        "plays_extended": "O zamandan beri sürdürülen, süresi eklenen",
         "plays_skipped": "Zaten buradaydı",
+        "unreadable_rows": "Okunamayan",
         "users": "Kullanıcılar",
         "libraries": "Kütüphaneler",
         "items": "Filmler, diziler ve parçalar",
@@ -989,6 +996,9 @@
       "see_stats": "İstatistiklerinizi görün",
       "failed": "İçe aktarma başarısız oldu: {error}",
       "unknown_error": "bilinmeyen hata",
+      "misplaced": { "one": "Bu yedekteki {count} oynatma, o Plex kullanıcısının başka bir kişiye bağlandığı bir içe aktarmadan dolayı burada başkasında da var. Çöp kutusundan 30 gün boyunca geri getirilebilir.", "other": "Bu yedekteki {count} oynatma, o Plex kullanıcısının başka bir kişiye bağlandığı bir içe aktarmadan dolayı burada başkasında da var. Çöp kutusundan 30 gün boyunca geri getirilebilirler." },
+      "misplaced_trash": "Çöp kutusuna taşı",
+      "misplaced_keep": "Kalsın",
       "nothing_half": "Hiçbir şey yarım içe aktarılmadı. Dosyanın değiştirilmemiş bir {name} yedeği olduğunu kontrol edip yeniden yükleyin.",
       "upload_failed": "Yükleme başarısız oldu: {error}",
       "connect_wires": "Kabloları bağlayın",
@@ -1704,13 +1714,13 @@
         "nov": "Kasım",
         "dec": "Aralık"
       },
-      "evenings_word": {"one": "akşam birlikte", "other": "akşam birlikte"},
+      "evenings_word": { "one": "akşam birlikte", "other": "akşam birlikte" },
       "together_line": "{hours} sa birlikte · izlediklerinizin %{percent} kadarı",
       "together_top": "İnsanları en çok bir araya getiren",
       "evenings": { "one": "{count} akşam", "other": "{count} akşam" },
       "finished": { "one": "{count} dizi sonuna kadar izlendi", "other": "{count} dizi sonuna kadar izlendi" },
       "left_for_later": { "one": "ve {count} dizi sonraya bırakıldı", "other": "ve {count} dizi sonraya bırakıldı" },
-      "requests_word": {"one": "istek", "other": "istek"},
+      "requests_word": { "one": "istek", "other": "istek" },
       "arrived": "{count} geldi",
       "watched": "{count} izlendi",
       "more_than": "{year} yılından %{percent} fazla",
@@ -1823,6 +1833,12 @@
       "hours": { "one": "{count} saat", "other": "{count} saat" },
       "minutes": { "one": "{count} dakika", "other": "{count} dakika" }
     },
+    "portraits": {
+      "progress": "Jellyfin’den portreler isteniyor: {done} / {total}",
+      "none_missing": "Herkesin zaten bir portresi var",
+      "done": "İndirilen portreler: {downloaded}. Hiçbir yerde fotoğrafı olmayan: {none}. Yanıt alınamayan: {failed}.",
+      "gave_up": "Jellyfin art arda ilk {count} kişiyi reddetti, bu yüzden görev durdu: {error}"
+    },
     "sync": {
       "starting": "Başlatılıyor…",
       "writing_backup": "Yedek yazılıyor",
@@ -1856,6 +1872,7 @@
       "server_read_without_plugins": { "one": "{count} cihaz; eklentiler okunamadı", "other": "{count} cihaz; eklentiler okunamadı" },
       "reading_watched": "İzlenenler okunuyor: {name}",
       "userdata_read": { "one": "{count} oynatılmış ya da favori öğe", "other": "{count} oynatılmış ya da favori öğe" },
+      "not_read": "“{name}” okunamadı: {error}",
       "userdata_refused": { "one": "Jellyfin, FinStats'ta {current} varken {name} için {count} oynatılmış veya favori öğe döndürdü. Eksik olanlar temizlenmiyor: bu bir Jellyfin değişikliğine ya da hatalı bir okumaya benziyor. Hiçbir şey değişmedi.", "other": "Jellyfin, FinStats'ta {current} varken {name} için {count} oynatılmış veya favori öğe döndürdü. Eksik olanlar temizlenmiyor: bu bir Jellyfin değişikliğine ya da hatalı bir okumaya benziyor. Hiçbir şey değişmedi." },
       "userdata_repeated": "Jellyfin, {name} kullanıcısının oynatılmış ve favori öğelerinin aynı sayfasını yeniden döndürdü. İşaretleri olduğu gibi bırakıldı: bu bir Jellyfin değişikliğine ya da araya giren bir proxy'ye benziyor."
     },
@@ -2268,6 +2285,10 @@
       "containers": "Kapsayıcılar",
       "subtitles": "Altyazılar",
       "selected_subtitle": "Seçilen altyazı dili",
+      "original_title": "Orijinal dil",
+      "original_sub": "Seçilen ses parçası ile içeriğin çekildiği dil",
+      "original_yes": "Orijinal dilde",
+      "original_no": "Başka bir dilde",
       "off": "Kapalı",
       "mono": "Mono",
       "stereo": "Stereo",
@@ -2348,7 +2369,8 @@
         "DirectPlayError": "Doğrudan oynatma hatası",
         "VideoRangeTypeNotSupported": "Video aralık türü desteklenmiyor",
         "VideoCodecTagNotSupported": "Video codec etiketi desteklenmiyor",
-        "StreamCountExceedsLimit": "Akış sayısı sınırı aşıyor"
+        "StreamCountExceedsLimit": "Akış sayısı sınırı aşıyor",
+        "VideoRotationNotSupported": "Video döndürme desteklenmiyor"
       }
     },
     "together": {
@@ -2561,6 +2583,7 @@
       "next_episodes": "Sonraki bölümler",
       "coming_releases": "Yaklaşan yayınlar",
       "from_arr": "Sonarr ve Radarr’dan",
+      "original_language": "Orijinal",
       "of_episodes": { "one": "{count} bölümden {seen}", "other": "{count} bölümden {seen}" },
       "n_more": "+{count} daha",
       "by_episode": "bölüme göre",
@@ -2704,6 +2727,26 @@
       "local": "Yerel",
       "remote": "Uzak"
     },
+    "people": {
+      "sub": "Kütüphanelerinizde adı geçen herkes: oyuncular ve yönetmenler",
+      "find": "Kişi bul",
+      "find_aria": "Ada göre kişi bul",
+      "sort_by": "Sırala",
+      "sort": {
+        "name": "Ad",
+        "titles": "En çok içerik"
+      },
+      "kind_label": "Görev",
+      "all": "Herkes",
+      "actors": "Oyuncular",
+      "directors": "Yönetmenler",
+      "actor_director": "Oyuncu ve yönetmen",
+      "count": { "one": "{count} kişi", "other": "{count} kişi" },
+      "no_match_title": "Eşleşen kimse yok",
+      "no_match_sub": "Başka bir ad deneyin ya da herkesi seçin.",
+      "nobody_title": "Burada henüz kimse yok",
+      "nobody_sub": "Oyuncular ve ekip bir sonraki kütüphane okumasıyla gelir."
+    },
     "person": {
       "page_title": "Kişi",
       "titles_in_library": { "one": "Kütüphanede {count} içerik", "other": "Kütüphanede {count} içerik" },
@@ -2810,6 +2853,250 @@
       "movie_sittings": { "one": "Film · {count} seferde izlendi", "other": "Film · {count} seferde izlendi" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "{year} yılınızı oynatın",
+          "user": "{year} yılını oynatın: {name}",
+          "server": "Bu sunucunun {year} yılını oynatın"
+        },
+        "play_button_last12": {
+          "you": "Son 12 ayınızı oynatın",
+          "user": "Son 12 ayı oynatın: {name}",
+          "server": "Bu sunucunun son 12 ayını oynatın"
+        },
+        "you_fallback": "izleyici",
+        "story_aria": "Ekranda {year}",
+        "mute": "Sesi kapat",
+        "unmute": "Sesi aç",
+        "volume": "Ses düzeyi",
+        "close_story": "Hikâyeyi kapat",
+        "prev": "Önceki slayt",
+        "next": "Sonraki slayt",
+        "hint_tap": "Devam etmek için dokunun",
+        "hint_click": "Devam etmek için tıklayın ya da → tuşuna basın",
+        "theme": "tema müziği",
+        "close_list": "Listeyi kapat",
+        "intro_title": {
+          "you": "Hazır mısınız, {name}?",
+          "user": "{name}: bu yıl",
+          "server": "{name}: bu yıl"
+        },
+        "intro_line": "Ekranda {year}. Hazır olduğunuzda ilerleyin.",
+        "intro_line_so_far": "Ekranda {year}, şimdiye kadar. Hazır olduğunuzda ilerleyin.",
+        "first_eyebrow": {
+          "you": "En baştan başlayalım",
+          "user": "Her şey en baştan başladı",
+          "server": "Her şey en baştan başladı"
+        },
+        "first_when": "{day}, {time}",
+        "first_title": {
+          "you": "{year} yılında izlediğiniz ilk şey",
+          "user": "{name}: {year} yılında izlenen ilk şey",
+          "server": "{year} yılında bu sunucuda oynatılan ilk şey"
+        },
+        "first_title_last12": {
+          "you": "Son 12 ayda izlediğiniz ilk şey",
+          "user": "{name}: son 12 ayda izlenen ilk şey",
+          "server": "Son 12 ayda bu sunucuda oynatılan ilk şey"
+        },
+        "praise": {
+          "0": "Isınıyoruz",
+          "1": "Hızlanıyoruz",
+          "2": "Güzel",
+          "3": "Etkileyici",
+          "4": "Olağanüstü",
+          "5": "Muhteşem"
+        },
+        "hours_title": {
+          "you": "Bu yıl çok şey izlediniz",
+          "user": "{name} bu yıl çok şey izledi",
+          "server": "Bu sunucu bu yıl çok şey oynattı"
+        },
+        "hours_kept": "Biz saydık.",
+        "hours_unit": "saat izlendi",
+        "hours_days": "Bu, ara vermeden ekranda {days} gün demek. Yıl içinde {active} izlendi.",
+        "hours_spread": "Yıl içinde {active} izlendi.",
+        "days_n": { "one": "{count} gün", "other": "{count} gün" },
+        "month_eyebrow": {
+          "you": "En yoğun ayınız",
+          "user": "{name}: en yoğun ay",
+          "server": "Bu sunucunun en yoğun ayı"
+        },
+        "month_title": "Zirvede {month} var",
+        "month_hour": "En yoğun saat: {hour}.",
+        "month_day": "En yoğun gün: {day}, ekranda {time}.",
+        "era_eyebrow": {
+          "you": "İzledikleriniz kaç yaşında?",
+          "user": "{name}: izlenenler kaç yaşında?",
+          "server": "Burada oynatılanlar kaç yaşında?"
+        },
+        "era_title": "Öne çıkan: {era}",
+        "era_name": {
+          "early": "{decade}nın başı",
+          "mid": "{decade}nın ortası",
+          "late": "{decade}nın sonu"
+        },
+        "decade_short": "{n} yılları",
+        "decade_long": "{n} yılları",
+        "era_moved": "Yıl içinde şöyle değişti: {from} → {to}.",
+        "era_oldest": "En eski içerik: {title} ({year}).",
+        "genres_count": { "one": "Bu yıl {count} tür", "other": "Bu yıl {count} tür" },
+        "genres_big": {
+          "you": "En çok izlediğiniz türler",
+          "user": "{name}: en çok izlenen türler",
+          "server": "Bu sunucuda en çok izlenen türler"
+        },
+        "genres_tap": "Müziğini duymak için birine dokunun.",
+        "genres_row": "{title} · dinlemek için dokunun",
+        "persona_intro": {
+          "you": "Ekranla aranızda bir çekim vardı",
+          "user": "Her izleyicinin bir tarzı vardır",
+          "server": "Her izleyicinin bir tarzı vardır"
+        },
+        "persona_ask": "Peki nasıl bir izleyiciydi?",
+        "persona_eyebrow": {
+          "you": "İzleme kişiliğiniz",
+          "user": "{name}: izleme kişiliği",
+          "server": "Bu sunucunun izleme kişiliği"
+        },
+        "persona_big": {
+          "you": "İşte siz: {persona}",
+          "user": "İşte {name}: {persona}",
+          "server": "İşte bu sunucu: {persona}"
+        },
+        "persona_more": "Önceki yıldan {share} fazla.",
+        "persona_less": "Önceki yıldan {share} az.",
+        "shows_n": { "one": "{count} dizi", "other": "{count} dizi" },
+        "shows_big": {
+          "you": "{shows} size eşlik etti",
+          "user": "{name} yalnız kalmadı: {shows}",
+          "server": "{shows} bu sunucuyu meşgul etti"
+        },
+        "countdown_cue": "Ama biri hepsinin üstüne çıktı. Geri sayım başlasın.",
+        "cd_first": "İlk izlenme: {day}. Toplam {episodes}.",
+        "cd_weeks": "Art arda {weeks}. Teknik olarak buna alışkanlık denir.",
+        "cd_month": "{episodes}, en çok izlendiği ay: {month}.",
+        "weeks_n": { "one": "{count} hafta", "other": "{count} hafta" },
+        "show_of_year": {
+          "you": "Yılın diziniz",
+          "user": "{name}: yılın dizisi",
+          "server": "Bu sunucuda yılın dizisi"
+        },
+        "shows_list": {
+          "you": "En çok izlediğiniz diziler",
+          "user": "{name}: en çok izlenen diziler",
+          "server": "Bu sunucuda en çok izlenen diziler"
+        },
+        "top_n": "İlk {count}",
+        "see_all": "Tümünü gör ({count})",
+        "most_in": "En çok: {month}",
+        "crate_eyebrow": {
+          "you": "En çok izlediğiniz filmler",
+          "user": "{name}: en çok izlenen filmler",
+          "server": "Bu sunucuda en çok izlenen filmler"
+        },
+        "crate_title": "Birkaç film akılda kaldı",
+        "crate_last": "Ve yılın filmi…",
+        "crate_last_line": "{year} · {times} izlendi · toplam {time}.",
+        "crate_hint": "Sonraki film için desteyi sağa, geri dönmek için sola kaydırın.",
+        "crate_aria": "Film destesi: sonraki için sağa, önceki için sola kaydırın",
+        "times_n": { "one": "{count} kez", "other": "{count} kez" },
+        "film_of_year": {
+          "you": "Yılın filminiz",
+          "user": "{name}: yılın filmi",
+          "server": "Bu sunucuda yılın filmi"
+        },
+        "actors_n": { "one": "{count} oyuncu", "other": "{count} oyuncu" },
+        "pack_eyebrow": "Oyuncular",
+        "pack_big": {
+          "you": "Ekranda {actors} gördünüz",
+          "user": "{name} ekranda {actors} gördü",
+          "server": "Burada ekranda {actors} vardı"
+        },
+        "pack_say": "En çok izlediğiniz oyuncular bu paketin içinde. Yırtıp açmak için paketin üst kenarı boyunca kaydırın ya da pakete dokunun.",
+        "pack_open": "En çok izlediğiniz oyuncular. Onlarla tek tek tanışmak için ilerleyin.",
+        "pack_aria": "Paketi yırtıp aç",
+        "pack_band": "İLK 5 OYUNCU",
+        "pack_print_title": "Ekranda {year}",
+        "pack_print_foot": "KOLEKSİYON KARTLARI · #1–5",
+        "card_strip": "{year} · #{rank} oyuncu",
+        "card_hours": "Saat",
+        "card_here": "Burada",
+        "card_titles": "İçerik",
+        "card_first": "İlk görülme",
+        "card_titles_long": "İzlenen içerik",
+        "card_days": "İzlenen gün",
+        "card_weeks": "Art arda hafta",
+        "card_top": "En çok izlenen içerik",
+        "card_aria": "Kartı çevir: {name}",
+        "card_hint": "Çevirmek için karta dokunun",
+        "card_tease": "Kim olabilir…",
+        "card_line": "Ekranda birlikte {time}.",
+        "card_line_top": "Ekranda birlikte {time}, buradaki herkesten fazla.",
+        "card_line_place": "Ekranda birlikte {time}, buradaki {count} izleyici arasında #{position}.",
+        "actor_of_year": {
+          "you": "1 numaralı oyuncunuz",
+          "user": "{name}: 1 numaralı oyuncu",
+          "server": "Bu sunucunun 1 numaralı oyuncusu"
+        },
+        "actors_list": {
+          "you": "En çok izlediğiniz oyuncular",
+          "user": "{name}: en çok izlenen oyuncular",
+          "server": "Bu sunucuda en çok izlenen oyuncular"
+        },
+        "new_eyebrow": "Keşifler",
+        "new_shows_n": { "one": "{count} yeni dizi", "other": "{count} yeni dizi" },
+        "new_big": {
+          "you": "{shows} sizi buldu",
+          "user": "{name} ile tanışan {shows}",
+          "server": "{shows} bu sunucuyu buldu"
+        },
+        "new_line": "En uzun kalan: {title}, ilk izlenme {day}.",
+        "rec_eyebrow": "Rekorlar",
+        "rec_word": "rekorları",
+        "rec_big": {
+          "you": "Yılınızın {records}",
+          "user": "{name}: yılın {records}",
+          "server": "Bu sunucunun {records}"
+        },
+        "rec_binge": "En büyük maraton",
+        "rec_binge_sub": "{episodes}, {day}",
+        "rec_longest": "En uzun oturuş",
+        "rec_streak": "En uzun seri",
+        "rec_streak_sub": "gün be gün izleme",
+        "rec_again": "Bir daha, bir daha",
+        "rec_again_sub": { "one": "{count} günde", "other": "{count} farklı günde" },
+        "machine_big": "Ha, bir şey daha",
+        "machine_line": {
+          "you": "Size bir zaman makinesi yaptık. {year} yılında görüşürüz.",
+          "user": "Bir zaman makinesi yaptık. {year} yılında görüşürüz.",
+          "server": "Bir zaman makinesi yaptık. {year} yılında görüşürüz."
+        },
+        "years_eyebrow": {
+          "you": "Ekrandaki yıllarınız",
+          "user": "{name}: ekrandaki yıllar",
+          "server": "Bu sunucunun yılları"
+        },
+        "year_show": "Yılın dizisi: {title}, {time}.",
+        "year_movie": "Filmi: {title}.",
+        "year_total": "O yıl ekranda {time}.",
+        "outro_eyebrow_so_far": "{year}, şimdiye kadar",
+        "outro_big": "Vay be, ne yıldı",
+        "outro_big_so_far": "Şimdiden ne yıl oldu",
+        "outro_line": {
+          "you": "Şimdi zaferinizin tadını çıkarın.",
+          "user": "{name} için yıl böyle geçti.",
+          "server": "Bu sunucunun yılı böyle geçti."
+        },
+        "save": "Kartı kaydet",
+        "again": "Yeniden izle",
+        "close": "Kapat",
+        "sum_shows": "En çok izlenen diziler",
+        "sum_movies": "En çok izlenen filmler",
+        "sum_hours": "İzlenen saat",
+        "sum_viewer": "İzleyici",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "Bu sunucu",
       "this_user": "Bu kullanıcı",
       "unknown_title": "Bilinmeyen içerik",
@@ -3622,6 +3909,7 @@
         "import_started": "İçe aktarma başladı",
         "import_finished": "İçe aktarma bitti",
         "play_deleted": "Oynatma sildi",
+        "plays_deleted": "Bir içe aktarmanın başkasına verdiği oynatmaları sildi",
         "play_undeleted": "Silinen oynatmayı geri getirdi",
         "trash_purged": "Çöp kutusunu boşalttı",
         "title_located": "Eksik bir içeriği buldu",

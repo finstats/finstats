@@ -111,6 +111,7 @@
     "together": "Samen",
     "users": "Gebruikers",
     "libraries": "Bibliotheken",
+    "people": "Personen",
     "playback": "Afspelen",
     "pipeline": "Onderweg",
     "server": "Server",
@@ -816,6 +817,10 @@
           "name": "Geolocatiedatabase",
           "what": "Downloadt het gratis stadsbestand van DB-IP zodra er een nieuwere maand is (ongeveer 60 MB). Plaatst adressen op de pagina Beveiliging"
         },
+        "people_images": {
+          "name": "Ontbrekende portretten ophalen",
+          "what": "Vraagt Jellyfin een foto te downloaden voor elke persoon in je bibliotheken die er geen heeft. Het enige wat FinStats in Jellyfin wijzigt; alleen voor beheerders"
+        },
         "import": {
           "name": "Jellystat-import",
           "what": "Loopt wanneer je onder Importeren een Jellystat-back-up uploadt"
@@ -949,7 +954,9 @@
       },
       "result": {
         "plays_imported": "Weergaven geïmporteerd",
+        "plays_extended": "Sindsdien voortgezet, tijd toegevoegd",
         "plays_skipped": "Waren er al",
+        "unreadable_rows": "Konden niet worden gelezen",
         "users": "Gebruikers",
         "libraries": "Bibliotheken",
         "items": "Films, series en nummers",
@@ -989,6 +996,9 @@
       "see_stats": "Bekijk je statistieken",
       "failed": "De import is mislukt: {error}",
       "unknown_error": "onbekende fout",
+      "misplaced": { "one": "{count} weergave uit deze back-up staat hier ook bij iemand anders, uit een import waarbij die Plex-gebruiker met een andere persoon was verbonden. Uit de prullenbak kun je die 30 dagen lang terughalen.", "other": "{count} weergaven uit deze back-up staan hier ook bij iemand anders, uit een import waarbij die Plex-gebruiker met een andere persoon was verbonden. Uit de prullenbak kun je ze 30 dagen lang terughalen." },
+      "misplaced_trash": "Naar de prullenbak",
+      "misplaced_keep": "Behouden",
       "nothing_half": "Er is niets half geïmporteerd. Controleer of het bestand een ongewijzigde back-up van {name} is en upload het opnieuw.",
       "upload_failed": "Uploaden mislukt: {error}",
       "connect_wires": "Sluit de kabels aan",
@@ -1704,13 +1714,13 @@
         "nov": "november",
         "dec": "december"
       },
-      "evenings_word": {"one": "avond in gezelschap", "other": "avonden in gezelschap"},
+      "evenings_word": { "one": "avond in gezelschap", "other": "avonden in gezelschap" },
       "together_line": "{hours} u samen · {percent}% van je kijken",
       "together_top": "Wat mensen het meest samenbracht",
       "evenings": { "one": "{count} avond", "other": "{count} avonden" },
       "finished": { "one": "{count} serie tot het eind gekeken", "other": "{count} series tot het eind gekeken" },
       "left_for_later": { "one": "en {count} serie bewaard voor later", "other": "en {count} series bewaard voor later" },
-      "requests_word": {"one": "aanvraag", "other": "aanvragen"},
+      "requests_word": { "one": "aanvraag", "other": "aanvragen" },
       "arrived": "{count} beschikbaar gekomen",
       "watched": "{count} gekeken",
       "more_than": "{percent}% meer dan {year}",
@@ -1823,6 +1833,12 @@
       "hours": { "one": "{count} uur", "other": "{count} uur" },
       "minutes": { "one": "{count} minuut", "other": "{count} minuten" }
     },
+    "portraits": {
+      "progress": "Portretten opvragen bij Jellyfin: {done} van {total}",
+      "none_missing": "Iedereen heeft al een portret",
+      "done": "Portretten gedownload: {downloaded}. Nergens een foto: {none}. Geen antwoord: {failed}.",
+      "gave_up": "Jellyfin weigerde de eerste {count} personen op rij, dus de taak is gestopt: {error}"
+    },
     "sync": {
       "starting": "Starten…",
       "writing_backup": "Back-up schrijven",
@@ -1856,6 +1872,7 @@
       "server_read_without_plugins": { "one": "{count} apparaat; de plug-ins konden niet worden gelezen", "other": "{count} apparaten; de plug-ins konden niet worden gelezen" },
       "reading_watched": "Lezen wat {name} heeft gekeken",
       "userdata_read": { "one": "{count} afgespeeld of favoriet item", "other": "{count} afgespeelde of favoriete items" },
+      "not_read": "‘{name}’ kon niet worden gelezen: {error}",
       "userdata_refused": { "one": "Jellyfin gaf {count} afgespeeld of favoriet item voor {name} terug waar FinStats er {current} heeft. Weigert de ontbrekende te wissen: dit lijkt op een wijziging in Jellyfin of een slechte uitlezing. Er is niets gewijzigd.", "other": "Jellyfin gaf {count} afgespeelde of favoriete items voor {name} terug waar FinStats er {current} heeft. Weigert de ontbrekende te wissen: dit lijkt op een wijziging in Jellyfin of een slechte uitlezing. Er is niets gewijzigd." },
       "userdata_repeated": "Jellyfin gaf opnieuw dezelfde pagina met afgespeelde en favoriete items van {name}. Hun markeringen bleven zoals ze waren: dit lijkt op een wijziging in Jellyfin of een proxy die in de weg zit."
     },
@@ -2268,6 +2285,10 @@
       "containers": "Containers",
       "subtitles": "Ondertitels",
       "selected_subtitle": "Gekozen ondertiteltaal",
+      "original_title": "Oorspronkelijke taal",
+      "original_sub": "Het gekozen audiospoor naast de taal waarin de titel is gemaakt",
+      "original_yes": "In de oorspronkelijke taal",
+      "original_no": "In een andere taal",
       "off": "Uit",
       "mono": "Mono",
       "stereo": "Stereo",
@@ -2348,7 +2369,8 @@
         "DirectPlayError": "Fout bij direct afspelen",
         "VideoRangeTypeNotSupported": "Type videobereik niet ondersteund",
         "VideoCodecTagNotSupported": "Videocodectag niet ondersteund",
-        "StreamCountExceedsLimit": "Aantal streams boven de limiet"
+        "StreamCountExceedsLimit": "Aantal streams boven de limiet",
+        "VideoRotationNotSupported": "Videorotatie niet ondersteund"
       }
     },
     "together": {
@@ -2561,6 +2583,7 @@
       "next_episodes": "Volgende afleveringen",
       "coming_releases": "Komende releases",
       "from_arr": "Uit Sonarr en Radarr",
+      "original_language": "Origineel",
       "of_episodes": { "one": "{seen} van {count} aflevering", "other": "{seen} van {count} afleveringen" },
       "n_more": "+{count} meer",
       "by_episode": "per aflevering",
@@ -2704,6 +2727,26 @@
       "local": "Lokaal",
       "remote": "Op afstand"
     },
+    "people": {
+      "sub": "Iedereen die in je bibliotheken wordt genoemd: acteurs en regisseurs",
+      "find": "Persoon zoeken",
+      "find_aria": "Een persoon op naam zoeken",
+      "sort_by": "Sorteren op",
+      "sort": {
+        "name": "Naam",
+        "titles": "Meeste titels"
+      },
+      "kind_label": "Rol",
+      "all": "Iedereen",
+      "actors": "Acteurs",
+      "directors": "Regisseurs",
+      "actor_director": "Acteur en regisseur",
+      "count": { "one": "{count} persoon", "other": "{count} personen" },
+      "no_match_title": "Niemand gevonden",
+      "no_match_sub": "Probeer een andere naam, of iedereen.",
+      "nobody_title": "Nog niemand hier",
+      "nobody_sub": "Cast en crew komen mee als de bibliotheek weer wordt gelezen."
+    },
     "person": {
       "page_title": "Persoon",
       "titles_in_library": { "one": "{count} titel in de bibliotheek", "other": "{count} titels in de bibliotheek" },
@@ -2810,6 +2853,250 @@
       "movie_sittings": { "one": "Film · in {count} keer gekeken", "other": "Film · in {count} keer gekeken" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "Speel je {year} af",
+          "user": "Speel het {year} van {name} af",
+          "server": "Speel het {year} van deze server af"
+        },
+        "play_button_last12": {
+          "you": "Speel je afgelopen 12 maanden af",
+          "user": "Speel de afgelopen 12 maanden van {name} af",
+          "server": "Speel de afgelopen 12 maanden van deze server af"
+        },
+        "you_fallback": "jij",
+        "story_aria": "{year} op het scherm",
+        "mute": "Geluid uit",
+        "unmute": "Geluid aan",
+        "volume": "Volume",
+        "close_story": "Het verhaal sluiten",
+        "prev": "Vorige slide",
+        "next": "Volgende slide",
+        "hint_tap": "Tik om verder te gaan",
+        "hint_click": "Klik of druk op → om verder te gaan",
+        "theme": "herkenningsmelodie",
+        "close_list": "De lijst sluiten",
+        "intro_title": {
+          "you": "Klaar, {name}?",
+          "user": "Het jaar van {name}",
+          "server": "Het jaar van {name}"
+        },
+        "intro_line": "{year} op het scherm. Ga verder wanneer je klaar bent.",
+        "intro_line_so_far": "{year} op het scherm, tot nu toe. Ga verder wanneer je klaar bent.",
+        "first_eyebrow": {
+          "you": "Laten we bij het begin beginnen",
+          "user": "Het begon bij het begin",
+          "server": "Het begon bij het begin"
+        },
+        "first_when": "{day} om {time}",
+        "first_title": {
+          "you": "Het eerste wat je keek in {year}",
+          "user": "Het eerste wat {name} keek in {year}",
+          "server": "Het eerste wat op deze server speelde in {year}"
+        },
+        "first_title_last12": {
+          "you": "Het eerste wat je keek in de afgelopen 12 maanden",
+          "user": "Het eerste wat {name} keek in de afgelopen 12 maanden",
+          "server": "Het eerste wat op deze server speelde in de afgelopen 12 maanden"
+        },
+        "praise": {
+          "0": "Aan het opwarmen",
+          "1": "Lekker op gang",
+          "2": "Mooi",
+          "3": "Indrukwekkend",
+          "4": "Opmerkelijk",
+          "5": "Verbluffend"
+        },
+        "hours_title": {
+          "you": "Je hebt veel gekeken dit jaar",
+          "user": "{name} heeft veel gekeken dit jaar",
+          "server": "Deze server heeft veel afgespeeld dit jaar"
+        },
+        "hours_kept": "Wij telden mee.",
+        "hours_unit": "uur gekeken",
+        "hours_days": "Dat zijn {days} dagen scherm zonder pauze, verspreid over {active} van het jaar.",
+        "hours_spread": "Verspreid over {active} van het jaar.",
+        "days_n": { "one": "{count} dag", "other": "{count} dagen" },
+        "month_eyebrow": {
+          "you": "Je grootste maand",
+          "user": "De grootste maand van {name}",
+          "server": "De grootste maand van deze server"
+        },
+        "month_title": "Het werd {month}",
+        "month_hour": "Het drukste uur: {hour}.",
+        "month_day": "De grootste dag: {day}, met {time} op het scherm.",
+        "era_eyebrow": {
+          "you": "Hoe oud is wat je keek?",
+          "user": "Hoe oud is wat {name} keek?",
+          "server": "Hoe oud is wat hier speelde?"
+        },
+        "era_title": "Gemaakt {era}",
+        "era_name": {
+          "early": "begin {decade}",
+          "mid": "midden {decade}",
+          "late": "eind {decade}"
+        },
+        "decade_short": "jaren {n}",
+        "decade_long": "jaren {n}",
+        "era_moved": "In de loop van het jaar ging het van {from} naar {to}.",
+        "era_oldest": "De oudste titel: {title} ({year}).",
+        "genres_count": { "one": "{count} genre dit jaar", "other": "{count} genres dit jaar" },
+        "genres_big": {
+          "you": "Je topgenres",
+          "user": "De topgenres van {name}",
+          "server": "De topgenres van deze server"
+        },
+        "genres_tap": "Tik er een aan om de herkenningsmelodie te horen.",
+        "genres_row": "{title} · tik om te luisteren",
+        "persona_intro": {
+          "you": "Jij en je scherm hadden chemie",
+          "user": "Elke kijker is een type",
+          "server": "Elke kijker is een type"
+        },
+        "persona_ask": "Wat voor kijker werd het dus?",
+        "persona_eyebrow": {
+          "you": "Jouw kijkpersoonlijkheid",
+          "user": "De kijkpersoonlijkheid van {name}",
+          "server": "De kijkpersoonlijkheid van deze server"
+        },
+        "persona_big": {
+          "you": "Jij was typisch {persona}",
+          "user": "{name} was typisch {persona}",
+          "server": "Deze server was typisch {persona}"
+        },
+        "persona_more": "{share} meer dan het jaar ervoor.",
+        "persona_less": "{share} minder dan het jaar ervoor.",
+        "shows_n": { "one": "{count} serie", "other": "{count} series" },
+        "shows_big": {
+          "you": "{shows} hielden je gezelschap",
+          "user": "{shows} hielden {name} gezelschap",
+          "server": "{shows} hielden deze server bezig"
+        },
+        "countdown_cue": "Maar één stak erbovenuit. Tijd om af te tellen.",
+        "cd_first": "Voor het eerst gekeken op {day}. {episodes} in totaal.",
+        "cd_weeks": "{weeks} op rij. Strikt genomen is dat een gewoonte.",
+        "cd_month": "{episodes}, de meeste in {month}.",
+        "weeks_n": { "one": "{count} week", "other": "{count} weken" },
+        "show_of_year": {
+          "you": "Jouw serie van het jaar",
+          "user": "De serie van het jaar van {name}",
+          "server": "De serie van het jaar op deze server"
+        },
+        "shows_list": {
+          "you": "Je topseries",
+          "user": "De topseries van {name}",
+          "server": "De topseries van deze server"
+        },
+        "top_n": "De top {count}",
+        "see_all": "Alle {count} bekijken",
+        "most_in": "Het meest in {month}",
+        "crate_eyebrow": {
+          "you": "Je topfilms",
+          "user": "De topfilms van {name}",
+          "server": "De topfilms van deze server"
+        },
+        "crate_title": "Een paar films bleven hangen",
+        "crate_last": "En de film van het jaar is…",
+        "crate_last_line": "{year} · {times} gekeken · {time} in totaal.",
+        "crate_hint": "Schuif de stapel naar rechts voor de volgende film, naar links om terug te gaan.",
+        "crate_aria": "De stapel films: schuif naar rechts voor de volgende, naar links voor de vorige",
+        "times_n": { "one": "{count} keer", "other": "{count} keer" },
+        "film_of_year": {
+          "you": "Jouw film van het jaar",
+          "user": "De film van het jaar van {name}",
+          "server": "De film van het jaar op deze server"
+        },
+        "actors_n": { "one": "{count} acteur", "other": "{count} acteurs" },
+        "pack_eyebrow": "De cast",
+        "pack_big": {
+          "you": "Je zag {actors} op het scherm",
+          "user": "{name} zag {actors} op het scherm",
+          "server": "Hier kwamen {actors} op het scherm"
+        },
+        "pack_say": "Je topacteurs zitten hier verzegeld in. Veeg langs de bovenkant van het pakje om het open te scheuren, of tik erop.",
+        "pack_open": "Je topacteurs. Ga verder om ze te ontmoeten, een voor een.",
+        "pack_aria": "Scheur het pakje open",
+        "pack_band": "TOP 5 ACTEURS",
+        "pack_print_title": "{year} op het scherm",
+        "pack_print_foot": "VERZAMELKAARTEN · NR. 1 T/M 5",
+        "card_strip": "{year} · acteur nr. {rank}",
+        "card_hours": "Uren",
+        "card_here": "Hier",
+        "card_titles": "Titels",
+        "card_first": "Eerst gezien",
+        "card_titles_long": "Titels gekeken",
+        "card_days": "Dagen gekeken",
+        "card_weeks": "Weken op rij",
+        "card_top": "Toptitel",
+        "card_aria": "Draai de kaart van {name} om",
+        "card_hint": "Tik op de kaart om hem om te draaien",
+        "card_tease": "Wie zou het zijn…",
+        "card_line": "{time} samen voor het scherm.",
+        "card_line_top": "{time} samen voor het scherm, meer dan wie ook hier.",
+        "card_line_place": "{time} samen voor het scherm, nr. {position} van {count} kijkers hier.",
+        "actor_of_year": {
+          "you": "Je topacteur",
+          "user": "De topacteur van {name}",
+          "server": "De topacteur van deze server"
+        },
+        "actors_list": {
+          "you": "Je topacteurs",
+          "user": "De topacteurs van {name}",
+          "server": "De topacteurs van deze server"
+        },
+        "new_eyebrow": "Ontdekkingen",
+        "new_shows_n": { "one": "{count} nieuwe serie", "other": "{count} nieuwe series" },
+        "new_big": {
+          "you": "{shows} op je pad",
+          "user": "{shows} op het pad van {name}",
+          "server": "{shows} op deze server"
+        },
+        "new_line": "Deze bleef het langst: {title}, voor het eerst gekeken op {day}.",
+        "rec_eyebrow": "Records",
+        "rec_word": "records",
+        "rec_big": {
+          "you": "De {records} van jouw jaar",
+          "user": "De {records} van het jaar van {name}",
+          "server": "De {records} van deze server"
+        },
+        "rec_binge": "De grootste binge",
+        "rec_binge_sub": "{episodes} op {day}",
+        "rec_longest": "De langste zit",
+        "rec_streak": "De langste reeks",
+        "rec_streak_sub": "gekeken, dag na dag",
+        "rec_again": "Nog een keer",
+        "rec_again_sub": { "one": "op {count} dag", "other": "op {count} verschillende dagen" },
+        "machine_big": "O ja, nog één ding",
+        "machine_line": {
+          "you": "We hebben een tijdmachine voor je gebouwd. Tot in {year}.",
+          "user": "We hebben een tijdmachine gebouwd. Tot in {year}.",
+          "server": "We hebben een tijdmachine gebouwd. Tot in {year}."
+        },
+        "years_eyebrow": {
+          "you": "Jouw jaren op het scherm",
+          "user": "De jaren van {name} op het scherm",
+          "server": "De jaren van deze server"
+        },
+        "year_show": "De serie van het jaar: {title}, {time}.",
+        "year_movie": "De film: {title}.",
+        "year_total": "{time} op het scherm dat jaar.",
+        "outro_eyebrow_so_far": "{year}, tot nu toe",
+        "outro_big": "Poeh, wat een jaar",
+        "outro_big_so_far": "Wat een jaar tot nu toe",
+        "outro_line": {
+          "you": "Geniet nu maar van je roem.",
+          "user": "Dat was het jaar van {name}.",
+          "server": "Dat was het jaar van deze server."
+        },
+        "save": "Kaart bewaren",
+        "again": "Opnieuw bekijken",
+        "close": "Sluiten",
+        "sum_shows": "Topseries",
+        "sum_movies": "Topfilms",
+        "sum_hours": "Uren gekeken",
+        "sum_viewer": "Kijker",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "Deze server",
       "this_user": "Deze gebruiker",
       "unknown_title": "Onbekende titel",
@@ -3622,6 +3909,7 @@
         "import_started": "Import gestart",
         "import_finished": "Import voltooid",
         "play_deleted": "Weergave verwijderd",
+        "plays_deleted": "Weergaven verwijderd die een import aan iemand anders had gegeven",
         "play_undeleted": "Verwijderde weergave teruggehaald",
         "trash_purged": "Prullenbak geleegd",
         "title_located": "Ontbrekende titel gekoppeld",

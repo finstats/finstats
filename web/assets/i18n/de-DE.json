@@ -111,6 +111,7 @@
     "together": "Gemeinsam",
     "users": "Benutzer",
     "libraries": "Mediatheken",
+    "people": "Personen",
     "playback": "Wiedergabe",
     "pipeline": "Pipeline",
     "server": "Server",
@@ -816,6 +817,10 @@
           "name": "Geolokalisierungs-Datenbank",
           "what": "Lädt die kostenlose Städte-Datei von DB-IP herunter, sobald ein neuerer Monat erschienen ist (etwa 60 MB). Verortet Adressen auf der Sicherheitsseite"
         },
+        "people_images": {
+          "name": "Fehlende Porträts holen",
+          "what": "Bittet Jellyfin, für jede Person in deinen Mediatheken ohne Bild eines herunterzuladen. Das Einzige, was FinStats in Jellyfin ändert; nur für Administratoren"
+        },
         "import": {
           "name": "Jellystat-Import",
           "what": "Läuft, wenn du unter Import eine Jellystat-Sicherung hochlädst"
@@ -949,7 +954,9 @@
       },
       "result": {
         "plays_imported": "Importierte Wiedergaben",
+        "plays_extended": "Seither fortgesetzt, Zeit ergänzt",
         "plays_skipped": "Schon vorhanden",
+        "unreadable_rows": "Nicht lesbar",
         "users": "Benutzer",
         "libraries": "Mediatheken",
         "items": "Filme, Serien und Tracks",
@@ -989,6 +996,9 @@
       "see_stats": "Zu deinen Statistiken",
       "failed": "Der Import ist fehlgeschlagen: {error}",
       "unknown_error": "unbekannter Fehler",
+      "misplaced": { "one": "{count} Wiedergabe dieser Sicherung liegt hier auch bei jemand anderem, aus einem Import, bei dem dieser Plex-Benutzer mit einer anderen Person verbunden war. Aus dem Papierkorb lässt sie sich 30 Tage lang zurückholen.", "other": "{count} Wiedergaben dieser Sicherung liegen hier auch bei jemand anderem, aus einem Import, bei dem dieser Plex-Benutzer mit einer anderen Person verbunden war. Aus dem Papierkorb lassen sie sich 30 Tage lang zurückholen." },
+      "misplaced_trash": "In den Papierkorb",
+      "misplaced_keep": "Behalten",
       "nothing_half": "Es wurde nichts halb importiert. Prüfe, ob die Datei eine unveränderte {name}-Sicherung ist, und lade sie erneut hoch.",
       "upload_failed": "Hochladen fehlgeschlagen: {error}",
       "connect_wires": "Kabel verbinden",
@@ -1704,13 +1714,13 @@
         "nov": "November",
         "dec": "Dezember"
       },
-      "evenings_word": {"one": "Abend in Gesellschaft", "other": "Abende in Gesellschaft"},
+      "evenings_word": { "one": "Abend in Gesellschaft", "other": "Abende in Gesellschaft" },
       "together_line": "{hours} h gemeinsam · {percent} % deines Schauens",
       "together_top": "Was am meisten zusammengebracht hat",
       "evenings": { "one": "{count} Abend", "other": "{count} Abende" },
       "finished": { "one": "{count} Serie bis zum Ende gesehen", "other": "{count} Serien bis zum Ende gesehen" },
       "left_for_later": { "one": "und {count} Serie für später aufgehoben", "other": "und {count} Serien für später aufgehoben" },
-      "requests_word": {"one": "Anfrage", "other": "Anfragen"},
+      "requests_word": { "one": "Anfrage", "other": "Anfragen" },
       "arrived": "{count} angekommen",
       "watched": "{count} geschaut",
       "more_than": "{percent} % mehr als {year}",
@@ -1823,6 +1833,12 @@
       "hours": { "one": "{count} Stunde", "other": "{count} Stunden" },
       "minutes": { "one": "{count} Minute", "other": "{count} Minuten" }
     },
+    "portraits": {
+      "progress": "Porträts bei Jellyfin angefragt: {done} von {total}",
+      "none_missing": "Alle Personen haben schon ein Porträt",
+      "done": "Porträts heruntergeladen: {downloaded}. Nirgends ein Bild: {none}. Ohne Antwort: {failed}.",
+      "gave_up": "Jellyfin hat die ersten {count} Personen in Folge abgelehnt, daher wurde der Job beendet: {error}"
+    },
     "sync": {
       "starting": "Wird gestartet…",
       "writing_backup": "Sicherung wird geschrieben",
@@ -1856,6 +1872,7 @@
       "server_read_without_plugins": { "one": "{count} Gerät; die Plugins konnten nicht gelesen werden", "other": "{count} Geräte; die Plugins konnten nicht gelesen werden" },
       "reading_watched": "Wird gelesen, was {name} gesehen hat",
       "userdata_read": { "one": "{count} gesehenes oder favorisiertes Element", "other": "{count} gesehene oder favorisierte Elemente" },
+      "not_read": "„{name}“ konnte nicht gelesen werden: {error}",
       "userdata_refused": { "one": "Jellyfin lieferte {count} gespieltes oder favorisiertes Element für {name}, wo FinStats {current} hat. Die fehlenden werden nicht gelöscht: Das sieht nach einer Änderung in Jellyfin oder einem fehlerhaften Lesen aus. Nichts wurde geändert.", "other": "Jellyfin lieferte {count} gespielte oder favorisierte Elemente für {name}, wo FinStats {current} hat. Die fehlenden werden nicht gelöscht: Das sieht nach einer Änderung in Jellyfin oder einem fehlerhaften Lesen aus. Nichts wurde geändert." },
       "userdata_repeated": "Jellyfin hat dieselbe Seite der gespielten und favorisierten Elemente von {name} erneut geliefert. Ihre Markierungen blieben, wie sie waren: Das sieht nach einer Änderung in Jellyfin oder einem Proxy dazwischen aus."
     },
@@ -2268,6 +2285,10 @@
       "containers": "Container",
       "subtitles": "Untertitel",
       "selected_subtitle": "Gewählte Untertitelsprache",
+      "original_title": "Originalsprache",
+      "original_sub": "Die gewählte Tonspur neben der Sprache, in der der Titel entstand",
+      "original_yes": "In der Originalsprache",
+      "original_no": "In einer anderen Sprache",
       "off": "Aus",
       "mono": "Mono",
       "stereo": "Stereo",
@@ -2348,7 +2369,8 @@
         "DirectPlayError": "Fehler bei direkter Wiedergabe",
         "VideoRangeTypeNotSupported": "Video-Range-Typ nicht unterstützt",
         "VideoCodecTagNotSupported": "Video-Codec-Tag nicht unterstützt",
-        "StreamCountExceedsLimit": "Anzahl der Streams über dem Limit"
+        "StreamCountExceedsLimit": "Anzahl der Streams über dem Limit",
+        "VideoRotationNotSupported": "Videodrehung nicht unterstützt"
       }
     },
     "together": {
@@ -2561,6 +2583,7 @@
       "next_episodes": "Nächste Episoden",
       "coming_releases": "Kommende Veröffentlichungen",
       "from_arr": "Aus Sonarr und Radarr",
+      "original_language": "Original",
       "of_episodes": { "one": "{seen} von {count} Episode", "other": "{seen} von {count} Episoden" },
       "n_more": "+{count} weitere",
       "by_episode": "nach Episode",
@@ -2704,6 +2727,26 @@
       "local": "Lokal",
       "remote": "Extern"
     },
+    "people": {
+      "sub": "Alle, die in deinen Mediatheken genannt sind: Darsteller und Regisseure",
+      "find": "Person suchen",
+      "find_aria": "Eine Person nach Namen suchen",
+      "sort_by": "Sortieren nach",
+      "sort": {
+        "name": "Name",
+        "titles": "Meiste Titel"
+      },
+      "kind_label": "Funktion",
+      "all": "Alle",
+      "actors": "Darsteller",
+      "directors": "Regisseure",
+      "actor_director": "Darsteller und Regisseur",
+      "count": { "one": "{count} Person", "other": "{count} Personen" },
+      "no_match_title": "Niemand passt",
+      "no_match_sub": "Versuch einen anderen Namen oder alle.",
+      "nobody_title": "Noch niemand hier",
+      "nobody_sub": "Besetzung und Crew kommen mit dem nächsten Lesen der Mediathek."
+    },
     "person": {
       "page_title": "Person",
       "titles_in_library": { "one": "{count} Titel in der Mediathek", "other": "{count} Titel in der Mediathek" },
@@ -2810,6 +2853,250 @@
       "movie_sittings": { "one": "Film · in {count} Sitzung geschaut", "other": "Film · in {count} Sitzungen geschaut" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "Spiel dein {year} ab",
+          "user": "Spiel {year} von {name} ab",
+          "server": "Spiel {year} dieses Servers ab"
+        },
+        "play_button_last12": {
+          "you": "Spiel deine letzten 12 Monate ab",
+          "user": "Spiel die letzten 12 Monate von {name} ab",
+          "server": "Spiel die letzten 12 Monate dieses Servers ab"
+        },
+        "you_fallback": "du",
+        "story_aria": "{year} auf dem Bildschirm",
+        "mute": "Ton aus",
+        "unmute": "Ton an",
+        "volume": "Lautstärke",
+        "close_story": "Die Geschichte schließen",
+        "prev": "Vorherige Folie",
+        "next": "Nächste Folie",
+        "hint_tap": "Tippen zum Fortfahren",
+        "hint_click": "Klicken oder → drücken zum Fortfahren",
+        "theme": "Titelmelodie",
+        "close_list": "Die Liste schließen",
+        "intro_title": {
+          "you": "Bereit, {name}?",
+          "user": "Das Jahr von {name}",
+          "server": "Das Jahr von {name}"
+        },
+        "intro_line": "{year} auf dem Bildschirm. Mach weiter, wenn du so weit bist.",
+        "intro_line_so_far": "{year} auf dem Bildschirm, bis jetzt. Mach weiter, wenn du so weit bist.",
+        "first_eyebrow": {
+          "you": "Fangen wir ganz am Anfang an",
+          "user": "Es begann ganz am Anfang",
+          "server": "Es begann ganz am Anfang"
+        },
+        "first_when": "{day} um {time}",
+        "first_title": {
+          "you": "Das Erste, was du {year} geschaut hast",
+          "user": "Das Erste, was {name} {year} geschaut hat",
+          "server": "Das Erste, was {year} auf diesem Server lief"
+        },
+        "first_title_last12": {
+          "you": "Das Erste, was du in den letzten 12 Monaten geschaut hast",
+          "user": "Das Erste, was {name} in den letzten 12 Monaten geschaut hat",
+          "server": "Das Erste, was in den letzten 12 Monaten auf diesem Server lief"
+        },
+        "praise": {
+          "0": "Warmlaufen",
+          "1": "Es läuft",
+          "2": "Schön",
+          "3": "Beeindruckend",
+          "4": "Bemerkenswert",
+          "5": "Phänomenal"
+        },
+        "hours_title": {
+          "you": "Du hast dieses Jahr viel geschaut",
+          "user": "{name} hat dieses Jahr viel geschaut",
+          "server": "Auf diesem Server lief dieses Jahr viel"
+        },
+        "hours_kept": "Wir haben mitgezählt.",
+        "hours_unit": "Stunden geschaut",
+        "hours_days": "Das sind {days} Tage Bildschirm ohne Pause, verteilt auf {active} des Jahres.",
+        "hours_spread": "Verteilt auf {active} des Jahres.",
+        "days_n": { "one": "{count} Tag", "other": "{count} Tage" },
+        "month_eyebrow": {
+          "you": "Dein größter Monat",
+          "user": "Der größte Monat von {name}",
+          "server": "Der größte Monat dieses Servers"
+        },
+        "month_title": "Es war der {month}",
+        "month_hour": "Die vollste Stunde: {hour}.",
+        "month_day": "Der größte Tag: {day}, mit {time} auf dem Bildschirm.",
+        "era_eyebrow": {
+          "you": "Wie alt ist, was du geschaut hast?",
+          "user": "Wie alt ist, was {name} geschaut hat?",
+          "server": "Wie alt ist, was hier lief?"
+        },
+        "era_title": "Gemacht in {era}",
+        "era_name": {
+          "early": "den frühen {decade}n",
+          "mid": "den mittleren {decade}n",
+          "late": "den späten {decade}n"
+        },
+        "decade_short": "{n}er",
+        "decade_long": "{n}er",
+        "era_moved": "Im Lauf des Jahres ging es von {from} zu {to}.",
+        "era_oldest": "Der älteste Titel: {title} ({year}).",
+        "genres_count": { "one": "{count} Genre dieses Jahr", "other": "{count} Genres dieses Jahr" },
+        "genres_big": {
+          "you": "Deine Top-Genres",
+          "user": "Die Top-Genres von {name}",
+          "server": "Die Top-Genres dieses Servers"
+        },
+        "genres_tap": "Tippe eines an, um seine Titelmelodie zu hören.",
+        "genres_row": "{title} · zum Anhören tippen",
+        "persona_intro": {
+          "you": "Zwischen dir und dem Bildschirm hat es gefunkt",
+          "user": "Jeder Zuschauer ist ein Typ",
+          "server": "Jeder Zuschauer ist ein Typ"
+        },
+        "persona_ask": "Welcher Sehtyp war es also?",
+        "persona_eyebrow": {
+          "you": "Dein Sehtyp",
+          "user": "Der Sehtyp von {name}",
+          "server": "Der Sehtyp dieses Servers"
+        },
+        "persona_big": {
+          "you": "Du warst typisch {persona}",
+          "user": "{name} war typisch {persona}",
+          "server": "Dieser Server war typisch {persona}"
+        },
+        "persona_more": "{share} mehr als im Jahr davor.",
+        "persona_less": "{share} weniger als im Jahr davor.",
+        "shows_n": { "one": "{count} Serie", "other": "{count} Serien" },
+        "shows_big": {
+          "you": "{shows} leisteten dir Gesellschaft",
+          "user": "{shows} leisteten {name} Gesellschaft",
+          "server": "{shows} hielten diesen Server auf Trab"
+        },
+        "countdown_cue": "Doch eine überragte sie alle. Der Countdown läuft.",
+        "cd_first": "Zuerst geschaut am {day}. Insgesamt {episodes}.",
+        "cd_weeks": "{weeks} am Stück. Streng genommen ist das eine Gewohnheit.",
+        "cd_month": "{episodes}, die meisten im {month}.",
+        "weeks_n": { "one": "{count} Woche", "other": "{count} Wochen" },
+        "show_of_year": {
+          "you": "Deine Serie des Jahres",
+          "user": "Die Serie des Jahres von {name}",
+          "server": "Die Serie des Jahres auf diesem Server"
+        },
+        "shows_list": {
+          "you": "Deine Top-Serien",
+          "user": "Die Top-Serien von {name}",
+          "server": "Die Top-Serien dieses Servers"
+        },
+        "top_n": "Die Top {count}",
+        "see_all": "Alle {count} ansehen",
+        "most_in": "Am meisten im {month}",
+        "crate_eyebrow": {
+          "you": "Deine Top-Filme",
+          "user": "Die Top-Filme von {name}",
+          "server": "Die Top-Filme dieses Servers"
+        },
+        "crate_title": "Ein paar Filme blieben hängen",
+        "crate_last": "Und der Film des Jahres ist …",
+        "crate_last_line": "{year} · {times} geschaut · insgesamt {time}.",
+        "crate_hint": "Zieh den Stapel nach rechts für den nächsten Film, nach links für zurück.",
+        "crate_aria": "Der Filmstapel: nach rechts ziehen für den nächsten, nach links für den vorherigen",
+        "times_n": { "one": "{count} Mal", "other": "{count} Mal" },
+        "film_of_year": {
+          "you": "Dein Film des Jahres",
+          "user": "Der Film des Jahres von {name}",
+          "server": "Der Film des Jahres auf diesem Server"
+        },
+        "actors_n": { "one": "{count} Darsteller", "other": "{count} Darsteller" },
+        "pack_eyebrow": "Die Besetzung",
+        "pack_big": {
+          "you": "Du hast {actors} auf dem Bildschirm gesehen",
+          "user": "{name} hat {actors} auf dem Bildschirm gesehen",
+          "server": "{actors} waren hier auf dem Bildschirm"
+        },
+        "pack_say": "Deine Top-Darsteller sind hier versiegelt. Wische am oberen Rand des Päckchens entlang, um es aufzureißen, oder tippe es an.",
+        "pack_open": "Deine Top-Darsteller. Mach weiter und triff sie, einen nach dem anderen.",
+        "pack_aria": "Das Päckchen aufreißen",
+        "pack_band": "TOP 5 DARSTELLER",
+        "pack_print_title": "{year} auf dem Bildschirm",
+        "pack_print_foot": "SAMMELKARTEN · NR. 1 BIS 5",
+        "card_strip": "{year} · Darsteller Nr. {rank}",
+        "card_hours": "Stunden",
+        "card_here": "Hier",
+        "card_titles": "Titel",
+        "card_first": "Zuerst gesehen",
+        "card_titles_long": "Geschaute Titel",
+        "card_days": "Tage geschaut",
+        "card_weeks": "Wochen am Stück",
+        "card_top": "Top-Titel",
+        "card_aria": "Die Karte von {name} umdrehen",
+        "card_hint": "Tippe die Karte an, um sie umzudrehen",
+        "card_tease": "Wer könnte das sein …",
+        "card_line": "{time} gemeinsam vor dem Bildschirm.",
+        "card_line_top": "{time} gemeinsam vor dem Bildschirm, mehr als alle anderen hier.",
+        "card_line_place": "{time} gemeinsam vor dem Bildschirm, Nr. {position} von {count} Zuschauern hier.",
+        "actor_of_year": {
+          "you": "Dein Top-Darsteller",
+          "user": "Der Top-Darsteller von {name}",
+          "server": "Der Top-Darsteller dieses Servers"
+        },
+        "actors_list": {
+          "you": "Deine Top-Darsteller",
+          "user": "Die Top-Darsteller von {name}",
+          "server": "Die Top-Darsteller dieses Servers"
+        },
+        "new_eyebrow": "Entdeckungen",
+        "new_shows_n": { "one": "{count} neue Serie", "other": "{count} neue Serien" },
+        "new_big": {
+          "you": "{shows} für dich entdeckt",
+          "user": "{shows} für {name} entdeckt",
+          "server": "{shows} auf diesem Server entdeckt"
+        },
+        "new_line": "Am längsten blieb {title}, zuerst geschaut am {day}.",
+        "rec_eyebrow": "Rekorde",
+        "rec_word": "Rekorde",
+        "rec_big": {
+          "you": "Die {records} deines Jahres",
+          "user": "Die {records} im Jahr von {name}",
+          "server": "Die {records} dieses Servers"
+        },
+        "rec_binge": "Der größte Marathon",
+        "rec_binge_sub": "{episodes} am {day}",
+        "rec_longest": "Die längste Sitzung",
+        "rec_streak": "Die längste Serie am Stück",
+        "rec_streak_sub": "geschaut, Tag für Tag",
+        "rec_again": "Immer wieder",
+        "rec_again_sub": { "one": "an {count} Tag", "other": "an {count} verschiedenen Tagen" },
+        "machine_big": "Ach ja, da wäre noch etwas",
+        "machine_line": {
+          "you": "Wir haben dir eine Zeitmaschine gebaut. Bis gleich im Jahr {year}.",
+          "user": "Wir haben eine Zeitmaschine gebaut. Bis gleich im Jahr {year}.",
+          "server": "Wir haben eine Zeitmaschine gebaut. Bis gleich im Jahr {year}."
+        },
+        "years_eyebrow": {
+          "you": "Deine Jahre auf dem Bildschirm",
+          "user": "Die Jahre von {name} auf dem Bildschirm",
+          "server": "Die Jahre dieses Servers"
+        },
+        "year_show": "Die Serie des Jahres: {title}, {time}.",
+        "year_movie": "Der Film: {title}.",
+        "year_total": "{time} auf dem Bildschirm in diesem Jahr.",
+        "outro_eyebrow_so_far": "{year}, bis jetzt",
+        "outro_big": "Puh, was für ein Jahr",
+        "outro_big_so_far": "Was für ein Jahr bis jetzt",
+        "outro_line": {
+          "you": "Jetzt sonn dich in deinem Ruhm.",
+          "user": "Das war das Jahr von {name}.",
+          "server": "Das war das Jahr dieses Servers."
+        },
+        "save": "Karte speichern",
+        "again": "Noch mal ansehen",
+        "close": "Schließen",
+        "sum_shows": "Top-Serien",
+        "sum_movies": "Top-Filme",
+        "sum_hours": "Stunden geschaut",
+        "sum_viewer": "Sehtyp",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "Dieser Server",
       "this_user": "Dieser Benutzer",
       "unknown_title": "Unbekannter Titel",
@@ -3622,6 +3909,7 @@
         "import_started": "Import gestartet",
         "import_finished": "Import abgeschlossen",
         "play_deleted": "Wiedergabe gelöscht",
+        "plays_deleted": "Wiedergaben gelöscht, die ein Import jemand anderem zugeordnet hatte",
         "play_undeleted": "Gelöschte Wiedergabe zurückgeholt",
         "trash_purged": "Papierkorb geleert",
         "title_located": "Fehlenden Titel zugeordnet",

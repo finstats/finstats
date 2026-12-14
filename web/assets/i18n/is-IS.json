@@ -111,6 +111,7 @@
     "together": "Saman",
     "users": "Notendur",
     "libraries": "Söfn",
+    "people": "Fólk",
     "playback": "Spilun",
     "pipeline": "Á leiðinni",
     "server": "Þjónn",
@@ -816,6 +817,10 @@
           "name": "Staðsetningargagnagrunnur",
           "what": "Sækir ókeypis borgaskrá DB-IP þegar nýr mánuður er kominn út (um 60 MB). Staðsetur vistföng á síðunni Öryggi"
         },
+        "people_images": {
+          "name": "Sækja andlitsmyndir sem vantar",
+          "what": "Biður Jellyfin að sækja mynd af hverri manneskju í söfnunum þínum sem hefur enga. Það eina sem FinStats breytir í Jellyfin; aðeins fyrir stjórnendur"
+        },
         "import": {
           "name": "Innflutningur úr Jellystat",
           "what": "Keyrir þegar þú hleður upp öryggisafriti úr Jellystat undir Innflutningur"
@@ -949,7 +954,9 @@
       },
       "result": {
         "plays_imported": "Innfluttar spilanir",
+        "plays_extended": "Haldið áfram síðan, tíma bætt við",
         "plays_skipped": "Þegar hér",
+        "unreadable_rows": "Ekki hægt að lesa",
         "users": "Notendur",
         "libraries": "Söfn",
         "items": "Kvikmyndir, þáttaraðir og lög",
@@ -989,6 +996,9 @@
       "see_stats": "Sjá tölfræðina þína",
       "failed": "Innflutningurinn mistókst: {error}",
       "unknown_error": "óþekkt villa",
+      "misplaced": { "one": "{count} spilun úr þessu afriti er hér líka hjá einhverjum öðrum, úr innflutningi þar sem sá Plex-notandi var tengdur við aðra manneskju. Úr ruslinu má sækja hana aftur í 30 daga.", "other": "{count} spilanir úr þessu afriti eru hér líka hjá einhverjum öðrum, úr innflutningi þar sem sá Plex-notandi var tengdur við aðra manneskju. Úr ruslinu má sækja þær aftur í 30 daga." },
+      "misplaced_trash": "Færa í ruslið",
+      "misplaced_keep": "Halda þeim",
       "nothing_half": "Ekkert var flutt inn til hálfs. Athugaðu að skráin sé óbreytt öryggisafrit úr {name} og hladdu henni svo upp aftur.",
       "upload_failed": "Upphleðsla mistókst: {error}",
       "connect_wires": "Tengja notendur",
@@ -1704,13 +1714,13 @@
         "nov": "nóvember",
         "dec": "desember"
       },
-      "evenings_word": {"one": "kvöld í félagsskap", "other": "kvöld í félagsskap"},
+      "evenings_word": { "one": "kvöld í félagsskap", "other": "kvöld í félagsskap" },
       "together_line": "{hours} klst saman · {percent}% af áhorfinu þínu",
       "together_top": "Það sem leiddi fólk oftast saman",
       "evenings": { "one": "{count} kvöld", "other": "{count} kvöld" },
       "finished": { "one": "{count} þáttaröð kláruð", "other": "{count} þáttaraðir kláraðar" },
       "left_for_later": { "one": "og {count} þáttaröð geymd til betri tíma", "other": "og {count} þáttaraðir geymdar til betri tíma" },
-      "requests_word": {"one": "beiðni", "other": "beiðnir"},
+      "requests_word": { "one": "beiðni", "other": "beiðnir" },
       "arrived": "{count} komnar",
       "watched": "horft á {count}",
       "more_than": "{percent}% meira en {year}",
@@ -1823,6 +1833,12 @@
       "hours": { "one": "{count} klukkustund", "other": "{count} klukkustundir" },
       "minutes": { "one": "{count} mínúta", "other": "{count} mínútur" }
     },
+    "portraits": {
+      "progress": "Bið Jellyfin um andlitsmyndir: {done} af {total}",
+      "none_missing": "Allir eru þegar með andlitsmynd",
+      "done": "Andlitsmyndir sóttar: {downloaded}. Engin mynd til: {none}. Ekkert svar: {failed}.",
+      "gave_up": "Jellyfin hafnaði fyrstu {count} í röð, svo verkið stöðvaðist: {error}"
+    },
     "sync": {
       "starting": "Ræsir…",
       "writing_backup": "Skrifar afrit",
@@ -1856,6 +1872,7 @@
       "server_read_without_plugins": { "one": "{count} tæki; ekki tókst að lesa viðbæturnar", "other": "{count} tæki; ekki tókst að lesa viðbæturnar" },
       "reading_watched": "Les það sem {name} hefur horft á",
       "userdata_read": { "one": "{count} spilað atriði eða eftirlæti", "other": "{count} spiluð atriði eða eftirlæti" },
+      "not_read": "Ekki var hægt að lesa „{name}“: {error}",
       "userdata_refused": { "one": "Jellyfin skilaði {count} spiluðu eða eftirlætisatriði fyrir {name} þar sem FinStats geymir {current}. Neitar að hreinsa þau sem vantar: þetta lítur út eins og breyting á Jellyfin eða slæmur lestur. Engu var breytt.", "other": "Jellyfin skilaði {count} spiluðum eða eftirlætisatriðum fyrir {name} þar sem FinStats geymir {current}. Neitar að hreinsa þau sem vantar: þetta lítur út eins og breyting á Jellyfin eða slæmur lestur. Engu var breytt." },
       "userdata_repeated": "Jellyfin svaraði aftur með sömu síðu af spiluðum og eftirlætisatriðum {name}. Merkingum þeirra var haldið eins og þær voru: þetta lítur út eins og breyting á Jellyfin eða milliþjónn í veginum."
     },
@@ -2268,6 +2285,10 @@
       "containers": "Skráarsnið",
       "subtitles": "Skjátextar",
       "selected_subtitle": "Valið tungumál skjátexta",
+      "original_title": "Frummál",
+      "original_sub": "Valin hljóðrás við hlið tungumálsins sem titillinn var gerður á",
+      "original_yes": "Á frummálinu",
+      "original_no": "Á öðru tungumáli",
       "off": "Af",
       "mono": "Mónó",
       "stereo": "Steríó",
@@ -2348,7 +2369,8 @@
         "DirectPlayError": "Villa í beinni spilun",
         "VideoRangeTypeNotSupported": "Tegund birtusviðs ekki studd",
         "VideoCodecTagNotSupported": "Merki myndkóðara ekki stutt",
-        "StreamCountExceedsLimit": "Fjöldi strauma yfir mörkum"
+        "StreamCountExceedsLimit": "Fjöldi strauma yfir mörkum",
+        "VideoRotationNotSupported": "Snúningur myndar ekki studdur"
       }
     },
     "together": {
@@ -2561,6 +2583,7 @@
       "next_episodes": "Næstu þættir",
       "coming_releases": "Væntanlegar útgáfur",
       "from_arr": "Úr Sonarr og Radarr",
+      "original_language": "Frummál",
       "of_episodes": { "one": "{seen} af {count} þætti", "other": "{seen} af {count} þáttum" },
       "n_more": "+{count} í viðbót",
       "by_episode": "eftir þáttum",
@@ -2704,6 +2727,26 @@
       "local": "Heimanet",
       "remote": "Utan heimanets"
     },
+    "people": {
+      "sub": "Allir sem eru skráðir í söfnunum þínum: leikarar og leikstjórar",
+      "find": "Finna manneskju",
+      "find_aria": "Finna manneskju eftir nafni",
+      "sort_by": "Raða eftir",
+      "sort": {
+        "name": "Nafni",
+        "titles": "Flestum titlum"
+      },
+      "kind_label": "Hlutverk",
+      "all": "Allir",
+      "actors": "Leikarar",
+      "directors": "Leikstjórar",
+      "actor_director": "Leikari og leikstjóri",
+      "count": { "one": "{count} manneskja", "other": "{count} manneskjur" },
+      "no_match_title": "Enginn passar",
+      "no_match_sub": "Prófaðu annað nafn, eða alla.",
+      "nobody_title": "Enginn hér enn",
+      "nobody_sub": "Leikarar og aðstandendur koma með næsta lestri safnsins."
+    },
     "person": {
       "page_title": "Manneskja",
       "titles_in_library": { "one": "{count} titill í safninu", "other": "{count} titlar í safninu" },
@@ -2810,6 +2853,250 @@
       "movie_sittings": { "one": "Kvikmynd · horft á í {count} skammti", "other": "Kvikmynd · horft á í {count} skömmtum" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "Spilaðu árið þitt {year}",
+          "user": "Spilaðu árið {year} hjá {name}",
+          "server": "Spilaðu árið {year} á þjóninum"
+        },
+        "play_button_last12": {
+          "you": "Spilaðu síðustu 12 mánuðina þína",
+          "user": "Spilaðu síðustu 12 mánuði hjá {name}",
+          "server": "Spilaðu síðustu 12 mánuði á þjóninum"
+        },
+        "you_fallback": "þú",
+        "story_aria": "{year} á skjánum",
+        "mute": "Slökkva á hljóði",
+        "unmute": "Kveikja á hljóði",
+        "volume": "Hljóðstyrkur",
+        "close_story": "Loka sögunni",
+        "prev": "Fyrri glæra",
+        "next": "Næsta glæra",
+        "hint_tap": "Ýttu til að halda áfram",
+        "hint_click": "Smelltu eða ýttu á → til að halda áfram",
+        "theme": "þemalag",
+        "close_list": "Loka listanum",
+        "intro_title": {
+          "you": "Allt klárt, {name}?",
+          "user": "Árið hjá {name}",
+          "server": "Árið hjá {name}"
+        },
+        "intro_line": "{year} á skjánum. Haltu áfram þegar þú ert til.",
+        "intro_line_so_far": "{year} á skjánum, hingað til. Haltu áfram þegar þú ert til.",
+        "first_eyebrow": {
+          "you": "Byrjum á byrjuninni",
+          "user": "Þetta hófst allt á byrjuninni",
+          "server": "Þetta hófst allt á byrjuninni"
+        },
+        "first_when": "{day} kl. {time}",
+        "first_title": {
+          "you": "Það fyrsta sem þú horfðir á árið {year}",
+          "user": "Það fyrsta sem {name} horfði á árið {year}",
+          "server": "Það fyrsta sem var spilað á þjóninum árið {year}"
+        },
+        "first_title_last12": {
+          "you": "Það fyrsta sem þú horfðir á síðustu 12 mánuði",
+          "user": "Það fyrsta sem {name} horfði á síðustu 12 mánuði",
+          "server": "Það fyrsta sem var spilað á þjóninum síðustu 12 mánuði"
+        },
+        "praise": {
+          "0": "Upphitun",
+          "1": "Komið af stað",
+          "2": "Flott",
+          "3": "Glæsilegt",
+          "4": "Magnað",
+          "5": "Stórkostlegt"
+        },
+        "hours_title": {
+          "you": "Þú horfðir mikið í ár",
+          "user": "{name} horfði mikið í ár",
+          "server": "Þjónninn spilaði mikið í ár"
+        },
+        "hours_kept": "Við töldum.",
+        "hours_unit": "klukkustundir af áhorfi",
+        "hours_days": "Það eru {days} dagar við skjáinn án hlés. Áhorf: {active} af árinu.",
+        "hours_spread": "Áhorf: {active} af árinu.",
+        "days_n": { "one": "{count} dagur", "other": "{count} dagar" },
+        "month_eyebrow": {
+          "you": "Stærsti mánuðurinn þinn",
+          "user": "Stærsti mánuðurinn hjá {name}",
+          "server": "Stærsti mánuður þjónsins"
+        },
+        "month_title": "Það var {month}",
+        "month_hour": "Annasamasta klukkustundin: {hour}.",
+        "month_day": "Stærsti dagurinn: {day}, með {time} við skjáinn.",
+        "era_eyebrow": {
+          "you": "Hve gamalt er það sem þú horfðir á?",
+          "user": "Hve gamalt er það sem {name} horfði á?",
+          "server": "Hve gamalt er það sem var spilað hér?"
+        },
+        "era_title": "Gert {era}",
+        "era_name": {
+          "early": "snemma á áratugnum {decade}",
+          "mid": "um miðjan áratuginn {decade}",
+          "late": "seint á áratugnum {decade}"
+        },
+        "decade_short": "19{n}",
+        "decade_long": "{n}",
+        "era_moved": "Yfir árið færðist það til: {from} → {to}.",
+        "era_oldest": "Elsti titillinn: {title} ({year}).",
+        "genres_count": { "one": "{count} tegund í ár", "other": "{count} tegundir í ár" },
+        "genres_big": {
+          "you": "Helstu tegundirnar þínar",
+          "user": "Helstu tegundir hjá {name}",
+          "server": "Helstu tegundir þjónsins"
+        },
+        "genres_tap": "Ýttu á eina til að heyra þemalagið.",
+        "genres_row": "{title} · ýttu til að hlusta",
+        "persona_intro": {
+          "you": "Það var neisti á milli þín og skjásins",
+          "user": "Hver áhorfandi er ákveðin týpa",
+          "server": "Hver áhorfandi er ákveðin týpa"
+        },
+        "persona_ask": "Hvers konar áhorfandi var þetta þá?",
+        "persona_eyebrow": {
+          "you": "Áhorfspersónuleikinn þinn",
+          "user": "Áhorfspersónuleiki: {name}",
+          "server": "Áhorfspersónuleiki þjónsins"
+        },
+        "persona_big": {
+          "you": "Þú varst {persona}",
+          "user": "{name} var {persona}",
+          "server": "Þjónninn var {persona}"
+        },
+        "persona_more": "{share} meira en árið á undan.",
+        "persona_less": "{share} minna en árið á undan.",
+        "shows_n": { "one": "{count} þáttaröð", "other": "{count} þáttaraðir" },
+        "shows_big": {
+          "you": "{shows} héldu þér félagsskap",
+          "user": "{shows} héldu {name} félagsskap",
+          "server": "{shows} héldu þjóninum uppteknum"
+        },
+        "countdown_cue": "En ein bar af þeim öllum. Hefjum niðurtalninguna.",
+        "cd_first": "Fyrst horft á: {day}. {episodes} alls.",
+        "cd_weeks": "{weeks} í röð. Strangt til tekið er það vani.",
+        "cd_month": "{episodes}, flestir í {month}.",
+        "weeks_n": { "one": "{count} vika", "other": "{count} vikur" },
+        "show_of_year": {
+          "you": "Þáttaröð ársins hjá þér",
+          "user": "Þáttaröð ársins hjá {name}",
+          "server": "Þáttaröð ársins á þjóninum"
+        },
+        "shows_list": {
+          "you": "Helstu þáttaraðirnar þínar",
+          "user": "Helstu þáttaraðir hjá {name}",
+          "server": "Helstu þáttaraðir þjónsins"
+        },
+        "top_n": "Efstu {count}",
+        "see_all": "Sjá alla listann: {count}",
+        "most_in": "Mest í {month}",
+        "crate_eyebrow": {
+          "you": "Helstu kvikmyndirnar þínar",
+          "user": "Helstu kvikmyndir hjá {name}",
+          "server": "Helstu kvikmyndir þjónsins"
+        },
+        "crate_title": "Nokkrar kvikmyndir sátu eftir",
+        "crate_last": "Og kvikmynd ársins er …",
+        "crate_last_line": "{year} · horft á {times} · {time} alls.",
+        "crate_hint": "Dragðu staflann til hægri fyrir næstu kvikmynd, til vinstri til að fara til baka.",
+        "crate_aria": "Kvikmyndastaflinn: dragðu til hægri fyrir þá næstu, til vinstri fyrir þá fyrri",
+        "times_n": { "one": "{count} sinni", "other": "{count} sinnum" },
+        "film_of_year": {
+          "you": "Kvikmynd ársins hjá þér",
+          "user": "Kvikmynd ársins hjá {name}",
+          "server": "Kvikmynd ársins á þjóninum"
+        },
+        "actors_n": { "one": "{count} leikara", "other": "{count} leikara" },
+        "pack_eyebrow": "Leikararnir",
+        "pack_big": {
+          "you": "Þú sást {actors} á skjánum",
+          "user": "{name} sá {actors} á skjánum",
+          "server": "Hér mátti sjá {actors} á skjánum"
+        },
+        "pack_say": "Helstu leikararnir þínir eru innsiglaðir hér. Strjúktu eftir efri brún pakkans til að rífa hann upp, eða ýttu á hann.",
+        "pack_open": "Helstu leikararnir þínir. Haltu áfram til að hitta þá, einn af öðrum.",
+        "pack_aria": "Rífa pakkann upp",
+        "pack_band": "TOPP 5 LEIKARAR",
+        "pack_print_title": "{year} á skjánum",
+        "pack_print_foot": "SAFNKORT · NR. 1 TIL 5",
+        "card_strip": "{year} · leikari nr. {rank}",
+        "card_hours": "Klst.",
+        "card_here": "Hér",
+        "card_titles": "Titlar",
+        "card_first": "Fyrst séð",
+        "card_titles_long": "Titlar með áhorfi",
+        "card_days": "Áhorfsdagar",
+        "card_weeks": "Vikur í röð",
+        "card_top": "Helsti titill",
+        "card_aria": "Snúa við spjaldinu: {name}",
+        "card_hint": "Ýttu á spjaldið til að snúa því við",
+        "card_tease": "Hver gæti þetta verið …",
+        "card_line": "{time} saman við skjáinn.",
+        "card_line_top": "{time} saman við skjáinn, meira en nokkur annar hér.",
+        "card_line_place": "{time} saman við skjáinn, nr. {position} af {count} áhorfendum hér.",
+        "actor_of_year": {
+          "you": "Helsti leikarinn þinn",
+          "user": "Helsti leikari hjá {name}",
+          "server": "Helsti leikari þjónsins"
+        },
+        "actors_list": {
+          "you": "Helstu leikararnir þínir",
+          "user": "Helstu leikarar hjá {name}",
+          "server": "Helstu leikarar þjónsins"
+        },
+        "new_eyebrow": "Uppgötvanir",
+        "new_shows_n": { "one": "{count} ný þáttaröð", "other": "{count} nýjar þáttaraðir" },
+        "new_big": {
+          "you": "{shows} í fangið á þér",
+          "user": "{shows} hjá {name}",
+          "server": "{shows} á þjóninum"
+        },
+        "new_line": "Sú sem staldraði lengst við: {title}, fyrst horft á: {day}.",
+        "rec_eyebrow": "Met",
+        "rec_word": "met",
+        "rec_big": {
+          "you": "Þín {records} á árinu",
+          "user": "Árið hjá {name}: {records}",
+          "server": "Þjónninn og hans {records}"
+        },
+        "rec_binge": "Mesta hámhorfið",
+        "rec_binge_sub": "{episodes}, {day}",
+        "rec_longest": "Lengsta setan",
+        "rec_streak": "Lengsta hrinan",
+        "rec_streak_sub": "af áhorfi, dag eftir dag",
+        "rec_again": "Aftur og aftur",
+        "rec_again_sub": { "one": "á {count} degi", "other": "á {count} mismunandi dögum" },
+        "machine_big": "Já, og eitt enn",
+        "machine_line": {
+          "you": "Við smíðuðum tímavél handa þér. Sjáumst árið {year}.",
+          "user": "Við smíðuðum tímavél. Sjáumst árið {year}.",
+          "server": "Við smíðuðum tímavél. Sjáumst árið {year}."
+        },
+        "years_eyebrow": {
+          "you": "Árin þín á skjánum",
+          "user": "Árin á skjánum hjá {name}",
+          "server": "Ár þjónsins"
+        },
+        "year_show": "Þáttaröð ársins: {title}, {time}.",
+        "year_movie": "Kvikmyndin: {title}.",
+        "year_total": "{time} á skjánum það árið.",
+        "outro_eyebrow_so_far": "{year}, hingað til",
+        "outro_big": "Vá, þvílíkt ár",
+        "outro_big_so_far": "Þvílíkt ár hingað til",
+        "outro_line": {
+          "you": "Njóttu nú frægðarljómans.",
+          "user": "Þetta var árið hjá {name}.",
+          "server": "Þetta var ár þjónsins."
+        },
+        "save": "Vista spjaldið",
+        "again": "Horfa aftur",
+        "close": "Loka",
+        "sum_shows": "Helstu þáttaraðir",
+        "sum_movies": "Helstu kvikmyndir",
+        "sum_hours": "Klst. af áhorfi",
+        "sum_viewer": "Áhorfandi",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "Þessi þjónn",
       "this_user": "Þessi notandi",
       "unknown_title": "Óþekktur titill",
@@ -3622,6 +3909,7 @@
         "import_started": "Innflutningur hafinn",
         "import_finished": "Innflutningi lokið",
         "play_deleted": "Eyddi spilun",
+        "plays_deleted": "Eyddi spilunum sem innflutningur hafði sett á annan",
         "play_undeleted": "Sótti aftur spilun sem var eytt",
         "trash_purged": "Tæmdi ruslið",
         "title_located": "Fann týndan titil",

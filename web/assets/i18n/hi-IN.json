@@ -111,6 +111,7 @@
     "together": "साथ में",
     "users": "उपयोगकर्ता",
     "libraries": "लाइब्रेरी",
+    "people": "लोग",
     "playback": "प्लेबैक",
     "pipeline": "पाइपलाइन",
     "server": "सर्वर",
@@ -816,6 +817,10 @@
           "name": "जियोलोकेशन डेटाबेस",
           "what": "नया महीना आने पर DB-IP की मुफ़्त शहर फ़ाइल डाउनलोड करता है (लगभग 60 MB)। सुरक्षा पेज पर पतों की जगह तय करता है"
         },
+        "people_images": {
+          "name": "छूटी हुई तस्वीरें लाएँ",
+          "what": "Jellyfin से आपकी लाइब्रेरी के हर उस व्यक्ति की तस्वीर डाउनलोड करने को कहता है जिसकी तस्वीर नहीं है। FinStats Jellyfin में बस यही एक चीज़ बदलता है; सिर्फ़ एडमिनिस्ट्रेटर के लिए"
+        },
         "import": {
           "name": "Jellystat इम्पोर्ट",
           "what": "तब चलता है जब आप इम्पोर्ट में Jellystat बैकअप अपलोड करते हैं"
@@ -949,7 +954,9 @@
       },
       "result": {
         "plays_imported": "इम्पोर्ट हुए प्ले",
+        "plays_extended": "तब से आगे चले, समय जोड़ा गया",
         "plays_skipped": "पहले से मौजूद",
+        "unreadable_rows": "पढ़े नहीं जा सके",
         "users": "उपयोगकर्ता",
         "libraries": "लाइब्रेरी",
         "items": "फ़िल्में, सीरीज़ और ट्रैक",
@@ -989,6 +996,9 @@
       "see_stats": "अपने आँकड़े देखें",
       "failed": "इम्पोर्ट विफल रहा: {error}",
       "unknown_error": "अज्ञात त्रुटि",
+      "misplaced": { "one": "इस बैकअप का {count} प्ले यहाँ किसी और के नाम पर भी है, ऐसे इम्पोर्ट से जिसमें वह Plex उपयोगकर्ता किसी दूसरे व्यक्ति से जुड़ा था। ट्रैश से उसे 30 दिन तक वापस लाया जा सकता है।", "other": "इस बैकअप के {count} प्ले यहाँ किसी और के नाम पर भी हैं, ऐसे इम्पोर्ट से जिसमें वह Plex उपयोगकर्ता किसी दूसरे व्यक्ति से जुड़ा था। ट्रैश से उन्हें 30 दिन तक वापस लाया जा सकता है।" },
+      "misplaced_trash": "ट्रैश में ले जाएँ",
+      "misplaced_keep": "रहने दें",
       "nothing_half": "कुछ भी आधा-अधूरा इम्पोर्ट नहीं हुआ। देखें कि फ़ाइल बिना बदला हुआ {name} बैकअप है, फिर उसे दोबारा अपलोड करें।",
       "upload_failed": "अपलोड विफल रहा: {error}",
       "connect_wires": "तार जोड़ें",
@@ -1704,13 +1714,13 @@
         "nov": "नवंबर",
         "dec": "दिसंबर"
       },
-      "evenings_word": {"one": "शाम किसी के साथ", "other": "शामें किसी के साथ"},
+      "evenings_word": { "one": "शाम किसी के साथ", "other": "शामें किसी के साथ" },
       "together_line": "{hours} घं॰ साथ में · आपके देखने का {percent}%",
       "together_top": "लोगों को सबसे ज़्यादा किसने साथ लाया",
       "evenings": { "one": "{count} शाम", "other": "{count} शामें" },
       "finished": { "one": "{count} शो आख़िर तक देखा", "other": "{count} शो आख़िर तक देखे" },
       "left_for_later": { "one": "और {count} शो बाद के लिए छोड़ा", "other": "और {count} शो बाद के लिए छोड़े" },
-      "requests_word": {"one": "अनुरोध", "other": "अनुरोध"},
+      "requests_word": { "one": "अनुरोध", "other": "अनुरोध" },
       "arrived": "{count} आए",
       "watched": "{count} देखे गए",
       "more_than": "{year} से {percent}% ज़्यादा",
@@ -1823,6 +1833,12 @@
       "hours": { "one": "{count} घंटा", "other": "{count} घंटे" },
       "minutes": { "one": "{count} मिनट", "other": "{count} मिनट" }
     },
+    "portraits": {
+      "progress": "Jellyfin से तस्वीरें माँगी जा रही हैं: {total} में से {done}",
+      "none_missing": "हर व्यक्ति की तस्वीर पहले से है",
+      "done": "डाउनलोड हुई तस्वीरें: {downloaded}। कहीं तस्वीर नहीं मिली: {none}। जवाब नहीं मिला: {failed}।",
+      "gave_up": "Jellyfin ने शुरू के लगातार {count} लोगों के लिए मना कर दिया, इसलिए कार्य रुक गया: {error}"
+    },
     "sync": {
       "starting": "शुरू हो रहा है…",
       "writing_backup": "बैकअप लिखा जा रहा है",
@@ -1856,6 +1872,7 @@
       "server_read_without_plugins": { "one": "{count} डिवाइस; प्लगइन पढ़े नहीं जा सके", "other": "{count} डिवाइस; प्लगइन पढ़े नहीं जा सके" },
       "reading_watched": "पढ़ा जा रहा है कि {name} ने क्या देखा",
       "userdata_read": { "one": "{count} देखा गया या पसंदीदा आइटम", "other": "{count} देखे गए या पसंदीदा आइटम" },
+      "not_read": "“{name}” को पढ़ा नहीं जा सका: {error}",
       "userdata_refused": { "one": "Jellyfin ने {name} के लिए {count} चलाया गया या पसंदीदा आइटम लौटाया, जबकि FinStats के पास {current} हैं। गायब आइटम हटाने से इनकार: यह Jellyfin में बदलाव या ग़लत पढ़ाई जैसा लगता है। कुछ नहीं बदला गया।", "other": "Jellyfin ने {name} के लिए {count} चलाए गए या पसंदीदा आइटम लौटाए, जबकि FinStats के पास {current} हैं। गायब आइटम हटाने से इनकार: यह Jellyfin में बदलाव या ग़लत पढ़ाई जैसा लगता है। कुछ नहीं बदला गया।" },
       "userdata_repeated": "Jellyfin ने {name} के चलाए गए और पसंदीदा आइटम का वही पेज फिर से लौटाया। उनके निशान जैसे थे वैसे रखे गए: यह Jellyfin में बदलाव या बीच में किसी प्रॉक्सी जैसा लगता है।"
     },
@@ -2268,6 +2285,10 @@
       "containers": "कंटेनर",
       "subtitles": "उपशीर्षक",
       "selected_subtitle": "चुनी गई उपशीर्षक भाषा",
+      "original_title": "मूल भाषा",
+      "original_sub": "चुना गया ऑडियो ट्रैक, टाइटल की मूल भाषा के मुक़ाबले",
+      "original_yes": "मूल भाषा में",
+      "original_no": "किसी और भाषा में",
       "off": "बंद",
       "mono": "मोनो",
       "stereo": "स्टीरियो",
@@ -2348,7 +2369,8 @@
         "DirectPlayError": "डायरेक्ट प्ले त्रुटि",
         "VideoRangeTypeNotSupported": "वीडियो रेंज प्रकार समर्थित नहीं",
         "VideoCodecTagNotSupported": "वीडियो कोडेक टैग समर्थित नहीं",
-        "StreamCountExceedsLimit": "स्ट्रीम की संख्या सीमा से ज़्यादा"
+        "StreamCountExceedsLimit": "स्ट्रीम की संख्या सीमा से ज़्यादा",
+        "VideoRotationNotSupported": "वीडियो रोटेशन समर्थित नहीं"
       }
     },
     "together": {
@@ -2561,6 +2583,7 @@
       "next_episodes": "अगले एपिसोड",
       "coming_releases": "आने वाली रिलीज़",
       "from_arr": "Sonarr और Radarr से",
+      "original_language": "मूल",
       "of_episodes": { "one": "{count} में से {seen} एपिसोड", "other": "{count} में से {seen} एपिसोड" },
       "n_more": "+{count} और",
       "by_episode": "एपिसोड के अनुसार",
@@ -2704,6 +2727,26 @@
       "local": "स्थानीय",
       "remote": "रिमोट"
     },
+    "people": {
+      "sub": "आपकी लाइब्रेरी में दर्ज सभी लोग: अभिनेता और निर्देशक",
+      "find": "कोई व्यक्ति ढूँढें",
+      "find_aria": "नाम से कोई व्यक्ति ढूँढें",
+      "sort_by": "क्रम",
+      "sort": {
+        "name": "नाम",
+        "titles": "सबसे ज़्यादा टाइटल"
+      },
+      "kind_label": "भूमिका",
+      "all": "सभी",
+      "actors": "अभिनेता",
+      "directors": "निर्देशक",
+      "actor_director": "अभिनेता और निर्देशक",
+      "count": { "one": "{count} व्यक्ति", "other": "{count} लोग" },
+      "no_match_title": "कोई नहीं मिला",
+      "no_match_sub": "कोई और नाम आज़माएँ, या सभी चुनें।",
+      "nobody_title": "यहाँ अभी कोई नहीं है",
+      "nobody_sub": "कलाकार और क्रू अगली लाइब्रेरी रीड के साथ आएँगे।"
+    },
     "person": {
       "page_title": "व्यक्ति",
       "titles_in_library": { "one": "लाइब्रेरी में {count} टाइटल", "other": "लाइब्रेरी में {count} टाइटल" },
@@ -2810,6 +2853,250 @@
       "movie_sittings": { "one": "फ़िल्म · {count} बार में देखी", "other": "फ़िल्म · {count} बार में देखी" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "अपना {year} चलाएँ",
+          "user": "{name} का {year} चलाएँ",
+          "server": "इस सर्वर का {year} चलाएँ"
+        },
+        "play_button_last12": {
+          "you": "अपने पिछले 12 महीने चलाएँ",
+          "user": "{name} के पिछले 12 महीने चलाएँ",
+          "server": "इस सर्वर के पिछले 12 महीने चलाएँ"
+        },
+        "you_fallback": "दर्शक",
+        "story_aria": "पर्दे पर {year}",
+        "mute": "म्यूट करें",
+        "unmute": "आवाज़ चालू करें",
+        "volume": "आवाज़",
+        "close_story": "कहानी बंद करें",
+        "prev": "पिछली स्लाइड",
+        "next": "अगली स्लाइड",
+        "hint_tap": "आगे बढ़ने के लिए टैप करें",
+        "hint_click": "आगे बढ़ने के लिए क्लिक करें या → दबाएँ",
+        "theme": "थीम संगीत",
+        "close_list": "सूची बंद करें",
+        "intro_title": {
+          "you": "तैयार हैं, {name}?",
+          "user": "{name} का साल",
+          "server": "{name} का साल"
+        },
+        "intro_line": "पर्दे पर {year}। जब तैयार हों, आगे बढ़ें।",
+        "intro_line_so_far": "पर्दे पर {year}, अब तक। जब तैयार हों, आगे बढ़ें।",
+        "first_eyebrow": {
+          "you": "चलिए, बिल्कुल शुरू से शुरू करते हैं",
+          "user": "बात बिल्कुल शुरू से शुरू हुई",
+          "server": "बात बिल्कुल शुरू से शुरू हुई"
+        },
+        "first_when": "{day}, {time}",
+        "first_title": {
+          "you": "{year} में आपने सबसे पहले यह देखा",
+          "user": "{year} में {name} ने सबसे पहले यह देखा",
+          "server": "{year} में इस सर्वर पर सबसे पहले यह चला"
+        },
+        "first_title_last12": {
+          "you": "पिछले 12 महीनों में आपने सबसे पहले यह देखा",
+          "user": "पिछले 12 महीनों में {name} ने सबसे पहले यह देखा",
+          "server": "पिछले 12 महीनों में इस सर्वर पर सबसे पहले यह चला"
+        },
+        "praise": {
+          "0": "वार्म-अप",
+          "1": "रफ़्तार बन रही है",
+          "2": "बढ़िया",
+          "3": "शानदार",
+          "4": "कमाल",
+          "5": "लाजवाब"
+        },
+        "hours_title": {
+          "you": "इस साल आपने ख़ूब देखा",
+          "user": "{name} ने इस साल ख़ूब देखा",
+          "server": "इस सर्वर ने इस साल ख़ूब चलाया"
+        },
+        "hours_kept": "हम गिनते रहे।",
+        "hours_unit": "घंटे देखे",
+        "hours_days": "यानी स्क्रीन पर बिना रुके {days} दिन, साल के {active} में फैले हुए।",
+        "hours_spread": "साल के {active} में फैले हुए।",
+        "days_n": { "one": "{count} दिन", "other": "{count} दिन" },
+        "month_eyebrow": {
+          "you": "आपका सबसे बड़ा महीना",
+          "user": "{name} का सबसे बड़ा महीना",
+          "server": "इस सर्वर का सबसे बड़ा महीना"
+        },
+        "month_title": "सबसे आगे: {month}",
+        "month_hour": "सबसे व्यस्त घंटा: {hour}।",
+        "month_day": "सबसे बड़ा दिन: {day}, स्क्रीन पर {time}।",
+        "era_eyebrow": {
+          "you": "आपने जो देखा, वह कितना पुराना है?",
+          "user": "{name} ने जो देखा, वह कितना पुराना है?",
+          "server": "यहाँ जो चला, वह कितना पुराना है?"
+        },
+        "era_title": "पसंद का दौर: {era}",
+        "era_name": {
+          "early": "{decade} की शुरुआत",
+          "mid": "{decade} का मध्य",
+          "late": "{decade} का आख़िरी दौर"
+        },
+        "decade_short": "{n} के दशक",
+        "decade_long": "{n} के दशक",
+        "era_moved": "साल भर में यूँ बदला: {from} → {to}।",
+        "era_oldest": "सबसे पुराना टाइटल: {title} ({year})।",
+        "genres_count": { "one": "इस साल {count} शैली", "other": "इस साल {count} शैलियाँ" },
+        "genres_big": {
+          "you": "आपकी टॉप शैलियाँ",
+          "user": "{name} की टॉप शैलियाँ",
+          "server": "इस सर्वर की टॉप शैलियाँ"
+        },
+        "genres_tap": "किसी एक का थीम संगीत सुनने के लिए उस पर टैप करें।",
+        "genres_row": "{title} · सुनने के लिए टैप करें",
+        "persona_intro": {
+          "you": "आपकी और स्क्रीन की ख़ूब जमी",
+          "user": "हर दर्शक का अपना अंदाज़ होता है",
+          "server": "हर दर्शक का अपना अंदाज़ होता है"
+        },
+        "persona_ask": "तो यह किस तरह का दर्शक था?",
+        "persona_eyebrow": {
+          "you": "आपका देखने का अंदाज़",
+          "user": "{name} का देखने का अंदाज़",
+          "server": "इस सर्वर का देखने का अंदाज़"
+        },
+        "persona_big": {
+          "you": "आप हैं {persona}",
+          "user": "{name} हैं {persona}",
+          "server": "यह सर्वर है {persona}"
+        },
+        "persona_more": "उससे पिछले साल से {share} ज़्यादा।",
+        "persona_less": "उससे पिछले साल से {share} कम।",
+        "shows_n": { "one": "{count} शो", "other": "{count} शो" },
+        "shows_big": {
+          "you": "{shows} आपके साथ रहे",
+          "user": "{shows} {name} के साथ रहे",
+          "server": "{shows} ने इस सर्वर को व्यस्त रखा"
+        },
+        "countdown_cue": "पर एक सबसे ऊपर निकला। उलटी गिनती शुरू।",
+        "cd_first": "पहली बार देखा: {day}। कुल {episodes}।",
+        "cd_weeks": "लगातार {weeks}। तकनीकी तौर पर इसे आदत कहते हैं।",
+        "cd_month": "{episodes}, सबसे ज़्यादा {month} में।",
+        "weeks_n": { "one": "{count} हफ़्ता", "other": "{count} हफ़्ते" },
+        "show_of_year": {
+          "you": "आपका साल का शो",
+          "user": "{name} का साल का शो",
+          "server": "इस सर्वर का साल का शो"
+        },
+        "shows_list": {
+          "you": "आपके टॉप शो",
+          "user": "{name} के टॉप शो",
+          "server": "इस सर्वर के टॉप शो"
+        },
+        "top_n": "टॉप {count}",
+        "see_all": "सभी {count} देखें",
+        "most_in": "सबसे ज़्यादा {month} में",
+        "crate_eyebrow": {
+          "you": "आपकी टॉप फ़िल्में",
+          "user": "{name} की टॉप फ़िल्में",
+          "server": "इस सर्वर की टॉप फ़िल्में"
+        },
+        "crate_title": "कुछ फ़िल्में याद रह गईं",
+        "crate_last": "और साल की फ़िल्म है…",
+        "crate_last_line": "{year} · {times} देखी · कुल {time}।",
+        "crate_hint": "अगली फ़िल्म के लिए ढेर को दाएँ सरकाएँ, लौटने के लिए बाएँ।",
+        "crate_aria": "फ़िल्मों का ढेर: अगली के लिए दाएँ सरकाएँ, पिछली के लिए बाएँ",
+        "times_n": { "one": "{count} बार", "other": "{count} बार" },
+        "film_of_year": {
+          "you": "आपकी साल की फ़िल्म",
+          "user": "{name} की साल की फ़िल्म",
+          "server": "इस सर्वर की साल की फ़िल्म"
+        },
+        "actors_n": { "one": "{count} अभिनेता", "other": "{count} अभिनेता" },
+        "pack_eyebrow": "कलाकार",
+        "pack_big": {
+          "you": "आपने स्क्रीन पर {actors} देखे",
+          "user": "{name} ने स्क्रीन पर {actors} देखे",
+          "server": "यहाँ स्क्रीन पर {actors} दिखे"
+        },
+        "pack_say": "आपके टॉप अभिनेता इसमें बंद हैं। पैक फाड़ने के लिए उसके ऊपरी किनारे पर उँगली सरकाएँ, या उस पर टैप करें।",
+        "pack_open": "आपके टॉप अभिनेता। एक-एक करके मिलने के लिए आगे बढ़ें।",
+        "pack_aria": "पैक फाड़ें",
+        "pack_band": "टॉप 5 अभिनेता",
+        "pack_print_title": "पर्दे पर {year}",
+        "pack_print_foot": "ट्रेडिंग कार्ड पैक · #1 से 5",
+        "card_strip": "{year} · #{rank} अभिनेता",
+        "card_hours": "घंटे",
+        "card_here": "यहाँ",
+        "card_titles": "टाइटल",
+        "card_first": "पहली बार दिखे",
+        "card_titles_long": "देखे गए टाइटल",
+        "card_days": "देखने के दिन",
+        "card_weeks": "लगातार हफ़्ते",
+        "card_top": "टॉप टाइटल",
+        "card_aria": "{name} का कार्ड पलटें",
+        "card_hint": "पलटने के लिए कार्ड पर टैप करें",
+        "card_tease": "कौन हो सकता है…",
+        "card_line": "स्क्रीन पर साथ में {time}।",
+        "card_line_top": "स्क्रीन पर साथ में {time}, यहाँ किसी और से ज़्यादा।",
+        "card_line_place": "स्क्रीन पर साथ में {time}, यहाँ के {count} दर्शकों में #{position}।",
+        "actor_of_year": {
+          "you": "आपके टॉप अभिनेता",
+          "user": "{name} के टॉप अभिनेता",
+          "server": "इस सर्वर के टॉप अभिनेता"
+        },
+        "actors_list": {
+          "you": "आपके टॉप अभिनेता",
+          "user": "{name} के टॉप अभिनेता",
+          "server": "इस सर्वर के टॉप अभिनेता"
+        },
+        "new_eyebrow": "नई खोजें",
+        "new_shows_n": { "one": "{count} नया शो", "other": "{count} नए शो" },
+        "new_big": {
+          "you": "{shows} आप तक पहुँचे",
+          "user": "{shows} {name} तक पहुँचे",
+          "server": "{shows} इस सर्वर तक पहुँचे"
+        },
+        "new_line": "सबसे लंबे समय तक टिका: {title}, पहली बार {day} को देखा।",
+        "rec_eyebrow": "रिकॉर्ड",
+        "rec_word": "रिकॉर्ड",
+        "rec_big": {
+          "you": "आपके साल के {records}",
+          "user": "{name} के साल के {records}",
+          "server": "इस सर्वर के {records}"
+        },
+        "rec_binge": "सबसे बड़ा बिंज",
+        "rec_binge_sub": "{episodes}, {day}",
+        "rec_longest": "सबसे लंबी बैठक",
+        "rec_streak": "सबसे लंबा सिलसिला",
+        "rec_streak_sub": "देखने का, एक के बाद एक दिन",
+        "rec_again": "फिर से, बार-बार",
+        "rec_again_sub": { "one": "{count} दिन", "other": "{count} अलग-अलग दिन" },
+        "machine_big": "अरे, एक बात और",
+        "machine_line": {
+          "you": "हमने आपके लिए एक टाइम मशीन बनाई है। {year} में मिलते हैं।",
+          "user": "हमने एक टाइम मशीन बनाई है। {year} में मिलते हैं।",
+          "server": "हमने एक टाइम मशीन बनाई है। {year} में मिलते हैं।"
+        },
+        "years_eyebrow": {
+          "you": "पर्दे पर आपके साल",
+          "user": "पर्दे पर {name} के साल",
+          "server": "इस सर्वर के साल"
+        },
+        "year_show": "साल का शो: {title}, {time}।",
+        "year_movie": "फ़िल्म: {title}।",
+        "year_total": "उस साल स्क्रीन पर {time}।",
+        "outro_eyebrow_so_far": "{year}, अब तक",
+        "outro_big": "वाह, क्या साल था",
+        "outro_big_so_far": "अब तक क्या साल रहा",
+        "outro_line": {
+          "you": "अब अपनी शान का मज़ा लीजिए।",
+          "user": "यह था {name} का साल।",
+          "server": "यह था इस सर्वर का साल।"
+        },
+        "save": "कार्ड सहेजें",
+        "again": "फिर से देखें",
+        "close": "बंद करें",
+        "sum_shows": "टॉप शो",
+        "sum_movies": "टॉप फ़िल्में",
+        "sum_hours": "देखे गए घंटे",
+        "sum_viewer": "दर्शक",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "यह सर्वर",
       "this_user": "यह उपयोगकर्ता",
       "unknown_title": "अज्ञात टाइटल",
@@ -3622,6 +3909,7 @@
         "import_started": "इम्पोर्ट शुरू हुआ",
         "import_finished": "इम्पोर्ट पूरा हुआ",
         "play_deleted": "प्ले हटाया",
+        "plays_deleted": "इम्पोर्ट से किसी और को मिले प्ले हटाए",
         "play_undeleted": "हटाया गया प्ले वापस लाया",
         "trash_purged": "ट्रैश खाली किया",
         "title_located": "गायब टाइटल ढूँढा",

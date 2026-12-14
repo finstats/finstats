@@ -111,6 +111,7 @@
     "together": "Yhdessä",
     "users": "Käyttäjät",
     "libraries": "Kirjastot",
+    "people": "Henkilöt",
     "playback": "Toisto",
     "pipeline": "Tulossa",
     "server": "Palvelin",
@@ -816,6 +817,10 @@
           "name": "Sijaintitietokanta",
           "what": "Lataa DB-IP:n ilmaisen kaupunkitiedoston, kun uudempi kuukausiversio on saatavilla (noin 60 MB). Sijoittaa osoitteet Tietoturva-sivulle"
         },
+        "people_images": {
+          "name": "Hae puuttuvat henkilökuvat",
+          "what": "Pyytää Jellyfiniä lataamaan kuvan jokaiselle kirjastojesi henkilölle, jolla sellaista ei ole. Ainoa asia, jota FinStats muuttaa Jellyfinissä; vain ylläpitäjille"
+        },
         "import": {
           "name": "Jellystat-tuonti",
           "what": "Käynnistyy, kun lähetät Jellystat-varmuuskopion Tuonti-kohdassa"
@@ -949,7 +954,9 @@
       },
       "result": {
         "plays_imported": "Tuodut toistot",
+        "plays_extended": "Jatkettu sen jälkeen, aika lisätty",
         "plays_skipped": "Jo olemassa",
+        "unreadable_rows": "Ei voitu lukea",
         "users": "Käyttäjät",
         "libraries": "Kirjastot",
         "items": "Elokuvat, sarjat ja kappaleet",
@@ -989,6 +996,9 @@
       "see_stats": "Katso tilastosi",
       "failed": "Tuonti epäonnistui: {error}",
       "unknown_error": "tuntematon virhe",
+      "misplaced": { "one": "{count} tämän varmuuskopion toisto on täällä myös jollakulla toisella tuonnista, jossa kyseinen Plex-käyttäjä oli kytketty toiseen henkilöön. Roskakorista sen voi palauttaa 30 päivän ajan.", "other": "{count} tämän varmuuskopion toistoa on täällä myös jollakulla toisella tuonnista, jossa kyseinen Plex-käyttäjä oli kytketty toiseen henkilöön. Roskakorista ne voi palauttaa 30 päivän ajan." },
+      "misplaced_trash": "Siirrä roskakoriin",
+      "misplaced_keep": "Säilytä ne",
       "nothing_half": "Mitään ei tuotu puolittain. Tarkista, että tiedosto on muokkaamaton {name}-varmuuskopio, ja lähetä se uudelleen.",
       "upload_failed": "Lähetys epäonnistui: {error}",
       "connect_wires": "Kytke johdot",
@@ -1704,13 +1714,13 @@
         "nov": "marraskuuta",
         "dec": "joulukuuta"
       },
-      "evenings_word": {"one": "ilta seurassa", "other": "iltaa seurassa"},
+      "evenings_word": { "one": "ilta seurassa", "other": "iltaa seurassa" },
       "together_line": "{hours} t yhdessä · {percent} % katselustasi",
       "together_top": "Mikä kokosi ihmiset yhteen useimmin",
       "evenings": { "one": "{count} ilta", "other": "{count} iltaa" },
       "finished": { "one": "{count} sarja katsottu loppuun", "other": "{count} sarjaa katsottu loppuun" },
       "left_for_later": { "one": "ja {count} sarja jätetty myöhemmäksi", "other": "ja {count} sarjaa jätetty myöhemmäksi" },
-      "requests_word": {"one": "pyyntö", "other": "pyyntöä"},
+      "requests_word": { "one": "pyyntö", "other": "pyyntöä" },
       "arrived": "{count} saapui",
       "watched": "{count} katsottu",
       "more_than": "{percent} % enemmän kuin {year}",
@@ -1823,6 +1833,12 @@
       "hours": { "one": "{count} tunti", "other": "{count} tuntia" },
       "minutes": { "one": "{count} minuutti", "other": "{count} minuuttia" }
     },
+    "portraits": {
+      "progress": "Pyydetään henkilökuvia Jellyfinistä: {done}/{total}",
+      "none_missing": "Kaikilla henkilöillä on jo henkilökuva",
+      "done": "Ladattuja henkilökuvia: {downloaded}. Ei kuvaa missään: {none}. Ei vastausta: {failed}.",
+      "gave_up": "Jellyfin torjui ensimmäiset {count} henkilöä peräkkäin, joten tehtävä pysähtyi: {error}"
+    },
     "sync": {
       "starting": "Aloitetaan…",
       "writing_backup": "Kirjoitetaan varmuuskopiota",
@@ -1856,6 +1872,7 @@
       "server_read_without_plugins": { "one": "{count} laite; lisäosia ei voitu lukea", "other": "{count} laitetta; lisäosia ei voitu lukea" },
       "reading_watched": "Luetaan, mitä {name} on katsonut",
       "userdata_read": { "one": "{count} toistettu tai suosikkikohde", "other": "{count} toistettua tai suosikkikohdetta" },
+      "not_read": "Kohdetta ”{name}” ei voitu lukea: {error}",
       "userdata_refused": { "one": "Jellyfin palautti {count} toistetun tai suosikkikohteen käyttäjälle {name}, kun FinStatsissa on {current}. Puuttuvia ei tyhjennetä: tämä näyttää Jellyfinin muutokselta tai virheelliseltä luvulta. Mitään ei muutettu.", "other": "Jellyfin palautti {count} toistettua tai suosikkikohdetta käyttäjälle {name}, kun FinStatsissa on {current}. Puuttuvia ei tyhjennetä: tämä näyttää Jellyfinin muutokselta tai virheelliseltä luvulta. Mitään ei muutettu." },
       "userdata_repeated": "Jellyfin palautti uudelleen saman sivun käyttäjän {name} toistetuista ja suosikkikohteista. Merkinnät pidettiin ennallaan: tämä näyttää Jellyfinin muutokselta tai välissä olevalta välityspalvelimelta."
     },
@@ -2268,6 +2285,10 @@
       "containers": "Säiliöt",
       "subtitles": "Tekstitykset",
       "selected_subtitle": "Valittu tekstityskieli",
+      "original_title": "Alkukieli",
+      "original_sub": "Valittu ääniraita nimikkeen alkukieleen verrattuna",
+      "original_yes": "Alkukielellä",
+      "original_no": "Muulla kielellä",
       "off": "Pois",
       "mono": "Mono",
       "stereo": "Stereo",
@@ -2348,7 +2369,8 @@
         "DirectPlayError": "Suoran toiston virhe",
         "VideoRangeTypeNotSupported": "Videoalueen tyyppiä ei tueta",
         "VideoCodecTagNotSupported": "Videokoodekin tunnistetta ei tueta",
-        "StreamCountExceedsLimit": "Virtojen määrä ylittää rajan"
+        "StreamCountExceedsLimit": "Virtojen määrä ylittää rajan",
+        "VideoRotationNotSupported": "Videon kääntämistä ei tueta"
       }
     },
     "together": {
@@ -2561,6 +2583,7 @@
       "next_episodes": "Seuraavat jaksot",
       "coming_releases": "Tulevat julkaisut",
       "from_arr": "Sonarrista ja Radarrista",
+      "original_language": "Alkukieli",
       "of_episodes": { "one": "{seen}/{count} jaksosta", "other": "{seen}/{count} jaksosta" },
       "n_more": "+{count} lisää",
       "by_episode": "jaksoittain",
@@ -2704,6 +2727,26 @@
       "local": "Paikallinen",
       "remote": "Etä"
     },
+    "people": {
+      "sub": "Kaikki kirjastojesi tekijät: näyttelijät ja ohjaajat",
+      "find": "Etsi henkilö",
+      "find_aria": "Etsi henkilö nimellä",
+      "sort_by": "Lajittele",
+      "sort": {
+        "name": "Nimi",
+        "titles": "Eniten nimikkeitä"
+      },
+      "kind_label": "Rooli",
+      "all": "Kaikki",
+      "actors": "Näyttelijät",
+      "directors": "Ohjaajat",
+      "actor_director": "Näyttelijä ja ohjaaja",
+      "count": { "one": "{count} henkilö", "other": "{count} henkilöä" },
+      "no_match_title": "Ei osumia",
+      "no_match_sub": "Kokeile toista nimeä tai valitse kaikki.",
+      "nobody_title": "Täällä ei ole vielä ketään",
+      "nobody_sub": "Näyttelijät ja tekijät tulevat seuraavan kirjaston luennan mukana."
+    },
     "person": {
       "page_title": "Henkilö",
       "titles_in_library": { "one": "{count} nimike kirjastossa", "other": "{count} nimikettä kirjastossa" },
@@ -2810,6 +2853,250 @@
       "movie_sittings": { "one": "Elokuva · katsottu {count} osassa", "other": "Elokuva · katsottu {count} osassa" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "Toista vuotesi {year}",
+          "user": "Toista {name}: vuosi {year}",
+          "server": "Toista palvelimen vuosi {year}"
+        },
+        "play_button_last12": {
+          "you": "Toista viimeiset 12 kuukauttasi",
+          "user": "Toista {name}: viimeiset 12 kuukautta",
+          "server": "Toista palvelimen viimeiset 12 kuukautta"
+        },
+        "you_fallback": "sinä",
+        "story_aria": "{year} ruudulla",
+        "mute": "Mykistä",
+        "unmute": "Ääni päälle",
+        "volume": "Äänenvoimakkuus",
+        "close_story": "Sulje tarina",
+        "prev": "Edellinen dia",
+        "next": "Seuraava dia",
+        "hint_tap": "Jatka napauttamalla",
+        "hint_click": "Jatka napsauttamalla tai painamalla →",
+        "theme": "tunnusmusiikki",
+        "close_list": "Sulje luettelo",
+        "intro_title": {
+          "you": "Valmiina, {name}?",
+          "user": "{name}: koko vuosi",
+          "server": "{name}: koko vuosi"
+        },
+        "intro_line": "{year} ruudulla. Jatka, kun olet valmis.",
+        "intro_line_so_far": "{year} ruudulla, tähän asti. Jatka, kun olet valmis.",
+        "first_eyebrow": {
+          "you": "Aloitetaan aivan alusta",
+          "user": "Kaikki alkoi aivan alusta",
+          "server": "Kaikki alkoi aivan alusta"
+        },
+        "first_when": "{day} klo {time}",
+        "first_title": {
+          "you": "Vuoden {year} ensimmäinen katsomasi",
+          "user": "{name}: vuoden {year} ensimmäinen",
+          "server": "Palvelimen ensimmäinen toisto vuonna {year}"
+        },
+        "first_title_last12": {
+          "you": "Viimeisten 12 kuukauden ensimmäinen katsomasi",
+          "user": "{name}: viimeisten 12 kuukauden ensimmäinen",
+          "server": "Palvelimen ensimmäinen toisto viimeisten 12 kuukauden aikana"
+        },
+        "praise": {
+          "0": "Lämmitellään",
+          "1": "Vauhtiin päästään",
+          "2": "Hienoa",
+          "3": "Vaikuttavaa",
+          "4": "Huomattavaa",
+          "5": "Tyrmäävää"
+        },
+        "hours_title": {
+          "you": "Katsoit paljon tänä vuonna",
+          "user": "{name} katsoi paljon tänä vuonna",
+          "server": "Palvelin toisti paljon tänä vuonna"
+        },
+        "hours_kept": "Me laskimme.",
+        "hours_unit": "tuntia katseltu",
+        "hours_days": "Se on {days} päivää ruudun ääressä tauotta. Mukana {active} vuodesta.",
+        "hours_spread": "Mukana {active} vuodesta.",
+        "days_n": { "one": "{count} päivä", "other": "{count} päivää" },
+        "month_eyebrow": {
+          "you": "Suurin kuukautesi",
+          "user": "{name}: suurin kuukausi",
+          "server": "Palvelimen suurin kuukausi"
+        },
+        "month_title": "Voiton vei {month}",
+        "month_hour": "Kiireisin tunti: {hour}.",
+        "month_day": "Suurin päivä: {day}, ruutuaikaa {time}.",
+        "era_eyebrow": {
+          "you": "Kuinka vanhaa katsoit?",
+          "user": "Kuinka vanhaa {name} katsoi?",
+          "server": "Kuinka vanhaa täällä toistettiin?"
+        },
+        "era_title": "Pääosassa {era}",
+        "era_name": {
+          "early": "{decade} alku",
+          "mid": "{decade} puoliväli",
+          "late": "{decade} loppu"
+        },
+        "decade_short": "19{n}-luvun",
+        "decade_long": "{n}-luvun",
+        "era_moved": "Vuoden mittaan painopiste siirtyi: {from} → {to}.",
+        "era_oldest": "Vanhin nimike: {title} ({year}).",
+        "genres_count": { "one": "{count} lajityyppi tänä vuonna", "other": "{count} lajityyppiä tänä vuonna" },
+        "genres_big": {
+          "you": "Suosikkilajityyppisi",
+          "user": "{name}: suosikkilajityypit",
+          "server": "Palvelimen suosikkilajityypit"
+        },
+        "genres_tap": "Napauta yhtä, niin kuulet sen tunnusmusiikin.",
+        "genres_row": "{title} · kuuntele napauttamalla",
+        "persona_intro": {
+          "you": "Sinulla ja ruudulla synkkasi",
+          "user": "Jokainen katsoja on jotain tyyppiä",
+          "server": "Jokainen katsoja on jotain tyyppiä"
+        },
+        "persona_ask": "Millainen katsoja siis?",
+        "persona_eyebrow": {
+          "you": "Katsojatyyppisi",
+          "user": "{name}: katsojatyyppi",
+          "server": "Palvelimen katsojatyyppi"
+        },
+        "persona_big": {
+          "you": "Olit {persona}",
+          "user": "{name} oli {persona}",
+          "server": "Palvelin oli {persona}"
+        },
+        "persona_more": "{share} enemmän kuin edellisenä vuonna.",
+        "persona_less": "{share} vähemmän kuin edellisenä vuonna.",
+        "shows_n": { "one": "{count} sarja", "other": "{count} sarjaa" },
+        "shows_big": {
+          "you": "{shows} piti sinulle seuraa",
+          "user": "{name} sai seuraa: {shows}",
+          "server": "{shows} piti palvelimen kiireisenä"
+        },
+        "countdown_cue": "Mutta yksi nousi yli muiden. Lähtölaskenta alkakoon.",
+        "cd_first": "Ensimmäinen katselu: {day}. Yhteensä {episodes}.",
+        "cd_weeks": "{weeks} putkeen. Virallisesti se on jo tapa.",
+        "cd_month": "{episodes}, eniten: {month}.",
+        "weeks_n": { "one": "{count} viikko", "other": "{count} viikkoa" },
+        "show_of_year": {
+          "you": "Vuotesi sarja",
+          "user": "{name}: vuoden sarja",
+          "server": "Palvelimen vuoden sarja"
+        },
+        "shows_list": {
+          "you": "Suosikkisarjasi",
+          "user": "{name}: suosikkisarjat",
+          "server": "Palvelimen suosikkisarjat"
+        },
+        "top_n": "Kärki: {count}",
+        "see_all": "Näytä kaikki {count}",
+        "most_in": "Eniten: {month}",
+        "crate_eyebrow": {
+          "you": "Suosikkielokuvasi",
+          "user": "{name}: suosikkielokuvat",
+          "server": "Palvelimen suosikkielokuvat"
+        },
+        "crate_title": "Muutama elokuva jäi mieleen",
+        "crate_last": "Ja vuoden elokuva on…",
+        "crate_last_line": "{year} · katsottu {times} · yhteensä {time}.",
+        "crate_hint": "Vedä pinoa oikealle, niin näet seuraavan elokuvan, ja vasemmalle, niin pääset takaisin.",
+        "crate_aria": "Elokuvapino: vedä oikealle, niin näet seuraavan, ja vasemmalle, niin näet edellisen",
+        "times_n": { "one": "{count} kerran", "other": "{count} kertaa" },
+        "film_of_year": {
+          "you": "Vuotesi elokuva",
+          "user": "{name}: vuoden elokuva",
+          "server": "Palvelimen vuoden elokuva"
+        },
+        "actors_n": { "one": "{count} näyttelijän", "other": "{count} näyttelijää" },
+        "pack_eyebrow": "Näyttelijät",
+        "pack_big": {
+          "you": "Näit ruudulla {actors}",
+          "user": "{name} näki ruudulla {actors}",
+          "server": "Täällä ruudulla nähtiin {actors}"
+        },
+        "pack_say": "Suosikkinäyttelijäsi ovat sinetöityinä täällä. Repäise pakkaus auki pyyhkäisemällä sen yläreunaa pitkin tai napauta sitä.",
+        "pack_open": "Suosikkinäyttelijäsi. Jatka, niin tapaat heidät yksi kerrallaan.",
+        "pack_aria": "Repäise pakkaus auki",
+        "pack_band": "TOP 5 NÄYTTELIJÄT",
+        "pack_print_title": "{year} ruudulla",
+        "pack_print_foot": "KERÄILYKORTIT · 1–5",
+        "card_strip": "{year} · näyttelijä nro {rank}",
+        "card_hours": "Tunnit",
+        "card_here": "Täällä",
+        "card_titles": "Nimikkeet",
+        "card_first": "Nähty ensi kerran",
+        "card_titles_long": "Katsotut nimikkeet",
+        "card_days": "Katselupäivät",
+        "card_weeks": "Viikot putkeen",
+        "card_top": "Suosikkinimike",
+        "card_aria": "Käännä kortti: {name}",
+        "card_hint": "Käännä kortti napauttamalla",
+        "card_tease": "Kukahan se on…",
+        "card_line": "{time} yhdessä ruudun ääressä.",
+        "card_line_top": "{time} yhdessä ruudun ääressä, enemmän kuin kukaan muu täällä.",
+        "card_line_place": "{time} yhdessä ruudun ääressä, sija {position}/{count} täkäläisistä katsojista.",
+        "actor_of_year": {
+          "you": "Suosikkinäyttelijäsi",
+          "user": "{name}: suosikkinäyttelijä",
+          "server": "Palvelimen suosikkinäyttelijä"
+        },
+        "actors_list": {
+          "you": "Suosikkinäyttelijäsi",
+          "user": "{name}: suosikkinäyttelijät",
+          "server": "Palvelimen suosikkinäyttelijät"
+        },
+        "new_eyebrow": "Löydöt",
+        "new_shows_n": { "one": "{count} uusi sarja", "other": "{count} uutta sarjaa" },
+        "new_big": {
+          "you": "{shows} löysi sinut",
+          "user": "{name} sai löydöt: {shows}",
+          "server": "{shows} löysi tämän palvelimen"
+        },
+        "new_line": "Pisimpään viihtyi {title}, ensimmäinen katselu: {day}.",
+        "rec_eyebrow": "Ennätykset",
+        "rec_word": "ennätykset",
+        "rec_big": {
+          "you": "Vuotesi {records}",
+          "user": "{name}: vuoden {records}",
+          "server": "Palvelimen {records}"
+        },
+        "rec_binge": "Suurin ahmiminen",
+        "rec_binge_sub": "{episodes}, {day}",
+        "rec_longest": "Pisin istunto",
+        "rec_streak": "Pisin putki",
+        "rec_streak_sub": "katselua, päivä toisensa jälkeen",
+        "rec_again": "Aina vain uudestaan",
+        "rec_again_sub": { "one": "{count} päivänä", "other": "{count} eri päivänä" },
+        "machine_big": "Ai niin, vielä yksi juttu",
+        "machine_line": {
+          "you": "Rakensimme sinulle aikakoneen. Nähdään vuonna {year}.",
+          "user": "Rakensimme aikakoneen. Nähdään vuonna {year}.",
+          "server": "Rakensimme aikakoneen. Nähdään vuonna {year}."
+        },
+        "years_eyebrow": {
+          "you": "Vuotesi ruudulla",
+          "user": "{name}: vuodet ruudulla",
+          "server": "Palvelimen vuodet"
+        },
+        "year_show": "Vuoden sarja: {title}, {time}.",
+        "year_movie": "Elokuva: {title}.",
+        "year_total": "{time} ruudulla sinä vuonna.",
+        "outro_eyebrow_so_far": "{year}, tähän asti",
+        "outro_big": "Huh, mikä vuosi",
+        "outro_big_so_far": "Mikä vuosi tähän asti",
+        "outro_line": {
+          "you": "Nyt voit paistatella maineessasi.",
+          "user": "{name}: siinä oli koko vuosi.",
+          "server": "Siinä oli palvelimen vuosi."
+        },
+        "save": "Tallenna kortti",
+        "again": "Katso uudelleen",
+        "close": "Sulje",
+        "sum_shows": "Suosikkisarjat",
+        "sum_movies": "Suosikkielokuvat",
+        "sum_hours": "Katsotut tunnit",
+        "sum_viewer": "Katsoja",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "Tämä palvelin",
       "this_user": "Tämä käyttäjä",
       "unknown_title": "Tuntematon nimike",
@@ -3622,6 +3909,7 @@
         "import_started": "Tuonti aloitettu",
         "import_finished": "Tuonti valmis",
         "play_deleted": "Poisti toiston",
+        "plays_deleted": "Poisti toistot, jotka tuonti oli antanut jollekulle toiselle",
         "play_undeleted": "Palautti poistetun toiston",
         "trash_purged": "Tyhjensi roskakorin",
         "title_located": "Paikansi puuttuvan nimikkeen",

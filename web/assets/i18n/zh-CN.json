@@ -151,6 +151,7 @@
     "together": "一起看",
     "users": "用户",
     "libraries": "媒体库",
+    "people": "人物",
     "playback": "播放",
     "pipeline": "待入库",
     "server": "服务器",
@@ -870,6 +871,10 @@
           "name": "地理位置数据库",
           "what": "有新月份版本时下载 DB-IP 的免费城市数据库（约 60 MB），用于在安全页面上定位地址"
         },
+        "people_images": {
+          "name": "获取缺失的人物照片",
+          "what": "请 Jellyfin 为媒体库中每位没有照片的人物下载图片。这是 FinStats 唯一会在 Jellyfin 中更改的内容；仅限管理员"
+        },
         "import": {
           "name": "Jellystat 导入",
           "what": "在“导入”中上传 Jellystat 备份时运行"
@@ -1009,7 +1014,9 @@
       },
       "result": {
         "plays_imported": "已导入的播放",
+        "plays_extended": "后来继续观看，已补上时长",
         "plays_skipped": "已存在",
+        "unreadable_rows": "无法读取",
         "users": "用户",
         "libraries": "媒体库",
         "items": "电影、剧集和曲目",
@@ -1051,6 +1058,9 @@
       "see_stats": "查看统计",
       "failed": "导入失败：{error}",
       "unknown_error": "未知错误",
+      "misplaced": { "other": "此备份中有 {count} 次播放在这里也算在了别人名下，因为之前导入时，那位 Plex 用户被连线到了另一个人。移到回收站后，30 天内可以找回。" },
+      "misplaced_trash": "移到回收站",
+      "misplaced_keep": "保留",
       "nothing_half": "没有导入到一半的内容。请确认该文件是未经修改的 {name} 备份，然后重新上传。",
       "upload_failed": "上传失败：{error}",
       "connect_wires": "连线",
@@ -1816,7 +1826,7 @@
         "nov": "11 月",
         "dec": "12 月"
       },
-      "evenings_word": {"other": "个结伴观看的夜晚"},
+      "evenings_word": { "other": "个结伴观看的夜晚" },
       "together_line": "一起观看 {hours} 小时 · 占你观看时长的 {percent}%",
       "together_top": "最常让大家聚在一起的作品",
       "evenings": {
@@ -1828,7 +1838,7 @@
       "left_for_later": {
         "other": "还有 {count} 部留待以后"
       },
-      "requests_word": {"other": "个请求"},
+      "requests_word": { "other": "个请求" },
       "arrived": "{count} 个已上线",
       "watched": "{count} 个已观看",
       "more_than": "比 {year} 年多 {percent}%",
@@ -1945,6 +1955,12 @@
         "other": "{count} 分钟"
       }
     },
+    "portraits": {
+      "progress": "正在向 Jellyfin 请求人物照片：{done} / {total}",
+      "none_missing": "每位人物都已有照片",
+      "done": "已下载的人物照片：{downloaded}。哪里都没有图片：{none}。没有响应：{failed}。",
+      "gave_up": "Jellyfin 连续拒绝了最前面的 {count} 人，任务已停止：{error}"
+    },
     "sync": {
       "starting": "正在开始…",
       "writing_backup": "正在写入备份",
@@ -2006,6 +2022,7 @@
       "userdata_read": {
         "other": "{count} 个已播放或收藏的项目"
       },
+      "not_read": "无法读取“{name}”：{error}",
       "userdata_refused": { "other": "Jellyfin 为 {name} 返回了 {count} 个已播放或收藏的项目，而 FinStats 中有 {current} 个。拒绝清除缺少的项目：这看起来像是 Jellyfin 的变更或读取出错。没有任何更改。" },
       "userdata_repeated": "Jellyfin 再次返回了 {name} 的已播放和收藏项目的同一页。其标记保持原样：这看起来像是 Jellyfin 的变更或中间有代理。"
     },
@@ -2446,6 +2463,10 @@
       "containers": "容器",
       "subtitles": "字幕",
       "selected_subtitle": "所选字幕语言",
+      "original_title": "原始语言",
+      "original_sub": "所选音轨与作品原始语言的对照",
+      "original_yes": "以原始语言观看",
+      "original_no": "以其他语言观看",
       "off": "关闭",
       "mono": "单声道",
       "stereo": "立体声",
@@ -2532,7 +2553,8 @@
         "DirectPlayError": "直接播放出错",
         "VideoRangeTypeNotSupported": "不支持该视频动态范围类型",
         "VideoCodecTagNotSupported": "不支持该视频编解码器标签",
-        "StreamCountExceedsLimit": "流数量超出限制"
+        "StreamCountExceedsLimit": "流数量超出限制",
+        "VideoRotationNotSupported": "不支持视频旋转"
       }
     },
     "together": {
@@ -2761,6 +2783,7 @@
       "next_episodes": "接下来的剧集",
       "coming_releases": "即将发布",
       "from_arr": "来自 Sonarr 和 Radarr",
+      "original_language": "原始语言",
       "of_episodes": {
         "other": "{seen} / {count} 集"
       },
@@ -2918,6 +2941,26 @@
       "local": "本地",
       "remote": "远程"
     },
+    "people": {
+      "sub": "媒体库作品中的所有人物：演员和导演",
+      "find": "查找人物",
+      "find_aria": "按名字查找人物",
+      "sort_by": "排序方式",
+      "sort": {
+        "name": "名字",
+        "titles": "作品最多"
+      },
+      "kind_label": "身份",
+      "all": "所有人",
+      "actors": "演员",
+      "directors": "导演",
+      "actor_director": "演员兼导演",
+      "count": { "other": "{count} 人" },
+      "no_match_title": "没有匹配的人物",
+      "no_match_sub": "换个名字试试，或显示所有人。",
+      "nobody_title": "这里还没有人",
+      "nobody_sub": "下一次读取媒体库时，演职人员就会出现。"
+    },
     "person": {
       "page_title": "人物",
       "titles_in_library": {
@@ -3036,6 +3079,250 @@
       }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "播放你的 {year} 年",
+          "user": "播放 {name} 的 {year} 年",
+          "server": "播放此服务器的 {year} 年"
+        },
+        "play_button_last12": {
+          "you": "播放你的过去 12 个月",
+          "user": "播放 {name} 的过去 12 个月",
+          "server": "播放此服务器的过去 12 个月"
+        },
+        "you_fallback": "朋友",
+        "story_aria": "屏幕上的 {year}",
+        "mute": "静音",
+        "unmute": "打开声音",
+        "volume": "音量",
+        "close_story": "关闭故事",
+        "prev": "上一页",
+        "next": "下一页",
+        "hint_tap": "点按继续",
+        "hint_click": "点击或按 → 继续",
+        "theme": "主题曲",
+        "close_list": "关闭列表",
+        "intro_title": {
+          "you": "准备好了吗，{name}？",
+          "user": "{name} 的一年",
+          "server": "{name} 的一年"
+        },
+        "intro_line": "屏幕上的 {year}。准备好了就继续。",
+        "intro_line_so_far": "屏幕上的 {year}，到目前为止。准备好了就继续。",
+        "first_eyebrow": {
+          "you": "让我们从最开头说起",
+          "user": "一切从这里开始",
+          "server": "一切从这里开始"
+        },
+        "first_when": "{day} {time}",
+        "first_title": {
+          "you": "你在 {year} 年看的第一部作品",
+          "user": "{name} 在 {year} 年看的第一部作品",
+          "server": "{year} 年此服务器播放的第一部作品"
+        },
+        "first_title_last12": {
+          "you": "过去 12 个月里你看的第一部作品",
+          "user": "过去 12 个月里 {name} 看的第一部作品",
+          "server": "过去 12 个月里此服务器播放的第一部作品"
+        },
+        "praise": {
+          "0": "热身中",
+          "1": "渐入佳境",
+          "2": "不错",
+          "3": "厉害",
+          "4": "了不起",
+          "5": "叹为观止"
+        },
+        "hours_title": {
+          "you": "这一年你看了不少",
+          "user": "这一年 {name} 看了不少",
+          "server": "这一年此服务器播放了不少"
+        },
+        "hours_kept": "我们都数着呢。",
+        "hours_unit": "小时的观看",
+        "hours_days": "相当于不间断地看了 {days} 天，分布在这一年的 {active}里。",
+        "hours_spread": "分布在这一年的 {active}里。",
+        "days_n": { "other": "{count} 天" },
+        "month_eyebrow": {
+          "you": "你看得最多的月份",
+          "user": "{name} 看得最多的月份",
+          "server": "此服务器最忙的月份"
+        },
+        "month_title": "就是{month}",
+        "month_hour": "最忙的时段：{hour}。",
+        "month_day": "最忙的一天：{day}，看了 {time}。",
+        "era_eyebrow": {
+          "you": "你看的作品有多老？",
+          "user": "{name} 看的作品有多老？",
+          "server": "这里播放的作品有多老？"
+        },
+        "era_title": "{era}的作品",
+        "era_name": {
+          "early": "{decade}初期",
+          "mid": "{decade}中期",
+          "late": "{decade}后期"
+        },
+        "decade_short": "{n} 年代",
+        "decade_long": "{n} 年代",
+        "era_moved": "这一年里，从 {from}移到了 {to}。",
+        "era_oldest": "最老的作品：《{title}》（{year}）。",
+        "genres_count": { "other": "这一年看了 {count} 种类型" },
+        "genres_big": {
+          "you": "你最爱的类型",
+          "user": "{name} 最爱的类型",
+          "server": "此服务器的热门类型"
+        },
+        "genres_tap": "点按一个，听听它的主题曲。",
+        "genres_row": "{title} · 点按收听",
+        "persona_intro": {
+          "you": "你和屏幕很来电",
+          "user": "每位观众都有自己的类型",
+          "server": "每位观众都有自己的类型"
+        },
+        "persona_ask": "那么，究竟是哪一种？",
+        "persona_eyebrow": {
+          "you": "你的观看性格",
+          "user": "{name} 的观看性格",
+          "server": "此服务器的观看性格"
+        },
+        "persona_big": {
+          "you": "你是{persona}",
+          "user": "{name} 是{persona}",
+          "server": "此服务器是{persona}"
+        },
+        "persona_more": "比前一年多 {share}。",
+        "persona_less": "比前一年少 {share}。",
+        "shows_n": { "other": "{count} 部剧集" },
+        "shows_big": {
+          "you": "{shows}陪你度过",
+          "user": "{shows}陪伴了 {name}",
+          "server": "{shows}让此服务器忙个不停"
+        },
+        "countdown_cue": "但有一部脱颖而出。倒计时开始。",
+        "cd_first": "{day}第一次观看，共 {episodes}。",
+        "cd_weeks": "连续 {weeks}。严格来说，这叫习惯。",
+        "cd_month": "{episodes}，{month}看得最多。",
+        "weeks_n": { "other": "{count} 周" },
+        "show_of_year": {
+          "you": "你的年度剧集",
+          "user": "{name} 的年度剧集",
+          "server": "此服务器的年度剧集"
+        },
+        "shows_list": {
+          "you": "你最爱的剧集",
+          "user": "{name} 最爱的剧集",
+          "server": "此服务器的热门剧集"
+        },
+        "top_n": "前 {count} 名",
+        "see_all": "查看全部 {count} 个",
+        "most_in": "{month}最多",
+        "crate_eyebrow": {
+          "you": "你最爱的电影",
+          "user": "{name} 最爱的电影",
+          "server": "此服务器的热门电影"
+        },
+        "crate_title": "有几部电影留在了心里",
+        "crate_last": "年度电影是……",
+        "crate_last_line": "{year} · 看了 {times} · 共 {time}。",
+        "crate_hint": "向右滑动看下一部电影，向左返回。",
+        "crate_aria": "一叠电影：向右滑动看下一部，向左看上一部",
+        "times_n": { "other": "{count} 次" },
+        "film_of_year": {
+          "you": "你的年度电影",
+          "user": "{name} 的年度电影",
+          "server": "此服务器的年度电影"
+        },
+        "actors_n": { "other": "{count} 位演员" },
+        "pack_eyebrow": "演员阵容",
+        "pack_big": {
+          "you": "你在屏幕上见到了 {actors}",
+          "user": "{name} 在屏幕上见到了 {actors}",
+          "server": "{actors}在这里的屏幕上亮相"
+        },
+        "pack_say": "你最爱的演员就封在里面。沿卡包顶部滑动把它撕开，或者点按它。",
+        "pack_open": "你最爱的演员都在这里。继续，逐一认识他们。",
+        "pack_aria": "撕开卡包",
+        "pack_band": "五大演员",
+        "pack_print_title": "屏幕上的 {year}",
+        "pack_print_foot": "收藏卡包 · 第 1 至 5 名",
+        "card_strip": "{year} · 演员第 {rank} 名",
+        "card_hours": "小时",
+        "card_here": "排名",
+        "card_titles": "作品",
+        "card_first": "初次见到",
+        "card_titles_long": "看过的作品",
+        "card_days": "观看天数",
+        "card_weeks": "连续周数",
+        "card_top": "看得最多的作品",
+        "card_aria": "翻转 {name} 的卡片",
+        "card_hint": "点按卡片翻面",
+        "card_tease": "会是谁呢……",
+        "card_line": "在屏幕上共度 {time}。",
+        "card_line_top": "在屏幕上共度 {time}，比这里的任何人都多。",
+        "card_line_place": "在屏幕上共度 {time}，在这里的 {count} 位观众中排第 {position}。",
+        "actor_of_year": {
+          "you": "你最爱的演员",
+          "user": "{name} 最爱的演员",
+          "server": "此服务器的最热门演员"
+        },
+        "actors_list": {
+          "you": "你最爱的演员们",
+          "user": "{name} 最爱的演员们",
+          "server": "此服务器的热门演员"
+        },
+        "new_eyebrow": "新发现",
+        "new_shows_n": { "other": "{count} 部新剧集" },
+        "new_big": {
+          "you": "{shows}找到了你",
+          "user": "{shows}找到了 {name}",
+          "server": "{shows}来到了此服务器"
+        },
+        "new_line": "陪伴最久的是《{title}》，第一次观看是在 {day}。",
+        "rec_eyebrow": "纪录",
+        "rec_word": "纪录",
+        "rec_big": {
+          "you": "你这一年的{records}",
+          "user": "{name} 这一年的{records}",
+          "server": "此服务器的{records}"
+        },
+        "rec_binge": "最长的连看",
+        "rec_binge_sub": "{day}，{episodes}",
+        "rec_longest": "最长的一次观看",
+        "rec_streak": "最长连续天数",
+        "rec_streak_sub": "一天接一天地观看",
+        "rec_again": "一看再看",
+        "rec_again_sub": { "other": "在 {count} 个不同的日子" },
+        "machine_big": "哦，还有一件事",
+        "machine_line": {
+          "you": "我们为你造了一台时光机。{year} 年见。",
+          "user": "我们造了一台时光机。{year} 年见。",
+          "server": "我们造了一台时光机。{year} 年见。"
+        },
+        "years_eyebrow": {
+          "you": "你在屏幕前的这些年",
+          "user": "{name} 在屏幕前的这些年",
+          "server": "此服务器的这些年"
+        },
+        "year_show": "年度剧集：《{title}》，{time}。",
+        "year_movie": "电影：《{title}》。",
+        "year_total": "那一年共看了 {time}。",
+        "outro_eyebrow_so_far": "{year}，到目前为止",
+        "outro_big": "呼，真是精彩的一年",
+        "outro_big_so_far": "这一年到现在已经很精彩",
+        "outro_line": {
+          "you": "现在，尽情享受你的荣光吧。",
+          "user": "这就是 {name} 的一年。",
+          "server": "这就是此服务器的一年。"
+        },
+        "save": "保存卡片",
+        "again": "再看一次",
+        "close": "关闭",
+        "sum_shows": "热门剧集",
+        "sum_movies": "热门电影",
+        "sum_hours": "观看小时数",
+        "sum_viewer": "观看性格",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "此服务器",
       "this_user": "此用户",
       "unknown_title": "未知作品",
@@ -3948,6 +4235,7 @@
         "import_started": "开始导入",
         "import_finished": "导入完成",
         "play_deleted": "删除了播放",
+        "plays_deleted": "删除了导入时误归他人的播放",
         "play_undeleted": "找回了已删除的播放",
         "trash_purged": "清空了回收站",
         "title_located": "定位了缺失的作品",

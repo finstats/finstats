@@ -151,6 +151,7 @@
     "together": "함께 보기",
     "users": "사용자",
     "libraries": "라이브러리",
+    "people": "인물",
     "playback": "재생",
     "pipeline": "파이프라인",
     "server": "서버",
@@ -870,6 +871,10 @@
           "name": "위치 데이터베이스",
           "what": "새 월간 버전이 나오면 DB-IP 무료 도시 파일(약 60 MB)을 다운로드합니다. 보안 페이지에서 주소의 위치를 찾는 데 씁니다"
         },
+        "people_images": {
+          "name": "빠진 인물 사진 가져오기",
+          "what": "라이브러리의 인물 중 사진이 없는 모든 사람의 그림을 내려받도록 Jellyfin에 요청합니다. FinStats가 Jellyfin에서 바꾸는 것은 이것뿐입니다. 관리자만 실행할 수 있습니다"
+        },
         "import": {
           "name": "Jellystat 가져오기",
           "what": "가져오기에서 Jellystat 백업을 업로드하면 실행됩니다"
@@ -1009,7 +1014,9 @@
       },
       "result": {
         "plays_imported": "가져온 재생 기록",
+        "plays_extended": "이어 본 시간 추가됨",
         "plays_skipped": "이미 있음",
+        "unreadable_rows": "읽을 수 없음",
         "users": "사용자",
         "libraries": "라이브러리",
         "items": "영화, 시리즈, 트랙",
@@ -1051,6 +1058,9 @@
       "see_stats": "통계 보기",
       "failed": "가져오기 실패: {error}",
       "unknown_error": "알 수 없는 오류",
+      "misplaced": { "other": "이 백업의 재생 기록 {count}개가 여기에 다른 사람의 것으로도 들어 있습니다. 그 Plex 사용자가 다른 사람에게 배선된 채 가져왔기 때문입니다. 휴지통에 넣어도 30일 동안은 되살릴 수 있습니다." },
+      "misplaced_trash": "휴지통으로 이동",
+      "misplaced_keep": "그대로 두기",
       "nothing_half": "어중간하게 가져온 것은 없습니다. 파일이 수정되지 않은 {name} 백업인지 확인한 뒤 다시 업로드하세요.",
       "upload_failed": "업로드 실패: {error}",
       "connect_wires": "연결선 잇기",
@@ -1816,7 +1826,7 @@
         "nov": "11월",
         "dec": "12월"
       },
-      "evenings_word": {"other": "함께한 저녁"},
+      "evenings_word": { "other": "함께한 저녁" },
       "together_line": "함께 {hours}시간 · 내 시청의 {percent}%",
       "together_top": "사람들을 가장 많이 모은 작품",
       "evenings": {
@@ -1828,7 +1838,7 @@
       "left_for_later": {
         "other": "그리고 나중으로 미룬 시리즈 {count}편"
       },
-      "requests_word": {"other": "요청"},
+      "requests_word": { "other": "요청" },
       "arrived": "{count}건 도착",
       "watched": "{count}건 시청",
       "more_than": "{year}년보다 {percent}% 증가",
@@ -1945,6 +1955,12 @@
         "other": "{count}분"
       }
     },
+    "portraits": {
+      "progress": "Jellyfin에 인물 사진 요청 중: {total}개 중 {done}개",
+      "none_missing": "모든 인물에 이미 사진이 있습니다",
+      "done": "내려받은 인물 사진: {downloaded}. 어디에도 그림 없음: {none}. 응답 없음: {failed}.",
+      "gave_up": "Jellyfin이 처음 {count}명을 연달아 거부해 작업을 멈췄습니다: {error}"
+    },
     "sync": {
       "starting": "시작하는 중…",
       "writing_backup": "백업 기록 중",
@@ -2006,6 +2022,7 @@
       "userdata_read": {
         "other": "재생했거나 즐겨찾기한 항목 {count}개"
       },
+      "not_read": "“{name}” 항목을 읽지 못했습니다: {error}",
       "userdata_refused": { "other": "Jellyfin이 {name}의 재생했거나 즐겨찾기한 항목을 {count}개 돌려주었지만 FinStats에는 {current}개가 있습니다. 빠진 항목을 지우지 않았습니다. Jellyfin의 변경이나 잘못된 읽기로 보입니다. 아무것도 바뀌지 않았습니다." },
       "userdata_repeated": "Jellyfin이 {name}의 재생했거나 즐겨찾기한 항목의 같은 페이지를 다시 돌려주었습니다. 표시는 그대로 두었습니다. Jellyfin의 변경이나 중간에 있는 프록시로 보입니다."
     },
@@ -2446,6 +2463,10 @@
       "containers": "컨테이너",
       "subtitles": "자막",
       "selected_subtitle": "선택한 자막 언어",
+      "original_title": "원어",
+      "original_sub": "선택한 오디오 트랙과 작품이 만들어진 언어의 비교",
+      "original_yes": "원어로 시청",
+      "original_no": "다른 언어로 시청",
       "off": "끔",
       "mono": "모노",
       "stereo": "스테레오",
@@ -2532,7 +2553,8 @@
         "DirectPlayError": "직접 재생 오류",
         "VideoRangeTypeNotSupported": "지원되지 않는 비디오 레인지 유형",
         "VideoCodecTagNotSupported": "지원되지 않는 비디오 코덱 태그",
-        "StreamCountExceedsLimit": "스트림 수 한도 초과"
+        "StreamCountExceedsLimit": "스트림 수 한도 초과",
+        "VideoRotationNotSupported": "지원되지 않는 비디오 회전"
       }
     },
     "together": {
@@ -2761,6 +2783,7 @@
       "next_episodes": "다음 에피소드",
       "coming_releases": "공개 예정",
       "from_arr": "Sonarr 및 Radarr 기준",
+      "original_language": "원어",
       "of_episodes": {
         "other": "에피소드 {count}개 중 {seen}개"
       },
@@ -2918,6 +2941,26 @@
       "local": "로컬",
       "remote": "원격"
     },
+    "people": {
+      "sub": "라이브러리 작품에 참여한 모든 사람: 배우와 감독",
+      "find": "인물 찾기",
+      "find_aria": "이름으로 인물 찾기",
+      "sort_by": "정렬 기준",
+      "sort": {
+        "name": "이름",
+        "titles": "작품 많은 순"
+      },
+      "kind_label": "역할",
+      "all": "모두",
+      "actors": "배우",
+      "directors": "감독",
+      "actor_director": "배우 겸 감독",
+      "count": { "other": "{count}명" },
+      "no_match_title": "일치하는 사람이 없습니다",
+      "no_match_sub": "다른 이름을 입력하거나 모두를 표시해 보세요.",
+      "nobody_title": "아직 아무도 없습니다",
+      "nobody_sub": "출연진과 제작진은 다음 라이브러리 읽기 때 들어옵니다."
+    },
     "person": {
       "page_title": "인물",
       "titles_in_library": {
@@ -3036,6 +3079,250 @@
       }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "나의 {year}년 재생",
+          "user": "{name} 님의 {year}년 재생",
+          "server": "이 서버의 {year}년 재생"
+        },
+        "play_button_last12": {
+          "you": "나의 최근 12개월 재생",
+          "user": "{name} 님의 최근 12개월 재생",
+          "server": "이 서버의 최근 12개월 재생"
+        },
+        "you_fallback": "시청자",
+        "story_aria": "화면으로 본 {year}",
+        "mute": "음소거",
+        "unmute": "소리 켜기",
+        "volume": "음량",
+        "close_story": "스토리 닫기",
+        "prev": "이전 슬라이드",
+        "next": "다음 슬라이드",
+        "hint_tap": "탭하여 계속",
+        "hint_click": "클릭하거나 →를 눌러 계속",
+        "theme": "주제곡",
+        "close_list": "목록 닫기",
+        "intro_title": {
+          "you": "준비됐나요, {name} 님?",
+          "user": "{name} 님의 한 해",
+          "server": "{name}의 한 해"
+        },
+        "intro_line": "화면으로 본 {year}. 준비되면 넘어가세요.",
+        "intro_line_so_far": "화면으로 본 {year}, 지금까지. 준비되면 넘어가세요.",
+        "first_eyebrow": {
+          "you": "맨 처음부터 시작해 볼까요",
+          "user": "모든 것은 여기서 시작됐습니다",
+          "server": "모든 것은 여기서 시작됐습니다"
+        },
+        "first_when": "{day} {time}",
+        "first_title": {
+          "you": "{year}년에 처음 본 작품",
+          "user": "{name} 님이 {year}년에 처음 본 작품",
+          "server": "{year}년에 이 서버에서 처음 재생된 작품"
+        },
+        "first_title_last12": {
+          "you": "최근 12개월 동안 처음 본 작품",
+          "user": "{name} 님이 최근 12개월 동안 처음 본 작품",
+          "server": "최근 12개월 동안 이 서버에서 처음 재생된 작품"
+        },
+        "praise": {
+          "0": "몸 푸는 중",
+          "1": "슬슬 발동",
+          "2": "좋아요",
+          "3": "대단해요",
+          "4": "놀라워요",
+          "5": "경이로워요"
+        },
+        "hours_title": {
+          "you": "올해 정말 많이 봤어요",
+          "user": "{name} 님은 올해 정말 많이 봤어요",
+          "server": "이 서버는 올해 정말 많이 재생했어요"
+        },
+        "hours_kept": "저희가 세어 두었습니다.",
+        "hours_unit": "시간 시청",
+        "hours_days": "쉬지 않고 보면 {days}일 분량, 한 해 중 {active}에 걸쳐 봤습니다.",
+        "hours_spread": "한 해 중 {active}에 걸쳐 봤습니다.",
+        "days_n": { "other": "{count}일" },
+        "month_eyebrow": {
+          "you": "가장 많이 본 달",
+          "user": "{name} 님이 가장 많이 본 달",
+          "server": "이 서버에서 가장 많이 본 달"
+        },
+        "month_title": "바로 {month}이었습니다",
+        "month_hour": "가장 붐빈 시간: {hour}.",
+        "month_day": "가장 많이 본 날: {day}, {time}.",
+        "era_eyebrow": {
+          "you": "내가 본 작품은 얼마나 오래됐을까요?",
+          "user": "{name} 님이 본 작품은 얼마나 오래됐을까요?",
+          "server": "여기서 재생된 작품은 얼마나 오래됐을까요?"
+        },
+        "era_title": "{era}에 만들어진 작품",
+        "era_name": {
+          "early": "{decade} 초반",
+          "mid": "{decade} 중반",
+          "late": "{decade} 후반"
+        },
+        "decade_short": "{n}년대",
+        "decade_long": "{n}년대",
+        "era_moved": "한 해 동안 {from}에서 {to}으로 옮겨 갔습니다.",
+        "era_oldest": "가장 오래된 작품: {title}({year}).",
+        "genres_count": { "other": "올해 장르 {count}개" },
+        "genres_big": {
+          "you": "내 인기 장르",
+          "user": "{name} 님의 인기 장르",
+          "server": "이 서버의 인기 장르"
+        },
+        "genres_tap": "하나를 탭하면 주제곡이 나옵니다.",
+        "genres_row": "{title} · 탭하여 듣기",
+        "persona_intro": {
+          "you": "나와 화면은 찰떡궁합",
+          "user": "시청자마다 유형이 있습니다",
+          "server": "시청자마다 유형이 있습니다"
+        },
+        "persona_ask": "그렇다면 어떤 유형이었을까요?",
+        "persona_eyebrow": {
+          "you": "나의 시청 성향",
+          "user": "{name} 님의 시청 성향",
+          "server": "이 서버의 시청 성향"
+        },
+        "persona_big": {
+          "you": "당신은 {persona}",
+          "user": "{name} 님은 {persona}",
+          "server": "이 서버는 {persona}"
+        },
+        "persona_more": "전년보다 {share} 늘었습니다.",
+        "persona_less": "전년보다 {share} 줄었습니다.",
+        "shows_n": { "other": "시리즈 {count}편" },
+        "shows_big": {
+          "you": "{shows}이 함께했습니다",
+          "user": "{shows}이 {name} 님과 함께했습니다",
+          "server": "{shows}이 이 서버를 바쁘게 했습니다"
+        },
+        "countdown_cue": "하지만 그중 하나가 정상에 올랐습니다. 카운트다운 시작.",
+        "cd_first": "{day}에 처음 시청. 모두 {episodes}.",
+        "cd_weeks": "{weeks} 연속. 이쯤이면 습관입니다.",
+        "cd_month": "{episodes}, 가장 많이 본 달은 {month}.",
+        "weeks_n": { "other": "{count}주" },
+        "show_of_year": {
+          "you": "나의 올해의 시리즈",
+          "user": "{name} 님의 올해의 시리즈",
+          "server": "이 서버의 올해의 시리즈"
+        },
+        "shows_list": {
+          "you": "내 인기 시리즈",
+          "user": "{name} 님의 인기 시리즈",
+          "server": "이 서버의 인기 시리즈"
+        },
+        "top_n": "상위 {count}",
+        "see_all": "{count}개 모두 보기",
+        "most_in": "{month}에 최다",
+        "crate_eyebrow": {
+          "you": "내 인기 영화",
+          "user": "{name} 님의 인기 영화",
+          "server": "이 서버의 인기 영화"
+        },
+        "crate_title": "마음에 남은 영화들",
+        "crate_last": "그리고 올해의 영화는…",
+        "crate_last_line": "{year} · {times} 시청 · 총 {time}.",
+        "crate_hint": "오른쪽으로 밀면 다음 영화, 왼쪽으로 밀면 이전 영화입니다.",
+        "crate_aria": "영화 더미: 오른쪽으로 밀면 다음, 왼쪽으로 밀면 이전",
+        "times_n": { "other": "{count}번" },
+        "film_of_year": {
+          "you": "나의 올해의 영화",
+          "user": "{name} 님의 올해의 영화",
+          "server": "이 서버의 올해의 영화"
+        },
+        "actors_n": { "other": "배우 {count}명" },
+        "pack_eyebrow": "출연진",
+        "pack_big": {
+          "you": "화면에서 {actors}을 만났습니다",
+          "user": "{name} 님은 화면에서 {actors}을 만났습니다",
+          "server": "여기 화면에 {actors}이 등장했습니다"
+        },
+        "pack_say": "인기 배우들이 이 안에 들어 있습니다. 팩 윗부분을 밀어서 뜯거나 탭하세요.",
+        "pack_open": "인기 배우들입니다. 넘어가서 한 명씩 만나 보세요.",
+        "pack_aria": "팩 뜯기",
+        "pack_band": "인기 배우 TOP 5",
+        "pack_print_title": "화면으로 본 {year}",
+        "pack_print_foot": "트레이딩 카드 팩 · 1위부터 5위",
+        "card_strip": "{year} · 배우 {rank}위",
+        "card_hours": "시간",
+        "card_here": "순위",
+        "card_titles": "작품",
+        "card_first": "처음 본 날",
+        "card_titles_long": "시청한 작품",
+        "card_days": "시청한 날",
+        "card_weeks": "연속 주",
+        "card_top": "최고 인기작",
+        "card_aria": "{name} 카드 뒤집기",
+        "card_hint": "카드를 탭하면 뒤집힙니다",
+        "card_tease": "과연 누구일까요…",
+        "card_line": "화면에서 함께한 시간 {time}.",
+        "card_line_top": "화면에서 함께한 시간 {time}, 여기서 누구보다 깁니다.",
+        "card_line_place": "화면에서 함께한 시간 {time}, 여기 시청자 {count}명 중 {position}위.",
+        "actor_of_year": {
+          "you": "내 최고 인기 배우",
+          "user": "{name} 님의 최고 인기 배우",
+          "server": "이 서버의 최고 인기 배우"
+        },
+        "actors_list": {
+          "you": "내 인기 배우",
+          "user": "{name} 님의 인기 배우",
+          "server": "이 서버의 인기 배우"
+        },
+        "new_eyebrow": "새로운 발견",
+        "new_shows_n": { "other": "새 시리즈 {count}편" },
+        "new_big": {
+          "you": "{shows}이 나를 찾아왔습니다",
+          "user": "{shows}이 {name} 님을 찾아왔습니다",
+          "server": "{shows}이 이 서버를 찾아왔습니다"
+        },
+        "new_line": "가장 오래 머문 작품: {title}, {day}에 처음 시청.",
+        "rec_eyebrow": "기록",
+        "rec_word": "기록",
+        "rec_big": {
+          "you": "나의 한 해 {records}",
+          "user": "{name} 님의 한 해 {records}",
+          "server": "이 서버의 {records}"
+        },
+        "rec_binge": "최대 몰아보기",
+        "rec_binge_sub": "{day}, {episodes}",
+        "rec_longest": "가장 오래 이어 본 시청",
+        "rec_streak": "최장 연속 시청",
+        "rec_streak_sub": "하루도 빠짐없이 시청",
+        "rec_again": "자꾸 다시 본 작품",
+        "rec_again_sub": { "other": "서로 다른 {count}일에" },
+        "machine_big": "아, 하나 더 있습니다",
+        "machine_line": {
+          "you": "당신을 위해 타임머신을 만들었습니다. {year}년에서 만나요.",
+          "user": "타임머신을 만들었습니다. {year}년에서 만나요.",
+          "server": "타임머신을 만들었습니다. {year}년에서 만나요."
+        },
+        "years_eyebrow": {
+          "you": "화면으로 본 나의 지난 해들",
+          "user": "화면으로 본 {name} 님의 지난 해들",
+          "server": "이 서버의 지난 해들"
+        },
+        "year_show": "올해의 시리즈: {title}, {time}.",
+        "year_movie": "영화: {title}.",
+        "year_total": "그해 시청 시간: {time}.",
+        "outro_eyebrow_so_far": "{year}, 지금까지",
+        "outro_big": "휴, 대단한 한 해였습니다",
+        "outro_big_so_far": "지금까지도 대단한 한 해",
+        "outro_line": {
+          "you": "이제 영광을 만끽하세요.",
+          "user": "여기까지 {name} 님의 한 해였습니다.",
+          "server": "여기까지 이 서버의 한 해였습니다."
+        },
+        "save": "카드 저장",
+        "again": "다시 보기",
+        "close": "닫기",
+        "sum_shows": "인기 시리즈",
+        "sum_movies": "인기 영화",
+        "sum_hours": "시청 시간",
+        "sum_viewer": "시청 성향",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "이 서버",
       "this_user": "이 사용자",
       "unknown_title": "알 수 없는 작품",
@@ -3948,6 +4235,7 @@
         "import_started": "가져오기 시작",
         "import_finished": "가져오기 완료",
         "play_deleted": "재생 기록 삭제",
+        "plays_deleted": "가져오기로 다른 사람에게 들어간 재생 기록 삭제",
         "play_undeleted": "삭제한 재생 기록 되살림",
         "trash_purged": "휴지통 비움",
         "title_located": "누락된 작품 찾아 연결",

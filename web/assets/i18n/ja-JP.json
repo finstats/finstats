@@ -151,6 +151,7 @@
     "together": "一緒に視聴",
     "users": "ユーザー",
     "libraries": "ライブラリ",
+    "people": "人物",
     "playback": "再生",
     "pipeline": "追加予定",
     "server": "サーバー",
@@ -870,6 +871,10 @@
           "name": "位置情報データベース",
           "what": "新しい月の版が出たとき、DB-IPの無料の都市ファイル（約60 MB）をダウンロードします。セキュリティページでアドレスの位置を特定します"
         },
+        "people_images": {
+          "name": "足りない人物写真を取得",
+          "what": "ライブラリの人物のうち写真のない全員について、画像をダウンロードするようJellyfinに頼みます。FinStatsがJellyfinに加える変更はこれだけです。管理者のみ"
+        },
         "import": {
           "name": "Jellystatのインポート",
           "what": "「インポート」でJellystatのバックアップをアップロードしたときに実行"
@@ -1009,7 +1014,9 @@
       },
       "result": {
         "plays_imported": "インポートした再生",
+        "plays_extended": "続きを見た分の時間を追加",
         "plays_skipped": "既存",
+        "unreadable_rows": "読み取れなかった行",
         "users": "ユーザー",
         "libraries": "ライブラリ",
         "items": "映画、シリーズ、トラック",
@@ -1051,6 +1058,9 @@
       "see_stats": "統計を見る",
       "failed": "インポートに失敗しました：{error}",
       "unknown_error": "不明なエラー",
+      "misplaced": { "other": "このバックアップの{count}回の再生が、別の人の再生としてもここに残っています。以前のインポートで、そのPlexユーザーが別の人に配線されていたためです。ゴミ箱に入れても30日間は元に戻せます。" },
+      "misplaced_trash": "ゴミ箱に移動",
+      "misplaced_keep": "残す",
       "nothing_half": "途中までインポートされたものはありません。ファイルが手を加えていない{name}のバックアップか確認して、もう一度アップロードしてください。",
       "upload_failed": "アップロードに失敗しました：{error}",
       "connect_wires": "配線をつなぐ",
@@ -1816,7 +1826,7 @@
         "nov": "11月",
         "dec": "12月"
       },
-      "evenings_word": {"other": "誰かと過ごした夜"},
+      "evenings_word": { "other": "誰かと過ごした夜" },
       "together_line": "一緒に{hours}時間 · 視聴全体の{percent}%",
       "together_top": "いちばん人を集めた作品",
       "evenings": {
@@ -1828,7 +1838,7 @@
       "left_for_later": {
         "other": "後回しにした番組：{count}本"
       },
-      "requests_word": {"other": "件のリクエスト"},
+      "requests_word": { "other": "件のリクエスト" },
       "arrived": "{count}件が追加",
       "watched": "{count}件を視聴",
       "more_than": "{year}年より{percent}%増",
@@ -1945,6 +1955,12 @@
         "other": "{count}分"
       }
     },
+    "portraits": {
+      "progress": "Jellyfinに人物写真を要求中：{total}件中{done}件",
+      "none_missing": "すべての人物に写真があります",
+      "done": "ダウンロードした人物写真：{downloaded}。どこにも画像なし：{none}。応答なし：{failed}。",
+      "gave_up": "Jellyfinが最初の{count}人を続けて拒否したため、ジョブを停止しました：{error}"
+    },
     "sync": {
       "starting": "開始中…",
       "writing_backup": "バックアップを書き出し中",
@@ -2006,6 +2022,7 @@
       "userdata_read": {
         "other": "再生済みまたはお気に入りのアイテム{count}件"
       },
+      "not_read": "「{name}」を読み込めませんでした：{error}",
       "userdata_refused": { "other": "Jellyfin が返した {name} の再生済みまたはお気に入りの項目は {count} 件で、FinStats には {current} 件あります。足りない分の消去を拒否しました。Jellyfin の変更か読み取りの失敗のようです。何も変更されていません。" },
       "userdata_repeated": "Jellyfin が {name} の再生済みとお気に入りの項目の同じページをもう一度返しました。印はそのまま残しました。Jellyfin の変更か、間にあるプロキシのせいのようです。"
     },
@@ -2446,6 +2463,10 @@
       "containers": "コンテナ",
       "subtitles": "字幕",
       "selected_subtitle": "選択された字幕の言語",
+      "original_title": "原語",
+      "original_sub": "選ばれた音声トラックと、作品が作られた言語との比較",
+      "original_yes": "原語で視聴",
+      "original_no": "別の言語で視聴",
       "off": "オフ",
       "mono": "モノラル",
       "stereo": "ステレオ",
@@ -2532,7 +2553,8 @@
         "DirectPlayError": "ダイレクト再生エラー",
         "VideoRangeTypeNotSupported": "映像のレンジタイプがサポートされていません",
         "VideoCodecTagNotSupported": "映像コーデックのタグがサポートされていません",
-        "StreamCountExceedsLimit": "ストリーム数が上限を超えています"
+        "StreamCountExceedsLimit": "ストリーム数が上限を超えています",
+        "VideoRotationNotSupported": "映像の回転がサポートされていません"
       }
     },
     "together": {
@@ -2761,6 +2783,7 @@
       "next_episodes": "次のエピソード",
       "coming_releases": "今後の公開",
       "from_arr": "SonarrとRadarrから",
+      "original_language": "原語",
       "of_episodes": {
         "other": "{count}話中{seen}話"
       },
@@ -2918,6 +2941,26 @@
       "local": "ローカル",
       "remote": "リモート"
     },
+    "people": {
+      "sub": "ライブラリの作品に関わったすべての人：俳優と監督",
+      "find": "人物を検索",
+      "find_aria": "名前で人物を検索",
+      "sort_by": "並べ替え",
+      "sort": {
+        "name": "名前",
+        "titles": "作品の多い順"
+      },
+      "kind_label": "役割",
+      "all": "全員",
+      "actors": "俳優",
+      "directors": "監督",
+      "actor_director": "出演・監督",
+      "count": { "other": "{count}人" },
+      "no_match_title": "一致する人はいません",
+      "no_match_sub": "別の名前で試すか、全員を表示してください。",
+      "nobody_title": "まだ誰もいません",
+      "nobody_sub": "キャストとスタッフは、次のライブラリ読み取りで届きます。"
+    },
     "person": {
       "page_title": "人物",
       "titles_in_library": {
@@ -3036,6 +3079,250 @@
       }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "あなたの{year}年を再生",
+          "user": "{name}の{year}年を再生",
+          "server": "このサーバーの{year}年を再生"
+        },
+        "play_button_last12": {
+          "you": "あなたの過去12か月を再生",
+          "user": "{name}の過去12か月を再生",
+          "server": "このサーバーの過去12か月を再生"
+        },
+        "you_fallback": "あなた",
+        "story_aria": "画面で見た{year}",
+        "mute": "ミュート",
+        "unmute": "音を出す",
+        "volume": "音量",
+        "close_story": "ストーリーを閉じる",
+        "prev": "前のスライド",
+        "next": "次のスライド",
+        "hint_tap": "タップして続ける",
+        "hint_click": "クリックか→キーで続ける",
+        "theme": "テーマ曲",
+        "close_list": "リストを閉じる",
+        "intro_title": {
+          "you": "{name}、準備はいい？",
+          "user": "{name}の1年",
+          "server": "{name}の1年"
+        },
+        "intro_line": "画面で見た{year}。準備ができたら先へどうぞ。",
+        "intro_line_so_far": "画面で見た{year}、ここまで。準備ができたら先へどうぞ。",
+        "first_eyebrow": {
+          "you": "まずは、いちばん最初から",
+          "user": "すべてはここから始まった",
+          "server": "すべてはここから始まった"
+        },
+        "first_when": "{day}の{time}",
+        "first_title": {
+          "you": "{year}年、最初に見た作品",
+          "user": "{name}が{year}年に最初に見た作品",
+          "server": "{year}年、このサーバーで最初に再生された作品"
+        },
+        "first_title_last12": {
+          "you": "過去12か月で最初に見た作品",
+          "user": "{name}が過去12か月で最初に見た作品",
+          "server": "過去12か月にこのサーバーで最初に再生された作品"
+        },
+        "praise": {
+          "0": "ウォーミングアップ中",
+          "1": "調子が出てきた",
+          "2": "いいね",
+          "3": "お見事",
+          "4": "圧巻",
+          "5": "驚異的"
+        },
+        "hours_title": {
+          "you": "今年はたくさん見ました",
+          "user": "{name}は今年たくさん見ました",
+          "server": "このサーバーは今年たくさん再生しました"
+        },
+        "hours_kept": "ちゃんと数えておきました。",
+        "hours_unit": "時間の視聴",
+        "hours_days": "休みなく見続ければ{days}日分。1年のうち{active}に分けて見ました。",
+        "hours_spread": "1年のうち{active}に分けて見ました。",
+        "days_n": { "other": "{count}日" },
+        "month_eyebrow": {
+          "you": "いちばん見た月",
+          "user": "{name}がいちばん見た月",
+          "server": "このサーバーでいちばん見られた月"
+        },
+        "month_title": "{month}がピークでした",
+        "month_hour": "いちばん見た時間帯：{hour}。",
+        "month_day": "最も見た日：{day}、{time}。",
+        "era_eyebrow": {
+          "you": "見た作品はどのくらい古い？",
+          "user": "{name}が見た作品はどのくらい古い？",
+          "server": "ここで再生された作品はどのくらい古い？"
+        },
+        "era_title": "{era}生まれの作品",
+        "era_name": {
+          "early": "{decade}前半",
+          "mid": "{decade}半ば",
+          "late": "{decade}後半"
+        },
+        "decade_short": "{n}年代",
+        "decade_long": "{n}年代",
+        "era_moved": "1年の間に{from}から{to}へ移りました。",
+        "era_oldest": "最も古い作品：{title}（{year}年）。",
+        "genres_count": { "other": "この1年で{count}ジャンル" },
+        "genres_big": {
+          "you": "トップジャンル",
+          "user": "{name}のトップジャンル",
+          "server": "このサーバーのトップジャンル"
+        },
+        "genres_tap": "タップするとテーマ曲が流れます。",
+        "genres_row": "{title} · タップして聴く",
+        "persona_intro": {
+          "you": "あなたと画面は相性抜群",
+          "user": "見る人にはタイプがある",
+          "server": "見る人にはタイプがある"
+        },
+        "persona_ask": "さて、どんなタイプだった？",
+        "persona_eyebrow": {
+          "you": "あなたの視聴タイプ",
+          "user": "{name}の視聴タイプ",
+          "server": "このサーバーの視聴タイプ"
+        },
+        "persona_big": {
+          "you": "あなたは{persona}",
+          "user": "{name}は{persona}",
+          "server": "このサーバーは{persona}"
+        },
+        "persona_more": "前年より{share}増。",
+        "persona_less": "前年より{share}減。",
+        "shows_n": { "other": "{count}番組" },
+        "shows_big": {
+          "you": "{shows}があなたのお供でした",
+          "user": "{shows}が{name}のお供でした",
+          "server": "{shows}でこのサーバーは大忙し"
+        },
+        "countdown_cue": "でも、頂点に立ったのは1つだけ。カウントダウン、スタート。",
+        "cd_first": "見始めたのは{day}。全部で{episodes}。",
+        "cd_weeks": "{weeks}連続。もはや習慣です。",
+        "cd_month": "{episodes}、いちばん見たのは{month}。",
+        "weeks_n": { "other": "{count}週" },
+        "show_of_year": {
+          "you": "あなたの年間ベスト番組",
+          "user": "{name}の年間ベスト番組",
+          "server": "このサーバーの年間ベスト番組"
+        },
+        "shows_list": {
+          "you": "トップ番組",
+          "user": "{name}のトップ番組",
+          "server": "このサーバーのトップ番組"
+        },
+        "top_n": "トップ{count}",
+        "see_all": "{count}件すべて表示",
+        "most_in": "最多は{month}",
+        "crate_eyebrow": {
+          "you": "トップ映画",
+          "user": "{name}のトップ映画",
+          "server": "このサーバーのトップ映画"
+        },
+        "crate_title": "心に残った映画たち",
+        "crate_last": "そして、年間ベスト映画は…",
+        "crate_last_line": "{year} · {times}視聴 · 合計{time}。",
+        "crate_hint": "右にスライドで次の映画、左で前に戻ります。",
+        "crate_aria": "映画の束：右にスライドで次、左で前",
+        "times_n": { "other": "{count}回" },
+        "film_of_year": {
+          "you": "あなたの年間ベスト映画",
+          "user": "{name}の年間ベスト映画",
+          "server": "このサーバーの年間ベスト映画"
+        },
+        "actors_n": { "other": "{count}人の俳優" },
+        "pack_eyebrow": "キャスト",
+        "pack_big": {
+          "you": "画面で{actors}に出会いました",
+          "user": "{name}は画面で{actors}に出会いました",
+          "server": "ここの画面に{actors}が登場しました"
+        },
+        "pack_say": "トップ俳優はこの中に。パックの上端をスライドして破るか、タップしてください。",
+        "pack_open": "トップ俳優が登場。先へ進んで、1人ずつ会いましょう。",
+        "pack_aria": "パックを破って開ける",
+        "pack_band": "トップ俳優5人",
+        "pack_print_title": "画面で見た{year}",
+        "pack_print_foot": "トレーディングカード · 1位から5位",
+        "card_strip": "{year} · 俳優{rank}位",
+        "card_hours": "時間",
+        "card_here": "順位",
+        "card_titles": "作品",
+        "card_first": "初めて見た日",
+        "card_titles_long": "視聴した作品",
+        "card_days": "視聴した日数",
+        "card_weeks": "連続週数",
+        "card_top": "トップ作品",
+        "card_aria": "{name}のカードを裏返す",
+        "card_hint": "カードをタップして裏返す",
+        "card_tease": "いったい誰でしょう…",
+        "card_line": "画面でともに過ごした時間：{time}。",
+        "card_line_top": "画面でともに過ごした時間：{time}。ここでは誰よりも長い。",
+        "card_line_place": "画面でともに過ごした時間：{time}。ここの視聴者{count}人中{position}位。",
+        "actor_of_year": {
+          "you": "あなたのトップ俳優",
+          "user": "{name}のトップ俳優",
+          "server": "このサーバーのトップ俳優"
+        },
+        "actors_list": {
+          "you": "トップ俳優",
+          "user": "{name}のトップ俳優",
+          "server": "このサーバーのトップ俳優"
+        },
+        "new_eyebrow": "新しい出会い",
+        "new_shows_n": { "other": "{count}本の新しい番組" },
+        "new_big": {
+          "you": "{shows}に出会いました",
+          "user": "{name}は{shows}に出会いました",
+          "server": "{shows}がこのサーバーにやって来ました"
+        },
+        "new_line": "いちばん長く付き合ったのは{title}。見始めたのは{day}。",
+        "rec_eyebrow": "記録",
+        "rec_word": "記録",
+        "rec_big": {
+          "you": "あなたの1年の{records}",
+          "user": "{name}の1年の{records}",
+          "server": "このサーバーの{records}"
+        },
+        "rec_binge": "最大の一気見",
+        "rec_binge_sub": "{day}に{episodes}",
+        "rec_longest": "最長の1回の視聴",
+        "rec_streak": "最長連続記録",
+        "rec_streak_sub": "1日も欠かさず視聴",
+        "rec_again": "何度も見た作品",
+        "rec_again_sub": { "other": "{count}日にわたって" },
+        "machine_big": "そうそう、もうひとつ",
+        "machine_line": {
+          "you": "あなたのためにタイムマシンを作りました。{year}年で会いましょう。",
+          "user": "タイムマシンを作りました。{year}年で会いましょう。",
+          "server": "タイムマシンを作りました。{year}年で会いましょう。"
+        },
+        "years_eyebrow": {
+          "you": "画面で見たあなたの年月",
+          "user": "画面で見た{name}の年月",
+          "server": "このサーバーの年月"
+        },
+        "year_show": "年間ベスト番組：{title}、{time}。",
+        "year_movie": "映画：{title}。",
+        "year_total": "この年の視聴時間：{time}。",
+        "outro_eyebrow_so_far": "{year}、ここまで",
+        "outro_big": "ふう、すごい1年でした",
+        "outro_big_so_far": "ここまででもすごい1年",
+        "outro_line": {
+          "you": "さあ、栄光に浸りましょう。",
+          "user": "以上、{name}の1年でした。",
+          "server": "以上、このサーバーの1年でした。"
+        },
+        "save": "カードを保存",
+        "again": "もう一度見る",
+        "close": "閉じる",
+        "sum_shows": "トップ番組",
+        "sum_movies": "トップ映画",
+        "sum_hours": "視聴時間",
+        "sum_viewer": "視聴タイプ",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "このサーバー",
       "this_user": "このユーザー",
       "unknown_title": "不明なタイトル",
@@ -3948,6 +4235,7 @@
         "import_started": "インポートを開始",
         "import_finished": "インポートが完了",
         "play_deleted": "再生を削除",
+        "plays_deleted": "インポートで別の人に付いた再生を削除",
         "play_undeleted": "削除した再生を元に戻す",
         "trash_purged": "ゴミ箱を空に",
         "title_located": "見つからないタイトルを特定",

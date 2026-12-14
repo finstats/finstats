@@ -111,6 +111,7 @@
     "together": "Tillsammans",
     "users": "Användare",
     "libraries": "Bibliotek",
+    "people": "Personer",
     "playback": "Uppspelning",
     "pipeline": "På väg",
     "server": "Server",
@@ -816,6 +817,10 @@
           "name": "Geolokaliseringsdatabas",
           "what": "Laddar ner DB-IP:s kostnadsfria stadsfil när en nyare månad har kommit (cirka 60 MB). Placerar adresser på sidan Säkerhet"
         },
+        "people_images": {
+          "name": "Hämta saknade porträtt",
+          "what": "Ber Jellyfin ladda ner en bild till varje person i dina bibliotek som saknar en. Det enda FinStats ändrar i Jellyfin; bara för administratörer"
+        },
         "import": {
           "name": "Import från Jellystat",
           "what": "Körs när du laddar upp en säkerhetskopia från Jellystat under Import"
@@ -949,7 +954,9 @@
       },
       "result": {
         "plays_imported": "Importerade uppspelningar",
+        "plays_extended": "Fortsatta sedan dess, tid tillagd",
         "plays_skipped": "Fanns redan",
+        "unreadable_rows": "Kunde inte läsas",
         "users": "Användare",
         "libraries": "Bibliotek",
         "items": "Filmer, serier och spår",
@@ -989,6 +996,9 @@
       "see_stats": "Se din statistik",
       "failed": "Importen misslyckades: {error}",
       "unknown_error": "okänt fel",
+      "misplaced": { "one": "{count} uppspelning i den här säkerhetskopian finns här även hos någon annan, från en import där den Plex-användaren var kopplad till en annan person. Från papperskorgen kan den tas tillbaka i 30 dagar.", "other": "{count} uppspelningar i den här säkerhetskopian finns här även hos någon annan, från en import där den Plex-användaren var kopplad till en annan person. Från papperskorgen kan de tas tillbaka i 30 dagar." },
+      "misplaced_trash": "Flytta till papperskorgen",
+      "misplaced_keep": "Behåll dem",
       "nothing_half": "Inget blev halvimporterat. Kontrollera att filen är en oförändrad säkerhetskopia från {name} och ladda sedan upp den igen.",
       "upload_failed": "Uppladdningen misslyckades: {error}",
       "connect_wires": "Koppla kablarna",
@@ -1704,13 +1714,13 @@
         "nov": "november",
         "dec": "december"
       },
-      "evenings_word": {"one": "kväll i sällskap", "other": "kvällar i sällskap"},
+      "evenings_word": { "one": "kväll i sällskap", "other": "kvällar i sällskap" },
       "together_line": "{hours} h tillsammans · {percent} % av ditt tittande",
       "together_top": "Det som samlade folk mest",
       "evenings": { "one": "{count} kväll", "other": "{count} kvällar" },
       "finished": { "one": "{count} serie sedd till slutet", "other": "{count} serier sedda till slutet" },
       "left_for_later": { "one": "och {count} serie sparad till senare", "other": "och {count} serier sparade till senare" },
-      "requests_word": {"one": "önskemål", "other": "önskemål"},
+      "requests_word": { "one": "önskemål", "other": "önskemål" },
       "arrived": "{count} kom till servern",
       "watched": "{count} sedda",
       "more_than": "{percent} % mer än {year}",
@@ -1823,6 +1833,12 @@
       "hours": { "one": "{count} timme", "other": "{count} timmar" },
       "minutes": { "one": "{count} minut", "other": "{count} minuter" }
     },
+    "portraits": {
+      "progress": "Ber Jellyfin om porträtt: {done} av {total}",
+      "none_missing": "Alla personer har redan ett porträtt",
+      "done": "Nedladdade porträtt: {downloaded}. Ingen bild någonstans: {none}. Inget svar: {failed}.",
+      "gave_up": "Jellyfin avvisade de första {count} personerna i rad, så jobbet stoppades: {error}"
+    },
     "sync": {
       "starting": "Startar…",
       "writing_backup": "Skriver säkerhetskopia",
@@ -1856,6 +1872,7 @@
       "server_read_without_plugins": { "one": "{count} enhet; tilläggen gick inte att läsa", "other": "{count} enheter; tilläggen gick inte att läsa" },
       "reading_watched": "Läser vad {name} har sett",
       "userdata_read": { "one": "{count} spelat objekt eller favorit", "other": "{count} spelade objekt eller favoriter" },
+      "not_read": "”{name}” kunde inte läsas: {error}",
       "userdata_refused": { "one": "Jellyfin returnerade {count} spelat objekt eller favorit för {name} där FinStats har {current}. Vägrar rensa de som saknas: det ser ut som en ändring i Jellyfin eller en dålig läsning. Inget ändrades.", "other": "Jellyfin returnerade {count} spelade objekt eller favoriter för {name} där FinStats har {current}. Vägrar rensa de som saknas: det ser ut som en ändring i Jellyfin eller en dålig läsning. Inget ändrades." },
       "userdata_repeated": "Jellyfin svarade med samma sida av {name}s spelade objekt och favoriter igen. Deras markeringar behölls som de var: det ser ut som en ändring i Jellyfin eller en proxy i vägen."
     },
@@ -2268,6 +2285,10 @@
       "containers": "Containrar",
       "subtitles": "Undertexter",
       "selected_subtitle": "Valt undertextspråk",
+      "original_title": "Originalspråk",
+      "original_sub": "Det valda ljudspåret bredvid språket titeln gjordes på",
+      "original_yes": "På originalspråket",
+      "original_no": "På ett annat språk",
       "off": "Av",
       "mono": "Mono",
       "stereo": "Stereo",
@@ -2348,7 +2369,8 @@
         "DirectPlayError": "Fel vid direktuppspelning",
         "VideoRangeTypeNotSupported": "Videons omfångstyp stöds inte",
         "VideoCodecTagNotSupported": "Videokodekens tagg stöds inte",
-        "StreamCountExceedsLimit": "Antalet strömmar överskrider gränsen"
+        "StreamCountExceedsLimit": "Antalet strömmar överskrider gränsen",
+        "VideoRotationNotSupported": "Videorotation stöds inte"
       }
     },
     "together": {
@@ -2561,6 +2583,7 @@
       "next_episodes": "Nästa avsnitt",
       "coming_releases": "Kommande släpp",
       "from_arr": "Från Sonarr och Radarr",
+      "original_language": "Original",
       "of_episodes": { "one": "{seen} av {count} avsnitt", "other": "{seen} av {count} avsnitt" },
       "n_more": "+{count} till",
       "by_episode": "per avsnitt",
@@ -2704,6 +2727,26 @@
       "local": "Lokalt",
       "remote": "Fjärr"
     },
+    "people": {
+      "sub": "Alla som krediteras i dina bibliotek: skådespelare och regissörer",
+      "find": "Hitta en person",
+      "find_aria": "Hitta en person efter namn",
+      "sort_by": "Sortera efter",
+      "sort": {
+        "name": "Namn",
+        "titles": "Flest titlar"
+      },
+      "kind_label": "Roll",
+      "all": "Alla",
+      "actors": "Skådespelare",
+      "directors": "Regissörer",
+      "actor_director": "Skådespelare och regissör",
+      "count": { "one": "{count} person", "other": "{count} personer" },
+      "no_match_title": "Ingen matchar",
+      "no_match_sub": "Prova ett annat namn, eller alla.",
+      "nobody_title": "Ingen här än",
+      "nobody_sub": "De medverkande kommer med nästa läsning av biblioteket."
+    },
     "person": {
       "page_title": "Person",
       "titles_in_library": { "one": "{count} titel i biblioteket", "other": "{count} titlar i biblioteket" },
@@ -2810,6 +2853,250 @@
       "movie_sittings": { "one": "Film · sedd vid {count} tillfälle", "other": "Film · sedd vid {count} tillfällen" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "Spela upp ditt {year}",
+          "user": "Spela upp {year} för {name}",
+          "server": "Spela upp serverns {year}"
+        },
+        "play_button_last12": {
+          "you": "Spela upp dina senaste 12 månader",
+          "user": "Spela upp de senaste 12 månaderna för {name}",
+          "server": "Spela upp serverns senaste 12 månader"
+        },
+        "you_fallback": "du",
+        "story_aria": "{year} på skärmen",
+        "mute": "Stäng av ljudet",
+        "unmute": "Slå på ljudet",
+        "volume": "Volym",
+        "close_story": "Stäng berättelsen",
+        "prev": "Föregående bild",
+        "next": "Nästa bild",
+        "hint_tap": "Tryck för att fortsätta",
+        "hint_click": "Klicka eller tryck på → för att fortsätta",
+        "theme": "ledmotiv",
+        "close_list": "Stäng listan",
+        "intro_title": {
+          "you": "Redo, {name}?",
+          "user": "Året för {name}",
+          "server": "Året för {name}"
+        },
+        "intro_line": "{year} på skärmen. Gå vidare när du är redo.",
+        "intro_line_so_far": "{year} på skärmen, hittills. Gå vidare när du är redo.",
+        "first_eyebrow": {
+          "you": "Vi börjar från början",
+          "user": "Det började från början",
+          "server": "Det började från början"
+        },
+        "first_when": "{day} kl. {time}",
+        "first_title": {
+          "you": "Det första du såg {year}",
+          "user": "Det första {name} såg {year}",
+          "server": "Det första som spelades på servern {year}"
+        },
+        "first_title_last12": {
+          "you": "Det första du såg de senaste 12 månaderna",
+          "user": "Det första {name} såg de senaste 12 månaderna",
+          "server": "Det första som spelades på servern de senaste 12 månaderna"
+        },
+        "praise": {
+          "0": "Värmer upp",
+          "1": "Nu rullar det",
+          "2": "Snyggt",
+          "3": "Imponerande",
+          "4": "Anmärkningsvärt",
+          "5": "Häpnadsväckande"
+        },
+        "hours_title": {
+          "you": "Du såg mycket i år",
+          "user": "{name} såg mycket i år",
+          "server": "Servern spelade mycket i år"
+        },
+        "hours_kept": "Vi räknade.",
+        "hours_unit": "timmar sedda",
+        "hours_days": "Det är {days} dagar framför skärmen utan paus, fördelat på {active} av året.",
+        "hours_spread": "Fördelat på {active} av året.",
+        "days_n": { "one": "{count} dag", "other": "{count} dagar" },
+        "month_eyebrow": {
+          "you": "Din största månad",
+          "user": "Den största månaden för {name}",
+          "server": "Serverns största månad"
+        },
+        "month_title": "Det blev {month}",
+        "month_hour": "Den mest belastade timmen: {hour}.",
+        "month_day": "Den största dagen: {day}, med {time} framför skärmen.",
+        "era_eyebrow": {
+          "you": "Hur gammalt är det du såg?",
+          "user": "Hur gammalt är det {name} såg?",
+          "server": "Hur gammalt är det som spelades här?"
+        },
+        "era_title": "Gjort i {era}",
+        "era_name": {
+          "early": "början av {decade}",
+          "mid": "mitten av {decade}",
+          "late": "slutet av {decade}"
+        },
+        "decade_short": "{n}-talet",
+        "decade_long": "{n}-talet",
+        "era_moved": "Under året gick det från {from} till {to}.",
+        "era_oldest": "Den äldsta titeln: {title} ({year}).",
+        "genres_count": { "one": "{count} genre i år", "other": "{count} genrer i år" },
+        "genres_big": {
+          "you": "Dina toppgenrer",
+          "user": "Toppgenrer för {name}",
+          "server": "Serverns toppgenrer"
+        },
+        "genres_tap": "Tryck på en för att höra dess ledmotiv.",
+        "genres_row": "{title} · tryck för att lyssna",
+        "persona_intro": {
+          "you": "Du och skärmen hade kemi",
+          "user": "Varje tittare är en typ",
+          "server": "Varje tittare är en typ"
+        },
+        "persona_ask": "Så vilken sorts tittare blev det?",
+        "persona_eyebrow": {
+          "you": "Din tittarpersonlighet",
+          "user": "Tittarpersonlighet för {name}",
+          "server": "Serverns tittarpersonlighet"
+        },
+        "persona_big": {
+          "you": "Du var årets {persona}",
+          "user": "{name} var årets {persona}",
+          "server": "Servern var årets {persona}"
+        },
+        "persona_more": "{share} mer än året innan.",
+        "persona_less": "{share} mindre än året innan.",
+        "shows_n": { "one": "{count} serie", "other": "{count} serier" },
+        "shows_big": {
+          "you": "{shows} höll dig sällskap",
+          "user": "{shows} höll {name} sällskap",
+          "server": "{shows} höll servern sysselsatt"
+        },
+        "countdown_cue": "Men en höjde sig över alla andra. Nu räknar vi ner.",
+        "cd_first": "Först sedd {day}. {episodes} totalt.",
+        "cd_weeks": "{weeks} i rad. Tekniskt sett är det en vana.",
+        "cd_month": "{episodes}, flest i {month}.",
+        "weeks_n": { "one": "{count} vecka", "other": "{count} veckor" },
+        "show_of_year": {
+          "you": "Årets serie för dig",
+          "user": "Årets serie för {name}",
+          "server": "Årets serie på servern"
+        },
+        "shows_list": {
+          "you": "Dina toppserier",
+          "user": "Toppserier för {name}",
+          "server": "Serverns toppserier"
+        },
+        "top_n": "Topp {count}",
+        "see_all": "Visa alla {count}",
+        "most_in": "Mest i {month}",
+        "crate_eyebrow": {
+          "you": "Dina toppfilmer",
+          "user": "Toppfilmer för {name}",
+          "server": "Serverns toppfilmer"
+        },
+        "crate_title": "Några filmer fastnade",
+        "crate_last": "Och årets film är …",
+        "crate_last_line": "{year} · sedd {times} · {time} totalt.",
+        "crate_hint": "Dra högen åt höger för nästa film, åt vänster för att gå tillbaka.",
+        "crate_aria": "Högen med filmer: dra åt höger för nästa, åt vänster för den föregående",
+        "times_n": { "one": "{count} gång", "other": "{count} gånger" },
+        "film_of_year": {
+          "you": "Årets film för dig",
+          "user": "Årets film för {name}",
+          "server": "Årets film på servern"
+        },
+        "actors_n": { "one": "{count} skådespelare", "other": "{count} skådespelare" },
+        "pack_eyebrow": "Rollistan",
+        "pack_big": {
+          "you": "Du såg {actors} på skärmen",
+          "user": "{name} såg {actors} på skärmen",
+          "server": "{actors} syntes på skärmen här"
+        },
+        "pack_say": "Dina toppskådespelare är förseglade här inne. Svep längs paketets överkant för att riva upp det, eller tryck på det.",
+        "pack_open": "Dina toppskådespelare. Gå vidare för att möta dem, en i taget.",
+        "pack_aria": "Riv upp paketet",
+        "pack_band": "TOPP 5 SKÅDESPELARE",
+        "pack_print_title": "{year} på skärmen",
+        "pack_print_foot": "SAMLARKORT · NR 1 TILL 5",
+        "card_strip": "{year} · skådespelare nr {rank}",
+        "card_hours": "Timmar",
+        "card_here": "Här",
+        "card_titles": "Titlar",
+        "card_first": "Först sedd",
+        "card_titles_long": "Sedda titlar",
+        "card_days": "Dagar sedda",
+        "card_weeks": "Veckor i rad",
+        "card_top": "Topptitel",
+        "card_aria": "Vänd på kortet med {name}",
+        "card_hint": "Tryck på kortet för att vända det",
+        "card_tease": "Vem kan det vara …",
+        "card_line": "{time} tillsammans framför skärmen.",
+        "card_line_top": "{time} tillsammans framför skärmen, mer än någon annan här.",
+        "card_line_place": "{time} tillsammans framför skärmen, nr {position} av {count} tittare här.",
+        "actor_of_year": {
+          "you": "Din toppskådespelare",
+          "user": "Toppskådespelare för {name}",
+          "server": "Serverns toppskådespelare"
+        },
+        "actors_list": {
+          "you": "Dina toppskådespelare",
+          "user": "Toppskådespelare för {name}",
+          "server": "Serverns toppskådespelare"
+        },
+        "new_eyebrow": "Upptäckter",
+        "new_shows_n": { "one": "{count} ny serie", "other": "{count} nya serier" },
+        "new_big": {
+          "you": "{shows} hittade dig",
+          "user": "{shows} hittade {name}",
+          "server": "{shows} hittade servern"
+        },
+        "new_line": "Den som stannade längst: {title}, först sedd {day}.",
+        "rec_eyebrow": "Rekord",
+        "rec_word": "rekord",
+        "rec_big": {
+          "you": "Ditt års {records}",
+          "user": "Årets {records} för {name}",
+          "server": "Serverns {records}"
+        },
+        "rec_binge": "Det största maratonet",
+        "rec_binge_sub": "{episodes} {day}",
+        "rec_longest": "Den längsta sittningen",
+        "rec_streak": "Den längsta sviten",
+        "rec_streak_sub": "av tittande, dag efter dag",
+        "rec_again": "Tillbaka för mer",
+        "rec_again_sub": { "one": "på {count} dag", "other": "på {count} olika dagar" },
+        "machine_big": "Just det, en sak till",
+        "machine_line": {
+          "you": "Vi har byggt en tidsmaskin åt dig. Vi ses {year}.",
+          "user": "Vi har byggt en tidsmaskin. Vi ses {year}.",
+          "server": "Vi har byggt en tidsmaskin. Vi ses {year}."
+        },
+        "years_eyebrow": {
+          "you": "Dina år på skärmen",
+          "user": "Åren på skärmen för {name}",
+          "server": "Serverns år"
+        },
+        "year_show": "Årets serie: {title}, {time}.",
+        "year_movie": "Filmen: {title}.",
+        "year_total": "{time} på skärmen det året.",
+        "outro_eyebrow_so_far": "{year}, hittills",
+        "outro_big": "Puh, vilket år",
+        "outro_big_so_far": "Vilket år hittills",
+        "outro_line": {
+          "you": "Njut av glansen nu.",
+          "user": "Det var året för {name}.",
+          "server": "Det var serverns år."
+        },
+        "save": "Spara kortet",
+        "again": "Se igen",
+        "close": "Stäng",
+        "sum_shows": "Toppserier",
+        "sum_movies": "Toppfilmer",
+        "sum_hours": "Timmar sedda",
+        "sum_viewer": "Tittare",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "Den här servern",
       "this_user": "Den här användaren",
       "unknown_title": "Okänd titel",
@@ -3622,6 +3909,7 @@
         "import_started": "Import startad",
         "import_finished": "Import slutförd",
         "play_deleted": "Tog bort en uppspelning",
+        "plays_deleted": "Tog bort uppspelningar som en import hade gett någon annan",
         "play_undeleted": "Tog tillbaka en borttagen uppspelning",
         "trash_purged": "Tömde papperskorgen",
         "title_located": "Hittade en saknad titel",
