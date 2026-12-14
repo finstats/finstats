@@ -1,10 +1,11 @@
 //! Read-only statistics endpoints. Everything here goes through [`Scope`], which is where
 //! the time window, user/library filters and the "non-admins only see themselves" rule live.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use chrono::{Datelike, NaiveDate};
+use crate::dates;
+use jiff::ToSpan;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -309,7 +310,7 @@ pub(crate) fn daily(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<(Ve
 /// once the span passes 120 days; or calendar months (`date` is then `YYYY-MM`) from the first month to this one.
 fn periods(conn: &Connection, scope: &Scope, cond: &Cond, by: SplitBy, monthly: bool) -> Result<(Vec<Value>, &'static str)> {
     let today: String = conn.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?;
-    let today = NaiveDate::parse_from_str(&today, "%Y-%m-%d")?;
+    let today = dates::day(&today).context("today")?;
     let first: Option<String> = match scope.since {
         Some(s) => conn.query_row("SELECT date(?1, 'unixepoch', 'localtime')", [s], |r| r.get(0))?,
         None => conn.query_row(
@@ -318,10 +319,10 @@ fn periods(conn: &Connection, scope: &Scope, cond: &Cond, by: SplitBy, monthly: 
             |r| r.get(0),
         )?,
     };
-    let Some(first) = first.and_then(|f| NaiveDate::parse_from_str(&f, "%Y-%m-%d").ok()) else {
+    let Some(first) = first.and_then(|f| dates::day(&f)) else {
         return Ok((vec![], if monthly { "month" } else { "day" }));
     };
-    let weekly = !monthly && (today - first).num_days() > 120;
+    let weekly = !monthly && dates::days_between(first, today) > 120;
     let (bucket_sql, name) = if monthly {
         ("strftime('%Y-%m', p.started_at, 'unixepoch', 'localtime')", "month")
     } else if weekly {
@@ -345,22 +346,18 @@ fn periods(conn: &Connection, scope: &Scope, cond: &Cond, by: SplitBy, monthly: 
     }
 
     let mut cursor = if monthly {
-        first.with_day(1).unwrap_or(first)
+        first.first_of_month()
     } else if weekly {
-        first - chrono::Duration::days(first.weekday().num_days_from_monday() as i64)
+        dates::monday(first)
     } else {
         first
     };
     let mut out = vec![];
     while cursor <= today {
-        let date = cursor.format(if monthly { "%Y-%m" } else { "%Y-%m-%d" }).to_string();
+        let date = if monthly { dates::month_key(cursor) } else { cursor.to_string() };
         let ((plays, watch), parts) = found.remove(&date).unwrap_or_default();
         out.push(json!({ "date": date, "plays": plays, "watch_s": watch, "by": by.parts(&parts) }));
-        cursor = if monthly {
-            cursor.checked_add_months(chrono::Months::new(1)).unwrap_or(today.succ_opt().unwrap_or(today))
-        } else {
-            cursor + chrono::Duration::days(if weekly { 7 } else { 1 })
-        };
+        cursor = cursor.saturating_add(if monthly { 1.month() } else if weekly { 7.days() } else { 1.day() });
     }
     Ok((out, name))
 }
@@ -2073,9 +2070,8 @@ fn concurrency(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<Value> {
             *b = (*b).max(l);
         }
     };
-    let day = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
-    let first_day = series_template.first().and_then(|d| d["date"].as_str()).and_then(day);
-    let (step, now) = (chrono::Duration::days(if weekly { 7 } else { 1 }), db::now());
+    let first_day = series_template.first().and_then(|d| d["date"].as_str()).and_then(dates::day);
+    let (step, now) = (if weekly { 7.days() } else { 1.day() }, db::now());
     for (i, &(at, delta, method)) in points.iter().enumerate() {
         live += delta;
         if let Some(m) = method {
@@ -2095,10 +2091,10 @@ fn concurrency(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<Value> {
         let from = days.of(at)?.to_string();
         note(&from, live, live_by);
         let to = days.of((until - 1).min(now.max(at)))?.to_string();
-        if from != to && let (Some(from), Some(to)) = (day(&from), day(&to)) {
+        if from != to && let (Some(from), Some(to)) = (dates::day(&from), dates::day(&to)) {
             let mut on = first_day.map_or(from + step, |f| f.max(from + step));
             while on <= to {
-                note(&on.format("%Y-%m-%d").to_string(), live, live_by);
+                note(&on.to_string(), live, live_by);
                 on += step;
             }
         }
@@ -2571,12 +2567,12 @@ fn library_make_up(c: &Connection, libraries: &[String], viewer: Option<&str>, a
     let found: std::collections::HashMap<String, i64> =
         added_rows.iter().filter_map(|r| Some((r["month"].as_str()?.to_string(), r["count"].as_i64()?))).collect();
     let today: String = c.query_row("SELECT date('now', 'localtime', 'start of month')", [], |r| r.get(0))?;
-    let mut cursor = NaiveDate::parse_from_str(&today, "%Y-%m-%d")?;
+    let mut cursor = dates::day(&today).context("today")?;
     let mut added = vec![];
     for _ in 0..24 {
-        let key = cursor.format("%Y-%m").to_string();
+        let key = dates::month_key(cursor);
         added.push(json!({ "month": key, "count": found.get(&key).copied().unwrap_or(0) }));
-        cursor = (cursor - chrono::Duration::days(1)).with_day(1).unwrap_or(cursor);
+        cursor = cursor.saturating_sub(1.month());
     }
     added.reverse();
 

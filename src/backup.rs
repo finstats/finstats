@@ -47,7 +47,7 @@ pub fn dir(data_dir: &Path) -> PathBuf {
 
 /// The moment in UTC: in local time, the hour the clocks go back named two backups the same.
 pub fn new_name() -> String {
-    format!("{PREFIX}{}{SUFFIX}", chrono::Utc::now().format("%Y%m%d-%H%M%S"))
+    format!("{PREFIX}{}{SUFFIX}", jiff::Timestamp::now().strftime("%Y%m%d-%H%M%S"))
 }
 
 /// A `.part` nobody has written to for this long is a backup that was killed; one written to since may be another
@@ -119,11 +119,11 @@ fn occupied(path: &Path) -> std::io::Result<bool> {
 
 fn reserve_backup(dir: &Path, name: &str, mut occupied: impl FnMut(&Path) -> std::io::Result<bool>) -> Result<(String, PathBuf, PathBuf, File)> {
     // Reserve a part exclusively before entering the cleanup scope. A failed open owns nothing.
-    let stamp = chrono::NaiveDateTime::parse_from_str(&name[PREFIX.len()..name.len() - SUFFIX.len()], "%Y%m%d-%H%M%S")?;
+    let stamp = jiff::civil::DateTime::strptime("%Y%m%d-%H%M%S", &name[PREFIX.len()..name.len() - SUFFIX.len()])?;
     let mut reserved = None;
     for offset in 0..1024 {
-        let Some(at) = stamp.checked_sub_signed(chrono::Duration::seconds(offset)) else { break };
-        let name = format!("{PREFIX}{}{SUFFIX}", at.format("%Y%m%d-%H%M%S"));
+        let Ok(at) = stamp.checked_sub(jiff::Span::new().seconds(offset)) else { break };
+        let name = format!("{PREFIX}{}{SUFFIX}", at.strftime("%Y%m%d-%H%M%S"));
         let (part, path) = (dir.join(format!("{name}.part")), dir.join(&name));
         if occupied(&path)? { continue; }
         match db::private_new_file().open(&part) {
@@ -905,18 +905,18 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("finstats-exhaust-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         db::private_dir(&tmp).unwrap();
-        let stamp = chrono::NaiveDateTime::parse_from_str("20261030-000000", "%Y%m%d-%H%M%S").unwrap();
+        let stamp = jiff::civil::date(2026, 10, 30).at(0, 0, 0, 0);
         for offset in 0..1024 {
-            let at = stamp - chrono::Duration::seconds(offset);
-            std::fs::write(tmp.join(format!("{PREFIX}{}{SUFFIX}", at.format("%Y%m%d-%H%M%S"))), offset.to_string()).unwrap();
+            let at = stamp - jiff::Span::new().seconds(offset);
+            std::fs::write(tmp.join(format!("{PREFIX}{}{SUFFIX}", at.strftime("%Y%m%d-%H%M%S"))), offset.to_string()).unwrap();
         }
         let start = std::time::Instant::now();
         assert!(reserve_backup(&tmp, "finstats-backup-20261030-000000.jsonl.gz", occupied).is_err());
         assert!(start.elapsed() < std::time::Duration::from_secs(5));
         assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 1024);
         for offset in 0..1024 {
-            let at = stamp - chrono::Duration::seconds(offset);
-            assert_eq!(std::fs::read(tmp.join(format!("{PREFIX}{}{SUFFIX}", at.format("%Y%m%d-%H%M%S")))).unwrap(), offset.to_string().as_bytes());
+            let at = stamp - jiff::Span::new().seconds(offset);
+            assert_eq!(std::fs::read(tmp.join(format!("{PREFIX}{}{SUFFIX}", at.strftime("%Y%m%d-%H%M%S")))).unwrap(), offset.to_string().as_bytes());
         }
         std::fs::remove_dir_all(tmp).unwrap();
     }
@@ -1042,9 +1042,9 @@ mod tests {
     /// never written over another of the same name.
     #[test]
     fn a_backup_is_named_in_utc_and_never_written_over_another() {
-        let before = chrono::Utc::now().format("%Y%m%d-%H%M").to_string();
+        let before = jiff::Timestamp::now().strftime("%Y%m%d-%H%M").to_string();
         let name = new_name();
-        let after = chrono::Utc::now().format("%Y%m%d-%H%M").to_string();
+        let after = jiff::Timestamp::now().strftime("%Y%m%d-%H%M").to_string();
         assert!(name.contains(&before) || name.contains(&after), "{name} is not the time in UTC ({before})");
         let tmp = std::env::temp_dir().join(format!("finstats-backup-taken-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);

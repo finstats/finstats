@@ -572,13 +572,8 @@ pub const FEWEST_TOLD: i64 = 3;
 
 /// The start of the local day `at` falls in.
 fn local_day(at: i64) -> i64 {
-    use chrono::TimeZone;
-    chrono::Local
-        .timestamp_opt(at, 0)
-        .single()
-        .and_then(|d| d.date_naive().and_hms_opt(0, 0, 0))
-        .and_then(|midnight| midnight.and_local_timezone(chrono::Local).earliest())
-        .map_or(at - at.rem_euclid(86_400), |d| d.timestamp())
+    let zone = crate::dates::zone();
+    crate::dates::local_date(at, &zone).and_then(|d| crate::dates::local_moment(d, 0, &zone)).unwrap_or(at - at.rem_euclid(86_400))
 }
 
 /// `GET /api/server/capacity`: what the last recompute found. Read only; worked out after the server's reads.

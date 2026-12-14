@@ -3,10 +3,11 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::Json;
 use axum::extract::{Query, State};
-use chrono::{Datelike, NaiveDate};
+use crate::dates::{self, Date};
+use jiff::ToSpan;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -355,7 +356,7 @@ fn requests(c: &Connection, w: &Window, user: Option<&str>, until: Option<i64>) 
 }
 
 /// In December the year is ready (`default_year` flips then): tell each person who watched in it, once.
-pub fn announce_ready(c: &Connection, bus: &crate::notify::Fanout, today: NaiveDate, min_play_s: i64) -> Result<usize> {
+pub fn announce_ready(c: &Connection, bus: &crate::notify::Fanout, today: Date, min_play_s: i64) -> Result<usize> {
     if today.month() != 12 {
         return Ok(0);
     }
@@ -638,10 +639,10 @@ fn months(c: &Connection, w: &Window) -> Result<Vec<Value>> {
     )?;
     let first: String = c.query_row("SELECT date(?1, 'unixepoch', 'localtime', 'start of month')", [w.from], |r| r.get(0))?;
     let last: String = c.query_row("SELECT date(MIN(?1 - 1, CAST(strftime('%s', 'now') AS INTEGER)), 'unixepoch', 'localtime', 'start of month')", [w.to], |r| r.get(0))?;
-    let (mut cursor, last) = (NaiveDate::parse_from_str(&first, "%Y-%m-%d")?, NaiveDate::parse_from_str(&last, "%Y-%m-%d")?);
+    let (mut cursor, last) = (dates::day(&first).context("the first month")?, dates::day(&last).context("the last month")?);
     let mut out = vec![];
     while cursor <= last && out.len() < 36 {
-        let key = cursor.format("%Y-%m").to_string();
+        let key = dates::month_key(cursor);
         let sum = sums.iter().find(|r| r["month"].as_str() == Some(&key));
         let top = tops.iter().find(|r| r["month"].as_str() == Some(&key)).map(|t| json!({ "id": t["id"], "name": t["name"], "image_item_id": t["image_item_id"], "watch_s": t["watch_s"] }));
         out.push(json!({
@@ -650,7 +651,7 @@ fn months(c: &Connection, w: &Window) -> Result<Vec<Value>> {
             "plays": sum.and_then(|s| s["plays"].as_i64()).unwrap_or(0),
             "top": top,
         }));
-        cursor = if cursor.month() == 12 { NaiveDate::from_ymd_opt(cursor.year() + 1, 1, 1) } else { NaiveDate::from_ymd_opt(cursor.year(), cursor.month() + 1, 1) }.unwrap_or(last + chrono::Duration::days(1));
+        cursor = cursor.saturating_add(1.month());
     }
     Ok(out)
 }
@@ -795,9 +796,9 @@ fn records(c: &Connection, w: &Window) -> Result<Value> {
     )?;
 
     // Longest run of consecutive local days with at least one play.
-    let days: BTreeSet<NaiveDate> = rows_json(c, &format!("SELECT DISTINCT {day} AS d FROM visible_playbacks p {}", w.wh), &w.args)?
+    let days: BTreeSet<Date> = rows_json(c, &format!("SELECT DISTINCT {day} AS d FROM visible_playbacks p {}", w.wh), &w.args)?
         .iter()
-        .filter_map(|r| NaiveDate::parse_from_str(r["d"].as_str()?, "%Y-%m-%d").ok())
+        .filter_map(|r| dates::day(r["d"].as_str()?))
         .collect();
     let longest_streak = longest_run(&days).filter(|(len, _, _)| *len >= 2).map(|(len, from, to)| json!({ "days": len, "from": from.to_string(), "to": to.to_string() }));
 
@@ -808,16 +809,16 @@ fn records(c: &Connection, w: &Window) -> Result<Value> {
 }
 
 /// The longest run of consecutive days in a set: (length, first day, last day).
-pub fn longest_run(days: &BTreeSet<NaiveDate>) -> Option<(i64, NaiveDate, NaiveDate)> {
-    let mut best: Option<(i64, NaiveDate, NaiveDate)> = None;
-    let mut run: Option<(NaiveDate, NaiveDate)> = None;
+pub fn longest_run(days: &BTreeSet<Date>) -> Option<(i64, Date, Date)> {
+    let mut best: Option<(i64, Date, Date)> = None;
+    let mut run: Option<(Date, Date)> = None;
     for d in days {
         run = match run {
-            Some((start, prev)) if *d == prev + chrono::Duration::days(1) => Some((start, *d)),
+            Some((start, prev)) if prev.tomorrow().ok() == Some(*d) => Some((start, *d)),
             _ => Some((*d, *d)),
         };
         if let Some((start, end)) = run {
-            let len = (end - start).num_days() + 1;
+            let len = dates::days_between(start, end) + 1;
             if best.is_none_or(|(b, _, _)| len > b) {
                 best = Some((len, start, end));
             }
@@ -1232,7 +1233,7 @@ pub(crate) mod tests {
         play(&c, "uc", "m2", "Movie", "2024-06-01", 900, None);   // carol watched nothing in 2025
         play(&c, "ud", "m2", "Movie", "2025-06-01", 20, None);    // dave only clicked: shorter than a play counts
         let f = bus(&c, vec![target(1, None, &[Kind::RecapReady])]);
-        let day = |d: &str| NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap();
+        let day = |d: &str| dates::day(d).unwrap();
 
         assert_eq!(announce_ready(&c, &f, day("2025-11-30"), 60).unwrap(), 0, "not before the year is ready");
         assert!(told(&c).is_empty());

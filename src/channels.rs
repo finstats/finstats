@@ -388,7 +388,7 @@ pub fn payload(channel: Channel, base_url: &str, topic: Option<&str>, secret: &s
                     "allowed_mentions": { "parse": [] },
                     "embeds": [{
                         "title": title, "description": escaped_within(&m.body, BODY_MAX.min(room), markdown_char), "url": m.link, "color": colour(&m.severity),
-                        "timestamp": chrono::DateTime::from_timestamp(at, 0).map(|t| t.to_rfc3339()),
+                        "timestamp": crate::dates::iso(at),
                         "fields": fields, "footer": { "text": EMBED_FOOTER },
                     }],
                 }),

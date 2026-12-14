@@ -49,7 +49,7 @@ fn id(v: &Value) -> Option<i64> {
 /// `2026-10-03T00:00:00Z` → `2026-10-03`. Anything that is not a date is no day.
 pub fn film_day(v: &Value) -> Option<String> {
     let day = v.as_str()?.get(..10)?;
-    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok().map(|_| day.to_string())
+    crate::dates::day(day).map(|_| day.to_string())
 }
 
 /// Sonarr's `/calendar?includeSeries=true`: one entry per episode.
@@ -112,9 +112,10 @@ pub fn films_from(calendar: &Value, from_day: &str, to_day: &str) -> Vec<Upcomin
 }
 
 async fn read_calendar(app: &App, svc: &Service) -> Result<Vec<Upcoming>> {
-    let now = chrono::Utc::now();
-    let (from, to) = (now - chrono::Duration::days(BEHIND_D), now + chrono::Duration::days(AHEAD_D));
-    let iso = |d: chrono::DateTime<chrono::Utc>| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let now = db::now();
+    let (from, to) = (now - BEHIND_D * 86_400, now + AHEAD_D * 86_400);
+    let iso = |at: i64| crate::dates::iso(at).unwrap_or_default();
+    let day = |at: i64| crate::dates::utc(at, "%Y-%m-%d").unwrap_or_default();
     let mut query = vec![("start", iso(from)), ("end", iso(to)), ("unmonitored", "false".to_string())];
     if svc.kind == Kind::Sonarr {
         query.push(("includeSeries", "true".into()));
@@ -125,7 +126,7 @@ async fn read_calendar(app: &App, svc: &Service) -> Result<Vec<Upcoming>> {
     }
     Ok(match svc.kind {
         Kind::Sonarr => episodes_from(&calendar),
-        _ => films_from(&calendar, &from.format("%Y-%m-%d").to_string(), &to.format("%Y-%m-%d").to_string()),
+        _ => films_from(&calendar, &day(from), &day(to)),
     })
 }
 
@@ -299,7 +300,7 @@ async fn read_history(app: &App, svc: &Service, since: Option<i64>) -> Result<Ve
     match since {
         // Afterwards: everything that happened since, in one answer.
         Some(since) => {
-            let from = chrono::DateTime::from_timestamp(since, 0).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let from = crate::dates::iso(since).unwrap_or_default();
             let body = services::get_json(app, svc, "/api/v3/history/since", &[("date", from), (if svc.kind == Kind::Sonarr { "includeSeries" } else { "includeMovie" }, "true".into())]).await?;
             out.extend(body.as_array().into_iter().flatten().filter_map(|h| grab_from(svc.kind, h)));
         }

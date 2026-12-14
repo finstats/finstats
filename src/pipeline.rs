@@ -428,11 +428,12 @@ fn summary(conn: &Connection, seen: &Seen, days: i64, min_play: i64) -> Result<V
 
     // Time to arrive, month by month (the month it was asked for in).
     let mut months: BTreeMap<String, Vec<i64>> = BTreeMap::new();
+    let zone = crate::dates::zone();
     for r in &rows {
         if let (Some(at), Some(took)) = (r["requested_at"].as_i64(), r["arrived_after_s"].as_i64())
-            && let Some(d) = chrono::DateTime::from_timestamp(at, 0)
+            && let Some(d) = crate::dates::local_date(at, &zone)
         {
-            months.entry(d.with_timezone(&chrono::Local).format("%Y-%m").to_string()).or_default().push(took);
+            months.entry(crate::dates::month_key(d)).or_default().push(took);
         }
     }
     let trend: Vec<Value> = months.into_iter().rev().take(12).collect::<Vec<_>>().into_iter().rev().map(|(m, v)| json!({ "month": m, "arrived": v.len(), "median_s": median(v) })).collect();
@@ -551,13 +552,13 @@ fn history(c: &Connection, since: i64, days: i64) -> Result<Value> {
     let found: HashMap<String, Value> = rows.into_iter().filter_map(|r| Some((r.get("day")?.as_str()?.to_string(), Value::Object(r)))).collect();
     let first: String = c.query_row("SELECT date(?1, 'unixepoch', 'localtime')", [since], |r| r.get(0))?;
     let mut daily = vec![];
-    let mut day = chrono::NaiveDate::parse_from_str(&first, "%Y-%m-%d").unwrap_or_default();
+    let mut day = crate::dates::day(&first).unwrap_or(crate::dates::EPOCH);
     let today: String = c.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?;
-    let last = chrono::NaiveDate::parse_from_str(&today, "%Y-%m-%d").unwrap_or_default();
+    let last = crate::dates::day(&today).unwrap_or(crate::dates::EPOCH);
     while day <= last {
-        let key = day.format("%Y-%m-%d").to_string();
+        let key = day.to_string();
         daily.push(found.get(&key).cloned().unwrap_or_else(|| json!({ "day": key, "imported": 0, "size_bytes": 0, "failed": 0 })));
-        day += chrono::Duration::days(1);
+        day += jiff::Span::new().days(1);
     }
     // Sonarr and Radarr name the indexer and the protocol only on the grab: an import's are its grab's.
     let of_grab = |col: &str| {

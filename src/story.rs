@@ -383,10 +383,9 @@ const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "au
 
 /// "28 February" (or "February 28", "28. februar"), for a day the recap gives as `2025-02-28`.
 fn long_day(lang: &str, d: &str) -> String {
-    use chrono::Datelike;
-    match chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d") {
-        Ok(d) => say(lang, "server.story.day_month", &[("day", d.day().into()), ("month", say(lang, &format!("server.story.months.{}", MONTHS[d.month0() as usize]), &[]).into())]),
-        Err(_) => d.to_string(),
+    match crate::dates::day(d) {
+        Some(d) => say(lang, "server.story.day_month", &[("day", i64::from(d.day()).into()), ("month", say(lang, &format!("server.story.months.{}", MONTHS[d.month() as usize - 1]), &[]).into())]),
+        None => d.to_string(),
     }
 }
 
@@ -542,15 +541,16 @@ fn svg_in(lang: &str, ch: Chapter, y: &StoryYear, posters: &Posters) -> String {
 
 /// The year as a calendar: a column per week, a row per weekday, in the grid's colours.
 fn calendar(c: &mut Canvas, days: &[(String, i64)], year: Option<i32>, top: f64) {
-    use chrono::{Datelike, NaiveDate};
-    let parsed: Vec<(NaiveDate, i64)> = days.iter().filter_map(|(d, s)| Some((NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()?, *s))).collect();
-    let monday = |d: NaiveDate| d - chrono::Duration::days(d.weekday().num_days_from_monday() as i64);
-    let last = year.and_then(|y| NaiveDate::from_ymd_opt(y, 12, 31)).or_else(|| parsed.iter().map(|(d, _)| *d).max());
+    use crate::dates::{Date, days_between, monday};
+    use jiff::ToSpan;
+    let parsed: Vec<(Date, i64)> = days.iter().filter_map(|(d, s)| Some((crate::dates::day(d)?, *s))).collect();
+    let on = |y: i32, m, d| Date::new(i16::try_from(y).ok()?, m, d).ok();
+    let last = year.and_then(|y| on(y, 12, 31)).or_else(|| parsed.iter().map(|(d, _)| *d).max());
     // A calendar year opens on its own first week, so an empty January reads as empty, not as missing.
     // "The last 12 months" is longer than the 53 weeks there is room for, and ends on its newest day.
     let first = match year {
-        Some(y) => NaiveDate::from_ymd_opt(y, 1, 1),
-        None => parsed.iter().map(|(d, _)| *d).min().zip(last).map(|(min, last)| min.max(monday(last) - chrono::Duration::weeks(52))),
+        Some(y) => on(y, 1, 1),
+        None => parsed.iter().map(|(d, _)| *d).min().zip(last).map(|(min, last)| min.max(monday(last) - 52.weeks())),
     };
     let (Some(first), Some(last)) = (first, last) else { return };
     let start = monday(first);
@@ -559,15 +559,15 @@ fn calendar(c: &mut Canvas, days: &[(String, i64)], year: Option<i32>, top: f64)
     // The 95th percentile tops the scale, as on the recap page: one marathon should not wash out the year.
     let cap = sorted.get(sorted.len().saturating_sub(1) * 95 / 100).copied().unwrap_or(1).max(1);
     let (cell, gap) = (15.0, 3.0);
-    let by_day: std::collections::HashMap<NaiveDate, i64> = parsed.iter().copied().collect();
-    for d in first.iter_days().take_while(|d| *d <= last) {
+    let by_day: std::collections::HashMap<Date, i64> = parsed.iter().copied().collect();
+    for d in first.series(1.day()).take_while(|d| *d <= last) {
         let secs = by_day.get(&d).copied().unwrap_or(0);
-        let week = (d - start).num_days() / 7;
+        let week = days_between(start, d) / 7;
         if week > 52 {
             continue;
         }
         let x = X + week as f64 * (cell + gap);
-        let y = top + d.weekday().num_days_from_monday() as f64 * (cell + gap) * 2.0;
+        let y = top + f64::from(d.weekday().to_monday_zero_offset()) * (cell + gap) * 2.0;
         let fill = if secs <= 0 { HEAT_EMPTY } else { HEAT_RAMP[((secs.min(cap) as f64 / cap as f64 * HEAT_RAMP.len() as f64 - 1e-9).floor() as usize).min(HEAT_RAMP.len() - 1)] };
         c.push(format!(r#"<rect x="{x:.1}" y="{y:.1}" width="{cell}" height="{:.1}" rx="3" fill="{fill}"/>"#, cell * 2.0 + gap));
     }
@@ -586,9 +586,9 @@ mod tests {
     /// oldest weeks that give way, never the newest.
     #[test]
     fn the_last_twelve_months_end_on_the_newest_day() {
-        use chrono::NaiveDate;
-        let last = NaiveDate::from_ymd_opt(2026, 9, 28).unwrap(); // a Monday
-        let days: Vec<(String, i64)> = (0..400).map(|n| ((last - chrono::Duration::days(n)).format("%Y-%m-%d").to_string(), 600)).collect();
+        use jiff::ToSpan;
+        let last = jiff::civil::date(2026, 9, 28); // a Monday
+        let days: Vec<(String, i64)> = (0..400).map(|n| ((last - n.days()).to_string(), 600)).collect();
         let mut c = Canvas::new();
         calendar(&mut c, &days, None, 0.0);
         let svg = c.finish_sized(W, H);

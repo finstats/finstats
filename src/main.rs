@@ -12,6 +12,7 @@ mod card;
 mod changelog;
 mod channels;
 mod collector;
+mod dates;
 mod db;
 mod downloads;
 mod fuzzy;

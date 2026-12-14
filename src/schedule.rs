@@ -10,7 +10,8 @@
 //!
 //! Times of day are in FinStats' own time zone (`TZ`), the one every chart is drawn in.
 
-use chrono::{Datelike, NaiveDate, NaiveTime, TimeZone};
+use crate::dates::{EPOCH, local_date, local_moment};
+use jiff::{ToSpan, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 
 use anyhow::Result;
@@ -137,7 +138,7 @@ pub struct Moment {
 }
 
 /// Whether a trigger sets its job off at this look.
-pub fn fires<Tz: TimeZone>(t: &Trigger, m: &Moment, tz: &Tz) -> bool {
+pub fn fires(t: &Trigger, m: &Moment, tz: &TimeZone) -> bool {
     match t.when {
         When::Interval { every_s } => m.last_end.is_none_or(|end| m.to - end >= every_s),
         When::Startup => m.startup,
@@ -147,22 +148,22 @@ pub fn fires<Tz: TimeZone>(t: &Trigger, m: &Moment, tz: &Tz) -> bool {
 }
 
 /// The moments a daily or weekly trigger names in (from, to], a look being a minute or so long.
-fn occurrences<'a, Tz: TimeZone>(when: &'a When, from: i64, to: i64, tz: &'a Tz) -> impl Iterator<Item = i64> + 'a {
-    let first = tz.timestamp_opt(from, 0).single().map(|d| d.date_naive()).unwrap_or_default();
+fn occurrences<'a>(when: &'a When, from: i64, to: i64, tz: &'a TimeZone) -> impl Iterator<Item = i64> + 'a {
+    let first = local_date(from, tz).unwrap_or(EPOCH);
     let days = (to - from).clamp(0, 400 * 86_400) / 86_400 + 2;
     (0..days).filter_map(move |n| {
-        let date = first.checked_add_days(chrono::Days::new(n as u64))?;
+        let date = first.checked_add(n.days()).ok()?;
         let at_min = match *when {
             When::Daily { at_min } => at_min,
-            When::Weekly { day, at_min } if date.weekday().num_days_from_sunday() == day => at_min,
+            When::Weekly { day, at_min } if date.weekday().to_sunday_zero_offset() as u32 == day => at_min,
             _ => return None,
         };
-        local_moment(date, at_min, tz)
+        local_moment(date, at_min.into(), tz)
     }).filter(move |&at| at > from && at <= to)
 }
 
 /// When the next of these triggers will set the job off, where that can be known in advance.
-pub fn next_at<Tz: TimeZone>(triggers: &[Trigger], now: i64, last_end: Option<i64>, tz: &Tz) -> Option<i64> {
+pub fn next_at(triggers: &[Trigger], now: i64, last_end: Option<i64>, tz: &TimeZone) -> Option<i64> {
     triggers
         .iter()
         .filter_map(|t| match t.when {
@@ -171,17 +172,6 @@ pub fn next_at<Tz: TimeZone>(triggers: &[Trigger], now: i64, last_end: Option<i6
             When::Startup | When::AfterScan => None,
         })
         .min()
-}
-
-/// A minute of a local day as a moment. A time the clocks skip in spring is taken an hour later, and one they
-/// pass twice in autumn the first time.
-fn local_moment<Tz: TimeZone>(date: NaiveDate, at_min: u32, tz: &Tz) -> Option<i64> {
-    let time = NaiveTime::from_num_seconds_from_midnight_opt(at_min * 60, 0)?;
-    let local = date.and_time(time);
-    tz.from_local_datetime(&local)
-        .earliest()
-        .or_else(|| tz.from_local_datetime(&(local + chrono::Duration::hours(1))).earliest())
-        .map(|d| d.timestamp())
 }
 
 /// One look of the scheduler: the stretch since the last one, whether it is the first after start-up, and when
@@ -196,7 +186,7 @@ pub struct Look {
 
 /// The jobs one look sets off, each with the time limit of the trigger that did. A job already running is not due.
 /// `followed`: the scan end each job last ran after (see `Moment::scan_followed`).
-pub fn due<Tz: TimeZone>(s: &Settings, snapshot: &[crate::state::TaskState], look: &Look, followed: &std::collections::HashMap<&'static str, i64>, tz: &Tz) -> Vec<(&'static str, Option<i64>)> {
+pub fn due(s: &Settings, snapshot: &[crate::state::TaskState], look: &Look, followed: &std::collections::HashMap<&'static str, i64>, tz: &TimeZone) -> Vec<(&'static str, Option<i64>)> {
     SCHEDULED
         .into_iter()
         .filter_map(|task| {
@@ -301,7 +291,6 @@ mod tests {
             assert_eq!(human(s), said, "{s} s");
         }
     }
-    use chrono::FixedOffset;
 
     fn snapshot_with(done: &[(&'static str, i64, i64)], running: &[&'static str]) -> Vec<crate::state::TaskState> {
         let tasks = crate::state::Tasks::new();
@@ -422,12 +411,12 @@ mod tests {
     fn t(when: When) -> Trigger {
         Trigger::new(when)
     }
-    fn oslo() -> FixedOffset {
-        FixedOffset::east_opt(2 * 3600).unwrap()
+    fn oslo() -> TimeZone {
+        TimeZone::fixed(jiff::tz::offset(2))
     }
     /// 2026-09-29 is a Tuesday. A moment on it, in the zone above.
     fn at(day: u32, h: u32, m: u32) -> i64 {
-        oslo().with_ymd_and_hms(2026, 9, day, h, m, 0).unwrap().timestamp()
+        local_moment(jiff::civil::date(2026, 9, day as i8), i64::from(h * 60 + m), &oslo()).unwrap()
     }
 
     #[test]
@@ -545,7 +534,7 @@ mod tests {
         let now = at(29, 12, 0);
         assert_eq!(next_at(&[t(When::Daily { at_min: 180 })], now, None, &oslo()), Some(at(30, 3, 0)));
         assert_eq!(next_at(&[t(When::Daily { at_min: 13 * 60 })], now, None, &oslo()), Some(at(29, 13, 0)));
-        assert_eq!(next_at(&[t(When::Weekly { day: 0, at_min: 0 })], now, None, &oslo()), Some(oslo().with_ymd_and_hms(2026, 10, 4, 0, 0, 0).unwrap().timestamp()));
+        assert_eq!(next_at(&[t(When::Weekly { day: 0, at_min: 0 })], now, None, &oslo()), local_moment(jiff::civil::date(2026, 10, 4), 0, &oslo()));
         assert_eq!(next_at(&[t(When::Interval { every_s: 3600 })], now, Some(now - 600), &oslo()), Some(now + 3000));
         assert_eq!(next_at(&[t(When::Interval { every_s: 3600 }), t(When::Daily { at_min: 12 * 60 + 30 })], now, Some(now - 600), &oslo()), Some(at(29, 12, 30)));
         assert_eq!(next_at(&[t(When::AfterScan), t(When::Startup)], now, None, &oslo()), None, "nobody knows when Jellyfin will scan");

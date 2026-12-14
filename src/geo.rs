@@ -15,7 +15,6 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use chrono::Datelike;
 use maxminddb::Reader;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
@@ -208,7 +207,7 @@ pub fn load(app: &App) -> bool {
         None => app.geo.set(None),
         Some((path, at)) => match Database::open(&path, &dir(&app.data_dir)) {
             Ok(db) => {
-                tracing::info!("geolocation database: {} ({}, built {})", path.display(), db.kind, chrono::DateTime::from_timestamp(db.built_at, 0).map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default());
+                tracing::info!("geolocation database: {} ({}, built {})", path.display(), db.kind, crate::dates::utc(db.built_at, "%Y-%m-%d").unwrap_or_default());
                 app.geo.set(Some(db));
                 *app.geo.1.lock().unwrap() = None;
             }
@@ -243,8 +242,8 @@ fn month_name(year: i32, month: u32) -> String {
 }
 
 /// This month and the one before: the new file appears a few days into the month.
-fn candidate_months(today: chrono::NaiveDate) -> [String; 2] {
-    let (y, m) = (today.year(), today.month());
+fn candidate_months(today: crate::dates::Date) -> [String; 2] {
+    let (y, m) = (i32::from(today.year()), today.month() as u32);
     let prev = if m == 1 { (y - 1, 12) } else { (y, m - 1) };
     [month_name(y, m), month_name(prev.0, prev.1)]
 }
@@ -261,7 +260,7 @@ pub async fn download(app: &App) -> Result<(String, bool)> {
     let folder = dir(&app.data_dir);
     tokio::fs::create_dir_all(&folder).await?;
     let mut last_err = anyhow!("no month tried");
-    for month in candidate_months(chrono::Utc::now().date_naive()) {
+    for month in candidate_months(crate::dates::today_utc()) {
         let target = folder.join(format!("dbip-city-lite-{month}.mmdb"));
         if target.is_file() {
             let loaded = load(app);
@@ -382,7 +381,7 @@ pub fn download_if_stale(app: &App) -> bool {
     }
     let stale = match app.geo.get() {
         None => true,
-        Some(db) => db.is_dbip() && crate::db::now() - db.built_at > REFRESH_AFTER_S && !candidate_months(chrono::Utc::now().date_naive()).iter().any(|m| db.path.to_string_lossy().contains(m.as_str())),
+        Some(db) => db.is_dbip() && crate::db::now() - db.built_at > REFRESH_AFTER_S && !candidate_months(crate::dates::today_utc()).iter().any(|m| db.path.to_string_lossy().contains(m.as_str())),
     };
     stale && spawn_download(app)
 }
@@ -400,7 +399,7 @@ mod tests {
         let mut app = crate::state::test_app();
         std::sync::Arc::get_mut(&mut app).unwrap().data_dir = dir.clone();
         std::fs::create_dir_all(super::dir(&dir)).unwrap();
-        let month = candidate_months(chrono::Utc::now().date_naive())[0].clone();
+        let month = candidate_months(crate::dates::today_utc())[0].clone();
         std::fs::write(super::dir(&dir).join(format!("dbip-city-lite-{month}.mmdb")), b"not a database").unwrap();
         let (_, loaded) = download(&app).await.unwrap();
         assert!(loaded, "the first look opens what is there");
@@ -503,7 +502,7 @@ mod tests {
 
     #[test]
     fn the_download_tries_this_month_then_the_last() {
-        let d = |y, m, day| chrono::NaiveDate::from_ymd_opt(y, m, day).unwrap();
+        let d = jiff::civil::date;
         assert_eq!(candidate_months(d(2026, 9, 20)), ["2026-09".to_string(), "2026-08".to_string()]);
         assert_eq!(candidate_months(d(2027, 1, 2)), ["2027-01".to_string(), "2026-12".to_string()]);
         assert_eq!(download_url("2026-09"), "https://download.db-ip.com/free/dbip-city-lite-2026-09.mmdb.gz");

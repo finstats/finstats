@@ -7,7 +7,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use anyhow::Result;
-use chrono::{Datelike, NaiveDate};
+use crate::dates::{self, Date};
 use serde_json::{Map, Value, json};
 
 use crate::db::SqlValue;
@@ -51,11 +51,11 @@ pub fn build(c: &Connection, w: &Window, user: Option<&str>, year: Option<i64>, 
 }
 
 /// The longest run of calendar weeks in a row (ISO weeks, Monday first) among these days.
-pub(crate) fn weeks_in_a_row(days: &BTreeSet<NaiveDate>) -> i64 {
-    let weeks: BTreeSet<NaiveDate> = days.iter().map(|d| *d - chrono::Duration::days(d.weekday().num_days_from_monday() as i64)).collect();
-    let (mut best, mut run, mut last): (i64, i64, Option<NaiveDate>) = (0, 0, None);
+pub(crate) fn weeks_in_a_row(days: &BTreeSet<Date>) -> i64 {
+    let weeks: BTreeSet<Date> = days.iter().map(|d| dates::monday(*d)).collect();
+    let (mut best, mut run, mut last): (i64, i64, Option<Date>) = (0, 0, None);
     for wk in weeks {
-        run = if last.is_some_and(|l| wk - l == chrono::Duration::days(7)) { run + 1 } else { 1 };
+        run = if last.is_some_and(|l| dates::days_between(l, wk) == 7) { run + 1 } else { 1 };
         best = best.max(run);
         last = Some(wk);
     }
@@ -91,15 +91,15 @@ fn within(w: &Window, extra: &str, key: &str, vals: &[String]) -> (String, Vec<S
 /// For each of these titles (or people), the days it was played and the measure per month: `(days, months)`. The months
 /// are the window's last twelve: "the last twelve months" begin in this month a year ago, and two months of one name
 /// are not one bar.
-fn calendar(c: &Connection, w: &Window, sql: &str, args: &[SqlValue]) -> Result<HashMap<String, (BTreeSet<NaiveDate>, [i64; 12])>> {
-    let mut out: HashMap<String, (BTreeSet<NaiveDate>, [i64; 12])> = HashMap::new();
+fn calendar(c: &Connection, w: &Window, sql: &str, args: &[SqlValue]) -> Result<HashMap<String, (BTreeSet<Date>, [i64; 12])>> {
+    let mut out: HashMap<String, (BTreeSet<Date>, [i64; 12])> = HashMap::new();
     let since: String = c.query_row("SELECT date(?1 - 1, 'unixepoch', 'localtime', 'start of month', '-11 months')", [w.to], |r| r.get(0))?;
     let mut stmt = c.prepare(sql)?;
     let mut rows = stmt.query(params_from_iter(args.iter()))?;
     while let Some(r) = rows.next()? {
         let (id, day, m, n): (String, String, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
         let e = out.entry(id).or_insert_with(|| (BTreeSet::new(), [0; 12]));
-        if let Ok(d) = NaiveDate::parse_from_str(&day, "%Y-%m-%d") {
+        if let Some(d) = dates::day(&day) {
             e.0.insert(d);
         }
         if day >= since {
@@ -113,7 +113,7 @@ fn best_month(months: &[i64; 12]) -> Value {
     months.iter().enumerate().max_by_key(|(i, n)| (**n, std::cmp::Reverse(*i))).filter(|(_, n)| **n > 0).map_or(Value::Null, |(i, _)| json!(i + 1))
 }
 
-fn first_day(days: &BTreeSet<NaiveDate>) -> Value {
+fn first_day(days: &BTreeSet<Date>) -> Value {
     days.first().map_or(Value::Null, |d| json!(d.to_string()))
 }
 
@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn weeks_in_a_row_count_calendar_weeks() {
-        let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let day = |s: &str| dates::day(s).unwrap();
         // Mon 2 Feb, Sun 8 Feb (same week), Mon 9 Feb, Wed 18 Feb: three weeks in a row; then a gap, then one.
         let days = ["2026-02-02", "2026-02-08", "2026-02-09", "2026-02-18", "2026-03-10"].iter().map(|d| day(d)).collect();
         assert_eq!(weeks_in_a_row(&days), 3);

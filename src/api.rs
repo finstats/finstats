@@ -1066,7 +1066,7 @@ fn task_json(t: &crate::state::TaskState, settings: &Settings, user: &AuthUser) 
     let mut v = serde_json::to_value(t).unwrap_or_default();
     if let Some(o) = v.as_object_mut() {
         o.insert("schedulable".into(), json!(schedulable));
-        o.insert("next_at".into(), json!(schedule::next_at(&triggers, db::now(), t.finished_at, &chrono::Local)));
+        o.insert("next_at".into(), json!(schedule::next_at(&triggers, db::now(), t.finished_at, &crate::dates::zone())));
         o.insert("triggers".into(), json!(triggers));
         o.insert("custom".into(), json!(settings.schedules.contains_key(t.id)));
         o.insert("runnable".into(), json!(may_run(user, t.id)));
@@ -1077,7 +1077,7 @@ fn task_json(t: &crate::state::TaskState, settings: &Settings, user: &AuthUser) 
 
 /// The zone times of day are in: FinStats' own, which is the process's `TZ`.
 fn time_zone() -> String {
-    std::env::var("TZ").ok().filter(|z| !z.trim().is_empty()).unwrap_or_else(|| chrono::Local::now().format("UTC%:z").to_string())
+    std::env::var("TZ").ok().filter(|z| !z.trim().is_empty()).unwrap_or_else(|| crate::dates::said(db::now(), &crate::dates::zone(), "UTC%:z").unwrap_or_default())
 }
 
 /// `PUT /api/tasks/{id}/triggers` with `{"triggers": [...]}`: the job's own schedule. An empty list means by hand only.
@@ -1366,7 +1366,7 @@ async fn list_backups(State(app): State<App>, JellyfinAdmin(_): JellyfinAdmin) -
     // When the next one is written is the backup task's schedule (Settings → Tasks), measured from its last run.
     let triggers = crate::schedule::effective("backup", &s);
     let last = app.tasks.snapshot().into_iter().find(|t| t.id == "backup").and_then(|t| t.finished_at);
-    let next_at = crate::schedule::next_at(&triggers, db::now(), last, &chrono::Local);
+    let next_at = crate::schedule::next_at(&triggers, db::now(), last, &crate::dates::zone());
     Ok(Json(json!({ "backups": backups, "deleted": deleted, "scheduled": !triggers.is_empty(), "keep": s.backup_keep, "next_at": next_at })))
 }
 

@@ -11,7 +11,7 @@ use axum::body::Body;
 use axum::extract::{Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::response::Response;
-use chrono::{DateTime, NaiveDate};
+use crate::dates;
 use serde::Deserialize;
 
 use crate::auth::{AuthUser, CalendarKey};
@@ -81,7 +81,7 @@ pub fn summary(e: &Entry) -> String {
 }
 
 fn stamp(ts: i64) -> String {
-    DateTime::from_timestamp(ts, 0).map(|t| t.format("%Y%m%dT%H%M%SZ").to_string()).unwrap_or_default()
+    dates::utc(ts, "%Y%m%dT%H%M%SZ").unwrap_or_default()
 }
 
 fn compact_day(day: &str) -> String {
@@ -89,7 +89,7 @@ fn compact_day(day: &str) -> String {
 }
 
 fn next_day(day: &str) -> String {
-    NaiveDate::parse_from_str(day, "%Y-%m-%d").ok().and_then(|d| d.succ_opt()).map(|d| d.format("%Y%m%d").to_string()).unwrap_or_else(|| compact_day(day))
+    dates::day(day).and_then(|d| d.tomorrow().ok()).map(|d| d.strftime("%Y%m%d").to_string()).unwrap_or_else(|| compact_day(day))
 }
 
 /// One event. `public_url` empty means no link.

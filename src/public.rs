@@ -254,9 +254,9 @@ fn totals(c: &Connection, cond: &Cond) -> Result<Totals> {
 fn habits(c: &Connection, cond: &Cond) -> Result<Habits> {
     // The longest run and the days active; never the current streak, which is about today.
     let mut stmt = c.prepare(&format!("SELECT DISTINCT date(p.started_at, 'unixepoch', 'localtime') FROM visible_playbacks p {}", cond.sql()))?;
-    let days: std::collections::BTreeSet<chrono::NaiveDate> = stmt
+    let days: std::collections::BTreeSet<crate::dates::Date> = stmt
         .query_map(params_from_iter(cond.args.iter()), |r| r.get::<_, String>(0))?
-        .filter_map(|d| d.ok().and_then(|d| chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok()))
+        .filter_map(|d| d.ok().and_then(|d| crate::dates::day(&d)))
         .collect();
     let longest = crate::recap::longest_run(&days).map_or(0, |(len, _, _)| len);
     let heatmap = serde_json::from_value(stats::heatmap(c, cond)?).unwrap_or_default();

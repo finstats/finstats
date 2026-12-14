@@ -1230,7 +1230,7 @@ pub async fn status(State(app): State<App>) -> Json<Value> {
         // would count and not what the collector believes it asked for. Listening should be nearly
         // nothing; a play is one a second.
         "sessions_requests_last_min": crate::collector::sessions_reads_last_min(),
-        "mode_since": (c.mode_since > 0).then(|| chrono::DateTime::from_timestamp(c.mode_since, 0).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        "mode_since": (c.mode_since > 0).then(|| crate::dates::iso(c.mode_since)),
     }))
 }
 

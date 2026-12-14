@@ -672,7 +672,7 @@ fn library_query(library_id: &str, start: usize, limit: usize) -> Vec<(&'static 
 /// What Jellyfin saved in one library since a moment (unix seconds): the library read's question for only the
 /// items changed since, with their cast and crew as well: a few items, where the library read has thousands.
 pub fn changed_query(library_id: &str, since: i64, start: usize, limit: usize) -> Vec<(&'static str, String)> {
-    let since = chrono::DateTime::from_timestamp(since, 0).unwrap_or_default().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let since = crate::dates::iso(since).unwrap_or_default();
     let mut q = library_query(library_id, start, limit);
     for (k, v) in q.iter_mut() {
         if *k == "Fields" {
@@ -697,7 +697,7 @@ pub fn visible_query(library_id: &str, user_id: &str, start: usize, limit: usize
 /// The people Jellyfin saved since a moment, with their portraits' tags and nothing else. A portrait replaced in
 /// Jellyfin re-saves the person, never the titles they are in, so `changed_query` cannot see it.
 pub fn people_changed_query(since: i64, start: usize, limit: usize) -> Vec<(&'static str, String)> {
-    let since = chrono::DateTime::from_timestamp(since, 0).unwrap_or_default().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let since = crate::dates::iso(since).unwrap_or_default();
     vec![
         ("IncludeItemTypes", "Person".into()),
         ("Recursive", "true".into()),

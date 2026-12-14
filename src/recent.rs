@@ -205,8 +205,8 @@ pub fn announce(conn: &Connection, bus: &crate::notify::Fanout) -> Result<usize>
 /// One notification per entry of the shelf: its id and the local day it was folded by, as a day number
 /// (which is what the UTC day it used to be keyed by is, on a server that keeps UTC).
 fn announce_key(entry: &Value) -> Option<String> {
-    let day = chrono::NaiveDate::parse_from_str(entry["day"].as_str()?, "%Y-%m-%d").ok()?;
-    let n = (day - chrono::NaiveDate::from_ymd_opt(1970, 1, 1)?).num_days();
+    let day = crate::dates::day(entry["day"].as_str()?)?;
+    let n = crate::dates::days_between(crate::dates::EPOCH, day);
     Some(format!("notify:new_items:{}:{n}", entry["id"].as_str()?))
 }
 

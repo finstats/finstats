@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::Json;
 use axum::extract::{Path, State};
-use chrono::NaiveDate;
+use crate::dates::{self, Date};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -34,22 +34,22 @@ pub fn streaks(conn: &Connection, user_id: &str, min_play_s: i64) -> Result<Valu
     let mut stmt = conn.prepare(
         "SELECT DISTINCT date(started_at, 'unixepoch', 'localtime') FROM visible_playbacks WHERE user_id = ?1 AND duration_s >= ?2",
     )?;
-    let days: BTreeSet<NaiveDate> = stmt
+    let days: BTreeSet<Date> = stmt
         .query_map(params![user_id, min_play_s], |r| r.get::<_, String>(0))?
-        .filter_map(|d| d.ok().and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok()))
+        .filter_map(|d| d.ok().and_then(|d| dates::day(&d)))
         .collect();
     let today: String = conn.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?;
-    let today = NaiveDate::parse_from_str(&today, "%Y-%m-%d")?;
+    let today = dates::day(&today).context("today")?;
 
     let longest = longest_run(&days).map(|(len, from, to)| json!({ "days": len, "from": from.to_string(), "to": to.to_string() }));
     // A streak is still alive if it reached yesterday: today is not over yet.
-    let mut end = if days.contains(&today) { Some(today) } else { Some(today - chrono::Duration::days(1)).filter(|d| days.contains(d)) };
+    let mut end = if days.contains(&today) { Some(today) } else { today.yesterday().ok().filter(|d| days.contains(d)) };
     let mut current = 0i64;
     let mut since = None;
     while let Some(d) = end.filter(|d| days.contains(d)) {
         current += 1;
         since = Some(d);
-        end = Some(d - chrono::Duration::days(1));
+        end = d.yesterday().ok();
     }
     Ok(json!({
         "longest": longest,

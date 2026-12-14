@@ -11,7 +11,8 @@ readme = "README.md"
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 flate2 = "1"
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+# Dates (`dates.rs`): the zone from `TZ` and the system's tzdata, which the image carries.
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 futures-util = { version = "0.3", default-features = false }
 hex = "0.4"
 mime_guess = "2"

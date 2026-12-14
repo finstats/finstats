@@ -1013,7 +1013,7 @@ fn back_up_before_update(conn: &Connection, path: &Path, running: &str) -> Resul
         tracing::warn!("this update ({from} -> {running}) stopped part way at an earlier start; the copy from before it, {}, is kept as it is", kept.display());
         return Ok(());
     }
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let stamp = crate::dates::said(now(), &crate::dates::zone(), "%Y%m%d-%H%M%S").unwrap_or_default();
     let dst = dir.join(format!("finstats-{tag}-{stamp}.db"));
     match snapshot_into(conn, &dir, &dst) {
         Ok(()) => {
@@ -1161,7 +1161,7 @@ pub fn is_local_ip(ip: &str) -> Option<bool> {
 
 
 pub fn now() -> i64 {
-    chrono::Utc::now().timestamp()
+    jiff::Timestamp::now().as_second()
 }
 
 /// Jellyfin ids show up with and without dashes depending on the endpoint.
@@ -1169,19 +1169,7 @@ pub fn norm_id(id: &str) -> String {
     id.chars().filter(|c| *c != '-').map(|c| c.to_ascii_lowercase()).collect()
 }
 
-/// Parse an ISO-8601 timestamp (as emitted by Jellyfin / Jellystat) to unix seconds.
-pub fn parse_ts(s: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(s)
-        .map(|d| d.timestamp())
-        .ok()
-        .or_else(|| {
-            // Jellyfin sometimes omits the offset; treat as UTC.
-            chrono::NaiveDateTime::parse_from_str(s.trim_end_matches('Z'), "%Y-%m-%dT%H:%M:%S%.f")
-                .ok()
-                .map(|d| d.and_utc().timestamp())
-        })
-}
-
+pub use crate::dates::parse_ts;
 pub use rusqlite::types::Value as SqlValue;
 
 #[cfg(test)]

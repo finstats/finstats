@@ -841,7 +841,7 @@ async fn tell_outage(app: &App, name: &str) {
 
 fn service_state_event(name: &str, what: &str, down: Option<&str>) -> Event {
     // Told apart by the moment, to the thousandth: `say` decides how often, not the key.
-    let key = |prefix: &str| format!("{}:{}", outage_key(prefix, name), chrono::Utc::now().timestamp_millis());
+    let key = |prefix: &str| format!("{}:{}", outage_key(prefix, name), jiff::Timestamp::now().as_millisecond());
     let event = match down {
         Some(error) => Event::new(
             Kind::ServiceDown,

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use serde_json::{Value, json};
 
 use crate::db::{self, norm_id, parse_ts, rusqlite::Connection, rusqlite::params};
@@ -156,8 +156,8 @@ async fn announce_ready_year(app: &App) {
     let bus_app = app.clone();
     let done = app.db.call(move |c| {
         let today: String = c.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?;
-        let today = chrono::NaiveDate::parse_from_str(&today, "%Y-%m-%d")?;
-        if chrono::Datelike::month(&today) != 12 {
+        let today = crate::dates::day(&today).context("today")?;
+        if today.month() != 12 {
             return Ok(0);
         }
         let bus = crate::notify::Fanout::of(c, &bus_app)?;
@@ -297,7 +297,7 @@ pub async fn scheduler(app: App) {
         }
         let scanning = matches!(scan, Some((true, _)));
         let look = crate::schedule::Look { from, to: now, startup, scan_done: match scan { Some((false, done)) => done, _ => None } };
-        for (task, limit) in crate::schedule::due(&app.settings(), &app.tasks.snapshot(), &look, &followed, &chrono::Local) {
+        for (task, limit) in crate::schedule::due(&app.settings(), &app.tasks.snapshot(), &look, &followed, &crate::dates::zone()) {
             start_scheduled(&app, task, limit, scanning, &mut deferred_library).await;
             // Whatever set it off, the job now runs after this scan: the scan is not followed a second time.
             if let Some(done) = look.scan_done {
@@ -1122,8 +1122,7 @@ async fn sync_events(app: &App, jf: &Jellyfin) -> Result<String> {
         })
         .await?;
     let min_date = newest
-        .and_then(|t| chrono::DateTime::from_timestamp(t - 60, 0))
-        .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+        .and_then(|t| crate::dates::iso(t - 60));
 
     let mut page_ids = std::collections::HashSet::new();
     let mut start = 0usize;
@@ -1480,7 +1479,7 @@ mod tests {
     }
 
     fn entry(id: i64, date: i64) -> Value {
-        json!({ "Id": id, "Date": chrono::DateTime::from_timestamp(date, 0).unwrap().to_rfc3339(), "Name": format!("entry {id}"), "Type": "AuthenticationFailed" })
+        json!({ "Id": id, "Date": crate::dates::iso(date), "Name": format!("entry {id}"), "Type": "AuthenticationFailed" })
     }
 
     /// The activity log answers newest first, and what was read is kept page by page: a read that failed at the second
@@ -1496,7 +1495,7 @@ mod tests {
             if start > 0 && BROKEN.load(Ordering::SeqCst) {
                 return Err(500);
             }
-            let from = of("minDate=").map_or(0, |d| chrono::DateTime::parse_from_rfc3339(&d.replace("%3A", ":")).unwrap().timestamp());
+            let from = of("minDate=").map_or(0, |d| parse_ts(&d.replace("%3A", ":")).unwrap());
             let all: Vec<Value> = (0..600i64).map(|n| (600 - n, now - 1000 - n * 60)).filter(|(_, date)| *date >= from).map(|(id, date)| entry(id, date)).collect();
             let page: Vec<Value> = all.iter().skip(start as usize).take(PAGE).cloned().collect();
             Ok(json!({ "Items": page, "TotalRecordCount": all.len() }))
