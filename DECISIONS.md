@@ -946,6 +946,9 @@ Learned from real exports; also documented at the top of `import.rs`.
 18. **Back closes the story and stays on the page** (`router.openLayer`: an entry of its own at the page's address,
     which a page opened from the story takes over). A hidden tab pauses the story's sound (`setAway`). Both the owner's
     decisions, 2026-12-14.
+19. **Noise in a shader is counted in whole numbers below 2^24** (`perm`, `hash` in `backdrop.js` and `pack.js`), never
+    from `fract(sin(x) * 43758.5)`: squares that meet in a corner must agree on it, and graphics cards differ in a
+    sine's last bit, which that blows up to the whole range. Seen on a phone in Firefox as boxes in the story's bands.
 
 ## Library health (`health.rs`, Server → Library health, `/server/health`, 2.2.0)
 
