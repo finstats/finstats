@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 
-use axum::extract::{ConnectInfo, FromRequestParts, State};
+use axum::extract::{ConnectInfo, FromRequestParts, MatchedPath, State};
 use axum::http::header::{AUTHORIZATION, COOKIE, HOST, SET_COOKIE};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
@@ -18,9 +18,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::addresses::{Bad, Filter, Range, canonical};
 use crate::audit::{self, Actor};
 use crate::db::rusqlite::{Connection, OptionalExtension, params};
 use crate::db::{self};
+use crate::grants::{self, Group, KeyGrant, Level, Route};
 use crate::jellyfin::{self, AuthError};
 use crate::state::{ApiError, ApiResult, App, JfConfig};
 
@@ -35,6 +37,8 @@ pub const KEY_PREFIX: &str = "fs_";
 const KEY_LEN: usize = 3 + 64;
 /// How often a key's last use is written down: once a minute, not once a request.
 const KEY_TOUCH_S: i64 = 60;
+/// How often one key's refusals by address are written down.
+const REFUSED_EVERY_S: i64 = 3600;
 const MAX_ATTEMPTS: u32 = 10;
 const ATTEMPT_WINDOW_S: i64 = 300;
 
@@ -62,6 +66,23 @@ pub struct Perms {
 
 impl Perms {
     pub const ALL: Perms = Perms { see_everyone: true, see_network: true, see_server: true, see_downloads: true, notify: true, manage: true };
+
+    /// What both hold.
+    pub fn and(self, o: Perms) -> Perms {
+        Perms {
+            see_everyone: self.see_everyone && o.see_everyone,
+            see_network: self.see_network && o.see_network,
+            see_server: self.see_server && o.see_server,
+            see_downloads: self.see_downloads && o.see_downloads,
+            notify: self.notify && o.notify,
+            manage: self.manage && o.manage,
+        }
+    }
+
+    /// Whether `o` holds all of this.
+    pub fn within(self, o: Perms) -> bool {
+        self.and(o) == self
+    }
 
     pub fn from_keys<'a>(keys: impl IntoIterator<Item = &'a str>) -> Self {
         let mut p = Perms::default();
@@ -101,28 +122,26 @@ impl AuthUser {
             Credential::Session => None,
         }
     }
-}
 
-/// What a key may open: everything its maker may, or the calendar feed alone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyScope {
-    Full,
-    Calendar,
-}
-
-impl KeyScope {
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "full" => Some(KeyScope::Full),
-            "calendar" => Some(KeyScope::Calendar),
-            _ => None,
+    /// Whether a key may be asked about this too: what an answer holds beside what its route is for. A session holds no
+    /// permissions of a key's, and is asked about nothing but its person's (`perms`).
+    pub fn opens(&self, group: Group, level: Level) -> bool {
+        match self.credential {
+            Credential::Key { grant, .. } => grant.can.has(group, level),
+            Credential::Session => true,
         }
     }
-    pub fn as_str(self) -> &'static str {
-        match self {
-            KeyScope::Full => "full",
-            KeyScope::Calendar => "calendar",
-        }
+
+    /// An administrator, through something that reaches everybody. With a key for one's own data alone an administrator is
+    /// still one (what Jellyfin opens to them, what they may start), but other people do not come back with it.
+    pub fn admin_of_everyone(&self) -> bool {
+        self.is_admin && self.perms.see_everyone
+    }
+
+    /// Whether the addresses inside the house that FinStats connects to may be told: an administrator's, and a key's only
+    /// with the connections themselves.
+    pub fn sees_connections(&self) -> bool {
+        self.is_admin && self.opens(Group::Connections, Level::Read)
     }
 }
 
@@ -131,7 +150,8 @@ impl KeyScope {
 pub enum Credential {
     #[default]
     Session,
-    Key { id: i64, scope: KeyScope },
+    /// What the key was given that its maker still holds.
+    Key { id: i64, grant: KeyGrant },
 }
 
 /// What the headers presented, before anything is looked up.
@@ -141,8 +161,8 @@ pub enum Presented {
     Cookie(String),
 }
 
-/// The feed's own extractor: a calendar key in the query string, or a key of any scope in the header, and never
-/// the cookie: a subscribed calendar cannot send one, and a browser must not open a feed by accident.
+/// The feed's own extractor: a key that opens the calendar alone in the query string, or one that opens it in the header,
+/// and never the cookie: a subscribed calendar cannot send one, and a browser must not open a feed by accident.
 pub struct CalendarKey(pub AuthUser);
 
 /// May change settings, run tasks, import and delete plays.
@@ -250,16 +270,13 @@ pub fn touch_due(last_used_at: Option<i64>, now: i64) -> bool {
     last_used_at.is_none_or(|t| now - t >= KEY_TOUCH_S)
 }
 
-/// A new key for a user: its row id and the one time the token is ever seen in the clear.
-pub fn mint_key(c: &Connection, user_id: &str, name: &str, scope: KeyScope, expires_at: Option<i64>, now: i64) -> anyhow::Result<(i64, String)> {
+/// A key's secret and what the database keeps of it: the one time the first is ever seen.
+pub fn new_secret() -> (String, String) {
     let mut raw = [0u8; 32];
     rand::rng().fill_bytes(&mut raw);
     let token = format!("{KEY_PREFIX}{}", hex::encode(raw));
-    c.execute(
-        "INSERT INTO api_keys(token_hash, user_id, name, scope, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![hash_token(&token), user_id, name, scope.as_str(), now, expires_at],
-    )?;
-    Ok((c.last_insert_rowid(), token))
+    let hash = hash_token(&token);
+    (token, hash)
 }
 
 /// A session token to its user **as they are now**, exactly like a key: a session lives thirty days, and
@@ -289,40 +306,139 @@ pub(crate) fn resolve_session_in(c: &Connection, settings: &crate::state::Settin
     Ok(Some(user))
 }
 
-/// A key to its user, **as they are now**: a key may live years and stands in for its maker as the
-/// users table has them today, so a demoted administrator's key demotes and a removed or disabled
-/// user's key dies. Then the same grants and settings as a session, so revoking a permission or
-/// switching sign-in off revokes the key on the next request.
-pub(crate) fn resolve_key_in(c: &Connection, settings: &crate::state::Settings, token: &str, now: i64, home: Option<bool>) -> anyhow::Result<Option<AuthUser>> {
+/// What a request knocks on: its route in [`grants::ROUTES`], or `None` where the table has none, which no key opens.
+pub(crate) type Door = Option<&'static Route>;
+
+/// The door a request stands at, by the router's own path for it (`/api/activity/{id}`).
+fn door(parts: &Parts) -> Door {
+    parts.extensions.get::<MatchedPath>().and_then(|p| grants::route(parts.method.as_str(), p.as_str()))
+}
+
+/// Where a request with a key came from.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Whence {
+    /// As it is written down.
+    pub ip: Option<IpAddr>,
+    /// As a rule may judge it ([`judged_ip`]).
+    pub judged: Option<IpAddr>,
+    /// Whether that is the home network.
+    pub home: Option<bool>,
+    /// The key stood in the address itself.
+    pub in_address: bool,
+}
+
+/// Why a key opened nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Turned {
+    /// No such key, or none that still works: unknown, revoked, run out, not begun, its maker no longer let in.
+    Unknown,
+    /// Not from this address.
+    Address,
+    /// Not in an address: only a key that opens the calendar alone may stand there.
+    InAddress,
+    /// It was not given this.
+    Lacks(Group, Level),
+    /// Nothing a key may do.
+    Session,
+}
+
+impl From<Turned> for ApiError {
+    fn from(t: Turned) -> ApiError {
+        let (status, key) = match t {
+            Turned::Unknown => (StatusCode::UNAUTHORIZED, "server.auth.sign_in_to_continue"),
+            Turned::Address => (StatusCode::FORBIDDEN, "server.auth.key_address"),
+            Turned::InAddress => (StatusCode::FORBIDDEN, "server.auth.feed_key_in_address"),
+            Turned::Session => (StatusCode::FORBIDDEN, "server.keys.session_needed"),
+            Turned::Lacks(group, level) => {
+                let needed = format!("{} ({})", grants::said(group, level), grants::name(group, level));
+                return ApiError::new(StatusCode::FORBIDDEN, crate::i18n::t("server.auth.key_lacks", &[("permission", needed.into())]));
+            }
+        };
+        ApiError::new(status, crate::i18n::t(key, &[]))
+    }
+}
+
+/// A key to what a request with it is, or why it is nothing: the one place a key is judged.
+///
+/// Its maker is read **as they are now**: a key may live years, so a demoted administrator's key demotes and a removed or
+/// disabled user's dies, and the same grants and settings as a session's are read, so a permission taken away, or sign-in
+/// switched off, reaches the key on the next request. What comes out is what the key was given and its maker still holds,
+/// for the door it knocked on ([`KeyGrant::narrow`]), and never its maker whole.
+pub(crate) fn resolve_key_in(c: &Connection, settings: &crate::state::Settings, token: &str, now: i64, from: &Whence, door: Door) -> anyhow::Result<Result<AuthUser, Turned>> {
     if !looks_like_key(token) {
-        return Ok(None);
+        return Ok(Err(Turned::Unknown));
+    }
+    struct Row {
+        id: i64,
+        key_name: String,
+        user_id: String,
+        given: KeyGrant,
+        filter: Option<Filter>,
+        live: bool,
+        last_used_at: Option<i64>,
+        name: String,
+        is_admin: bool,
+        shut_out: bool,
+        remote_access: bool,
     }
     let row = c
         .query_row(
-            "SELECT k.id, k.scope, k.user_id, k.expires_at, k.revoked_at, u.name, u.is_admin, u.is_disabled, u.removed, u.remote_access
-             FROM api_keys k LEFT JOIN users u ON u.id = k.user_id WHERE k.token_hash = ?1",
-            [hash_token(token)],
-            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<i64>>(3)?, r.get::<_, Option<i64>>(4)?,
-                    r.get::<_, Option<String>>(5)?, r.get::<_, Option<i64>>(6)?, r.get::<_, Option<i64>>(7)?, r.get::<_, Option<i64>>(8)?, r.get::<_, Option<i64>>(9)?)),
+            "SELECT k.id, k.name, k.user_id, k.permissions, k.everyone, k.ip_allow, k.ip_deny,
+                    k.revoked_at IS NULL AND (k.starts_at IS NULL OR k.starts_at <= ?2) AND (k.expires_at IS NULL OR k.expires_at > ?2),
+                    k.last_used_at, u.name, u.is_admin, u.is_disabled OR u.removed, u.remote_access
+             FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.token_hash = ?1",
+            params![hash_token(token), now],
+            |r| {
+                let filter = stored_ranges(&r.get::<_, String>(5)?).zip(stored_ranges(&r.get::<_, String>(6)?)).map(|(allow, deny)| Filter { allow, deny });
+                Ok(Row {
+                    id: r.get(0)?, key_name: r.get(1)?, user_id: r.get(2)?, filter, live: r.get(7)?, last_used_at: r.get(8)?,
+                    given: KeyGrant { can: grants::Grants::stored(&r.get::<_, String>(3)?), everyone: r.get(4)? },
+                    name: r.get(9)?, is_admin: r.get(10)?, shut_out: r.get(11)?, remote_access: r.get(12)?,
+                })
+            },
         )
         .optional()?;
-    let Some((id, scope, user_id, expires_at, revoked_at, name, is_admin, disabled, removed, remote_access)) = row else { return Ok(None) };
-    let (Some(name), Some(scope)) = (name, KeyScope::parse(&scope)) else { return Ok(None) };
-    if revoked_at.is_some() || expires_at.is_some_and(|e| e <= now) || disabled.unwrap_or(0) != 0 || removed.unwrap_or(0) != 0 || kept_home(remote_access.unwrap_or(1) != 0, home) {
-        return Ok(None);
+    let Some(k) = row.filter(|k| k.live && !k.shut_out && !kept_home(k.remote_access, from.home)) else { return Ok(Err(Turned::Unknown)) };
+    let grants = if k.is_admin { vec![] } else { stored_grants(c, &k.user_id)? };
+    let Some(maker) = effective(k.is_admin, &grants, settings) else { return Ok(Err(Turned::Unknown)) };
+    let actor = Actor { user_id: Some(k.user_id.clone()), user_name: Some(k.name.clone()), ip: from.ip, key_id: Some(k.id) };
+    // Before anything is said of what the key may do, and no use of it: a filter that cannot be read lets nobody through.
+    if !k.filter.is_some_and(|f| f.admits(from.judged)) {
+        note_refused(c, k.id, &k.key_name, actor, now)?;
+        return Ok(Err(Turned::Address));
     }
-    let is_admin = is_admin.unwrap_or(0) != 0;
-    let grants = if is_admin { vec![] } else { stored_grants(c, &user_id)? };
-    let Some(perms) = effective(is_admin, &grants, settings) else { return Ok(None) };
-    Ok(Some(AuthUser { id: user_id, name, is_admin, perms, credential: Credential::Key { id, scope }, ip: None }))
+    // An address is kept by whatever syncs the calendar and by every log on the way.
+    if from.in_address && !k.given.can.is_calendar_alone() {
+        return Ok(Err(Turned::InAddress));
+    }
+    touch_key(c, k.id, k.last_used_at, actor, now)?;
+    let here = match door.map_or(Err(grants::Refused::Session), |r| k.given.admit(r.takes)) {
+        Ok(here) => here,
+        Err(grants::Refused::Session) => return Ok(Err(Turned::Session)),
+        Err(grants::Refused::Lacks(group, level)) => return Ok(Err(Turned::Lacks(group, level))),
+    };
+    let perms = k.given.narrow(maker, here);
+    Ok(Ok(AuthUser { id: k.user_id, name: k.name, is_admin: k.is_admin, perms, credential: Credential::Key { id: k.id, grant: k.given.held_by(k.is_admin, maker) }, ip: from.ip }))
 }
 
-/// A calendar key opens the calendar feed and nothing else.
-pub fn refuse_calendar_key(user: &AuthUser) -> Result<(), ApiError> {
-    match user.credential {
-        Credential::Key { scope: KeyScope::Calendar, .. } => Err(ApiError::new(StatusCode::FORBIDDEN, crate::i18n::t("server.auth.calendar_key_only", &[]))),
-        _ => Ok(()),
+/// A key's list of addresses as the database keeps it, or `None` when something in it is none.
+pub(crate) fn stored_ranges(raw: &str) -> Option<Vec<Range>> {
+    serde_json::from_str::<Vec<String>>(raw).ok()?.iter().map(|s| Range::parse(s).ok()).collect()
+}
+
+/// A key turned away by its address, written down once an hour: the maker hears that somebody elsewhere holds it, and a
+/// script that goes on trying fills nothing.
+fn note_refused(c: &Connection, id: i64, name: &str, actor: Actor, now: i64) -> anyhow::Result<()> {
+    let said = |c: &Connection| c.query_row("SELECT EXISTS(SELECT 1 FROM audit WHERE at > ?1 AND kind = 'key_refused' AND key_id = ?2)", params![now - REFUSED_EVERY_S, id], |r| r.get::<_, bool>(0));
+    if said(c)? {
+        return Ok(());
     }
+    // Looked at again under the write lock: a burst of requests is one entry.
+    let tx = crate::db::rusqlite::Transaction::new_unchecked(c, crate::db::rusqlite::TransactionBehavior::Immediate)?;
+    if !said(&tx)? {
+        audit::record_quietly(&tx, &audit::Entry::new("key_refused", actor).at(now).target(id.to_string()).detail(json!({ "name": name })).outcome("refused"));
+    }
+    Ok(tx.commit()?)
 }
 
 /// The address a request came from, when the listener recorded one, and the one Jellyfin's rule on remote access is
@@ -354,45 +470,35 @@ fn names_a_client(headers: &HeaderMap) -> bool {
 
 /// The same resolution for a connection that outlives its request (the live channel), which keeps what it presented
 /// and asks again: a session signed out or a key revoked must close it as it would refuse a request.
-pub(crate) async fn resolve_presented(presented: Presented, (ip, judged): (Option<IpAddr>, Option<IpAddr>), app: &App) -> Result<AuthUser, ApiError> {
-    resolve(presented, (ip, judged), app).await
+pub(crate) async fn resolve_presented(presented: Presented, (ip, judged): (Option<IpAddr>, Option<IpAddr>), door: Door, app: &App) -> Result<AuthUser, ApiError> {
+    resolve(presented, Whence { ip, judged, ..Default::default() }, door, app).await
 }
 
-/// A presented credential to its user: the one place a request proves who it is.
-async fn resolve(presented: Presented, (ip, judged): (Option<IpAddr>, Option<IpAddr>), app: &App) -> Result<AuthUser, ApiError> {
-    let unauthorized = || ApiError::new(StatusCode::UNAUTHORIZED, crate::i18n::t("server.auth.sign_in_to_continue", &[]));
+/// A presented credential to its user: the one place a request proves who it is, and, with a key, what it may do at this
+/// door.
+async fn resolve(presented: Presented, from: Whence, door: Door, app: &App) -> Result<AuthUser, ApiError> {
     let settings = app.settings();
     let user = app
         .db
         .call(move |c| {
             let now = db::now();
-            let home = judged.map(|ip| crate::network::home_for_who_is_kept_home(c, ip)).transpose()?;
+            let home = from.judged.map(|ip| crate::network::home_for_who_is_kept_home(c, ip)).transpose()?;
             match presented {
-                Presented::Cookie(token) => resolve_session_in(c, &settings, &token, now, home),
-                Presented::Bearer(token) => {
-                    let user = resolve_key_in(c, &settings, &token, now, home)?;
-                    if let Some(u) = &user {
-                        touch_key(c, u, ip, now)?;
-                    }
-                    Ok(user)
-                }
+                Presented::Cookie(token) => Ok(resolve_session_in(c, &settings, &token, now, home)?.ok_or(Turned::Unknown)),
+                Presented::Bearer(token) => resolve_key_in(c, &settings, &token, now, &Whence { home, ..from }, door),
             }
         })
-        .await?
-        .ok_or_else(unauthorized)?;
-    Ok(AuthUser { ip, ..user })
+        .await??;
+    Ok(AuthUser { ip: from.ip, ..user })
 }
 
 /// Write a key's last use down, once a minute at most; its first use is an audit entry.
-fn touch_key(c: &Connection, u: &AuthUser, ip: Option<IpAddr>, now: i64) -> anyhow::Result<()> {
-    let Some(id) = u.key_id() else { return Ok(()) };
-    let last: Option<i64> = c.query_row("SELECT last_used_at FROM api_keys WHERE id = ?1", [id], |r| r.get(0))?;
+fn touch_key(c: &Connection, id: i64, last: Option<i64>, actor: Actor, now: i64) -> anyhow::Result<()> {
     if !touch_due(last, now) {
         return Ok(());
     }
-    c.execute("UPDATE api_keys SET last_used_at = ?2, last_used_ip = ?3 WHERE id = ?1", params![id, now, ip.map(|i| i.to_string())])?;
+    c.execute("UPDATE api_keys SET last_used_at = ?2, last_used_ip = ?3 WHERE id = ?1", params![id, now, actor.ip.map(|i| i.to_string())])?;
     if last.is_none() {
-        let actor = audit::Actor { user_id: Some(u.id.clone()), user_name: Some(u.name.clone()), ip, key_id: Some(id) };
         audit::record_quietly(c, &audit::Entry::new("key_used", actor).at(now).target(id.to_string()));
     }
     Ok(())
@@ -409,7 +515,7 @@ pub enum Proxies {
     Local,
     /// A list of addresses and ranges (`172.18.0.0/16, 10.0.0.2`): those peers are proxies, and the header is walked
     /// from the right past every hop that is one of them.
-    Named(Vec<(IpAddr, u8)>),
+    Named(Vec<Range>),
 }
 
 impl Proxies {
@@ -423,14 +529,10 @@ impl Proxies {
         }
         let mut nets = vec![];
         for entry in raw.split([',', ' ']).map(str::trim).filter(|e| !e.is_empty()) {
-            let (addr, bits) = entry.split_once('/').map_or((entry, None), |(a, b)| (a, Some(b)));
-            let addr: IpAddr = canonical(addr.parse().map_err(|_| anyhow::anyhow!("FINSTATS_TRUST_PROXY: `{entry}` is not an address or a range of addresses"))?);
-            let max = if addr.is_ipv4() { 32 } else { 128 };
-            let bits = match bits {
-                None => max,
-                Some(b) => b.parse::<u8>().ok().filter(|b| *b <= max).ok_or_else(|| anyhow::anyhow!("FINSTATS_TRUST_PROXY: `{entry}` has no valid prefix length"))?,
-            };
-            nets.push((addr, bits));
+            nets.push(Range::parse(entry).map_err(|e| match e {
+                Bad::Address => anyhow::anyhow!("FINSTATS_TRUST_PROXY: `{entry}` is not an address or a range of addresses"),
+                Bad::Prefix => anyhow::anyhow!("FINSTATS_TRUST_PROXY: `{entry}` has no valid prefix length"),
+            })?);
         }
         Ok(Proxies::Named(nets))
     }
@@ -441,7 +543,7 @@ impl Proxies {
         match self {
             Proxies::Off => false,
             Proxies::Local => db::is_local_ip(&peer.to_string()).unwrap_or(false),
-            Proxies::Named(nets) => nets.iter().any(|(net, bits)| within(peer, *net, *bits)),
+            Proxies::Named(nets) => nets.iter().any(|net| net.holds(peer)),
         }
     }
 
@@ -452,26 +554,9 @@ impl Proxies {
             Proxies::Local => Some("FINSTATS_TRUST_PROXY=1: X-Forwarded-For is believed only from a peer on this machine or a private network, one hop; name the proxy's address (or range) instead to be exact".into()),
             Proxies::Named(nets) => Some(format!(
                 "X-Forwarded-For is believed from {}",
-                nets.iter().map(|(a, b)| format!("{a}/{b}")).collect::<Vec<_>>().join(", ")
+                nets.iter().map(Range::to_string).collect::<Vec<_>>().join(", ")
             )),
         }
-    }
-}
-
-/// An IPv4 address written inside IPv6 is that address.
-fn canonical(ip: IpAddr) -> IpAddr {
-    match ip {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
-        v4 => v4,
-    }
-}
-
-fn within(ip: IpAddr, net: IpAddr, bits: u8) -> bool {
-    let mask = |width: u32| if bits == 0 { 0 } else { u128::MAX << (width - u32::from(bits)) };
-    match (ip, net) {
-        (IpAddr::V4(a), IpAddr::V4(n)) => (u128::from(u32::from(a)) ^ u128::from(u32::from(n))) & mask(32) & u128::from(u32::MAX) == 0,
-        (IpAddr::V6(a), IpAddr::V6(n)) => (u128::from(a) ^ u128::from(n)) & mask(128) == 0,
-        _ => false,
     }
 }
 
@@ -540,13 +625,12 @@ fn warn_unnamed(headers: &HeaderMap, peer: IpAddr) {
 impl FromRequestParts<App> for AuthUser {
     type Rejection = ApiError;
 
-    /// Every route but the calendar feed: the cookie or a full key. Grants are read on every
+    /// Every route but the calendar feed: the cookie, or a key that was given the route. Grants are read on every
     /// request, so a change by an administrator applies at once, to a key as much as to a session.
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Self::Rejection> {
         let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0);
-        let user = resolve(pick_credential(&parts.headers, reached_by_https(app, &parts.headers, peer))?, request_ip(parts, app), app).await?;
-        refuse_calendar_key(&user)?;
-        Ok(user)
+        let (ip, judged) = request_ip(parts, app);
+        resolve(pick_credential(&parts.headers, reached_by_https(app, &parts.headers, peer))?, Whence { ip, judged, ..Default::default() }, door(parts), app).await
     }
 }
 
@@ -563,12 +647,8 @@ impl FromRequestParts<App> for CalendarKey {
                 None => return Err(ApiError::new(StatusCode::UNAUTHORIZED, crate::i18n::t("server.auth.feed_needs_key", &[]))),
             },
         };
-        let user = resolve(presented, request_ip(parts, app), app).await?;
-        // An address is kept by whatever syncs the calendar and by every log on the way, so only a key that opens the
-        // feed alone may be put in one; any other key is sent in the header, as everywhere else.
-        if in_address && !matches!(user.credential, Credential::Key { scope: KeyScope::Calendar, .. }) {
-            return Err(ApiError::new(StatusCode::FORBIDDEN, crate::i18n::t("server.auth.feed_key_in_address", &[])));
-        }
+        let (ip, judged) = request_ip(parts, app);
+        let user = resolve(presented, Whence { ip, judged, home: None, in_address }, door(parts), app).await?;
         Ok(CalendarKey(user))
     }
 }
@@ -679,7 +759,8 @@ pub(crate) fn reached_by_https(app: &App, headers: &HeaderMap, _peer: Option<Soc
     proxy_says_https(headers) || at_public_https(app, headers)
 }
 
-async fn user_json(app: &App, id: &str, name: &str, is_admin: bool, perms: Perms) -> Value {
+/// `connections`: whether the address FinStats reads Jellyfin at may be told ([`AuthUser::sees_connections`]).
+async fn user_json(app: &App, id: &str, name: &str, is_admin: bool, connections: bool, perms: Perms) -> Value {
     let uid = id.to_string();
     // `welcomed`: whether they have been through the welcome, on any browser.
     let (has_image, welcomed) = app
@@ -694,7 +775,7 @@ async fn user_json(app: &App, id: &str, name: &str, is_admin: bool, perms: Perms
     // a title's page in Jellyfin is this followed by its id, for a link offered where the answer had none to give (a menu).
     // The address an administrator gave for people to open Jellyfin at; the one FinStats reads it at, often inside the
     // house, only to administrators (`stats::jellyfin_base`, as a title's own link).
-    let jellyfin_details = crate::stats::jellyfin_base(app, is_admin).map(|b| crate::jellyfin::web_link(&b, ""));
+    let jellyfin_details = crate::stats::jellyfin_base(app, connections).map(|b| crate::jellyfin::web_link(&b, ""));
     // `public_url`: the address FinStats is reached at, for a link made in the page (a calendar feed's); the settings
     // that hold it are a manager's to read.
     let public_url = Some(app.settings().public_url.trim_end_matches('/').to_string()).filter(|u| !u.is_empty());
@@ -781,7 +862,7 @@ async fn start_session(
     if changed {
         app.live_feed.recheck_person(user_id);
     }
-    let body = Json(json!({ "user": user_json(app, user_id, user_name, is_admin, perms).await }));
+    let body = Json(json!({ "user": user_json(app, user_id, user_name, is_admin, is_admin, perms).await }));
     let mut resp = body.into_response();
     set_session(&mut resp, &token, SESSION_TTL_S, secure);
     Ok(resp)
@@ -1206,7 +1287,7 @@ pub async fn logout(State(app): State<App>, ConnectInfo(peer): ConnectInfo<Socke
 }
 
 pub async fn me(State(app): State<App>, user: AuthUser) -> ApiResult {
-    Ok(Json(json!({ "user": user_json(&app, &user.id, &user.name, user.is_admin, user.perms).await })))
+    Ok(Json(json!({ "user": user_json(&app, &user.id, &user.name, user.is_admin, user.sees_connections(), user.perms).await })))
 }
 
 // ---------------------------------------------------------------- first-run setup
@@ -1915,6 +1996,33 @@ mod key_tests {
         Settings { allow_user_login: true, ..Default::default() }
     }
 
+    /// A key of this person's, with these permissions, for everybody's data or their own: its id and its secret.
+    fn key_for(c: &Connection, uid: &str, permissions: &[&str], everyone: bool) -> (i64, String) {
+        let (token, hash) = new_secret();
+        c.execute(
+            "INSERT INTO api_keys(token_hash, user_id, name, permissions, everyone, created_at) VALUES (?1, ?2, 'laptop', ?3, ?4, 1000)",
+            params![hash, uid, json!(permissions).to_string(), everyone],
+        )
+        .unwrap();
+        (c.last_insert_rowid(), token)
+    }
+    /// One with everything there is, for everybody.
+    fn whole_key(c: &Connection, uid: &str) -> (i64, String) {
+        let all = KeyGrant::everything().can.names();
+        key_for(c, uid, &all.iter().map(String::as_str).collect::<Vec<_>>(), true)
+    }
+    fn at_home() -> Whence {
+        let ip = "192.168.1.10".parse().ok();
+        Whence { ip, judged: ip, home: Some(true), in_address: false }
+    }
+    /// A request with this key, from home, to a route.
+    fn knock(c: &Connection, settings: &Settings, token: &str, now: i64, method: &str, path: &str) -> Result<AuthUser, Turned> {
+        resolve_key_in(c, settings, token, now, &at_home(), grants::route(method, path)).unwrap()
+    }
+    fn me(c: &Connection, settings: &Settings, token: &str, now: i64) -> Result<AuthUser, Turned> {
+        knock(c, settings, token, now, "GET", "/auth/me")
+    }
+
     /// Somebody Jellyfin keeps to the home network is kept there on every request, not only at sign-in: a session or key
     /// is refused from outside, as Jellyfin refuses every request of theirs from there, and from an address that cannot
     /// be judged. Checked at sign-in alone, a cookie or key carried out of the house opened everything from anywhere.
@@ -1923,12 +2031,13 @@ mod key_tests {
         let c = conn();
         c.execute("UPDATE users SET remote_access = 0 WHERE id = 'u2'", []).unwrap();
         c.execute("INSERT INTO sessions(token_hash, user_id, user_name, is_admin, created_at, expires_at) VALUES (?1, 'u2', 'bob', 0, 1, 9999999999)", [hash_token("bob-cookie")]).unwrap();
-        let (_, key) = mint_key(&c, "u2", "laptop", KeyScope::Full, None, 1000).unwrap();
+        let (_, key) = whole_key(&c, "u2");
         assert!(resolve_session_in(&c, &open(), "bob-cookie", 1000, Some(true)).unwrap().is_some(), "at home");
         assert!(resolve_session_in(&c, &open(), "bob-cookie", 1000, Some(false)).unwrap().is_none(), "a session from outside");
         assert!(resolve_session_in(&c, &open(), "bob-cookie", 1000, None).unwrap().is_none(), "a session from an address nobody can judge");
-        assert!(resolve_key_in(&c, &open(), &key, 1000, Some(true)).unwrap().is_some());
-        assert!(resolve_key_in(&c, &open(), &key, 1000, Some(false)).unwrap().is_none(), "a key from outside");
+        assert!(me(&c, &open(), &key, 1000).is_ok());
+        let outside = Whence { home: Some(false), ..at_home() };
+        assert_eq!(resolve_key_in(&c, &open(), &key, 1000, &outside, grants::route("GET", "/auth/me")).unwrap().err(), Some(Turned::Unknown), "a key from outside");
         c.execute("UPDATE users SET remote_access = 1 WHERE id = 'u2'", []).unwrap();
         assert!(resolve_session_in(&c, &open(), "bob-cookie", 1000, Some(false)).unwrap().is_some(), "let out again by Jellyfin");
     }
@@ -1955,23 +2064,186 @@ mod key_tests {
         }
     }
 
+    /// A key with everything is its maker on the routes that ask for it, and no more, whoever the maker is now.
     #[test]
-    fn a_key_resolves_to_the_same_permissions_as_a_session() {
+    fn a_key_with_everything_is_its_maker_and_never_more() {
         let c = conn();
         c.execute("INSERT INTO sessions(token_hash, user_id, user_name, is_admin, created_at, expires_at) VALUES (?1, 'u2', 'bob', 0, 1, 9999999999)", [hash_token("cookie-token")]).unwrap();
-        let (_, key) = mint_key(&c, "u2", "laptop", KeyScope::Full, None, 1000).unwrap();
+        let (_, key) = whole_key(&c, "u2");
         let by_session = resolve_session_in(&c, &open(), "cookie-token", 1000, Some(true)).unwrap().expect("the session is good");
-        let by_key = resolve_key_in(&c, &open(), &key, 1000, Some(true)).unwrap().expect("the key is good");
+        let by_key = me(&c, &open(), &key, 1000).expect("the key is good");
         assert_eq!((by_key.id.as_str(), by_key.name.as_str(), by_key.is_admin, by_key.perms), (by_session.id.as_str(), by_session.name.as_str(), by_session.is_admin, by_session.perms));
         assert!(by_key.perms.see_everyone && !by_key.perms.manage);
         assert_eq!(by_session.credential, Credential::Session);
-        assert!(matches!(by_key.credential, Credential::Key { scope: KeyScope::Full, .. }));
         assert_eq!(by_key.key_id(), Some(1));
-        // An administrator's key is an administrator: everything, read live from the users table.
-        let (_, admin) = mint_key(&c, "u1", "script", KeyScope::Full, None, 1000).unwrap();
-        assert_eq!(resolve_key_in(&c, &open(), &admin, 1000, Some(true)).unwrap().unwrap().perms, Perms::ALL);
+        // What it lists and bob does not hold is not in what it opens either.
+        assert!(by_key.opens(Group::Activity, Level::Read) && !by_key.opens(Group::Activity, Level::Edit) && !by_key.opens(Group::Server, Level::Read));
+        for r in grants::ROUTES {
+            if let Ok(u) = knock(&c, &open(), &key, 1000, r.method, r.path) {
+                assert!(u.perms.within(by_session.perms), "{} {} gave bob's key {:?}", r.method, r.path, u.perms);
+            }
+        }
+        // An administrator's is an administrator's, read live from the users table.
+        let (_, admin) = whole_key(&c, "u1");
+        assert_eq!(knock(&c, &open(), &admin, 1000, "PUT", "/settings").unwrap().perms, Perms::ALL);
         c.execute_batch("UPDATE users SET is_admin = 0 WHERE id = 'u1'").unwrap();
-        assert_eq!(resolve_key_in(&c, &open(), &admin, 1000, Some(true)).unwrap().unwrap().perms, Perms::default(), "demoted, the key demotes with them");
+        let demoted = knock(&c, &open(), &admin, 1000, "PUT", "/settings").unwrap();
+        assert_eq!((demoted.perms, demoted.is_admin, demoted.opens(Group::Audit, Level::Read)), (Perms::default(), false, false), "demoted, the key demotes with them");
+    }
+
+    /// The whole table, with a key for each permission there is: it opens its own routes and no other.
+    #[test]
+    fn a_key_opens_the_routes_it_was_given_and_no_other() {
+        use crate::grants::Takes;
+        let c = conn();
+        for group in Group::ALL {
+            for level in group.levels() {
+                let (_, key) = key_for(&c, "u1", &[&grants::name(group, level)], true);
+                for r in grants::ROUTES {
+                    let got = knock(&c, &open(), &key, 1000, r.method, r.path).map(|_| ());
+                    let covers = |g: Group, l: Level| g == group && (l == level || level == Level::Edit);
+                    let want = match r.takes {
+                        Takes::AnyKey => Ok(()),
+                        Takes::One(g, l) if covers(g, l) => Ok(()),
+                        Takes::Either(gs) if gs.iter().any(|g| covers(*g, Level::Read)) => Ok(()),
+                        Takes::One(g, l) => Err(Turned::Lacks(g, l)),
+                        Takes::Either(gs) => Err(Turned::Lacks(gs[0], Level::Read)),
+                        Takes::Open | Takes::Session => Err(Turned::Session),
+                    };
+                    assert_eq!(got, want, "{} at {} {}", grants::name(group, level), r.method, r.path);
+                }
+            }
+        }
+        // A route the table does not have is nobody's, though the key has everything.
+        let (_, whole) = whole_key(&c, "u1");
+        assert_eq!(resolve_key_in(&c, &open(), &whole, 1000, &at_home(), None).unwrap().err(), Some(Turned::Session));
+    }
+
+    /// An administrator's key for their own data is not a way to everybody's: they are still an administrator, and what
+    /// is asked by that alone must ask whose data the key is for as well.
+    #[test]
+    fn an_administrators_key_for_their_own_data_sees_only_theirs() {
+        let c = conn();
+        let (_, key) = key_for(&c, "u1", &["activity:read", "recap:read", "keys:read"], false);
+        for path in ["/activity", "/recap", "/keys", "/auth/me"] {
+            let u = knock(&c, &open(), &key, 1000, "GET", path).unwrap();
+            assert!(u.is_admin && !u.perms.see_everyone && !u.admin_of_everyone() && !u.sees_connections(), "{path}");
+        }
+        let (_, both) = key_for(&c, "u1", &["activity:read", "connections:read"], true);
+        let u = knock(&c, &open(), &both, 1000, "GET", "/activity").unwrap();
+        assert!(u.admin_of_everyone() && u.sees_connections());
+    }
+
+    /// A key from before permissions, made by somebody with none: it had `full`, which was their own rights and is still.
+    #[test]
+    fn a_key_from_before_permissions_opens_no_more_than_its_maker() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in &crate::db::MIGRATIONS[..44] {
+            c.execute_batch(m).unwrap();
+        }
+        let ((full, full_hash), (cal, cal_hash)) = (new_secret(), new_secret());
+        c.execute_batch(&format!(
+            "INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u3', 'carol', 0, 1);
+             INSERT INTO api_keys(token_hash, user_id, name, scope, created_at) VALUES ('{full_hash}', 'u3', 'script', 'full', 1), ('{cal_hash}', 'u3', 'phone', 'calendar', 1);"
+        ))
+        .unwrap();
+        for m in &crate::db::MIGRATIONS[44..] {
+            c.execute_batch(m).unwrap();
+        }
+        for r in grants::ROUTES {
+            if let Ok(u) = knock(&c, &open(), &full, 1000, r.method, r.path) {
+                assert_eq!(u.perms, Perms::default(), "{} {}", r.method, r.path);
+            }
+        }
+        assert!(knock(&c, &open(), &full, 1000, "GET", "/activity").is_ok() && knock(&c, &open(), &full, 1000, "POST", "/me/watchlist").is_ok());
+        let in_address = Whence { in_address: true, ..at_home() };
+        assert!(resolve_key_in(&c, &open(), &cal, 1000, &in_address, grants::route("GET", "/calendar.ics")).unwrap().is_ok(), "a calendar that subscribed before still syncs");
+        assert_eq!(resolve_key_in(&c, &open(), &full, 1000, &in_address, grants::route("GET", "/calendar.ics")).unwrap().err(), Some(Turned::InAddress));
+    }
+
+    #[test]
+    fn a_key_is_used_from_the_addresses_it_names_and_no_other() {
+        let c = conn();
+        let (id, key) = key_for(&c, "u2", &["activity:read"], false);
+        let door = grants::route("GET", "/activity");
+        let from = |ip: &str, now: i64| {
+            let ip = ip.parse().ok();
+            resolve_key_in(&c, &open(), &key, now, &Whence { ip, judged: ip, home: None, in_address: false }, door).unwrap().map(|_| ())
+        };
+        let refusals = || c.query_row("SELECT COUNT(*) FROM audit WHERE kind = 'key_refused' AND key_id = ?1 AND outcome = 'refused'", [id], |r| r.get::<_, i64>(0)).unwrap();
+        let last = || c.query_row("SELECT last_used_at FROM api_keys WHERE id = ?1", [id], |r| r.get::<_, Option<i64>>(0)).unwrap();
+        c.execute(r#"UPDATE api_keys SET ip_allow = '["192.168.1.0/24"]', ip_deny = '["192.168.1.7"]' WHERE id = ?1"#, [id]).unwrap();
+        assert_eq!(from("203.0.113.5", 2000), Err(Turned::Address));
+        assert_eq!(from("192.168.1.7", 2001), Err(Turned::Address), "refused wins over allowed");
+        assert_eq!((last(), refusals()), (None, 1), "no use of it, and one entry for the hour");
+        assert_eq!(from("192.168.1.8", 2002), Ok(()));
+        assert_eq!(last(), Some(2002));
+        assert_eq!(from("203.0.113.5", 2000 + REFUSED_EVERY_S), Err(Turned::Address));
+        assert_eq!(refusals(), 2, "an hour later it is told again");
+        // An address nobody can judge is none of them, whichever list there is.
+        let unjudged = Whence { ip: "192.168.1.8".parse().ok(), ..Default::default() };
+        assert_eq!(resolve_key_in(&c, &open(), &key, 2003, &unjudged, door).unwrap().err(), Some(Turned::Address));
+        c.execute("UPDATE api_keys SET ip_allow = '[]' WHERE id = ?1", [id]).unwrap();
+        assert_eq!(resolve_key_in(&c, &open(), &key, 2003, &unjudged, door).unwrap().err(), Some(Turned::Address));
+        assert_eq!(from("203.0.113.5", 2003), Ok(()), "only the refused one is refused");
+        // A list that cannot be read lets nobody in.
+        c.execute("UPDATE api_keys SET ip_deny = '[\"nas\"]' WHERE id = ?1", [id]).unwrap();
+        assert_eq!(from("203.0.113.5", 2004), Err(Turned::Address));
+    }
+
+    #[test]
+    fn a_key_opens_nothing_before_it_begins() {
+        let c = conn();
+        let (id, key) = key_for(&c, "u2", &["activity:read"], false);
+        c.execute("UPDATE api_keys SET starts_at = 2000, expires_at = 3000 WHERE id = ?1", [id]).unwrap();
+        assert_eq!(me(&c, &open(), &key, 1999).err(), Some(Turned::Unknown));
+        assert!(me(&c, &open(), &key, 2000).is_ok() && me(&c, &open(), &key, 2999).is_ok());
+        assert_eq!(me(&c, &open(), &key, 3000).err(), Some(Turned::Unknown));
+    }
+
+    /// The refusal names what is missing, as the selector and as the API write it.
+    #[test]
+    fn a_refusal_names_the_permission_that_is_missing() {
+        let e = ApiError::from(Turned::Lacks(Group::Activity, Level::Read));
+        assert_eq!(e.0, StatusCode::FORBIDDEN);
+        assert!(e.1.contains("Activity: Read (activity:read)"), "{}", e.1);
+        for (why, status) in [(Turned::Unknown, 401), (Turned::Address, 403), (Turned::InAddress, 403), (Turned::Session, 403)] {
+            let e = ApiError::from(why);
+            assert_eq!(e.0.as_u16(), status);
+            assert!(!e.1.starts_with("server."), "{}", e.1);
+        }
+    }
+
+    /// Through the router itself: the path it matched is the one the table is asked for, a value in it and all.
+    #[tokio::test]
+    async fn the_router_asks_the_table_for_the_route_it_matched() {
+        use tower_service::Service;
+        let app = crate::state::test_app();
+        let key = app
+            .db
+            .call(|c| {
+                c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alice', 1, 1)")?;
+                Ok(key_for(c, "u1", &["activity:read"], true).1)
+            })
+            .await
+            .unwrap();
+        let mut router = crate::api::router(app.clone());
+        let mut status = async |method: &str, path: &str| {
+            let req = axum::http::Request::builder().method(method).uri(path).header(AUTHORIZATION, format!("Bearer {key}")).body(axum::body::Body::empty()).unwrap();
+            let r = router.call(req).await.unwrap();
+            let code = r.status().as_u16();
+            (code, String::from_utf8_lossy(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).into_owned())
+        };
+        assert_eq!(status("GET", "/api/activity").await.0, 200);
+        assert_eq!(status("GET", "/api/activity/7").await.0, 404, "let in, and there is no such play");
+        let (code, words) = status("GET", "/api/users").await;
+        assert!(code == 403 && words.contains("statistics:read"), "{code} {words}");
+        assert_eq!(status("PUT", "/api/activity/7").await.0, 403);
+        assert_eq!(status("POST", "/api/keys").await.0, 403);
+        assert_eq!(status("GET", "/api/auth/me").await.0, 200);
+        let (code, me) = status("GET", "/api/keys/verify").await;
+        let me: Value = serde_json::from_str(&me).unwrap();
+        assert_eq!((code, &me["permissions"], &me["people"], &me["user"]["name"]), (200, &json!(["activity:read"]), &json!("everyone"), &json!("alice")));
     }
 
     #[test]
@@ -2065,43 +2337,33 @@ mod key_tests {
     }
 
     #[test]
-    fn a_calendar_key_is_refused_everywhere_but_the_feed() {
-        let c = conn();
-        let (_, key) = mint_key(&c, "u2", "phone", KeyScope::Calendar, None, 1000).unwrap();
-        let user = resolve_key_in(&c, &open(), &key, 1000, Some(true)).unwrap().unwrap();
-        assert!(matches!(user.credential, Credential::Key { scope: KeyScope::Calendar, .. }));
-        assert_eq!(refuse_calendar_key(&user).unwrap_err().0, StatusCode::FORBIDDEN);
-        let (_, full) = mint_key(&c, "u2", "laptop", KeyScope::Full, None, 1000).unwrap();
-        assert!(refuse_calendar_key(&resolve_key_in(&c, &open(), &full, 1000, Some(true)).unwrap().unwrap()).is_ok());
-    }
-
-    #[test]
     fn an_expired_revoked_or_unknown_key_is_refused() {
         let c = conn();
-        let (id, expiring) = mint_key(&c, "u2", "a", KeyScope::Full, Some(2000), 1000).unwrap();
-        assert!(resolve_key_in(&c, &open(), &expiring, 1999, Some(true)).unwrap().is_some());
-        assert!(resolve_key_in(&c, &open(), &expiring, 2000, Some(true)).unwrap().is_none(), "expired on the second");
-        let (rid, revoked) = mint_key(&c, "u2", "b", KeyScope::Full, None, 1000).unwrap();
+        let (id, expiring) = whole_key(&c, "u2");
+        c.execute("UPDATE api_keys SET expires_at = 2000 WHERE id = ?1", [id]).unwrap();
+        assert!(me(&c, &open(), &expiring, 1999).is_ok());
+        assert!(me(&c, &open(), &expiring, 2000).is_err(), "expired on the second");
+        let (rid, revoked) = whole_key(&c, "u2");
         c.execute("UPDATE api_keys SET revoked_at = 1500 WHERE id = ?1", [rid]).unwrap();
-        assert!(resolve_key_in(&c, &open(), &revoked, 1600, Some(true)).unwrap().is_none());
-        assert!(resolve_key_in(&c, &open(), &format!("fs_{}", "0".repeat(64)), 1000, Some(true)).unwrap().is_none(), "unknown");
-        assert!(resolve_key_in(&c, &open(), "not a key", 1000, Some(true)).unwrap().is_none(), "not even shaped like one");
+        assert!(me(&c, &open(), &revoked, 1600).is_err());
+        assert!(me(&c, &open(), &format!("fs_{}", "0".repeat(64)), 1000).is_err(), "unknown");
+        assert!(me(&c, &open(), "not a key", 1000).is_err(), "not even shaped like one");
         assert_ne!(id, rid);
     }
 
     #[test]
     fn a_key_of_someone_who_may_no_longer_sign_in_is_refused() {
         let c = conn();
-        let (_, key) = mint_key(&c, "u2", "laptop", KeyScope::Full, None, 1000).unwrap();
-        assert!(resolve_key_in(&c, &open(), &key, 1000, Some(true)).unwrap().is_some());
+        let (_, key) = whole_key(&c, "u2");
+        assert!(me(&c, &open(), &key, 1000).is_ok());
         let closed = Settings { allow_user_login: false, ..Default::default() };
-        assert!(resolve_key_in(&c, &closed, &key, 1000, Some(true)).unwrap().is_none(), "sign-in switched off, no sign_in grant: the key dies with the access");
+        assert!(me(&c, &closed, &key, 1000).is_err(), "sign-in switched off, no sign_in grant: the key dies with the access");
         c.execute_batch("UPDATE user_permissions SET permissions = '[\"sign_in\"]' WHERE user_id = 'u2'").unwrap();
-        assert!(resolve_key_in(&c, &closed, &key, 1000, Some(true)).unwrap().is_some(), "granted sign_in, the key lives");
+        assert!(me(&c, &closed, &key, 1000).is_ok(), "granted sign_in, the key lives");
         c.execute_batch("UPDATE users SET is_disabled = 1 WHERE id = 'u2'").unwrap();
-        assert!(resolve_key_in(&c, &open(), &key, 1000, Some(true)).unwrap().is_none(), "disabled in Jellyfin");
+        assert!(me(&c, &open(), &key, 1000).is_err(), "disabled in Jellyfin");
         c.execute_batch("UPDATE users SET is_disabled = 0, removed = 1 WHERE id = 'u2'").unwrap();
-        assert!(resolve_key_in(&c, &open(), &key, 1000, Some(true)).unwrap().is_none(), "removed from Jellyfin");
+        assert!(me(&c, &open(), &key, 1000).is_err(), "removed from Jellyfin");
     }
 
     /// A host on a sibling name may set a cookie for the whole domain, sent first: a victim then worked inside the
@@ -2243,7 +2505,7 @@ mod key_tests {
     #[test]
     fn a_token_is_stored_only_as_a_hash() {
         let c = conn();
-        let (_, key) = mint_key(&c, "u2", "laptop", KeyScope::Full, None, 1000).unwrap();
+        let (_, key) = whole_key(&c, "u2");
         assert!(looks_like_key(&key));
         let plain: i64 = c.query_row("SELECT COUNT(*) FROM api_keys WHERE token_hash = ?1", [&key], |r| r.get(0)).unwrap();
         let hashed: i64 = c.query_row("SELECT COUNT(*) FROM api_keys WHERE token_hash = ?1", [hash_token(&key)], |r| r.get(0)).unwrap();
@@ -2269,14 +2531,14 @@ mod me_tests {
     #[tokio::test]
     async fn me_says_where_a_title_opens_in_jellyfin() {
         let app = crate::state::test_app();
-        let me = || user_json(&app, "u1", "alice", false, Perms::default());
+        let me = || user_json(&app, "u1", "alice", false, false, Perms::default());
         assert_eq!(me().await["jellyfin_details"], Value::Null, "no Jellyfin yet, no link");
         // The address FinStats reads Jellyfin at is often one inside the house, which only administrators are shown; a
         // link is offered once Settings names the address people open Jellyfin at.
         *app.config.write().unwrap() = Some(JfConfig { url: "http://192.168.1.10:8096".into(), api_key: "k".into(), server_name: "Jellyfin".into(), server_version: String::new(), from_env: false });
         assert_eq!(me().await["jellyfin_details"], Value::Null, "the internal address was told to everyone signed in");
         // An administrator is shown that address anyway (the outbound list does), so their menu still opens Jellyfin.
-        assert_eq!(user_json(&app, "u0", "olivia", true, Perms::ALL).await["jellyfin_details"], json!("http://192.168.1.10:8096/web/#/details?id="));
+        assert_eq!(user_json(&app, "u0", "olivia", true, true, Perms::ALL).await["jellyfin_details"], json!("http://192.168.1.10:8096/web/#/details?id="));
         app.update_settings(|s| {
             s.jellyfin_public_url = "https://jellyfin.example.com/".into();
             Ok(())
@@ -2293,7 +2555,7 @@ mod me_tests {
     #[tokio::test]
     async fn me_says_the_address_finstats_is_reached_at() {
         let app = crate::state::test_app();
-        let me = || user_json(&app, "u1", "alice", false, Perms::default());
+        let me = || user_json(&app, "u1", "alice", false, false, Perms::default());
         assert_eq!(me().await["public_url"], Value::Null, "none set, none said");
         app.update_settings(|s| {
             s.public_url = "https://stats.example.com/".into();

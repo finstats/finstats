@@ -1501,7 +1501,6 @@
     "auth": {
       "bearer_form": "Utilisez `Authorization: Bearer <key>`",
       "sign_in_to_continue": "Connectez-vous pour continuer",
-      "calendar_key_only": "Cette clé n’ouvre que le flux du calendrier",
       "feed_key_in_address": "Seule une clé de calendrier peut figurer dans l’adresse du flux. Envoyez toute autre clé dans l’en-tête Authorization",
       "feed_needs_key": "Ce flux demande une clé : ajoutez ?key=… à son adresse",
       "too_many_attempts": { "one": "Trop de tentatives de connexion. Réessayez dans {count} minute.", "other": "Trop de tentatives de connexion. Réessayez dans {count} minutes." },
@@ -1516,12 +1515,107 @@
       "already_set_up": "FinStats est déjà configuré",
       "not_admin": "Ce compte n’est pas administrateur de Jellyfin. Configurez FinStats avec un compte administrateur."
     },
+    "grants": {
+      "level": {
+        "read": "Lecture",
+        "edit": "Modification"
+      },
+      "area": {
+        "watching": "Visionnage",
+        "library": "Médiathèque",
+        "pipeline": "Pipeline",
+        "yours": "Vous",
+        "server": "Serveur",
+        "administration": "Administration"
+      },
+      "group": {
+        "now_playing": "En cours de lecture",
+        "activity": "Activité",
+        "statistics": "Statistiques",
+        "recap": "Bilan",
+        "library": "Médiathèque",
+        "health": "Santé de la médiathèque",
+        "upcoming": "À venir",
+        "calendar": "Flux de calendrier",
+        "requests": "Demandes",
+        "downloads": "Téléchargements",
+        "watchlist": "Liste à voir",
+        "profile": "Profil et apparence",
+        "notifications": "Notifications",
+        "keys": "Clés API",
+        "server": "Serveur",
+        "addresses": "Adresses réseau",
+        "security": "Sécurité",
+        "tasks": "Tâches",
+        "settings": "Paramètres",
+        "imports": "Importation",
+        "connections": "Connexions",
+        "backups": "Sauvegardes",
+        "audit": "Audit",
+        "access": "Accès des utilisateurs"
+      },
+      "read": {
+        "now_playing": "Ce qui est en cours de lecture",
+        "activity": "Les lectures et leur chronologie",
+        "statistics": "Les lectures et le temps de visionnage en chiffres et en graphiques, et qui regarde",
+        "recap": "Une année en bilan, avec ses cartes",
+        "library": "Les médiathèques, les titres, les personnes et leurs images",
+        "health": "Ce qui manque ou ne va pas dans les médiathèques, avec les chemins des fichiers",
+        "upcoming": "Les épisodes et les films en route depuis Sonarr et Radarr",
+        "calendar": "Le flux auquel une application de calendrier s'abonne, avec ce qui est à venir",
+        "requests": "Ce qui a été demandé dans Seerr, et où cela en est",
+        "downloads": "Ce qui se télécharge maintenant, et ce qui a été téléchargé avant",
+        "watchlist": "Votre propre liste à voir",
+        "profile": "Votre propre apparence et votre profil public",
+        "notifications": "Les destinations de notification, et ce qui leur a été envoyé",
+        "keys": "La liste des clés API, jamais les clés elles-mêmes",
+        "server": "Le serveur Jellyfin : appareils, disques, journal et chemins des fichiers",
+        "addresses": "Les adresses IP, les identifiants d'appareil et si la lecture a eu lieu à la maison, partout où ils s'affichent",
+        "security": "D'où les gens regardent, et les alertes de sécurité",
+        "tasks": "Les tâches planifiées, et comment elles se sont passées",
+        "settings": "Les paramètres de FinStats",
+        "imports": "Une importation qui attend d'être associée à vos utilisateurs",
+        "connections": "Tout ce à quoi FinStats se connecte, avec les adresses",
+        "backups": "Les sauvegardes, qui contiennent tout l'historique de tout le monde",
+        "audit": "Qui a fait quoi dans FinStats",
+        "access": "Ce que chacun peut faire, et qui a un profil public"
+      },
+      "edit": {
+        "activity": "Mettre des lectures à la corbeille, et les récupérer",
+        "library": "Rattacher des lectures au titre auquel elles appartiennent, quand Jellyfin l'a perdu de vue",
+        "health": "Ignorer des constats, et les rétablir",
+        "watchlist": "Ajouter et retirer des titres, et les marquer comme vus",
+        "profile": "Changer votre apparence",
+        "notifications": "Envoyer un test à une destination",
+        "security": "Rouvrir des alertes, et télécharger la base de localisation",
+        "tasks": "Lancer des tâches, et changer le moment où elles s'exécutent",
+        "settings": "Changer les paramètres de FinStats, sauf qui peut entrer",
+        "imports": "Importer l'historique de Jellystat, Streamystats et Tautulli",
+        "backups": "Faire une sauvegarde"
+      },
+      "template": {
+        "calendar": "Calendrier",
+        "dashboard": "Tableau de bord",
+        "assistant": "Assistant IA",
+        "monitoring": "Surveillance",
+        "backup": "Script de sauvegarde",
+        "read_all": "Tout lire",
+        "everything": "Tout"
+      },
+      "template_what": {
+        "calendar": "Pour une application de calendrier abonnée à ce qui est à venir",
+        "dashboard": "Pour Home Assistant, Homepage et autres : ce qui est en lecture, des chiffres et ce qui est à venir",
+        "assistant": "Pour un assistant qui répond aux questions sur ce que vous avez regardé",
+        "monitoring": "Pour un script qui garde un œil sur le serveur, ses tâches et les médiathèques",
+        "backup": "Pour un script qui fait des sauvegardes et les récupère",
+        "read_all": "Tout ce que vous pouvez voir vous-même, sans rien changer",
+        "everything": "Tout ce qu'une clé peut faire, dans la limite de ce que vous pouvez faire vous-même"
+      }
+    },
     "keys": {
       "session_only": "Connectez-vous pour gérer les clés ; une clé ne peut ni créer ni révoquer de clés",
       "session_needed": "Connectez-vous pour faire ceci ; une clé ne le peut pas",
       "name": "Donnez à la clé un nom de 60 caractères au plus",
-      "expiry": "Une expiration va de 1 à 3 650 jours",
-      "scope": "La portée est `full` ou `calendar`",
       "too_many": "Vous avez déjà {max} clés ; révoquez-en une d’abord"
     },
     "appearance": {

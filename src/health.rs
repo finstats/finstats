@@ -395,7 +395,7 @@ pub async fn get_findings(State(app): State<App>, ServerViewer(user): ServerView
         dir: q.dir,
         page: q.page.unwrap_or(1),
     };
-    let jellyfin = crate::stats::jellyfin_base(&app, user.is_admin);
+    let jellyfin = crate::stats::jellyfin_base(&app, user.sees_connections());
     Ok(Json(app.db.call(move |c| list(c, &l, jellyfin.as_deref())).await?))
 }
 

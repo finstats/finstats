@@ -1593,7 +1593,6 @@
     "auth": {
       "bearer_form": "`Authorization: Bearer <key>`の形式を使ってください",
       "sign_in_to_continue": "続けるにはサインインしてください",
-      "calendar_key_only": "このキーで開けるのはカレンダーフィードだけです",
       "feed_key_in_address": "フィードのアドレスに入れられるのはカレンダーキーだけです。ほかのキーは Authorization ヘッダーで送ってください",
       "feed_needs_key": "このフィードにはキーが必要です。アドレスに?key=…を追加してください",
       "too_many_attempts": {
@@ -1610,12 +1609,107 @@
       "already_set_up": "FinStatsはすでにセットアップ済みです",
       "not_admin": "このアカウントはJellyfinの管理者ではありません。管理者アカウントでFinStatsをセットアップしてください。"
     },
+    "grants": {
+      "level": {
+        "read": "読み取り",
+        "edit": "編集"
+      },
+      "area": {
+        "watching": "視聴",
+        "library": "ライブラリ",
+        "pipeline": "追加予定",
+        "yours": "あなた",
+        "server": "サーバー",
+        "administration": "管理"
+      },
+      "group": {
+        "now_playing": "再生中",
+        "activity": "アクティビティ",
+        "statistics": "統計",
+        "recap": "年間まとめ",
+        "library": "ライブラリ",
+        "health": "ライブラリ診断",
+        "upcoming": "近日公開",
+        "calendar": "カレンダーフィード",
+        "requests": "リクエスト",
+        "downloads": "ダウンロード",
+        "watchlist": "ウォッチリスト",
+        "profile": "プロフィールと外観",
+        "notifications": "通知",
+        "keys": "APIキー",
+        "server": "サーバー",
+        "addresses": "ネットワークアドレス",
+        "security": "セキュリティ",
+        "tasks": "タスク",
+        "settings": "設定",
+        "imports": "インポート",
+        "connections": "接続",
+        "backups": "バックアップ",
+        "audit": "監査",
+        "access": "ユーザーの権限"
+      },
+      "read": {
+        "now_playing": "今まさに再生されているもの",
+        "activity": "再生とそのタイムライン",
+        "statistics": "再生と視聴時間の数字とグラフ、そして視聴している人",
+        "recap": "一年のまとめとそのカード",
+        "library": "ライブラリ、作品、人物とその画像",
+        "health": "ライブラリに足りないものや問題点（ファイルパスを含む）",
+        "upcoming": "SonarrとRadarrから届く予定のエピソードと映画",
+        "calendar": "カレンダーアプリが購読する、近日公開のフィード",
+        "requests": "Seerrでリクエストされたものと、その進み具合",
+        "downloads": "今ダウンロード中のものと、これまでにダウンロードしたもの",
+        "watchlist": "自分のウォッチリスト",
+        "profile": "自分の外観と公開プロフィール",
+        "notifications": "通知の送り先と、そこに送られたもの",
+        "keys": "APIキーの一覧（キーそのものは含みません）",
+        "server": "Jellyfinサーバー：デバイス、ディスク、ログ、ファイルパス",
+        "addresses": "表示されるすべての場所でのIPアドレス、デバイスID、自宅での再生かどうか",
+        "security": "どこから視聴しているかと、セキュリティ警告",
+        "tasks": "予定されたタスクとその結果",
+        "settings": "FinStatsの設定",
+        "imports": "ユーザーとの対応付けを待っているインポート",
+        "connections": "FinStatsが接続するすべての先とそのアドレス",
+        "backups": "全員の全履歴を含むバックアップ",
+        "audit": "FinStatsで誰が何をしたか",
+        "access": "各ユーザーに許可されていることと、公開プロフィールを持つ人"
+      },
+      "edit": {
+        "activity": "再生をゴミ箱に移す、元に戻す",
+        "library": "Jellyfinが見失った作品の再生を、正しい作品に結び付ける",
+        "health": "検出結果を非表示にする、元に戻す",
+        "watchlist": "作品を追加・削除し、視聴済みにする",
+        "profile": "自分の外観を変える",
+        "notifications": "送り先にテストを送る",
+        "security": "警告を再び開く、位置情報データベースをダウンロードする",
+        "tasks": "タスクを実行する、実行時刻を変える",
+        "settings": "FinStatsの設定を変える（誰が入れるかを除く）",
+        "imports": "Jellystat、Streamystats、Tautulliから履歴をインポートする",
+        "backups": "バックアップを作成する"
+      },
+      "template": {
+        "calendar": "カレンダー",
+        "dashboard": "ダッシュボード",
+        "assistant": "AIアシスタント",
+        "monitoring": "監視",
+        "backup": "バックアップスクリプト",
+        "read_all": "すべて読み取り",
+        "everything": "すべて"
+      },
+      "template_what": {
+        "calendar": "近日公開を購読するカレンダーアプリ用",
+        "dashboard": "Home AssistantやHomepageなど用：再生中のもの、数字、近日公開",
+        "assistant": "視聴したものについての質問に答えるアシスタント用",
+        "monitoring": "サーバー、タスク、ライブラリを見守るスクリプト用",
+        "backup": "バックアップを作成して取得するスクリプト用",
+        "read_all": "自分が見られるものすべて。変更はできません",
+        "everything": "自分に許されている範囲で、キーにできることすべて"
+      }
+    },
     "keys": {
       "session_only": "キーを管理するにはサインインしてください。キーでキーを作成・取り消しすることはできません",
       "session_needed": "これを行うにはサインインしてください。キーではできません",
       "name": "キーに60文字以内の名前を付けてください",
-      "expiry": "有効期限は1〜3650日です",
-      "scope": "範囲は`full`または`calendar`です",
       "too_many": "すでに{max}個のキーを持っています。先に1つ取り消してください"
     },
     "appearance": {

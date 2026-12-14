@@ -1501,7 +1501,6 @@
     "auth": {
       "bearer_form": "Brug `Authorization: Bearer <key>`",
       "sign_in_to_continue": "Log ind for at fortsætte",
-      "calendar_key_only": "Denne nøgle åbner kun kalenderfeedet",
       "feed_key_in_address": "Kun en kalendernøgle må stå i feedets adresse. Send enhver anden nøgle i Authorization-headeren",
       "feed_needs_key": "Dette feed kræver en nøgle: tilføj ?key=… til adressen",
       "too_many_attempts": { "one": "For mange loginforsøg. Prøv igen om {count} minut.", "other": "For mange loginforsøg. Prøv igen om {count} minutter." },
@@ -1516,12 +1515,107 @@
       "already_set_up": "FinStats er allerede sat op",
       "not_admin": "Den konto er ikke Jellyfin-administrator. Opsæt FinStats med en administratorkonto."
     },
+    "grants": {
+      "level": {
+        "read": "Læse",
+        "edit": "Redigere"
+      },
+      "area": {
+        "watching": "Visning",
+        "library": "Bibliotek",
+        "pipeline": "På vej",
+        "yours": "Personligt",
+        "server": "Server",
+        "administration": "Administration"
+      },
+      "group": {
+        "now_playing": "Afspilles nu",
+        "activity": "Aktivitet",
+        "statistics": "Statistik",
+        "recap": "Tilbageblik",
+        "library": "Bibliotek",
+        "health": "Bibliotekssundhed",
+        "upcoming": "Kommer snart",
+        "calendar": "Kalenderabonnement",
+        "requests": "Anmodninger",
+        "downloads": "Downloads",
+        "watchlist": "Min liste",
+        "profile": "Profil og udseende",
+        "notifications": "Notifikationer",
+        "keys": "API-nøgler",
+        "server": "Server",
+        "addresses": "Netværksadresser",
+        "security": "Sikkerhed",
+        "tasks": "Opgaver",
+        "settings": "Indstillinger",
+        "imports": "Import",
+        "connections": "Forbindelser",
+        "backups": "Sikkerhedskopier",
+        "audit": "Revisionslog",
+        "access": "Folks adgang"
+      },
+      "read": {
+        "now_playing": "Det, der afspilles lige nu",
+        "activity": "Afspilninger og deres tidslinjer",
+        "statistics": "Afspilninger og visningstid i tal og grafer, og hvem der ser",
+        "recap": "Et år i tilbageblik, med kortene",
+        "library": "Biblioteker, titler, personer og deres billeder",
+        "health": "Det, der mangler eller er galt i bibliotekerne, med filstier",
+        "upcoming": "Afsnit og film på vej fra Sonarr og Radarr",
+        "calendar": "Det abonnement, en kalenderapp følger, med det, der kommer snart",
+        "requests": "Det, folk har bedt om i Seerr, og hvor langt det er nået",
+        "downloads": "Det, der hentes nu, og det, der er hentet før",
+        "watchlist": "Din egen liste",
+        "profile": "Dit eget udseende og din offentlige profil",
+        "notifications": "Modtagere af notifikationer, og hvad der er sendt til dem",
+        "keys": "Listen over API-nøgler, aldrig selve nøglerne",
+        "server": "Jellyfin-serveren: enheder, diske, log og filstier",
+        "addresses": "IP-adresser, enheds-id'er og om noget blev afspillet hjemme, overalt hvor de vises",
+        "security": "Hvor folk ser fra, og sikkerhedsadvarslerne",
+        "tasks": "De planlagte opgaver, og hvordan de gik",
+        "settings": "Indstillingerne i FinStats",
+        "imports": "En import, der venter på at blive koblet til dine brugere",
+        "connections": "Alt det, FinStats opretter forbindelse til, med adresserne",
+        "backups": "Sikkerhedskopierne, som indeholder alles hele historik",
+        "audit": "Hvem der gjorde hvad i FinStats",
+        "access": "Hvad hver enkelt må, og hvem der har en offentlig profil"
+      },
+      "edit": {
+        "activity": "Flytte afspilninger til papirkurven, og hente dem tilbage",
+        "library": "Knytte afspilninger til den titel, de hører til, når Jellyfin har mistet den af syne",
+        "health": "Afvise fund, og hente dem tilbage",
+        "watchlist": "Tilføje og fjerne titler, og markere dem som set",
+        "profile": "Ændre dit udseende",
+        "notifications": "Sende en test til en modtager",
+        "security": "Åbne advarsler igen, og hente stedsdatabasen",
+        "tasks": "Køre opgaver, og ændre hvornår de køres",
+        "settings": "Ændre indstillingerne i FinStats, bortset fra hvem der lukkes ind",
+        "imports": "Importere historik fra Jellystat, Streamystats og Tautulli",
+        "backups": "Lave en sikkerhedskopi"
+      },
+      "template": {
+        "calendar": "Kalender",
+        "dashboard": "Dashboard",
+        "assistant": "AI-assistent",
+        "monitoring": "Overvågning",
+        "backup": "Script til sikkerhedskopier",
+        "read_all": "Læse alt",
+        "everything": "Alt"
+      },
+      "template_what": {
+        "calendar": "Til en kalenderapp, der abonnerer på det, der kommer snart",
+        "dashboard": "Til Home Assistant, Homepage og lignende: det, der afspilles, tal og det, der kommer snart",
+        "assistant": "Til en assistent, der svarer på spørgsmål om det, du har set",
+        "monitoring": "Til et script, der holder øje med serveren, opgaverne og bibliotekerne",
+        "backup": "Til et script, der laver sikkerhedskopier og henter dem",
+        "read_all": "Alt det, du selv må se, og ingen ændringer",
+        "everything": "Alt det, en nøgle kan gøre, så langt du selv må"
+      }
+    },
     "keys": {
       "session_only": "Log ind for at administrere nøgler; en nøgle kan ikke oprette eller tilbagekalde nøgler",
       "session_needed": "Log ind for at gøre dette; en nøgle kan ikke gøre det",
       "name": "Giv nøglen et navn på op til 60 tegn",
-      "expiry": "En udløbstid er 1 til 3.650 dage",
-      "scope": "Omfanget er `full` eller `calendar`",
       "too_many": "Du har allerede {max} nøgler; tilbagekald en først"
     },
     "appearance": {

@@ -500,7 +500,7 @@ impl Wishes {
 /// Keep the failure and client name, but no private network address: not a URL's, not one written alone or in brackets
 /// (`Connection refused (192.168.1.50:8080)`), and not a machine's shared folder (`\\nas\films`).
 fn error_for(s: &str, viewer: &crate::auth::AuthUser) -> String {
-    if viewer.is_admin { return s.to_string() }
+    if viewer.sees_connections() { return s.to_string() }
     let s = blank_shares(s);
     let mut out = String::with_capacity(s.len());
     let mut rest = s.as_str();
@@ -711,7 +711,7 @@ pub fn watched(app: &App, now: i64) -> bool {
 /// redirect where it points: those are an administrator's, as the connection list is. Anybody else who may see the queue
 /// is told what kind of failure it was.
 fn problem_for(why: &services::Said, viewer: &crate::auth::AuthUser) -> String {
-    if viewer.is_admin {
+    if viewer.sees_connections() {
         return why.now();
     }
     let key = match why {
@@ -859,6 +859,13 @@ mod tests {
         let admin = answer(&app, &viewer(true))["problems"].to_string();
         assert!(admin.contains("127.0.0.1"), "an administrator reads the address they set: {admin}");
         assert!(!admin.contains("leaked"), "the redirect's key, even to an administrator: {admin}");
+        // An administrator's key is told them with the connections themselves, and not for seeing the queue alone.
+        let key = |names: &[&str]| {
+            let grant = crate::grants::KeyGrant { can: crate::grants::Grants::parse(names.iter().copied()).unwrap(), everyone: true };
+            answer(&app, &crate::auth::AuthUser { credential: crate::auth::Credential::Key { id: 1, grant }, ..viewer(true) })["problems"].to_string()
+        };
+        assert!(!key(&["downloads:read"]).contains("127.0.0.1"));
+        assert!(key(&["downloads:read", "connections:read"]).contains("127.0.0.1"));
     }
 
     #[test]

@@ -158,7 +158,7 @@ pub fn destinations(
 /// `GET /api/outbound`: Jellyfin administrators only, like the connections it lists.
 pub async fn outbound(
     axum::extract::State(app): axum::extract::State<App>,
-    _admin: crate::auth::JellyfinAdmin,
+    crate::auth::JellyfinAdmin(admin): crate::auth::JellyfinAdmin,
 ) -> crate::state::ApiResult {
     let settings = app.settings();
     let collector = app.collector.read().unwrap().clone();
@@ -176,7 +176,7 @@ pub async fn outbound(
         })
         .collect();
 
-    let targets = app.db.call(|c| notification_targets(c)).await?;
+    let targets = app.db.call(move |c| notification_targets(c, (!admin.admin_of_everyone()).then_some(admin.id.as_str()))).await?;
     let last_lookup_at = app.db.call(|c| last_lookup(c)).await?;
     let list = destinations(
         jellyfin_url.as_deref(),
@@ -194,14 +194,16 @@ pub async fn outbound(
 }
 
 /// The notification destinations, read where they live. Host and name only: a destination's address is
-/// itself a credential (a Discord webhook URL carries its token), so it never leaves the row it is in.
-fn notification_targets(conn: &Connection) -> anyhow::Result<Vec<TargetRow>> {
+/// itself a credential (a Discord webhook URL carries its token), so it never leaves the row it is in. `of`: through a
+/// key for one person's own data, theirs and the server's, since a row says whose it is.
+fn notification_targets(conn: &Connection, of: Option<&str>) -> anyhow::Result<Vec<TargetRow>> {
     let mut stmt = conn.prepare(
         "SELECT t.id, t.kind, t.name, t.url, u.name, t.enabled, t.last_ok_at, t.last_error
-         FROM notify_targets t LEFT JOIN users u ON u.id = t.owner_id ORDER BY t.id",
+         FROM notify_targets t LEFT JOIN users u ON u.id = t.owner_id
+         WHERE ?1 IS NULL OR t.owner_id IS NULL OR t.owner_id = ?1 ORDER BY t.id",
     )?;
     let rows = stmt
-        .query_map([], |r| {
+        .query_map([of], |r| {
             let kind: String = r.get(1)?;
             let Some(label) = crate::channels::Channel::from_key(&kind).map(crate::channels::Channel::key) else {
                 return Ok(None); // a kind from a newer FinStats
@@ -277,6 +279,23 @@ mod tests {
         assert_eq!(dest(&list, "notify:2").0, "off", "a destination that is switched off is contacted by nothing");
         let whose = list.iter().find(|d| d.id == "notify:2").map(|d| d.why.clone()).unwrap();
         assert!(whose.contains("bob"), "whose destination it is, is the point of listing it");
+    }
+
+    /// A row says whose destination it is, so a key for one person's own data reads the server's and theirs.
+    #[test]
+    fn somebody_elses_destination_is_left_out_of_a_key_for_ones_own_data() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO users(id, name, updated_at) VALUES ('ua', 'alice', 1), ('ub', 'bob', 1);
+             INSERT INTO notify_targets(id, name, kind, url, owner_id, created_at) VALUES (1, 'Household', 'webhook', 'https://hooks.example.com/x', NULL, 1),
+               (2, 'Mine', 'ntfy', 'https://ntfy.sh', 'ua', 1), (3, 'Phone', 'ntfy', 'https://ntfy.sh', 'ub', 1);",
+        )
+        .unwrap();
+        let ids = |of: Option<&str>| notification_targets(&c, of).unwrap().into_iter().map(|t| t.0).collect::<Vec<_>>();
+        assert_eq!((ids(None), ids(Some("ua"))), (vec![1, 2, 3], vec![1, 2]));
     }
 
     /// Since 2.0.4 the download is on when its job has a trigger: that is what makes it reach DB-IP.

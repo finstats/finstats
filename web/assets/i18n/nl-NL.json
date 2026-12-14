@@ -1501,7 +1501,6 @@
     "auth": {
       "bearer_form": "Gebruik `Authorization: Bearer <key>`",
       "sign_in_to_continue": "Meld je aan om verder te gaan",
-      "calendar_key_only": "Deze sleutel opent alleen de agendafeed",
       "feed_key_in_address": "Alleen een agendasleutel mag in het adres van de feed staan. Stuur elke andere sleutel in de Authorization-header",
       "feed_needs_key": "Deze feed heeft een sleutel nodig: voeg ?key=… toe aan het adres",
       "too_many_attempts": { "one": "Te veel aanmeldpogingen. Probeer het over {count} minuut opnieuw.", "other": "Te veel aanmeldpogingen. Probeer het over {count} minuten opnieuw." },
@@ -1516,12 +1515,107 @@
       "already_set_up": "FinStats is al ingesteld",
       "not_admin": "Dat account is geen Jellyfin-beheerder. Stel FinStats in met een beheerdersaccount."
     },
+    "grants": {
+      "level": {
+        "read": "Lezen",
+        "edit": "Bewerken"
+      },
+      "area": {
+        "watching": "Kijken",
+        "library": "Bibliotheek",
+        "pipeline": "Onderweg",
+        "yours": "Persoonlijk",
+        "server": "Server",
+        "administration": "Beheer"
+      },
+      "group": {
+        "now_playing": "Speelt nu",
+        "activity": "Activiteit",
+        "statistics": "Statistieken",
+        "recap": "Terugblik",
+        "library": "Bibliotheek",
+        "health": "Bibliotheekgezondheid",
+        "upcoming": "Binnenkort",
+        "calendar": "Agendafeed",
+        "requests": "Aanvragen",
+        "downloads": "Downloads",
+        "watchlist": "Kijklijst",
+        "profile": "Profiel en uiterlijk",
+        "notifications": "Meldingen",
+        "keys": "API-sleutels",
+        "server": "Server",
+        "addresses": "Netwerkadressen",
+        "security": "Beveiliging",
+        "tasks": "Taken",
+        "settings": "Instellingen",
+        "imports": "Importeren",
+        "connections": "Koppelingen",
+        "backups": "Back-ups",
+        "audit": "Audit",
+        "access": "Toegang van mensen"
+      },
+      "read": {
+        "now_playing": "Wat er nu speelt",
+        "activity": "Weergaven en hun tijdlijn",
+        "statistics": "Weergaven en kijktijd in cijfers en grafieken, en wie er kijkt",
+        "recap": "Een jaar in terugblik, met de kaarten",
+        "library": "Bibliotheken, titels, personen en hun afbeeldingen",
+        "health": "Wat er ontbreekt of niet klopt in de bibliotheken, met bestandspaden",
+        "upcoming": "Afleveringen en films die onderweg zijn via Sonarr en Radarr",
+        "calendar": "De feed waarop een agenda-app zich abonneert, met wat er binnenkort komt",
+        "requests": "Wat er in Seerr is aangevraagd, en hoe ver het is",
+        "downloads": "Wat er nu wordt gedownload, en wat eerder is gedownload",
+        "watchlist": "Je eigen kijklijst",
+        "profile": "Je eigen uiterlijk en openbare profiel",
+        "notifications": "Bestemmingen voor meldingen, en wat ernaartoe is gestuurd",
+        "keys": "De lijst met API-sleutels, nooit de sleutels zelf",
+        "server": "De Jellyfin-server: apparaten, schijven, logboek en bestandspaden",
+        "addresses": "IP-adressen, apparaat-ID's en of er thuis is gekeken, overal waar ze staan",
+        "security": "Waarvandaan mensen kijken, en de beveiligingswaarschuwingen",
+        "tasks": "De geplande taken, en hoe ze zijn verlopen",
+        "settings": "De instellingen van FinStats",
+        "imports": "Een import die wacht om aan je gebruikers te worden gekoppeld",
+        "connections": "Alles waarmee FinStats verbinding maakt, met de adressen",
+        "backups": "De back-ups, met daarin ieders volledige geschiedenis",
+        "audit": "Wie wat deed in FinStats",
+        "access": "Wat iedereen mag, en wie een openbaar profiel heeft"
+      },
+      "edit": {
+        "activity": "Weergaven naar de prullenbak verplaatsen en terughalen",
+        "library": "Weergaven koppelen aan de titel waar ze bij horen, als Jellyfin die kwijt is",
+        "health": "Bevindingen negeren en terughalen",
+        "watchlist": "Titels toevoegen en verwijderen, en als gezien markeren",
+        "profile": "Je uiterlijk aanpassen",
+        "notifications": "Een test naar een bestemming sturen",
+        "security": "Waarschuwingen heropenen en de locatiedatabase downloaden",
+        "tasks": "Taken uitvoeren, en aanpassen wanneer ze draaien",
+        "settings": "De instellingen van FinStats wijzigen, behalve wie er binnen mag",
+        "imports": "Geschiedenis importeren uit Jellystat, Streamystats en Tautulli",
+        "backups": "Een back-up maken"
+      },
+      "template": {
+        "calendar": "Agenda",
+        "dashboard": "Dashboard",
+        "assistant": "AI-assistent",
+        "monitoring": "Bewaking",
+        "backup": "Back-upscript",
+        "read_all": "Alles lezen",
+        "everything": "Alles"
+      },
+      "template_what": {
+        "calendar": "Voor een agenda-app die zich abonneert op wat er binnenkort komt",
+        "dashboard": "Voor Home Assistant, Homepage en dergelijke: wat er speelt, cijfers en wat er binnenkort komt",
+        "assistant": "Voor een assistent die vragen beantwoordt over wat je hebt gekeken",
+        "monitoring": "Voor een script dat een oogje houdt op de server, de taken en de bibliotheken",
+        "backup": "Voor een script dat back-ups maakt en ophaalt",
+        "read_all": "Alles wat je zelf mag zien, zonder wijzigingen",
+        "everything": "Alles wat een sleutel kan, voor zover je het zelf mag"
+      }
+    },
     "keys": {
       "session_only": "Meld je aan om sleutels te beheren; een sleutel kan geen sleutels maken of intrekken",
       "session_needed": "Meld je aan om dit te doen; een sleutel kan het niet",
       "name": "Geef de sleutel een naam van hoogstens 60 tekens",
-      "expiry": "Een vervaltermijn is 1 tot 3650 dagen",
-      "scope": "Het bereik is `full` of `calendar`",
       "too_many": "Je hebt al {max} sleutels; trek er eerst een in"
     },
     "appearance": {

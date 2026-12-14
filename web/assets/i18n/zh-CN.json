@@ -1593,7 +1593,6 @@
     "auth": {
       "bearer_form": "请使用 `Authorization: Bearer <key>`",
       "sign_in_to_continue": "请登录以继续",
-      "calendar_key_only": "此密钥只能打开日历订阅",
       "feed_key_in_address": "订阅地址中只能放日历密钥。其他密钥请放在 Authorization 标头中发送",
       "feed_needs_key": "此订阅需要密钥：请在地址后加上 ?key=…",
       "too_many_attempts": {
@@ -1610,12 +1609,107 @@
       "already_set_up": "FinStats 已经设置完成",
       "not_admin": "该账户不是 Jellyfin 管理员。请使用管理员账户设置 FinStats。"
     },
+    "grants": {
+      "level": {
+        "read": "读取",
+        "edit": "编辑"
+      },
+      "area": {
+        "watching": "观看",
+        "library": "媒体库",
+        "pipeline": "待入库",
+        "yours": "个人",
+        "server": "服务器",
+        "administration": "管理"
+      },
+      "group": {
+        "now_playing": "正在播放",
+        "activity": "活动",
+        "statistics": "统计",
+        "recap": "年度回顾",
+        "library": "媒体库",
+        "health": "媒体库健康",
+        "upcoming": "即将上线",
+        "calendar": "日历订阅源",
+        "requests": "请求",
+        "downloads": "下载",
+        "watchlist": "待看清单",
+        "profile": "个人资料与外观",
+        "notifications": "通知",
+        "keys": "API 密钥",
+        "server": "服务器",
+        "addresses": "网络地址",
+        "security": "安全",
+        "tasks": "任务",
+        "settings": "设置",
+        "imports": "导入",
+        "connections": "连接",
+        "backups": "备份",
+        "audit": "审计日志",
+        "access": "人员权限"
+      },
+      "read": {
+        "now_playing": "当前正在播放的内容",
+        "activity": "播放记录及其时间线",
+        "statistics": "以数字和图表呈现的播放与观看时长，以及观看的人",
+        "recap": "年度回顾及其卡片",
+        "library": "媒体库、影视作品、人物及其图片",
+        "health": "媒体库中缺失或有问题的内容，含文件路径",
+        "upcoming": "即将从 Sonarr 和 Radarr 到来的剧集和电影",
+        "calendar": "日历应用订阅的即将上线内容",
+        "requests": "Seerr 中的请求及其进度",
+        "downloads": "正在下载的内容和以前下载过的内容",
+        "watchlist": "你自己的待看清单",
+        "profile": "你自己的外观和公开资料",
+        "notifications": "通知目标以及已发送给它们的内容",
+        "keys": "API 密钥列表，绝不包含密钥本身",
+        "server": "Jellyfin 服务器：设备、磁盘、日志和文件路径",
+        "addresses": "IP 地址、设备 ID 以及是否在家播放，凡显示之处均包含",
+        "security": "人们从哪里观看，以及安全警报",
+        "tasks": "计划任务及其运行结果",
+        "settings": "FinStats 的设置",
+        "imports": "等待与你的用户匹配的导入",
+        "connections": "FinStats 连接的所有对象及其地址",
+        "backups": "备份，其中包含所有人的完整历史",
+        "audit": "谁在 FinStats 中做了什么",
+        "access": "每个人可以做什么，以及谁有公开资料"
+      },
+      "edit": {
+        "activity": "将播放记录移入回收站，以及恢复",
+        "library": "当 Jellyfin 丢失某个作品时，将播放记录关联到正确的作品",
+        "health": "忽略检查结果，以及恢复",
+        "watchlist": "添加和移除作品，并标记为已看",
+        "profile": "更改你的外观",
+        "notifications": "向通知目标发送测试",
+        "security": "重新打开警报，以及下载位置数据库",
+        "tasks": "运行任务，并更改运行时间",
+        "settings": "更改 FinStats 的设置，但不包括谁可以登录",
+        "imports": "从 Jellystat、Streamystats 和 Tautulli 导入历史",
+        "backups": "创建备份"
+      },
+      "template": {
+        "calendar": "日历",
+        "dashboard": "仪表板",
+        "assistant": "AI 助手",
+        "monitoring": "监控",
+        "backup": "备份脚本",
+        "read_all": "读取全部",
+        "everything": "全部"
+      },
+      "template_what": {
+        "calendar": "用于订阅即将上线内容的日历应用",
+        "dashboard": "用于 Home Assistant、Homepage 等：正在播放、数据和即将上线",
+        "assistant": "用于回答你看过什么的助手",
+        "monitoring": "用于关注服务器、任务和媒体库的脚本",
+        "backup": "用于创建并下载备份的脚本",
+        "read_all": "你自己能看到的一切，不做任何更改",
+        "everything": "密钥能做的一切，以你自己的权限为限"
+      }
+    },
     "keys": {
       "session_only": "请登录后管理密钥；密钥不能创建或吊销密钥",
       "session_needed": "请登录后执行此操作；密钥无法执行",
       "name": "请为密钥起一个不超过 60 个字符的名称",
-      "expiry": "有效期为 1 到 3650 天",
-      "scope": "范围只能是 `full` 或 `calendar`",
       "too_many": "你已持有 {max} 个密钥；请先吊销一个"
     },
     "appearance": {

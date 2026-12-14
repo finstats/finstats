@@ -1492,13 +1492,13 @@ fn named(mut rows: Vec<Value>) -> Vec<Value> {
 
 pub async fn list(State(app): State<App>, user: AuthUser) -> ApiResult {
     gate(&user)?;
-    let only = (!user.is_admin).then(|| user.id.clone());
+    let only = (!user.admin_of_everyone()).then(|| user.id.clone());
     let caller = user.id.clone();
     let targets = named(app.db.call(move |c| targets_json(c, only.as_deref(), &caller)).await?);
     let public_url = app.settings().public_url.clone();
     Ok(Json(json!({
         "targets": targets, "catalogue": catalogue(), "public_url": public_url,
-        "can_add_server": user.is_admin, "max_own": MAX_OWN_TARGETS,
+        "can_add_server": user.admin_of_everyone(), "max_own": MAX_OWN_TARGETS,
     })))
 }
 
@@ -1653,7 +1653,7 @@ fn stored_target(conn: &Connection, id: i64) -> Result<Option<Target>> {
 
 /// A destination belongs to the person who added it; an administrator may touch any of them.
 fn may_touch(user: &AuthUser, t: &Target) -> bool {
-    user.is_admin || t.owner_id.as_deref() == Some(user.id.as_str())
+    user.admin_of_everyone() || t.owner_id.as_deref() == Some(user.id.as_str())
 }
 
 fn insert_target_in(c: &mut Connection, next: Target) -> Result<std::result::Result<i64, ApiError>> {
@@ -1801,7 +1801,7 @@ pub async fn test(State(app): State<App>, user: AuthUser, Path(id): Path<i64>) -
 }
 
 async fn one(app: &App, user: &AuthUser, id: i64) -> ApiResult {
-    let only = (!user.is_admin).then(|| user.id.clone());
+    let only = (!user.admin_of_everyone()).then(|| user.id.clone());
     let caller = user.id.clone();
     let list = named(app.db.call(move |c| targets_json(c, only.as_deref(), &caller)).await?);
     let found = list.into_iter().find(|t| t["id"].as_i64() == Some(id)).ok_or_else(|| ApiError::not_found("Destination"))?;
@@ -1818,7 +1818,7 @@ pub struct HistoryQuery {
 pub async fn history(State(app): State<App>, user: AuthUser, Query(q): Query<HistoryQuery>) -> ApiResult {
     gate(&user)?;
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
-    let only = (!user.is_admin).then(|| user.id.clone());
+    let only = (!user.admin_of_everyone()).then(|| user.id.clone());
     let caller = user.id.clone();
     let rows = app.db.call(move |c| recent_rows(c, only.as_deref(), &caller, limit)).await?;
     let mut events = fold_recent(rows, limit);
@@ -2806,11 +2806,31 @@ pub(crate) mod tests {
     async fn a_key_does_not_make_or_change_a_destination() {
         let app = crate::state::test_app();
         let mut by_key = admin();
-        by_key.credential = crate::auth::Credential::Key { id: 1, scope: crate::auth::KeyScope::Full };
+        by_key.credential = crate::auth::Credential::Key { id: 1, grant: crate::grants::KeyGrant::everything() };
         let made = create(State(app.clone()), by_key.clone(), Json(body(json!({ "kind": "webhook", "url": "https://hooks.example.com/x" })))).await;
         assert_eq!(made.err().map(|e| e.error.0), Some(axum::http::StatusCode::FORBIDDEN));
         let changed = update(State(app), by_key, Path(1), Json(body(json!({ "enabled": false })))).await;
         assert_eq!(changed.err().map(|e| e.error.0), Some(axum::http::StatusCode::FORBIDDEN));
+    }
+
+    /// An administrator reads and tests everybody's destinations, and through a key for their own data only their own.
+    #[tokio::test]
+    async fn an_administrators_key_for_their_own_data_reaches_their_own_destinations_alone() {
+        let app = crate::state::test_app();
+        app.db
+            .call(|c| {
+                Ok(c.execute_batch(
+                    "INSERT INTO users(id, name, is_admin, updated_at) VALUES ('ua', 'alice', 1, 1), ('ub', 'bob', 0, 1);
+                     INSERT INTO notify_targets(id, name, kind, url, owner_id, created_at) VALUES (1, 'Household', 'webhook', 'https://hooks.example.com/x', NULL, 1),
+                       (2, 'Mine', 'ntfy', 'https://ntfy.sh', 'ua', 1), (3, 'Phone', 'ntfy', 'https://ntfy.sh', 'ub', 1);",
+                )?)
+            })
+            .await
+            .unwrap();
+        let own = AuthUser { perms: Perms { see_everyone: false, ..Perms::ALL }, credential: crate::auth::Credential::Key { id: 1, grant: crate::grants::KeyGrant::everything() }, ..admin() };
+        let ids = async |u: AuthUser| list(State(app.clone()), u).await.unwrap().0["targets"].as_array().unwrap().iter().map(|t| t["id"].as_i64().unwrap()).collect::<Vec<_>>();
+        assert_eq!((ids(admin()).await, ids(own.clone()).await), (vec![1, 2, 3], vec![2]));
+        assert_eq!(test(State(app.clone()), own, Path(3)).await.err().map(|e| e.0), Some(axum::http::StatusCode::FORBIDDEN));
     }
 
     /// A test is sent at once, outside the queue, so it skipped the per-minute limit every other message keeps to: a

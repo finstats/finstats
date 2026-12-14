@@ -1305,7 +1305,7 @@ fn played_by(c: &Connection, id: &str, only: Option<&str>) -> Result<Vec<Map<Str
 pub async fn item_detail(State(app): State<App>, user: AuthUser, Path(id): Path<String>, Query(q): Query<FilterQuery>) -> ApiResult {
     let id = db::norm_id(&id);
     let (caller, min_play) = (user.id.clone(), app.settings().min_play_s.max(120));
-    let jellyfin_base = jellyfin_base(&app, user.is_admin);
+    let jellyfin_base = jellyfin_base(&app, user.sees_connections());
     let out = scoped(&app, &user, &q, move |c, scope| {
         // A title Jellyfin does not let the caller see is not there, as one that does not exist is not.
         if !scope.access.may_see_item(c, &id)? {

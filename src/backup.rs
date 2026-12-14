@@ -1263,7 +1263,7 @@ mod tests {
                  INSERT INTO settings(key, value) VALUES ('settings', '{\"min_play_s\": 42, \"home_addresses\": [\"203.0.113.7\"]}'), ('jellyfin_api_key', 'secret-key'), ('jellyfin_url', 'http://jellyfin.internal:8096'), ('device_id', 'secret-device');
                  INSERT INTO sessions(token_hash, user_id, user_name, is_admin, created_at, expires_at) VALUES ('secret-session-hash', 'u1', 'alice', 1, 1, 9999999999);
                  INSERT INTO services(kind, name, url, username, secret, created_at) VALUES ('sonarr', 'Sonarr', 'http://sonarr.internal:8989', 'secret-service-user', 'secret-service-key', 1);
-                 INSERT INTO api_keys(token_hash, user_id, name, scope, created_at) VALUES ('secret-key-hash', 'u1', 'laptop', 'full', 1);
+                 INSERT INTO api_keys(token_hash, user_id, name, permissions, created_at) VALUES ('secret-key-hash', 'u1', 'laptop', '[\"activity:read\"]', 1);
                  INSERT INTO audit(at, kind, user_id, user_name, target, detail) VALUES (5, 'setting_changed', 'u1', 'alice', NULL, '{\"changed\":[{\"key\":\"min_play_s\"}]}');",
             )
             .unwrap();

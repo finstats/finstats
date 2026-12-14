@@ -86,7 +86,11 @@ pub fn router(app: App) -> Router {
         .route("/public/{token}/img/{item_id}", get(public_item_image))
         .route("/public/{token}/avatar", get(public_avatar))
         .route("/keys", get(crate::keys::list).post(crate::keys::create))
-        .route("/keys/{id}", delete(crate::keys::revoke))
+        .route("/keys/permissions", get(crate::keys::permissions))
+        .route("/keys/verify", get(crate::keys::verify))
+        .route("/keys/{id}", put(crate::keys::update).delete(crate::keys::revoke))
+        .route("/keys/{id}/roll", post(crate::keys::roll))
+        .route("/openapi.json", get(crate::openapi::openapi))
         .route("/calendar.ics", get(crate::ical::feed))
         .route("/upcoming.ics", get(crate::ical::export))
         .route("/security", get(security::overview))
@@ -920,7 +924,7 @@ async fn settings_response(app: &App, user: &AuthUser) -> ApiResult {
         obj.insert("geoip".into(), security::status_json(app));
         // Where Jellyfin is on the network and where FinStats keeps its files: an administrator's, as the outbound list
         // keeps them.
-        if !user.is_admin {
+        if !user.sees_connections() {
             obj.remove("jellyfin_url");
             if let Some(g) = obj.get_mut("geoip").and_then(Value::as_object_mut) {
                 g.remove("folder");
@@ -2137,10 +2141,10 @@ mod tests {
     /// own account everything, and the grant stayed after the key was revoked.
     #[tokio::test]
     async fn a_key_cannot_do_what_outlives_it() {
-        use crate::auth::{Credential, KeyScope, Perms};
+        use crate::auth::{Credential, Perms};
         let app = crate::state::test_app();
         app.db.call(|c| Ok(c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u2', 'bob', 0, 1)")?)).await.unwrap();
-        let key = AuthUser { id: "u1".into(), name: "alice".into(), is_admin: true, perms: Perms::ALL, credential: Credential::Key { id: 1, scope: KeyScope::Full }, ip: None };
+        let key = AuthUser { id: "u1".into(), name: "alice".into(), is_admin: true, perms: Perms::ALL, credential: Credential::Key { id: 1, grant: crate::grants::KeyGrant::everything() }, ip: None };
         let forbidden = |e: Option<ApiError>| e.map(|e| e.0) == Some(StatusCode::FORBIDDEN);
         let body = || Json(PermissionsBody { permissions: vec!["sign_in".into(), "manage".into()] });
         assert!(forbidden(put_user_permissions(State(app.clone()), JellyfinAdmin(key.clone()), Path("u2".into()), body()).await.err()), "a person's grants");

@@ -27,9 +27,9 @@ pub const KEEP_S: i64 = 365 * 86_400;
 
 /// Every kind an entry can be. A kind the list is asked for that is not one of these is an empty
 /// list, not an error.
-pub const KINDS: [&str; 40] = [
+pub const KINDS: [&str; 43] = [
     "sign_in", "sign_in_failed", "sign_in_refused", "sign_out", "setup_completed",
-    "key_created", "key_revoked", "key_used",
+    "key_created", "key_changed", "key_rolled", "key_revoked", "key_used", "key_refused",
     "setting_changed", "permissions_changed",
     "service_added", "service_changed", "service_removed",
     "target_added", "target_changed", "target_removed",

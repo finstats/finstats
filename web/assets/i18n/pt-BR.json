@@ -1501,7 +1501,6 @@
     "auth": {
       "bearer_form": "Use `Authorization: Bearer <chave>`",
       "sign_in_to_continue": "Entre para continuar",
-      "calendar_key_only": "Esta chave só abre o feed do calendário",
       "feed_key_in_address": "Só uma chave de calendário pode ir no endereço do feed. Envie qualquer outra chave no cabeçalho Authorization",
       "feed_needs_key": "Este feed precisa de uma chave: adicione ?key=… ao endereço",
       "too_many_attempts": { "one": "Tentativas de login demais. Tente de novo em {count} minuto.", "other": "Tentativas de login demais. Tente de novo em {count} minutos." },
@@ -1516,12 +1515,107 @@
       "already_set_up": "O FinStats já está configurado",
       "not_admin": "Essa conta não é administradora do Jellyfin. Configure o FinStats com uma conta de administrador."
     },
+    "grants": {
+      "level": {
+        "read": "Ler",
+        "edit": "Editar"
+      },
+      "area": {
+        "watching": "Assistindo",
+        "library": "Biblioteca",
+        "pipeline": "Pipeline",
+        "yours": "Você",
+        "server": "Servidor",
+        "administration": "Administração"
+      },
+      "group": {
+        "now_playing": "Reproduzindo agora",
+        "activity": "Atividade",
+        "statistics": "Estatísticas",
+        "recap": "Retrospectiva",
+        "library": "Biblioteca",
+        "health": "Saúde da biblioteca",
+        "upcoming": "Em breve",
+        "calendar": "Feed do calendário",
+        "requests": "Pedidos",
+        "downloads": "Downloads",
+        "watchlist": "Minha lista",
+        "profile": "Perfil e aparência",
+        "notifications": "Notificações",
+        "keys": "Chaves de API",
+        "server": "Servidor",
+        "addresses": "Endereços de rede",
+        "security": "Segurança",
+        "tasks": "Tarefas",
+        "settings": "Configurações",
+        "imports": "Importar",
+        "connections": "Conexões",
+        "backups": "Backups",
+        "audit": "Auditoria",
+        "access": "Acesso das pessoas"
+      },
+      "read": {
+        "now_playing": "O que está sendo reproduzido agora",
+        "activity": "As reproduções e suas linhas do tempo",
+        "statistics": "Reproduções e tempo assistido em números e gráficos, e quem assiste",
+        "recap": "Um ano em retrospectiva, com os cartões",
+        "library": "Bibliotecas, títulos, pessoas e suas imagens",
+        "health": "O que falta ou está errado nas bibliotecas, com os caminhos dos arquivos",
+        "upcoming": "Episódios e filmes a caminho pelo Sonarr e pelo Radarr",
+        "calendar": "O feed que um aplicativo de calendário assina, com o que vem em breve",
+        "requests": "O que foi pedido no Seerr, e em que ponto está",
+        "downloads": "O que está sendo baixado agora, e o que foi baixado antes",
+        "watchlist": "A sua própria lista",
+        "profile": "A sua própria aparência e o seu perfil público",
+        "notifications": "Os destinos das notificações, e o que foi enviado a eles",
+        "keys": "A lista de chaves de API, nunca as próprias chaves",
+        "server": "O servidor Jellyfin: dispositivos, discos, registro e caminhos de arquivos",
+        "addresses": "Endereços IP, IDs de dispositivo e se foi assistido em casa, onde quer que apareçam",
+        "security": "De onde as pessoas assistem, e os alertas de segurança",
+        "tasks": "As tarefas agendadas, e como foram",
+        "settings": "As configurações do FinStats",
+        "imports": "Uma importação que espera ser associada aos seus usuários",
+        "connections": "Tudo a que o FinStats se conecta, com os endereços",
+        "backups": "Os backups, que guardam o histórico completo de todos",
+        "audit": "Quem fez o quê no FinStats",
+        "access": "O que cada pessoa pode fazer, e quem tem um perfil público"
+      },
+      "edit": {
+        "activity": "Mover reproduções para a lixeira e trazê-las de volta",
+        "library": "Ligar reproduções ao título a que pertencem, quando o Jellyfin o perdeu de vista",
+        "health": "Dispensar achados e trazê-los de volta",
+        "watchlist": "Adicionar e remover títulos, e marcá-los como vistos",
+        "profile": "Mudar a sua aparência",
+        "notifications": "Enviar um teste a um destino",
+        "security": "Reabrir alertas e baixar o banco de dados de localização",
+        "tasks": "Executar tarefas e mudar quando elas são executadas",
+        "settings": "Mudar as configurações do FinStats, exceto quem pode entrar",
+        "imports": "Importar o histórico do Jellystat, do Streamystats e do Tautulli",
+        "backups": "Fazer um backup"
+      },
+      "template": {
+        "calendar": "Calendário",
+        "dashboard": "Painel",
+        "assistant": "Assistente de IA",
+        "monitoring": "Monitoramento",
+        "backup": "Script de backup",
+        "read_all": "Ler tudo",
+        "everything": "Tudo"
+      },
+      "template_what": {
+        "calendar": "Para um aplicativo de calendário que assina o que vem em breve",
+        "dashboard": "Para Home Assistant, Homepage e afins: o que está sendo reproduzido, números e o que vem em breve",
+        "assistant": "Para um assistente que responde perguntas sobre o que você assistiu",
+        "monitoring": "Para um script que fica de olho no servidor, nas tarefas e nas bibliotecas",
+        "backup": "Para um script que faz backups e os baixa",
+        "read_all": "Tudo o que você mesmo pode ver, sem mudanças",
+        "everything": "Tudo o que uma chave pode fazer, até onde você mesmo pode"
+      }
+    },
     "keys": {
       "session_only": "Entre para gerenciar chaves; uma chave não pode criar nem revogar chaves",
       "session_needed": "Entre para fazer isso; uma chave não pode",
       "name": "Dê à chave um nome de até 60 caracteres",
-      "expiry": "A validade vai de 1 a 3650 dias",
-      "scope": "O escopo é `full` ou `calendar`",
       "too_many": "Você já tem {max} chaves; revogue uma primeiro"
     },
     "appearance": {

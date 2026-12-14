@@ -51,17 +51,17 @@ const LIVE_TV: [&str; 4] = ["TvChannel", "LiveTvChannel", "Program", "LiveTvProg
 
 /// Whose year a request is about: `(scope_user, server)`. A recap is one person's year. Everyone gets
 /// their own; only a Jellyfin administrator may open someone else's, or the whole server's (2.0), and
-/// no permission widens that. An unknown scope is refused rather than guessed.
+/// no permission widens that (through a key, one for everybody's data). An unknown scope is refused rather than guessed.
 fn whose_year(user: &AuthUser, q: &RecapQuery) -> Result<(Option<String>, bool), ApiError> {
     let server = match q.scope.as_deref() {
         None | Some("") | Some("user") => false,
-        Some("server") if user.is_admin => true,
+        Some("server") if user.admin_of_everyone() => true,
         Some("server") => return Err(ApiError::forbidden()),
         Some(_) => return Err(ApiError::bad_request(crate::i18n::t("server.recap.bad_scope", &[]))),
     };
     let requested_user = q.user_id.as_deref().map(db::norm_id).filter(|s| !s.is_empty());
     let scope_user = (!server).then(|| match requested_user {
-        Some(other) if user.is_admin => other,
+        Some(other) if user.admin_of_everyone() => other,
         _ => user.id.clone(),
     });
     Ok((scope_user, server))
@@ -897,6 +897,19 @@ pub(crate) mod tests {
 
     fn year_of(c: &Connection, user: Option<&str>, year: &str) -> Value {
         build(c, user.map(str::to_string), 0, "", year, None).unwrap()
+    }
+
+    /// Somebody else's year and the server's are an administrator's, and through a key only when it is for everybody.
+    #[test]
+    fn an_administrators_key_for_their_own_data_opens_their_own_year_alone() {
+        use crate::auth::Perms;
+        let boss = AuthUser { id: "ua".into(), name: "alice".into(), is_admin: true, perms: Perms::ALL, credential: Default::default(), ip: None };
+        let own = AuthUser { perms: Perms { see_everyone: false, ..Perms::ALL }, ..boss.clone() };
+        let q = |scope: Option<&str>, user_id: Option<&str>| RecapQuery { year: None, user_id: user_id.map(str::to_string), scope: scope.map(str::to_string) };
+        assert_eq!(whose_year(&boss, &q(None, Some("ub"))).unwrap(), (Some("ub".into()), false));
+        assert_eq!(whose_year(&boss, &q(Some("server"), None)).unwrap(), (None, true));
+        assert_eq!(whose_year(&own, &q(None, Some("ub"))).unwrap(), (Some("ua".into()), false));
+        assert!(whose_year(&own, &q(Some("server"), None)).is_err());
     }
 
     /// A year too far ahead is answered as no year asked for, not with a server error: its end would be midnight of a

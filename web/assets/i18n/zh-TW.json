@@ -1593,7 +1593,6 @@
     "auth": {
       "bearer_form": "請使用 `Authorization: Bearer <key>`",
       "sign_in_to_continue": "請登入以繼續",
-      "calendar_key_only": "這把金鑰只能開啟行事曆訂閱",
       "feed_key_in_address": "訂閱位址中只能放行事曆金鑰。其他金鑰請放在 Authorization 標頭中傳送",
       "feed_needs_key": "這個訂閱需要金鑰：請在網址後加上 ?key=…",
       "too_many_attempts": {
@@ -1610,12 +1609,107 @@
       "already_set_up": "FinStats 已經設定完成",
       "not_admin": "這個帳號不是 Jellyfin 管理員。請用管理員帳號設定 FinStats。"
     },
+    "grants": {
+      "level": {
+        "read": "讀取",
+        "edit": "編輯"
+      },
+      "area": {
+        "watching": "觀看",
+        "library": "媒體庫",
+        "pipeline": "即將上架",
+        "yours": "你",
+        "server": "伺服器",
+        "administration": "管理"
+      },
+      "group": {
+        "now_playing": "正在播放",
+        "activity": "活動",
+        "statistics": "統計",
+        "recap": "年度回顧",
+        "library": "媒體庫",
+        "health": "媒體庫健康度",
+        "upcoming": "即將推出",
+        "calendar": "行事曆訂閱",
+        "requests": "請求",
+        "downloads": "下載",
+        "watchlist": "待看清單",
+        "profile": "個人資料與外觀",
+        "notifications": "通知",
+        "keys": "API 金鑰",
+        "server": "伺服器",
+        "addresses": "網路位址",
+        "security": "安全性",
+        "tasks": "工作",
+        "settings": "設定",
+        "imports": "匯入",
+        "connections": "連線",
+        "backups": "備份",
+        "audit": "稽核",
+        "access": "人員權限"
+      },
+      "read": {
+        "now_playing": "目前正在播放的內容",
+        "activity": "播放紀錄及其時間軸",
+        "statistics": "以數字和圖表呈現的播放與觀看時間，以及觀看的人",
+        "recap": "年度回顧及其卡片",
+        "library": "媒體庫、作品、人物及其圖片",
+        "health": "媒體庫中缺少或有問題的內容，含檔案路徑",
+        "upcoming": "即將從 Sonarr 和 Radarr 到來的影集和電影",
+        "calendar": "行事曆應用程式訂閱的即將推出內容",
+        "requests": "Seerr 中的請求及其進度",
+        "downloads": "正在下載的內容，以及先前下載過的內容",
+        "watchlist": "你自己的待看清單",
+        "profile": "你自己的外觀和公開個人資料",
+        "notifications": "通知目的地，以及已傳送給它們的內容",
+        "keys": "API 金鑰清單，絕不包含金鑰本身",
+        "server": "Jellyfin 伺服器：裝置、磁碟、記錄和檔案路徑",
+        "addresses": "IP 位址、裝置 ID 以及是否在家播放，凡顯示之處皆包含",
+        "security": "人們從哪裡觀看，以及安全性警示",
+        "tasks": "排程工作及其執行結果",
+        "settings": "FinStats 的設定",
+        "imports": "等待與你的使用者配對的匯入",
+        "connections": "FinStats 連線的所有對象及其位址",
+        "backups": "備份，其中包含所有人的完整紀錄",
+        "audit": "誰在 FinStats 中做了什麼",
+        "access": "每個人可以做什麼，以及誰有公開個人資料"
+      },
+      "edit": {
+        "activity": "將播放紀錄移到垃圾桶，以及還原",
+        "library": "當 Jellyfin 遺失某個作品時，將播放紀錄連結到正確的作品",
+        "health": "忽略檢查結果，以及還原",
+        "watchlist": "新增和移除作品，並標記為已看",
+        "profile": "變更你的外觀",
+        "notifications": "傳送測試到目的地",
+        "security": "重新開啟警示，以及下載位置資料庫",
+        "tasks": "執行工作，並變更執行時間",
+        "settings": "變更 FinStats 的設定，但不包括誰可以登入",
+        "imports": "從 Jellystat、Streamystats 和 Tautulli 匯入紀錄",
+        "backups": "建立備份"
+      },
+      "template": {
+        "calendar": "行事曆",
+        "dashboard": "儀表板",
+        "assistant": "AI 助理",
+        "monitoring": "監控",
+        "backup": "備份指令碼",
+        "read_all": "讀取全部",
+        "everything": "全部"
+      },
+      "template_what": {
+        "calendar": "供訂閱即將推出內容的行事曆應用程式使用",
+        "dashboard": "供 Home Assistant、Homepage 等使用：正在播放、數據和即將推出",
+        "assistant": "供回答你看過什麼的助理使用",
+        "monitoring": "供留意伺服器、工作和媒體庫的指令碼使用",
+        "backup": "供建立並下載備份的指令碼使用",
+        "read_all": "你自己看得到的一切，不做任何變更",
+        "everything": "金鑰能做的一切，以你自己的權限為限"
+      }
+    },
     "keys": {
       "session_only": "請登入以管理金鑰；金鑰本身無法建立或撤銷金鑰",
       "session_needed": "請登入後執行此操作；金鑰無法執行",
       "name": "請為金鑰取一個最多 60 個字元的名稱",
-      "expiry": "有效期限為 1 到 3650 天",
-      "scope": "範圍必須是 `full` 或 `calendar`",
       "too_many": "你已經有 {max} 把金鑰；請先撤銷一把"
     },
     "appearance": {

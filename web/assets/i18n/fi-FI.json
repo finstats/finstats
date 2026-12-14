@@ -1501,7 +1501,6 @@
     "auth": {
       "bearer_form": "Käytä muotoa `Authorization: Bearer <key>`",
       "sign_in_to_continue": "Kirjaudu sisään jatkaaksesi",
-      "calendar_key_only": "Tämä avain avaa vain kalenterisyötteen",
       "feed_key_in_address": "Syötteen osoitteessa saa olla vain kalenteriavain. Lähetä mikä tahansa muu avain Authorization-otsakkeessa",
       "feed_needs_key": "Tämä syöte tarvitsee avaimen: lisää osoitteeseen ?key=…",
       "too_many_attempts": { "one": "Liian monta kirjautumisyritystä. Yritä uudelleen {count} minuutin kuluttua.", "other": "Liian monta kirjautumisyritystä. Yritä uudelleen {count} minuutin kuluttua." },
@@ -1516,12 +1515,107 @@
       "already_set_up": "FinStats on jo otettu käyttöön",
       "not_admin": "Tämä tili ei ole Jellyfinin ylläpitäjä. Ota FinStats käyttöön ylläpitäjän tilillä."
     },
+    "grants": {
+      "level": {
+        "read": "Luku",
+        "edit": "Muokkaus"
+      },
+      "area": {
+        "watching": "Katselu",
+        "library": "Kirjasto",
+        "pipeline": "Tulossa",
+        "yours": "Sinä",
+        "server": "Palvelin",
+        "administration": "Hallinta"
+      },
+      "group": {
+        "now_playing": "Nyt toistossa",
+        "activity": "Toiminta",
+        "statistics": "Tilastot",
+        "recap": "Vuosikatsaus",
+        "library": "Kirjasto",
+        "health": "Kirjaston kunto",
+        "upcoming": "Tulossa",
+        "calendar": "Kalenterisyöte",
+        "requests": "Pyynnöt",
+        "downloads": "Lataukset",
+        "watchlist": "Katselulista",
+        "profile": "Profiili ja ulkoasu",
+        "notifications": "Ilmoitukset",
+        "keys": "API-avaimet",
+        "server": "Palvelin",
+        "addresses": "Verkko-osoitteet",
+        "security": "Tietoturva",
+        "tasks": "Tehtävät",
+        "settings": "Asetukset",
+        "imports": "Tuonti",
+        "connections": "Yhteydet",
+        "backups": "Varmuuskopiot",
+        "audit": "Tarkastusloki",
+        "access": "Ihmisten käyttöoikeudet"
+      },
+      "read": {
+        "now_playing": "Mitä toistetaan juuri nyt",
+        "activity": "Toistot ja niiden aikajanat",
+        "statistics": "Toistot ja katseluaika lukuina ja kaavioina, ja ketkä katsovat",
+        "recap": "Vuosi katsauksena, kortteineen",
+        "library": "Kirjastot, nimikkeet, henkilöt ja heidän kuvansa",
+        "health": "Mitä kirjastoista puuttuu tai mikä niissä on vialla, tiedostopolkuineen",
+        "upcoming": "Jaksot ja elokuvat, jotka ovat tulossa Sonarrista ja Radarrista",
+        "calendar": "Syöte, jonka kalenterisovellus tilaa: mitä on tulossa",
+        "requests": "Mitä Seerrissä on pyydetty ja miten pitkällä se on",
+        "downloads": "Mitä ladataan nyt ja mitä on ladattu aiemmin",
+        "watchlist": "Oma katselulistasi",
+        "profile": "Oma ulkoasusi ja julkinen profiilisi",
+        "notifications": "Ilmoitusten vastaanottajat ja mitä niille on lähetetty",
+        "keys": "API-avainten luettelo, ei koskaan itse avaimia",
+        "server": "Jellyfin-palvelin: laitteet, levyt, loki ja tiedostopolut",
+        "addresses": "IP-osoitteet, laitetunnukset ja se, katsottiinko kotona, kaikkialla missä ne näkyvät",
+        "security": "Mistä ihmiset katsovat, ja tietoturvahälytykset",
+        "tasks": "Ajastetut tehtävät ja miten ne sujuivat",
+        "settings": "FinStatsin asetukset",
+        "imports": "Tuonti, joka odottaa yhdistämistä käyttäjiisi",
+        "connections": "Kaikki, mihin FinStats ottaa yhteyttä, osoitteineen",
+        "backups": "Varmuuskopiot, joissa on kaikkien koko historia",
+        "audit": "Kuka teki mitäkin FinStatsissa",
+        "access": "Mitä kukin saa tehdä ja kenellä on julkinen profiili"
+      },
+      "edit": {
+        "activity": "Siirtää toistoja roskakoriin ja palauttaa niitä",
+        "library": "Liittää toistot nimikkeeseen, johon ne kuuluvat, kun Jellyfin on kadottanut sen",
+        "health": "Hylätä havaintoja ja palauttaa niitä",
+        "watchlist": "Lisätä ja poistaa nimikkeitä ja merkitä niitä katsotuiksi",
+        "profile": "Muuttaa ulkoasuasi",
+        "notifications": "Lähettää testin vastaanottajalle",
+        "security": "Avata hälytyksiä uudelleen ja ladata sijaintitietokannan",
+        "tasks": "Suorittaa tehtäviä ja muuttaa niiden ajastusta",
+        "settings": "Muuttaa FinStatsin asetuksia, paitsi ketkä pääsevät sisään",
+        "imports": "Tuoda historiaa Jellystatista, Streamystatsista ja Tautullista",
+        "backups": "Tehdä varmuuskopion"
+      },
+      "template": {
+        "calendar": "Kalenteri",
+        "dashboard": "Koontinäyttö",
+        "assistant": "Tekoälyavustaja",
+        "monitoring": "Valvonta",
+        "backup": "Varmuuskopioskripti",
+        "read_all": "Kaiken luku",
+        "everything": "Kaikki"
+      },
+      "template_what": {
+        "calendar": "Kalenterisovellukselle, joka tilaa tiedon tulevista",
+        "dashboard": "Home Assistantille, Homepagelle ja vastaaville: mitä toistetaan, lukuja ja mitä on tulossa",
+        "assistant": "Avustajalle, joka vastaa kysymyksiin katsomastasi",
+        "monitoring": "Skriptille, joka pitää silmällä palvelinta, sen tehtäviä ja kirjastoja",
+        "backup": "Skriptille, joka tekee varmuuskopioita ja hakee ne",
+        "read_all": "Kaikki, mitä itse saat nähdä, ilman muutoksia",
+        "everything": "Kaikki, mihin avain pystyy, siinä määrin kuin itse saat"
+      }
+    },
     "keys": {
       "session_only": "Kirjaudu sisään hallitaksesi avaimia; avaimella ei voi luoda tai peruuttaa avaimia",
       "session_needed": "Kirjaudu sisään tehdäksesi tämän; avain ei voi tehdä sitä",
       "name": "Anna avaimelle enintään 60 merkin nimi",
-      "expiry": "Voimassaolo on 1–3650 päivää",
-      "scope": "Laajuus on `full` tai `calendar`",
       "too_many": "Sinulla on jo {max} avainta; peruuta ensin yksi"
     },
     "appearance": {

@@ -1501,7 +1501,6 @@
     "auth": {
       "bearer_form": "Verwende `Authorization: Bearer <key>`",
       "sign_in_to_continue": "Melde dich an, um fortzufahren",
-      "calendar_key_only": "Dieser Schlüssel öffnet nur den Kalender-Feed",
       "feed_key_in_address": "Nur ein Kalenderschlüssel darf in der Adresse des Feeds stehen. Sende jeden anderen Schlüssel im Authorization-Header",
       "feed_needs_key": "Dieser Feed braucht einen Schlüssel: Hänge ?key=… an seine Adresse an",
       "too_many_attempts": { "one": "Zu viele Anmeldeversuche. Versuche es in {count} Minute erneut.", "other": "Zu viele Anmeldeversuche. Versuche es in {count} Minuten erneut." },
@@ -1516,12 +1515,107 @@
       "already_set_up": "FinStats ist bereits eingerichtet",
       "not_admin": "Dieses Konto ist kein Jellyfin-Administrator. Richte FinStats mit einem Administratorkonto ein."
     },
+    "grants": {
+      "level": {
+        "read": "Lesen",
+        "edit": "Bearbeiten"
+      },
+      "area": {
+        "watching": "Schauen",
+        "library": "Mediathek",
+        "pipeline": "Pipeline",
+        "yours": "Du",
+        "server": "Server",
+        "administration": "Verwaltung"
+      },
+      "group": {
+        "now_playing": "Läuft gerade",
+        "activity": "Aktivität",
+        "statistics": "Statistiken",
+        "recap": "Rückblick",
+        "library": "Mediathek",
+        "health": "Mediathek-Zustand",
+        "upcoming": "Demnächst",
+        "calendar": "Kalender-Feed",
+        "requests": "Anfragen",
+        "downloads": "Downloads",
+        "watchlist": "Merkliste",
+        "profile": "Profil und Aussehen",
+        "notifications": "Benachrichtigungen",
+        "keys": "API-Schlüssel",
+        "server": "Server",
+        "addresses": "Netzwerkadressen",
+        "security": "Sicherheit",
+        "tasks": "Aufgaben",
+        "settings": "Einstellungen",
+        "imports": "Import",
+        "connections": "Verbindungen",
+        "backups": "Sicherungen",
+        "audit": "Audit",
+        "access": "Zugriff der Benutzer"
+      },
+      "read": {
+        "now_playing": "Was gerade läuft",
+        "activity": "Wiedergaben und ihr Verlauf",
+        "statistics": "Wiedergaben und Wiedergabezeit in Zahlen und Diagrammen, und wer zuschaut",
+        "recap": "Ein Jahr im Rückblick, mit seinen Karten",
+        "library": "Mediatheken, Titel, Personen und ihre Bilder",
+        "health": "Was in den Mediatheken fehlt oder nicht stimmt, mit Dateipfaden",
+        "upcoming": "Folgen und Filme, die über Sonarr und Radarr unterwegs sind",
+        "calendar": "Der Feed, den eine Kalender-App abonniert, mit allem, was demnächst kommt",
+        "requests": "Was in Seerr angefragt wurde, und wie weit es ist",
+        "downloads": "Was gerade heruntergeladen wird, und was früher heruntergeladen wurde",
+        "watchlist": "Deine eigene Merkliste",
+        "profile": "Dein eigenes Aussehen und dein öffentliches Profil",
+        "notifications": "Ziele für Benachrichtigungen, und was an sie gesendet wurde",
+        "keys": "Die Liste der API-Schlüssel, nie die Schlüssel selbst",
+        "server": "Der Jellyfin-Server: Geräte, Festplatten, Protokoll und Dateipfade",
+        "addresses": "IP-Adressen, Geräte-IDs und ob zu Hause geschaut wurde, überall, wo sie angezeigt werden",
+        "security": "Von wo aus geschaut wird, und die Sicherheitswarnungen",
+        "tasks": "Die geplanten Aufgaben, und wie sie gelaufen sind",
+        "settings": "Die Einstellungen von FinStats",
+        "imports": "Ein Import, der darauf wartet, deinen Benutzern zugeordnet zu werden",
+        "connections": "Alles, womit FinStats sich verbindet, mit den Adressen",
+        "backups": "Die Sicherungen, die den ganzen Verlauf von allen enthalten",
+        "audit": "Wer was in FinStats getan hat",
+        "access": "Was jede Person darf, und wer ein öffentliches Profil hat"
+      },
+      "edit": {
+        "activity": "Wiedergaben in den Papierkorb verschieben und zurückholen",
+        "library": "Wiedergaben dem Titel zuordnen, zu dem sie gehören, wenn Jellyfin ihn aus den Augen verloren hat",
+        "health": "Befunde ausblenden und zurückholen",
+        "watchlist": "Titel hinzufügen, entfernen und als gesehen markieren",
+        "profile": "Dein Aussehen ändern",
+        "notifications": "Einen Test an ein Ziel senden",
+        "security": "Warnungen wieder öffnen und die Standortdatenbank herunterladen",
+        "tasks": "Aufgaben ausführen und ändern, wann sie laufen",
+        "settings": "Die Einstellungen von FinStats ändern, außer wer hineindarf",
+        "imports": "Verlauf aus Jellystat, Streamystats und Tautulli importieren",
+        "backups": "Eine Sicherung erstellen"
+      },
+      "template": {
+        "calendar": "Kalender",
+        "dashboard": "Dashboard",
+        "assistant": "KI-Assistent",
+        "monitoring": "Überwachung",
+        "backup": "Skript für Sicherungen",
+        "read_all": "Alles lesen",
+        "everything": "Alles"
+      },
+      "template_what": {
+        "calendar": "Für eine Kalender-App, die abonniert, was demnächst kommt",
+        "dashboard": "Für Home Assistant, Homepage und Ähnliches: was läuft, Zahlen und was demnächst kommt",
+        "assistant": "Für einen Assistenten, der Fragen zu dem beantwortet, was du gesehen hast",
+        "monitoring": "Für ein Skript, das den Server, seine Aufgaben und die Mediatheken im Blick behält",
+        "backup": "Für ein Skript, das Sicherungen erstellt und abholt",
+        "read_all": "Alles, was du selbst sehen darfst, ohne Änderungen",
+        "everything": "Alles, was ein Schlüssel kann, soweit du es selbst darfst"
+      }
+    },
     "keys": {
       "session_only": "Melde dich an, um Schlüssel zu verwalten; ein Schlüssel kann keine Schlüssel erstellen oder widerrufen",
       "session_needed": "Melde dich dafür an; ein Schlüssel kann das nicht",
       "name": "Gib dem Schlüssel einen Namen mit bis zu 60 Zeichen",
-      "expiry": "Eine Gültigkeit liegt zwischen 1 und 3650 Tagen",
-      "scope": "Der Umfang ist `full` oder `calendar`",
       "too_many": "Du hast bereits {max} Schlüssel; widerrufe zuerst einen"
     },
     "appearance": {

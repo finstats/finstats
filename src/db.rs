@@ -760,6 +760,22 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     DELETE FROM settings WHERE key = 'library_synced_at';
     DELETE FROM task_runs WHERE task = 'sync_libraries';
     "#,
+    // user_version 45: What each API key may open (2.5.0, `grants.rs`): its permissions by name, whose data, from which
+    //      addresses and from when, where a key was `full` or `calendar`. One from before keeps what it could do: every
+    //      permission there was when this was written, by name, so one added later is nobody's until it is given.
+    r#"
+    ALTER TABLE api_keys ADD COLUMN permissions TEXT NOT NULL DEFAULT '[]';   -- JSON: ["activity:read", …]
+    ALTER TABLE api_keys ADD COLUMN everyone    INTEGER NOT NULL DEFAULT 0;   -- 0 = its maker's own data alone
+    ALTER TABLE api_keys ADD COLUMN ip_allow    TEXT NOT NULL DEFAULT '[]';   -- JSON: addresses and ranges, [] = from anywhere
+    ALTER TABLE api_keys ADD COLUMN ip_deny     TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE api_keys ADD COLUMN starts_at   INTEGER;                      -- NULL = from when it was made
+    ALTER TABLE api_keys ADD COLUMN updated_at  INTEGER;
+    ALTER TABLE api_keys ADD COLUMN rolled_at   INTEGER;                      -- its secret was last replaced
+    UPDATE api_keys SET everyone = 1, permissions = '["now_playing:read","activity:edit","statistics:read","recap:read","library:edit","health:edit","upcoming:read","calendar:read","requests:read","downloads:read","watchlist:edit","profile:edit","notifications:edit","keys:read","server:read","addresses:read","security:edit","tasks:edit","settings:edit","imports:edit","connections:read","backups:edit","audit:read","access:read"]'
+      WHERE scope = 'full';
+    UPDATE api_keys SET permissions = '["calendar:read"]' WHERE scope = 'calendar';
+    ALTER TABLE api_keys DROP COLUMN scope;
+    "#,
 ];
 
 /// One look at the file before anything opens it for real. The pool retries a connection that fails for its whole
@@ -1345,6 +1361,38 @@ mod tests {
         c
     }
 
+    /// Every key made before permissions (2.5.0) keeps what it could do: a full key everything there was, a calendar key
+    /// the calendar. Both as names, so a permission added later is not theirs by itself.
+    #[test]
+    fn a_key_from_before_permissions_keeps_what_it_could_do() {
+        use crate::grants::{Grants, Group};
+        let c = Connection::open_in_memory().unwrap();
+        for m in &MIGRATIONS[..44] {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO api_keys(token_hash, user_id, name, scope, created_at, expires_at, last_used_at, last_used_ip)
+             VALUES ('h1', 'u1', 'script', 'full', 1, 99, 5, '192.168.1.10'), ('h2', 'u2', 'phone', 'calendar', 2, NULL, NULL, NULL);",
+        )
+        .unwrap();
+        c.execute_batch(MIGRATIONS[44]).unwrap();
+        let key = |id: i64| -> (Grants, bool, String, i64, Option<i64>, Option<i64>) {
+            c.query_row("SELECT permissions, everyone, token_hash || ip_allow || ip_deny, created_at, expires_at, COALESCE(starts_at, updated_at, rolled_at) FROM api_keys WHERE id = ?1", [id], |r| {
+                Ok((Grants::stored(&r.get::<_, String>(0)?), r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+            })
+            .unwrap()
+        };
+        let everything = Group::ALL.into_iter().flat_map(|g| g.levels().map(move |l| (g, l))).fold(Grants::default(), |a, (g, l)| a.with(g, l));
+        assert_eq!(key(1), (everything, true, "h1[][]".into(), 1, Some(99), None));
+        assert_eq!(key(2), (Grants::parse(["calendar:read"]).unwrap(), false, "h2[][]".into(), 2, None, None));
+        assert!(key(2).0.is_calendar_alone(), "its address is in somebody's calendar");
+        let scope: i64 = c.query_row("SELECT COUNT(*) FROM pragma_table_info('api_keys') WHERE name = 'scope'", [], |r| r.get(0)).unwrap();
+        assert_eq!(scope, 0);
+        // Nothing said is nothing allowed.
+        c.execute_batch("INSERT INTO api_keys(token_hash, user_id, name, created_at) VALUES ('h3', 'u1', 'bare', 1)").unwrap();
+        assert_eq!((key(3).0, key(3).1), (Grants::default(), false));
+    }
+
     #[test]
     fn keys_and_an_audit_log_arrive_together() {
         // A long-lived credential without a record of what it did would be a step backwards, so the
@@ -1354,7 +1402,7 @@ mod tests {
             c.execute_batch(m).unwrap();
         }
         c.execute_batch(
-            "INSERT INTO api_keys(token_hash, user_id, name, scope, created_at) VALUES ('h', 'u1', 'laptop', 'full', 1);
+            "INSERT INTO api_keys(token_hash, user_id, name, created_at) VALUES ('h', 'u1', 'laptop', 1);
              INSERT INTO audit(at, kind, user_id, user_name, ip, key_id, target, detail, outcome) VALUES (1, 'key_created', 'u1', 'alice', '192.168.1.10', 1, '1', '{}', 'ok');",
         )
         .unwrap();

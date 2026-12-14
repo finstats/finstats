@@ -16,7 +16,7 @@ Contents:
   Duplicate rule · Relink · Locate
 - Answers: Stats layer · Library access · Playback insights · Groups · Search · Profiles · Watchlist · Timeline · Browse ·
   Recently added · Recap · Library health · Capacity
-- People: Auth · Permissions · Audit · Public profiles
+- People: Auth · API permissions · Permissions · Audit · Public profiles
 - Network: Local and remote · Security
 - Around Jellyfin: Pipeline · Outbound connections · Notifications
 - Data: Backups · Trash
@@ -435,11 +435,13 @@ Contents:
 5. **The downloads heartbeat**: a visible tab subscribed to `downloads` stamps the queue through `downloads::watched` every
    10 s, exactly as `?live=1` does; a hidden or unsubscribed one does not (`live::stamps`, the rule `visibleOnly` held).
 6. **Permissions stay live**: the upgrade checks `Origin` with `api::cross_site` (a WebSocket upgrade is a GET, so
-   `same_origin` does not see it), takes the cookie or a `Bearer` key, and never a key in the address nor a calendar key.
+   `same_origin` does not see it), takes the cookie or a `Bearer` key, and never a key in the address. With a key each
+   topic is the permission its GET takes (`now_playing`, `downloads`, `statistics`), and one that opens none is refused
+   (2.5.0).
 7. Each connection re-resolves what it presented every 30 s and at once when asked: `Feed::recheck` (every connection) for
    what changes everybody's access (`update_settings`, the users read, a restore), `Feed::recheck_person` and
    `Feed::recheck_key` for what changes one person's or one key's (their permissions, a sign-in that changed their row or
-   let an older session go, a sign-out, a key revoked), since a loop of one's own sign-ins or keys otherwise made every
+   let an older session go, a sign-out, a key changed, rolled or revoked), since a loop of one's own sign-ins or keys otherwise made every
    open tab on the server ask the database again. A credential that no longer opens FinStats closes it with 4401.
 8. A frame, like a message, is held to 4 KB: a frame is read whole before the message is measured, so each connection
    could be made to hold 16 MB.
@@ -833,8 +835,8 @@ Learned from real exports; also documented at the top of `import.rs`.
 ## Watchlist (`watchlist.rs`, `/users/:id/watchlist`, 2.1)
 
 1. One person's films and shows to watch, **their own and nobody else's**: every endpoint (`/api/me/watchlist*`) acts on
-   the caller and takes no `user_id`, so no permission, not even a Jellyfin administrator's, opens another's list (a
-   calendar key is refused by `AuthUser` like everywhere).
+   the caller and takes no `user_id`, so no permission, not even a Jellyfin administrator's, opens another's list. A
+   key needs `watchlist:read` or `watchlist:edit`, and reads its maker's own list even when it is for everybody's data.
 2. An entry names its title by the item (`item_id`) or, not in the library yet, by provider ids, and keeps a snapshot
    (kind, title, year, ids) so it reads without the library.
 3. **Copies are one title**: items sharing an id and a type are the HD and 4K film; the lowest id stands for them
@@ -1011,10 +1013,12 @@ Learned from real exports; also documented at the top of `import.rs`.
    FinStats' own id each sign-in cut the socket the plays come over.
 2. **Two credentials, one resolution point**: `auth::resolve` reads `Authorization: Bearer fs_…` first (`looks_like_key`
    gates before any query; an invalid header never falls back to the cookie: header beats cookie), else the cookie, and
-   both end in the same `AuthUser`, which carries `credential` (`Session` | `Key{id, scope}`) and `ip`.
+   both end in the same `AuthUser`, which carries `credential` (`Session` | `Key{id, grant}`) and `ip`. With a key it
+   is already narrowed to what the key was given ("API permissions" 2).
 3. A key (`keys.rs`, `api_keys`, sha256 of `fs_` + 64 hex, shown once) is resolved against the **live** user row and the
-   live grants through `effective`, never a snapshot, so a lost `sign_in` or a demotion reaches every key at once.
-   `touch_key` writes `last_used_*` at most once a minute.
+   live grants through `effective`, never a snapshot, so a lost `sign_in` or a demotion reaches every key at once, and then
+   cut to the key's own permissions (2.5.0). `touch_key` writes `last_used_*` at most once a minute, and a request turned
+   away by its address is no use of the key.
 4. **Until FinStats is set up, the wizard asks for a one-time code written to the log at start** (`auth::new_setup_code`,
    `AppState.setup_code`; 428 without it, and both setup routes count against the sign-in limit), or whoever reached the
    port first could point it at a Jellyfin of their own and be its administrator.
@@ -1070,15 +1074,18 @@ Learned from real exports; also documented at the top of `import.rs`.
     deleted in Jellyfin used to keep full access for the session's 30 days.
 19. Because the session trusts the row, every sign-in writes Jellyfin's fresh answer into it (`remember_sign_in`), or a row
     a Jellystat import wrote from the file's `IsAdministrator` could crown somebody Jellyfin did not.
-20. `KeyScope::Calendar` opens only `/api/calendar.ics`: the `AuthUser` extractor refuses it with 403 everywhere, and the
-    feed's own `CalendarKey` extractor takes `?key=` or the header and never the cookie (`ical.rs`).
+20. **Superseded in part (2.5.0): there are no scopes; see "API permissions" 6.** What was a calendar key is one whose only
+    permission is `calendar:read`. The feed's own `CalendarKey` extractor takes `?key=` from such a key alone, or any key
+    with `calendar:read` in the header, and never the cookie (`ical.rs`).
     `pipeline::entries_for` carries no name by construction, since a subscribed calendar syncs through somebody's cloud.
 21. Minting or revoking through a key is refused (`keys::only_a_session`), and so is whatever else outlives a key
     (`keys::needs_a_session`, 403): editing permissions, the access settings in `put_settings`, a restore (which can bring
     grants back) and adding, changing or testing a service; a leaked key revoked must take everything it could do with it.
     That includes switching off what would notice it: changing `ADMIN_SETTINGS` or `SECURITY_SETTINGS` (sent unchanged,
     as a whole form is, they pass), the schedule of `ADMIN_SCHEDULES` (`watched_schedule`), muting an alert or resolving
-    them all, moving a backup to the trash and removing a notification destination.
+    them all, moving a backup to the trash and removing a notification destination. Since 2.5.0 the routes that are only
+    ever that are `Takes::Session` in `grants::ROUTES` and refused where the key is judged; the checks in the handlers stay,
+    for what a route does sometimes (a setting, a schedule) and as a second lock.
 22. `/auth/me`'s `jellyfin_details` is null unless `jellyfin_public_url` is set, and a title's `jellyfin_link` and Library
     health's links fall back to the address FinStats reads Jellyfin at only for administrators.
 23. `api_keys` is never in a backup.
@@ -1109,6 +1116,52 @@ Learned from real exports; also documented at the top of `import.rs`.
     `check_rate_limit` does not look at it: only real names fill it, so refusing everybody said that the names tried
     were real. The price is that somebody with the right password can be refused in that minute, so the words always say
     to wait a minute and try again.
+
+## API permissions (`grants.rs`, 2.5.0)
+
+The owner's words (2026-12-14): "the current API permissions are bad. i want a cloudflare style api permission selector." A
+key is a name, a list of permissions (a *group* and `read` or `edit`), whose data (`me` or `everyone`), addresses it may or
+may not be used from, and a start and an end. `/auth/me`'s `permissions` and Settings → Access are about people and did not
+change.
+
+1. **A key never holds more than its maker.** What it lists is kept as given, by name, and what a request may do is that cut
+   to its maker's permissions *now* (`KeyGrant::narrow`, `held_by`): nothing is copied when it is made, so a permission taken
+   from somebody is taken from their keys on the next request and comes back with it. `lost` in the list says which lie idle.
+2. **One table says what every route takes** (`grants::ROUTES`), read in the one place a request proves who it is
+   (`auth::resolve_key_in`, by axum's `MatchedPath` and the method), so no handler decides it and none can forget to. A route
+   that is not in it is refused to every key, and a test holds it to the router. No `AuthUser` of a key leaves that function
+   before it is narrowed.
+3. **What a key was not given is gone from the answers too.** `see_network`, `see_server`, `see_downloads` and `notify` hold
+   through a key only with the group that is about them (`addresses`, `server`, `downloads`, `notifications`), and `manage`
+   only on the routes of the group whose permission takes it, so a play holds no address for a key with `activity:read`
+   alone, and `settings:edit` deletes no play.
+4. **An administrator's key for their own data is no way to everybody's.** `is_admin` stays true (library access and what an
+   administrator may start follow the person), so whatever is asked by it and reaches other people asks
+   `AuthUser::admin_of_everyone`: the recap of somebody else or the server, everybody's notification destinations and what
+   was sent to them, everybody's keys, whose each row of the outbound list is. The addresses inside the house (`jellyfin_url`,
+   a queue's own words, a title's link to Jellyfin) are `sees_connections`: with a key, `connections:read` as well. Who
+   they watched *with* stays in it, as for everybody who sees only their own (`watched_with`, the recap's companions,
+   Together): it is part of their own plays.
+5. **What is about everybody cannot be given to a key for one's own data** (`Need.everyone`: security, imports, unlinked
+   media, backups, the audit log, people's access), or it would be a permission that opens nothing, or too much.
+6. **A key may stand in an address only when the calendar feed is all it opens** (`Grants::is_calendar_alone`), judged by what
+   it was given and not by what works now. **Such a key is never changed into more**: its secret is in somebody's calendar
+   and in every log on the way. The refusal says to make another.
+7. **The address a key is used from is `judged_ip`**, as for who is kept home ("Auth" 10, 29): a filter lets nobody through
+   when the address cannot be judged, and one that cannot be read lets nobody through. `ip_deny` wins over `ip_allow`. A
+   refusal is a 403 and one `key_refused` row per key and hour, and it comes before anything that says what the key may do.
+   Ranges are read by the one reader `FINSTATS_TRUST_PROXY` uses (`addresses.rs`).
+8. **A key is changed and rolled by its maker alone**; an administrator sees and revokes somebody's. Made, changed, rolled and
+   revoked with a session only, and each is looked at again on its open connections at once.
+9. **Keys from before keep what they could do** (migration 45): `full` became every permission there was, by name, for
+   everybody's data; `calendar` became `calendar:read`. By name, so a group added later is nobody's until it is given.
+10. **Keys that ran out are kept to be given more time, twenty a person at most**, and one brought back to life counts among
+    the twenty live ones: an end may be a second away, and keys made in a loop would otherwise fill the table.
+11. **The refusal names the permission** (`Activity: Read (activity:read)`), as the selector writes it and as the API does.
+12. **`GET /api/openapi.json` is made from the same table**, with the query parameters and bodies the handlers read
+    (`openapi.rs`). A test reads the handlers' own structs, so it can neither name a parameter that is not read nor leave one out.
+13. The table is looked through from the top on each request with a key: about 130 entries, well under a microsecond beside
+    the queries that resolve the key, so there is no index to keep.
 
 ## Permissions (`auth.rs`, `api.rs`)
 

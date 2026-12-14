@@ -1593,7 +1593,6 @@
     "auth": {
       "bearer_form": "`Authorization: Bearer <key>` 형식을 사용하세요",
       "sign_in_to_continue": "계속하려면 로그인하세요",
-      "calendar_key_only": "이 키로는 캘린더 피드만 열 수 있습니다",
       "feed_key_in_address": "피드 주소에는 캘린더 키만 넣을 수 있습니다. 다른 키는 Authorization 헤더로 보내세요",
       "feed_needs_key": "이 피드에는 키가 필요합니다. 주소에 ?key=…를 붙이세요",
       "too_many_attempts": {
@@ -1610,12 +1609,107 @@
       "already_set_up": "FinStats는 이미 설정되었습니다",
       "not_admin": "이 계정은 Jellyfin 관리자가 아닙니다. 관리자 계정으로 FinStats를 설정하세요."
     },
+    "grants": {
+      "level": {
+        "read": "읽기",
+        "edit": "편집"
+      },
+      "area": {
+        "watching": "시청",
+        "library": "라이브러리",
+        "pipeline": "파이프라인",
+        "yours": "나",
+        "server": "서버",
+        "administration": "관리"
+      },
+      "group": {
+        "now_playing": "지금 재생 중",
+        "activity": "활동",
+        "statistics": "통계",
+        "recap": "연간 결산",
+        "library": "라이브러리",
+        "health": "라이브러리 상태",
+        "upcoming": "곧 공개",
+        "calendar": "캘린더 피드",
+        "requests": "요청",
+        "downloads": "다운로드",
+        "watchlist": "찜 목록",
+        "profile": "프로필과 모양",
+        "notifications": "알림",
+        "keys": "API 키",
+        "server": "서버",
+        "addresses": "네트워크 주소",
+        "security": "보안",
+        "tasks": "작업",
+        "settings": "설정",
+        "imports": "가져오기",
+        "connections": "연결",
+        "backups": "백업",
+        "audit": "감사",
+        "access": "사용자 접근 권한"
+      },
+      "read": {
+        "now_playing": "지금 재생 중인 것",
+        "activity": "재생 기록과 타임라인",
+        "statistics": "숫자와 차트로 보는 재생과 시청 시간, 그리고 시청하는 사람",
+        "recap": "한 해의 결산과 카드",
+        "library": "라이브러리, 작품, 인물과 그 이미지",
+        "health": "라이브러리에서 빠졌거나 잘못된 것(파일 경로 포함)",
+        "upcoming": "Sonarr와 Radarr에서 곧 들어올 에피소드와 영화",
+        "calendar": "캘린더 앱이 구독하는, 곧 공개될 작품 피드",
+        "requests": "Seerr에서 요청된 것과 진행 상황",
+        "downloads": "지금 다운로드 중인 것과 이전에 다운로드한 것",
+        "watchlist": "내 찜 목록",
+        "profile": "내 모양과 공개 프로필",
+        "notifications": "알림 수신처와 그곳으로 보낸 내용",
+        "keys": "API 키 목록(키 자체는 포함되지 않음)",
+        "server": "Jellyfin 서버: 기기, 디스크, 로그, 파일 경로",
+        "addresses": "표시되는 모든 곳의 IP 주소, 기기 ID, 집에서 재생했는지 여부",
+        "security": "사람들이 시청하는 위치와 보안 경고",
+        "tasks": "예약된 작업과 그 결과",
+        "settings": "FinStats 설정",
+        "imports": "사용자와 연결되기를 기다리는 가져오기",
+        "connections": "FinStats가 연결하는 모든 곳과 그 주소",
+        "backups": "모든 사람의 전체 기록이 담긴 백업",
+        "audit": "FinStats에서 누가 무엇을 했는지",
+        "access": "각 사람에게 허용된 것과 공개 프로필이 있는 사람"
+      },
+      "edit": {
+        "activity": "재생 기록을 휴지통으로 옮기고 되돌리기",
+        "library": "Jellyfin이 놓친 작품의 재생 기록을 올바른 작품에 연결하기",
+        "health": "발견 항목을 무시하고 되돌리기",
+        "watchlist": "작품을 추가·삭제하고 시청함으로 표시하기",
+        "profile": "내 모양 바꾸기",
+        "notifications": "수신처에 테스트 보내기",
+        "security": "경고를 다시 열고 위치 데이터베이스 다운로드하기",
+        "tasks": "작업을 실행하고 실행 시간 바꾸기",
+        "settings": "누가 들어올 수 있는지를 제외한 FinStats 설정 바꾸기",
+        "imports": "Jellystat, Streamystats, Tautulli에서 기록 가져오기",
+        "backups": "백업 만들기"
+      },
+      "template": {
+        "calendar": "캘린더",
+        "dashboard": "대시보드",
+        "assistant": "AI 도우미",
+        "monitoring": "모니터링",
+        "backup": "백업 스크립트",
+        "read_all": "모두 읽기",
+        "everything": "모두"
+      },
+      "template_what": {
+        "calendar": "곧 공개될 작품을 구독하는 캘린더 앱용",
+        "dashboard": "Home Assistant, Homepage 등을 위한 재생 중인 것, 수치, 곧 공개될 것",
+        "assistant": "내가 시청한 것에 대한 질문에 답하는 도우미용",
+        "monitoring": "서버와 작업, 라이브러리를 지켜보는 스크립트용",
+        "backup": "백업을 만들고 내려받는 스크립트용",
+        "read_all": "내가 볼 수 있는 모든 것, 변경은 불가",
+        "everything": "내게 허용된 범위에서 키가 할 수 있는 모든 것"
+      }
+    },
     "keys": {
       "session_only": "키를 관리하려면 로그인하세요. 키로는 키를 만들거나 폐기할 수 없습니다",
       "session_needed": "이 작업은 로그인해야 할 수 있습니다. 키로는 할 수 없습니다",
       "name": "키 이름을 60자 이내로 입력하세요",
-      "expiry": "만료 기간은 1일에서 3650일 사이입니다",
-      "scope": "범위는 `full` 또는 `calendar`입니다",
       "too_many": "이미 키가 {max}개 있습니다. 먼저 하나를 폐기하세요"
     },
     "appearance": {

@@ -229,8 +229,16 @@ from the log. A limiter guards sign-ins; a name that may not use FinStats is nev
 ### 8.2 Keys
 
 `keys.rs`: `Authorization: Bearer fs_…` keys, stored as sha256, shown once. `auth::resolve` reads the header first, else
-the cookie; both end in the same `AuthUser`, resolved against the live user row and grants (`effective`). A calendar key
-opens only `/api/calendar.ics`.
+the cookie; both end in the same `AuthUser`, resolved against the live user row and grants (`effective`).
+
+What a key may do is `grants.rs`: the groups and their levels (`Group`, `Level`), what its maker must hold to give each
+(`Need`), and `ROUTES`, the table of every route and what it takes. `auth::resolve_key_in` is the whole of how a key is
+judged, in this order: does it exist, live, and is its maker still let in (401); may it be used from here
+(`addresses::Filter`, 403 and a `key_refused` audit row); does it open this route (`KeyGrant::admit`, 403 naming the
+permission); and then `KeyGrant::narrow` cuts its maker's permissions to the key's, so handlers go on asking `perms` as for a
+session. `AuthUser::opens`, `admin_of_everyone` and `sees_connections` are for what `perms` cannot say. The live channel
+knocks on its own door the same way each time it looks again. `GET /api/openapi.json` (`openapi.rs`) is the table written
+out. Contracts: "API permissions", "Auth".
 
 ### 8.3 Permissions
 

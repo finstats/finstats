@@ -204,7 +204,7 @@ HISTORY (backed up)
   devices (device_id, user_id)          server_events (Jellyfin activity log)
 
 PEOPLE'S OWN / AUTH
-  users ──< sessions (token_hash)   ──< api_keys (token_hash UNIQUE, scope full|calendar)
+  users ──< sessions (token_hash)   ──< api_keys (token_hash UNIQUE, permissions, everyone)
         ──1 user_permissions        ──1 public_profiles (token)   ──1 appearance (finui_preset)
         ──< watchlist (item_id? or tmdb/tvdb/imdb ids)            audit (FinStats' own write log)
 
@@ -245,7 +245,7 @@ MISC
 | **manual_seen** | (user_id, item_id) | | `POST /api/me/seen` |
 | **located** | from_id | to_id, at, by | Owner's choices in Unlinked media; consulted before any relink rule |
 | **sessions** | token_hash | user_id, is_admin (fallback only), expires_at, seq | sha256 of token; max 30 per person |
-| **api_keys** | id | token_hash, user_id, name, scope, expires_at, last_used_*, revoked_at | `fs_` + 64 hex |
+| **api_keys** | id | token_hash, user_id, name, permissions (JSON names), everyone, ip_allow, ip_deny (JSON), starts_at, expires_at, updated_at, rolled_at, last_used_*, revoked_at | `fs_` + 64 hex; what it may do is `grants.rs` |
 | **user_permissions** | user_id | permissions (JSON) | Grants only add |
 | **public_profiles** | user_id | token, published, display_name, sections | |
 | **appearance** | user_id | finui_preset | No row = FinUI defaults |
@@ -321,7 +321,9 @@ are gzipped once and kept), `i18n::middleware` (the `finstats_lang` cookie, else
 `i18n::DEFAULT`, en-US), `security_headers` (`harden`: CSP, `Cross-Origin-Opener-Policy`, `Permissions-Policy`; on `/api/*`
 also `Cross-Origin-Resource-Policy: same-origin` and `no-store` unless the answer says otherwise).
 
-The authoritative contract is `../docs/docs/finstats/api.md`; change it with the endpoint (a QA check reads it).
+The authoritative contract is `../docs/docs/finstats/api.md`; change it with the endpoint (a QA check reads it). **Every
+route has a line in `grants::ROUTES`** saying what an API key needs for it, or a test fails; its query parameters and body go
+in `openapi.rs`, and its permission in the docs' table.
 
 | Group | Methods | Who | Module |
 |---|---|---|---|
@@ -330,12 +332,13 @@ The authoritative contract is `../docs/docs/finstats/api.md`; change it with the
 | `/auth/login`, `/auth/logout`, `/auth/me` | POST, POST, GET | anyone / session (logout ends every session the browser sent) | auth |
 | `/summary`, `/now-playing`, `/stats/*`, `/library/{insights,recent}`, `/libraries*`, `/items/{id}`, `/people`, `/people/{id}`, `/search`, `/users*`, `/users/{id}/{shows,timeline}`, `/activity`, `/stats/groups` | GET | AuthUser, narrowed by `Scope` (library, title, person pages and search also by library access: hidden = 404) | stats, groups, browse, recent, profile, timeline |
 | `/activity/{id}` | PUT `{deleted}` | Manager | stats + trash |
-| `/live` | GET (WebSocket) | cookie or Bearer, Origin-checked, never a calendar key | live |
+| `/live` | GET (WebSocket) | cookie or Bearer (each topic its own permission), Origin-checked | live |
 | `/recap`, `/recap/cards/{chapter}`, `/recap/cards.zip` | GET | AuthUser (`whose_year`) | recap, story, recap_play |
 | `/theme/item/{id}` | GET | AuthUser, library access (hidden = 404) | api (`item_theme`), jellyfin |
 | `/me/seen`, `/me/watchlist*`, `/me/appearance`, `/me/public-profile*` | various | caller only | profile, watchlist, appearance, public |
-| `/keys*` | GET/POST/DELETE | AuthUser; writes need a session | keys |
-| `/calendar.ics` | GET | CalendarKey (a calendar key in `?key=`, any key as Bearer, never cookie) | ical |
+| `/keys`, `/keys/{id}`, `/keys/{id}/roll`, `/keys/permissions`, `/keys/verify` | GET/POST/PUT/DELETE | AuthUser; writes need a session, changing and rolling the key's maker | keys, grants |
+| `/openapi.json` | GET | AuthUser (any key) | openapi |
+| `/calendar.ics` | GET | CalendarKey (a key with `calendar:read` alone in `?key=`, any with it as Bearer, never cookie) | ical |
 | `/upcoming`, `/requests*` | GET | AuthUser, pinned scope | pipeline |
 | `/downloads*` | GET | DownloadsViewer | downloads, pipeline |
 | `/notifications*` | various | AuthUser + `notify`/ownership inside | notify |
@@ -389,12 +392,17 @@ The authoritative contract is `../docs/docs/finstats/api.md`; change it with the
   so a demotion, disable or delete in Jellyfin takes effect immediately. A users read that does not say somebody is enabled
   keeps them out. A non-`Bearer` `Authorization` header beside a cookie (a proxy's Basic sign-in) is ignored.
 - **What outlives a key needs a session** (`keys::needs_a_session` / `only_a_session`, 403 to a key): minting and revoking
-  keys, permissions, the access settings, a restore, a service's create / update / test, notification destinations.
+  keys, permissions, the access settings, a restore, a service's create / update / test, notification destinations. The
+  routes that are only that are `Takes::Session` in the table.
+- **API permissions** (`grants.rs`, 2.5.0): a key lists permissions (`activity:read`, `tasks:edit`), whose data (`me` /
+  `everyone`), addresses and a start and an end. `auth::resolve_key_in` judges it by `grants::ROUTES` and hands on an
+  `AuthUser` already narrowed to key ∩ maker. `is_admin` stays true through an administrator's key for their own data, so
+  anything asked by it that reaches other people asks `admin_of_everyone()` (DECISIONS "API permissions" 4).
 - **Perms:** `see_everyone`, `see_network`, `see_server`, `see_downloads`, `notify`, `manage` (+ `sign_in`). Jellyfin
   admins get `Perms::ALL`. Others get nothing unless `allow_user_login` or `sign_in`; then their grants ∪
   `default_permissions`. Grants only add; no denies.
 - **Extractors:** `AuthUser`, `Manager`, `ServerViewer`, `DownloadsViewer`, `JellyfinAdmin` (the only one that may edit
-  permissions), `CalendarKey`. A calendar-scoped key is refused by `AuthUser` everywhere.
+  permissions), `CalendarKey`. All of them go through `auth::resolve` and so through the table, with a key.
 - **Library access is Jellyfin's, not a permission** (`access.rs`): each person sees the libraries Jellyfin opens to them and,
   inside them, only the titles Jellyfin lists for them under their rating cap, tags and unrated rules (`visible_items`, read
   by `sync::read_visible` through `/Items?UserId=` only for people something hides titles from). Administrators see
@@ -542,7 +550,7 @@ at most 4 KB. The fallback is the old polling.
 (Patch notes, per language), `licenses.rs` (shipped licence notice), `finui.rs` / `finmotion.rs` / `appearance.rs`
 (assembled stylesheets, per-person preset), `browse.rs` (a library's titles grid, and `/people`: everybody credited), `access.rs` (library access from Jellyfin's
 policy, `Access`, `visible_items`), `artwork.rs` (image cache names and ETags by image tag, `known`, `may_show`; one fetch per
-missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 feed), `welcome.rs` (who has had the welcome), `keys.rs`, `audit.rs`, `i18n.rs`.
+missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 feed), `welcome.rs` (who has had the welcome), `keys.rs`, `grants.rs` (what an API key may open), `openapi.rs` (the API's description), `addresses.rs` (addresses and ranges as people write them), `audit.rs`, `i18n.rs`.
 
 ---
 

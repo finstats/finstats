@@ -1501,7 +1501,6 @@
     "auth": {
       "bearer_form": "`Authorization: Bearer <key>` kullanın",
       "sign_in_to_continue": "Devam etmek için oturum açın",
-      "calendar_key_only": "Bu anahtar yalnızca takvim akışını açar",
       "feed_key_in_address": "Akışın adresine yalnızca bir takvim anahtarı konabilir. Diğer anahtarları Authorization başlığında gönderin",
       "feed_needs_key": "Bu akış bir anahtar gerektirir: adresine ?key=… ekleyin",
       "too_many_attempts": { "one": "Çok fazla oturum açma denemesi. {count} dakika sonra tekrar deneyin.", "other": "Çok fazla oturum açma denemesi. {count} dakika sonra tekrar deneyin." },
@@ -1516,12 +1515,107 @@
       "already_set_up": "FinStats zaten kurulu",
       "not_admin": "Bu hesap bir Jellyfin yöneticisi değil. FinStats’i bir yönetici hesabıyla kurun."
     },
+    "grants": {
+      "level": {
+        "read": "Okuma",
+        "edit": "Düzenleme"
+      },
+      "area": {
+        "watching": "İzleme",
+        "library": "Kütüphane",
+        "pipeline": "Yolda",
+        "yours": "Kişisel",
+        "server": "Sunucu",
+        "administration": "Yönetim"
+      },
+      "group": {
+        "now_playing": "Şimdi oynatılıyor",
+        "activity": "Etkinlik",
+        "statistics": "İstatistikler",
+        "recap": "Yıl özeti",
+        "library": "Kütüphane",
+        "health": "Kütüphane sağlığı",
+        "upcoming": "Yakında",
+        "calendar": "Takvim akışı",
+        "requests": "İstekler",
+        "downloads": "İndirmeler",
+        "watchlist": "İzleme listesi",
+        "profile": "Profil ve görünüm",
+        "notifications": "Bildirimler",
+        "keys": "API anahtarları",
+        "server": "Sunucu",
+        "addresses": "Ağ adresleri",
+        "security": "Güvenlik",
+        "tasks": "Görevler",
+        "settings": "Ayarlar",
+        "imports": "İçe aktar",
+        "connections": "Bağlantılar",
+        "backups": "Yedekler",
+        "audit": "Denetim",
+        "access": "Kişilerin erişimi"
+      },
+      "read": {
+        "now_playing": "Şu anda oynatılanlar",
+        "activity": "Oynatmalar ve zaman çizelgeleri",
+        "statistics": "Sayılar ve grafiklerle oynatmalar, izleme süresi ve izleyen kişiler",
+        "recap": "Bir yılın özeti ve kartları",
+        "library": "Kütüphaneler, yapımlar, kişiler ve görselleri",
+        "health": "Kütüphanelerde eksik ya da hatalı olanlar, dosya yollarıyla",
+        "upcoming": "Sonarr ve Radarr üzerinden yolda olan bölümler ve filmler",
+        "calendar": "Bir takvim uygulamasının abone olduğu, yakında gelecekleri gösteren akış",
+        "requests": "Seerr'de istenenler ve hangi aşamada oldukları",
+        "downloads": "Şu anda indirilenler ve daha önce indirilmiş olanlar",
+        "watchlist": "Kendi izleme listeniz",
+        "profile": "Kendi görünümünüz ve herkese açık profiliniz",
+        "notifications": "Bildirim alıcıları ve onlara gönderilenler",
+        "keys": "API anahtarlarının listesi, asla anahtarların kendisi değil",
+        "server": "Jellyfin sunucusu: cihazlar, diskler, günlük ve dosya yolları",
+        "addresses": "IP adresleri, cihaz kimlikleri ve evde izlenip izlenmediği, gösterildikleri her yerde",
+        "security": "İnsanların nereden izlediği ve güvenlik uyarıları",
+        "tasks": "Zamanlanmış görevler ve nasıl sonuçlandıkları",
+        "settings": "FinStats ayarları",
+        "imports": "Kullanıcılarınızla eşleştirilmeyi bekleyen bir içe aktarma",
+        "connections": "FinStats'ın bağlandığı her şey, adresleriyle",
+        "backups": "Herkesin tüm geçmişini içeren yedekler",
+        "audit": "FinStats'ta kimin ne yaptığı",
+        "access": "Herkesin neye izni olduğu ve kimin herkese açık profili bulunduğu"
+      },
+      "edit": {
+        "activity": "Oynatmaları çöp kutusuna taşıma ve geri alma",
+        "library": "Jellyfin izini kaybettiğinde oynatmaları ait oldukları yapıma bağlama",
+        "health": "Bulguları yok sayma ve geri getirme",
+        "watchlist": "Yapım ekleme, çıkarma ve izlendi olarak işaretleme",
+        "profile": "Görünümünüzü değiştirme",
+        "notifications": "Bir alıcıya deneme gönderme",
+        "security": "Uyarıları yeniden açma ve konum veritabanını indirme",
+        "tasks": "Görevleri çalıştırma ve ne zaman çalışacaklarını değiştirme",
+        "settings": "Kimlerin girebileceği dışında FinStats ayarlarını değiştirme",
+        "imports": "Jellystat, Streamystats ve Tautulli'den geçmiş içe aktarma",
+        "backups": "Yedek alma"
+      },
+      "template": {
+        "calendar": "Takvim",
+        "dashboard": "Gösterge paneli",
+        "assistant": "Yapay zekâ asistanı",
+        "monitoring": "İzleme ve takip",
+        "backup": "Yedekleme betiği",
+        "read_all": "Her şeyi okuma",
+        "everything": "Her şey"
+      },
+      "template_what": {
+        "calendar": "Yakında geleceklere abone olan bir takvim uygulaması için",
+        "dashboard": "Home Assistant, Homepage ve benzerleri için: oynatılanlar, sayılar ve yakında gelecekler",
+        "assistant": "İzledikleriniz hakkındaki soruları yanıtlayan bir asistan için",
+        "monitoring": "Sunucuyu, görevlerini ve kütüphaneleri gözleyen bir betik için",
+        "backup": "Yedek alan ve bunları indiren bir betik için",
+        "read_all": "Kendinizin görebildiği her şey, değişiklik yapmadan",
+        "everything": "Bir anahtarın yapabildiği her şey, sizin yetkiniz ölçüsünde"
+      }
+    },
     "keys": {
       "session_only": "Anahtarları yönetmek için oturum açın; bir anahtar anahtar oluşturamaz ya da iptal edemez",
       "session_needed": "Bunu yapmak için oturum açın; bir anahtar bunu yapamaz",
       "name": "Anahtara en fazla 60 karakterlik bir ad verin",
-      "expiry": "Geçerlilik süresi 1 ile 3650 gün arasındadır",
-      "scope": "Kapsam `full` ya da `calendar` olur",
       "too_many": "Zaten {max} anahtarınız var; önce birini iptal edin"
     },
     "appearance": {

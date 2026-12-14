@@ -1,6 +1,6 @@
 //! A calendar of what is coming, for a phone to subscribe to: `GET /api/calendar.ics?key=…`, the
-//! one place a key travels in an address, because a subscribed calendar cannot send a header. A
-//! calendar-scoped key opens this and nothing else. The feed names nobody: it is read through
+//! one place a key travels in an address, because a subscribed calendar cannot send a header: only
+//! one that opens this and nothing else. The feed names nobody: it is read through
 //! `pipeline::entries_for`, whose answer holds no names by construction.
 //!
 //! RFC 5545, by hand: text escaped, lines folded at 75 octets, CRLF throughout. An episode is a
@@ -202,7 +202,7 @@ pub async fn feed(State(app): State<App>, CalendarKey(user): CalendarKey, Query(
 }
 
 /// `GET /api/upcoming.ics?days=&mine=&user_id=`: what Pipeline → Upcoming shows, as a file to import once. Its own route
-/// behind the session (`AuthUser`, so a calendar key is refused here as everywhere), never the feed, whose `CalendarKey`
+/// behind the session (`AuthUser`, and a key needs `upcoming:read`, which a calendar key has not), never the feed, whose `CalendarKey`
 /// takes no cookie. Upcoming's query and Upcoming's narrowing: somebody else's agenda only with see everyone.
 pub async fn export(State(app): State<App>, user: AuthUser, Query(q): Query<crate::pipeline::UpcomingQuery>) -> ApiResult<Response> {
     let days = q.days.unwrap_or(14).clamp(1, 90);

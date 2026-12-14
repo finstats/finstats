@@ -1501,7 +1501,6 @@
     "auth": {
       "bearer_form": "Notaðu `Authorization: Bearer <key>`",
       "sign_in_to_continue": "Skráðu þig inn til að halda áfram",
-      "calendar_key_only": "Þessi lykill opnar aðeins dagatalsstrauminn",
       "feed_key_in_address": "Aðeins dagatalslykill má vera í vistfangi straumsins. Sendu hvern annan lykil í Authorization-hausnum",
       "feed_needs_key": "Þessi straumur þarf lykil: bættu ?key=… við vistfangið",
       "too_many_attempts": { "one": "Of margar innskráningartilraunir. Reyndu aftur eftir {count} mínútu.", "other": "Of margar innskráningartilraunir. Reyndu aftur eftir {count} mínútur." },
@@ -1516,12 +1515,107 @@
       "already_set_up": "FinStats hefur þegar verið sett upp",
       "not_admin": "Þessi aðgangur er ekki stjórnandi í Jellyfin. Settu FinStats upp með stjórnandaaðgangi."
     },
+    "grants": {
+      "level": {
+        "read": "Lesa",
+        "edit": "Breyta"
+      },
+      "area": {
+        "watching": "Áhorf",
+        "library": "Safn",
+        "pipeline": "Á leiðinni",
+        "yours": "Þú",
+        "server": "Þjónn",
+        "administration": "Stjórnun"
+      },
+      "group": {
+        "now_playing": "Í spilun núna",
+        "activity": "Virkni",
+        "statistics": "Tölfræði",
+        "recap": "Uppgjör",
+        "library": "Safn",
+        "health": "Heilbrigði safns",
+        "upcoming": "Á næstunni",
+        "calendar": "Dagatalsstraumur",
+        "requests": "Beiðnir",
+        "downloads": "Niðurhal",
+        "watchlist": "Áhorfslisti",
+        "profile": "Prófíll og útlit",
+        "notifications": "Tilkynningar",
+        "keys": "API-lyklar",
+        "server": "Þjónn",
+        "addresses": "Netföng tækja",
+        "security": "Öryggi",
+        "tasks": "Verkefni",
+        "settings": "Stillingar",
+        "imports": "Innflutningur",
+        "connections": "Tengingar",
+        "backups": "Öryggisafrit",
+        "audit": "Endurskoðun",
+        "access": "Aðgangur fólks"
+      },
+      "read": {
+        "now_playing": "Það sem er í spilun núna",
+        "activity": "Spilanir og tímalínur þeirra",
+        "statistics": "Spilanir og áhorfstími í tölum og gröfum, og hverjir horfa",
+        "recap": "Ár í uppgjöri, með kortunum",
+        "library": "Söfn, titlar, fólk og myndir þeirra",
+        "health": "Það sem vantar eða er að í söfnunum, með skráarslóðum",
+        "upcoming": "Þættir og kvikmyndir á leiðinni frá Sonarr og Radarr",
+        "calendar": "Straumurinn sem dagatalsforrit gerist áskrifandi að, með því sem er á næstunni",
+        "requests": "Það sem beðið hefur verið um í Seerr, og hve langt það er komið",
+        "downloads": "Það sem er að hlaðast niður núna, og það sem hefur verið sótt áður",
+        "watchlist": "Þinn eigin áhorfslisti",
+        "profile": "Þitt eigið útlit og opinberi prófíllinn þinn",
+        "notifications": "Viðtakendur tilkynninga, og hvað hefur verið sent þeim",
+        "keys": "Listinn yfir API-lykla, aldrei lyklarnir sjálfir",
+        "server": "Jellyfin-þjónninn: tæki, diskar, annáll og skráarslóðir",
+        "addresses": "IP-tölur, auðkenni tækja og hvort horft var heima, hvar sem það birtist",
+        "security": "Hvaðan fólk horfir, og öryggisviðvaranirnar",
+        "tasks": "Áætluðu verkefnin, og hvernig þau gengu",
+        "settings": "Stillingar FinStats",
+        "imports": "Innflutningur sem bíður þess að vera tengdur við notendurna þína",
+        "connections": "Allt sem FinStats tengist, með vistföngunum",
+        "backups": "Öryggisafritin, sem geyma alla sögu allra",
+        "audit": "Hver gerði hvað í FinStats",
+        "access": "Hvað hver og einn má gera, og hverjir eru með opinberan prófíl"
+      },
+      "edit": {
+        "activity": "Færa spilanir í ruslið og sækja þær aftur",
+        "library": "Tengja spilanir við titilinn sem þær tilheyra, þegar Jellyfin hefur misst sjónar á honum",
+        "health": "Vísa niðurstöðum frá og sækja þær aftur",
+        "watchlist": "Bæta við og fjarlægja titla, og merkja þá sem séða",
+        "profile": "Breyta útlitinu þínu",
+        "notifications": "Senda prófun á viðtakanda",
+        "security": "Opna viðvaranir aftur og sækja staðsetningargagnagrunninn",
+        "tasks": "Keyra verkefni og breyta því hvenær þau keyra",
+        "settings": "Breyta stillingum FinStats, öðrum en hverjir komast inn",
+        "imports": "Flytja inn sögu úr Jellystat, Streamystats og Tautulli",
+        "backups": "Taka öryggisafrit"
+      },
+      "template": {
+        "calendar": "Dagatal",
+        "dashboard": "Mælaborð",
+        "assistant": "Gervigreindaraðstoð",
+        "monitoring": "Vöktun",
+        "backup": "Skrifta fyrir öryggisafrit",
+        "read_all": "Lesa allt",
+        "everything": "Allt"
+      },
+      "template_what": {
+        "calendar": "Fyrir dagatalsforrit sem er áskrifandi að því sem er á næstunni",
+        "dashboard": "Fyrir Home Assistant, Homepage og álíka: það sem er í spilun, tölur og það sem er á næstunni",
+        "assistant": "Fyrir aðstoð sem svarar spurningum um það sem þú hefur horft á",
+        "monitoring": "Fyrir skriftu sem fylgist með þjóninum, verkefnum hans og söfnunum",
+        "backup": "Fyrir skriftu sem tekur öryggisafrit og sækir þau",
+        "read_all": "Allt sem þú mátt sjálf(ur) sjá, og engar breytingar",
+        "everything": "Allt sem lykill getur gert, að því marki sem þú mátt það"
+      }
+    },
     "keys": {
       "session_only": "Skráðu þig inn til að stjórna lyklum; lykill getur ekki búið til eða afturkallað lykla",
       "session_needed": "Skráðu þig inn til að gera þetta; lykill getur það ekki",
       "name": "Gefðu lyklinum heiti, í mesta lagi 60 stafi",
-      "expiry": "Gildistími er 1 til 3650 dagar",
-      "scope": "Umfangið er `full` eða `calendar`",
       "too_many": "Þú átt þegar {max} lykla; afturkallaðu einn fyrst"
     },
     "appearance": {

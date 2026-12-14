@@ -12,7 +12,7 @@ import { t } from '../i18n.js';
 const PER_PAGE = 50;
 const KINDS = [
   'sign_in', 'sign_in_failed', 'sign_in_refused', 'sign_out', 'setup_completed',
-  'key_created', 'key_revoked', 'key_used',
+  'key_created', 'key_changed', 'key_rolled', 'key_revoked', 'key_used', 'key_refused',
   'setting_changed', 'permissions_changed',
   'service_added', 'service_changed', 'service_removed',
   'target_added', 'target_changed', 'target_removed',
@@ -32,6 +32,11 @@ const loadAudit = (f, signal) => api.get('/audit', { ...f, per_page: PER_PAGE },
 const filtersOf = (query) => ({ q: query.get('q') || '', kind: query.get('kind') || '', sort: query.get('sort') || '', dir: query.get('dir') || '', page: Math.max(1, Number(query.get('page')) || 1) });
 export const prefetchAudit = ({ query, signal }) => [() => loadAudit(filtersOf(query), signal)];
 
+/** A value a key was given, as it is read: whose data in words, a time as one, a list without its brackets. */
+const keyValue = (key, v) => key === 'people' ? t(v === 'everyone' ? 'pages.audit.detail.key_everyone' : 'pages.audit.detail.key_me')
+  : v == null || (Array.isArray(v) && !v.length) ? t('pages.audit.detail.nothing')
+    : key.endsWith('_at') ? dateTime(v) : Array.isArray(v) ? v.join(', ') : String(v);
+
 /** What an entry was about, in words: one line per kind, from its detail. */
 function detailText(e) {
   const d = e.detail || {};
@@ -42,8 +47,10 @@ function detailText(e) {
       const perms = (d.permissions || []).join(', ') || t('pages.audit.detail.nothing');
       return e.target === 'defaults' ? t('pages.audit.detail.permissions_everyone', { permissions: perms }) : t('pages.audit.detail.permissions_user', { user: e.target || '', permissions: perms });
     }
-    case 'key_created': parts.push(`${d.name} (${d.scope})`); if (d.expires_at) parts.push(t('pages.audit.detail.expires', { when: dateTime(d.expires_at) })); break;
-    case 'key_revoked': parts.push(d.name || t('pages.audit.detail.key', { id: e.target })); break;
+    // A key made before permissions (2.5.0) was written down with its scope, `full` or `calendar`.
+    case 'key_created': parts.push(d.name, d.scope || (d.permissions || []).join(', '), d.people && keyValue('people', d.people)); if (d.expires_at) parts.push(t('pages.audit.detail.expires', { when: dateTime(d.expires_at) })); break;
+    case 'key_changed': parts.push(d.name, ...(d.changed || []).map((c) => `${c.key}: ${keyValue(c.key, c.from)} → ${keyValue(c.key, c.to)}`)); break;
+    case 'key_revoked': case 'key_rolled': case 'key_refused': parts.push(d.name || t('pages.audit.detail.key', { id: e.target })); break;
     case 'key_used': parts.push(t('pages.audit.detail.key', { id: e.target })); break;
     case 'service_added': case 'service_changed': case 'service_removed': parts.push(`${d.name} (${d.kind})`); if (d.moved) parts.push(t('pages.audit.detail.moved')); break;
     case 'target_added': case 'target_changed': case 'target_removed': parts.push(t(d.owner === 'own' ? 'pages.audit.detail.target_personal' : 'pages.audit.detail.target_server', { name: d.name, channel: d.channel })); break;

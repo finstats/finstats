@@ -1193,7 +1193,7 @@ mod tests {
         let app = crate::state::test_app();
         app.db.call(|c| Ok(c.execute_batch("INSERT INTO security_alerts(id, kind, severity, user_id, user_name, at, dedupe, details, created_at) VALUES (1, 'impossible_travel', 'high', 'u2', 'bob', 1, 'd1', '{}', 1)")?)).await.unwrap();
         let session = AuthUser { id: "u1".into(), name: "alice".into(), is_admin: true, perms: crate::auth::Perms::ALL, credential: crate::auth::Credential::Session, ip: None };
-        let key = AuthUser { credential: crate::auth::Credential::Key { id: 1, scope: crate::auth::KeyScope::Full }, ..session.clone() };
+        let key = AuthUser { credential: crate::auth::Credential::Key { id: 1, grant: crate::grants::KeyGrant::everything() }, ..session.clone() };
         let body = || Json(ResolveBody::default());
         let refused = resolve(State(app.clone()), Manager(key), Path(1), body()).await.err().map(|e| e.0);
         assert_eq!(refused, Some(StatusCode::FORBIDDEN));

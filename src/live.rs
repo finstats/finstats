@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use crate::auth::{AuthUser, Presented};
+use crate::grants::{Group, Level};
 use crate::state::{ApiError, App};
 
 /// What a client may subscribe to. More (jobs, tasks, notifications) fit the same frame.
@@ -317,7 +318,7 @@ impl Feed {
         self.seats.ask(|holder, _| holder == user_id);
     }
 
-    /// A key was revoked: the connections that came with it look, and nobody else.
+    /// A key was changed, rolled or revoked: the connections that came with it look, and nobody else.
     pub fn recheck_key(&self, key_id: i64) {
         self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.seats.ask(|_, o| o.key == Some(key_id));
@@ -414,14 +415,24 @@ impl Drop for Seat {
     }
 }
 
-/// Which topics this person may have.
+/// Which topics this person may have: with a key, those whose own GET it opens.
 fn allowed(user: &AuthUser) -> Vec<&'static str> {
-    TOPICS.into_iter().filter(|t| *t != "downloads" || user.perms.see_downloads).collect()
+    let may = |t: &str| match t {
+        "now_playing" => user.opens(Group::NowPlaying, Level::Read),
+        "downloads" => user.perms.see_downloads && user.opens(Group::Downloads, Level::Read),
+        _ => user.opens(Group::Statistics, Level::Read),
+    };
+    TOPICS.into_iter().filter(|t| may(t)).collect()
+}
+
+/// The channel's own door, which a connection knocks on again each time it looks at who it speaks for.
+fn door() -> crate::auth::Door {
+    crate::grants::route("GET", "/live")
 }
 
 /// `GET /api/live`: the upgrade. Checked like a write (the `Origin` must be ours, `X-Forwarded-Host` only behind a
 /// trusted proxy), because a browser attaches the session cookie to a cross-site WebSocket as readily as to a page; then
-/// the cookie or a `Bearer` key, never a key in the address, and never a calendar key.
+/// the cookie or a `Bearer` key that opens at least one of the topics, never a key in the address.
 pub async fn connect(
     State(app): State<App>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -443,7 +454,7 @@ pub async fn connect(
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let user = match crate::auth::resolve_presented(presented.clone(), (Some(ip), judged), &app).await.and_then(|u| crate::auth::refuse_calendar_key(&u).map(|()| u)) {
+    let user = match crate::auth::resolve_presented(presented.clone(), (Some(ip), judged), door(), &app).await {
         Ok(u) => u,
         Err(e) => return e.into_response(),
     };
@@ -679,8 +690,8 @@ async fn serve(app: App, mut socket: WebSocket, user: AuthUser, (presented, judg
             }
         }
         if recheck {
-            match crate::auth::resolve_presented(presented.clone(), (tab.user.ip, judged), &app).await {
-                Ok(user) if crate::auth::refuse_calendar_key(&user).is_ok() => {
+            match crate::auth::resolve_presented(presented.clone(), (tab.user.ip, judged), door(), &app).await {
+                Ok(user) => {
                     let before = tab.user.perms;
                     let (lost, regained) = tab.reread(user);
                     fresh |= !regained.is_empty();
@@ -777,6 +788,30 @@ mod tests {
         t.unsubscribe(&["downloads".into()]);
         t.reread(tab(false).user);
         assert_eq!(t.reread(tab(true).user).1, Vec::<&str>::new());
+    }
+
+    /// With a key, each topic is the permission its own GET takes; the channel is no way round the table.
+    #[test]
+    fn a_key_hears_the_topics_it_opens() {
+        use crate::auth::{Credential, Perms};
+        use crate::grants::{Grants, KeyGrant};
+        let with = |names: &[&str], perms: Perms| {
+            let credential = Credential::Key { id: 1, grant: KeyGrant { can: Grants::parse(names.iter().copied()).unwrap(), everyone: true } };
+            allowed(&AuthUser { perms, credential, ..tab(false).user })
+        };
+        assert_eq!(with(&["now_playing:read"], Perms::ALL), ["now_playing"]);
+        assert_eq!(with(&["statistics:read"], Perms::ALL), ["summary"]);
+        assert_eq!(with(&["downloads:read"], Perms::ALL), ["downloads"]);
+        assert_eq!(with(&["downloads:read", "now_playing:read"], Perms::default()), ["now_playing"], "its maker may not see downloads");
+        assert_eq!(with(&["activity:read"], Perms::ALL), Vec::<&str>::new());
+        assert_eq!(allowed(&tab(true).user), TOPICS, "a session goes by its person alone");
+        assert!(door().is_some());
+        // A key changed while it listens: what it lost is taken away, what it was given is sent.
+        let mut t = tab(true);
+        t.subscribe(&["now_playing".into(), "summary".into()]);
+        let only = |name: &str| AuthUser { credential: Credential::Key { id: 1, grant: KeyGrant { can: Grants::parse([name]).unwrap(), everyone: true } }, ..tab(true).user };
+        assert_eq!(t.reread(only("statistics:read")), (vec!["now_playing"], vec![]));
+        assert_eq!(t.reread(only("now_playing:read")), (vec!["summary"], vec!["now_playing"]));
     }
 
     /// A page sends four kinds of short message, so a frame is held to what a message may be: the frame limit was left
