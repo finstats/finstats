@@ -110,7 +110,7 @@ kbd {
 
 .unit { color: var(--text-faint); font-size: 12.5px; }
 
-.form-actions { display: flex; align-items: center; gap: 12px; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .saved-note { display: inline-flex; align-items: center; gap: 5px; color: var(--text-muted); font-size: 12.5px; min-height: 18px; }
 .saved-note .icon { color: var(--good); }
 
@@ -282,6 +282,8 @@ kbd {
 .buckets thead th, .buckets thead .fui-data-table__sort { white-space: normal; }
 .buckets thead th.r { padding-left: 8px; }
 .buckets thead th.r .fui-data-table__sort { text-align: right; }
+/* A long heading (Russian's "watch time") pushed the figures past the edge of a phone's card. */
+@media (max-width: 400px) { .buckets thead th { font-size: 10.5px; letter-spacing: 0; } }
 .episodes thead th { padding-top: 2px; padding-bottom: 6px; }
 .buckets th, .buckets td { padding: 5px 0; vertical-align: middle; }
 .bucket-name { width: 52%; max-width: 0; padding-right: 10px !important; font-weight: 450; font-size: 13px; color: var(--text); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1074,7 +1076,7 @@ button.ep[aria-disabled="true"] { cursor: default; }
 button.ep[aria-disabled="true"]:hover { filter: none; outline: 0; }
 .show-seasons { display: flex; flex-direction: column; gap: 12px; padding: 2px 0 4px; }
 .show-seasons .ep-bar { height: 14px; }
-.season-head { display: flex; align-items: center; gap: 10px; margin-bottom: 5px; font-size: 12.5px; color: var(--text-muted); }
+.season-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 5px; font-size: 12.5px; color: var(--text-muted); }
 .season-name { flex: none; }
 .season-count { margin-left: auto; font-size: 12px; color: var(--text-faint); }
 .season-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 2px; }
@@ -1361,7 +1363,7 @@ span.shelf-card { cursor: default; }
 .dl-meta .icon, .dl-who .icon { flex: none; }
 .dl-down .icon { color: var(--series-2); }
 .dl-who { display: inline-flex; align-items: center; gap: 5px; }
-.dl-error { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; color: var(--critical-text); }
+.dl-error { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; color: var(--critical-text); overflow-wrap: anywhere; }
 .dl-error .icon { margin-top: 2px; flex: none; }
 .dl-release { font-size: 11.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dl-bar { display: block; height: 5px; border-radius: 3px; background: var(--bg-sunken); overflow: hidden; }
