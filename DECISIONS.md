@@ -590,6 +590,11 @@ Learned from real exports; also documented at the top of `import.rs`.
     Tautulli counts its rows from one too.
 16. Ids that are not integers are refused, a backup is read for at most `READ_WITHIN` (ten minutes), names at most
     `PEOPLE_MAX` (10,000) people, and one viewing is in memory at a time.
+17. **A corrected wire** (the owner's decision, 2026-12-14): the import finds the copies somebody else has of the same
+    viewings (same row id, same start), keeps their ids (`tautulli_misplaced`) and asks. Nothing moves by itself, and
+    what moves goes to the trash.
+18. **A viewing resumed since it was imported gets the time since** (`extend`): only Tautulli's own row, only longer,
+    never one in the trash, and not where another tracker has that person playing the title in the time added.
 
 ## Duplicate rule (`playback::already_recorded`)
 
@@ -936,6 +941,9 @@ Learned from real exports; also documented at the top of `import.rs`.
     per credit. A rewatch is one person's. The story's months are the window's last twelve.
 17. The story belongs to the page under it and closes with it, and the page is `inert` while it is up. The id `last12`
     is never shown (`periodOf`); the biggest month is picked from seconds.
+18. **Back closes the story and stays on the page** (`router.openLayer`: an entry of its own at the page's address,
+    which a page opened from the story takes over). A hidden tab pauses the story's sound (`setAway`). Both the owner's
+    decisions, 2026-12-14.
 
 ## Library health (`health.rs`, Server → Library health, `/server/health`, 2.2.0)
 
@@ -1078,6 +1086,11 @@ Learned from real exports; also documented at the top of `import.rs`.
     somebody back who was disabled meanwhile.
 32. A key removes no service, and a watched schedule left out of `PUT /api/settings` is one changed. A page on https is
     never another site for its scheme: a proxy that says http has TLS ending before it.
+33. **No answer to a sign-in says whether the name exists** (the owner's decision, 2026-12-14). The server's full minute
+    refuses a real name exactly as an invented one is refused (401, the same words, `refuse_no_sooner`), and
+    `check_rate_limit` does not look at it: only real names fill it, so refusing everybody said that the names tried
+    were real. The price is that somebody with the right password can be refused in that minute, so the words always say
+    to wait a minute and try again.
 
 ## Permissions (`auth.rs`, `api.rs`)
 
@@ -1277,6 +1290,8 @@ Learned from real exports; also documented at the top of `import.rs`.
     while the connection is still at the address it was read from.
 30. An edit of a connection or a destination writes only what it changed; address, key and certificate check are one
     thing.
+31. A season that comes week by week is announced when Seerr calls its request complete, if FinStats saw it waiting and
+    could read it at the time. A title deleted later counts as arrived in the summary, as in the recap.
 
 ## Outbound connections (`outbound.rs`, `GET /api/outbound`, Settings card)
 
@@ -1376,8 +1391,10 @@ Learned from real exports; also documented at the top of `import.rs`.
 26. **An event and its deliveries are written together or not at all** (`whole`, an IMMEDIATE transaction of its own
     outside one), and only for destinations that exist. What was sent and could not be written down is kept in memory
     and never sent again.
-27. A failed sign-in belongs to the one live account of that name, so its owner's own destination is told. "Answering
-    again" says that an outage is told once a day.
+27. A failed sign-in belongs to the one live account of that name, so its owner's own destination is told.
+28. **An outage is told at most once an hour, and the last word about a service is true** (the owner's decision,
+    2026-12-14; `say`, `OUTAGE_EVERY_S`): one inside the hour of the last is held and told when the hour is over, if it
+    lasts. What was last said is read from the history, so a restart does not forget it.
 
 ## Backups (`backup.rs`)
 
