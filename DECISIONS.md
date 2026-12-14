@@ -1605,7 +1605,7 @@ Learned from real exports; also documented at the top of `import.rs`.
    it (a link to `/items/..%2Fbackups` made the browser ask `/api/backups`).
 8. **FinUI's `h()` and `s()` set an address attribute (`href`, `src` and the like) only when it is http(s) or relative**,
    read as the browser reads it, and never `srcdoc`, so a `javascript:` value from an API is not held back by the CSP
-   alone. The change lives in `finui/core.js` and is in `../finui` too.
+   alone. It lives in FinUI's `core.js`.
 9. Each screen is held to the UX patterns from <https://uxgoodpatterns.com>. A generated copy, `ux-rules.md`, may sit in the
    working tree for reference; it is someone else's work, is git-ignored and must never be committed.
 10. In the status bar every item is one small box (18 px, `--radius-sm`) and every link hovers as that box; the `·`
@@ -1738,7 +1738,7 @@ Learned from real exports; also documented at the top of `import.rs`.
 ## Theming
 
 1. The look is Obsidian's in the dark and washi paper in the light (cream ground, ink text, a vermilion seal for the
-   accent, nando for quantities), via FinUI's tokens (`web/assets/finui/tokens.css`).
+   accent, nando for quantities), via FinUI's tokens (`tokens.css`).
 2. Categorical chart colours follow the entity (Movie/Episode/Audio/Other), never rank.
 3. **Every colour is a token, and every token is `light-dark(light, dark)`**: one declaration, two themes. A colour literal
    anywhere else (a CSS rule, a chart's `fill`, a `style.background` in JS) is right in one theme and wrong in the other;
@@ -1749,7 +1749,7 @@ Learned from real exports; also documented at the top of `import.rs`.
    with reduced motion) keeps the choice in `localStorage` (`finstats.theme`, absent = Device), which `theme.js` (a classic,
    blocking script in both pages' `<head>`) puts on `<html data-theme>` before the first paint.
 
-## FinUI (`web/assets/finui/`, `finui.rs`, `appearance.rs`)
+## FinUI (its own repository, `finui.rs`, `web.rs`, `appearance.rs`)
 
 1. **FinStats' own component library**, written "FinUI" wherever a person reads it (lowercase only in paths, the registry's
    name and the `fui-` prefix).
@@ -1758,13 +1758,17 @@ Learned from real exports; also documented at the top of `import.rs`.
 3. `/assets/finui.css` is every CSS file in registry order, built by the server: one request, no build step.
 4. **Every value a theme may change is a token**: colours, but also every corner (`--radius*`; a test refuses a literal
    radius), `--density`, `--card-shadow`, `--icon-stroke`, `--on-accent`.
-5. **FinUI is also a repository of its own, `github.com/finstats/finui`** (checked out as `../finui`): the components are
-   developed here, where they are used, and copied there as they change. Its gallery, **FinUI create** (`create/`: presets,
+5. **FinUI is a repository of its own, `github.com/finstats/finui`** (checked out as `../finui`), **and FinStats keeps no
+   copy of it** (owner's decision, 2.4.1): it is a Cargo dependency by commit, its files are held in its package
+   (`finui::FILES`), and `web.rs` answers them under `/assets/finui/`. A change is made and pushed there first, on its branch
+   `dev` while it waits for a release of FinStats, and then `Cargo.toml` names the commit. Cargo rather than a download in
+   CI, so that a clone builds anywhere with nothing to run first. To work on both at once, patch the checkout in:
+   `cargo run --config 'patch."https://github.com/finstats/finui".finui.path="../finui"'`. Its gallery, **FinUI create** (`create/`: presets,
    `preset.js`, the page) and the installer (`curl -fsSL https://finui.finstats.no/install.sh | sh -s -- <code>`, built
    with the site by its pages workflow) live there only; FinStats serves no gallery.
 6. **Each person's FinStats wears the preset they chose** (Settings → Appearance, `appearance.rs`, table `appearance`,
-   `/api/me/appearance`, in `backup::TABLES`). FinStats keeps FinUI's `create/presets.json` and the per-option token files
-   FinUI's site build generates (`finui/p/<axis>/<option>.css`), and `/assets/finui.css` answers in the look of the session
+   `/api/me/appearance`, in `backup::TABLES`). FinUI's package holds `create/presets.json` and a file of tokens for each option
+   (`finui/p/<axis>/<option>.css`), and `/assets/finui.css` answers in the look of the session
    cookie that asks (`appearance::of_request`; `private`, `Vary: Cookie`): the stylesheet followed by the files the code
    names in axis order, exactly what FinUI's `install.sh` does, so FinStats has no copy of how a choice becomes tokens.
    `finui::preset::overlay` only decodes the code against the files; an unknown code is refused at save.
@@ -1783,13 +1787,12 @@ Learned from real exports; also documented at the top of `import.rs`.
     every `icon()` inside something pressable as it is drawn (an icon among words stays still), so no page asks for it. A
     busy button (`setBusy` in `components.js`) whose icon is `refresh` keeps that icon turning instead of showing a spinner
     and lets it finish its turn when done; it is the only icon that moves for longer than one hover.
-12. To bring new options over: build FinUI's site (`node ../finui/tools/build-site.mjs <dir>`) and copy its `p/`,
-    `create/presets.json` and FinUI's `fonts/`.
+12. New options come with FinUI's commit; a font they name is copied from FinUI's `fonts/` to `web/assets/fonts`.
 13. The QA stage `finui` runs that repository's QA (its checks and tests live in `../finui/qa`, never in FinUI), serves its
-    site, walks the gallery and create, and fails when a file of `web/assets/finui` differs from the repository's (`p/` from
-    its built site): copy a change across in the same sitting.
+    site, walks the gallery and create, and fails while `Cargo.lock` names another commit than the one checked
+    out there, or one that is not pushed.
 
-## FinMotion (`web/assets/finmotion/`, `finmotion.rs`)
+## FinMotion (its own repository, `finmotion.rs`)
 
 1. **FinMotion is how FinUI moves, and FinUI is not an animation library** (the owner's words): FinUI's components are still
    and complete on their own, and nothing of motion goes back into FinUI but its animated icons.
@@ -1801,8 +1804,8 @@ Learned from real exports; also documented at the top of `import.rs`.
 4. Each of its parts finds a FinUI component by FinUI's own classes and moves what FinUI draws, so FinUI needs no change for
    it. What a person does moves at once, while an entrance or a flourish waits for an `fm-` class a page adds (`fm-roll`,
    `fm-arrive`, `fm-develop`, `fm-light`, `fm-gathers`, `fm-film`), because FinStats redraws its pages.
-5. Developed in its own repository and copied here; the QA stage `finmotion` runs its QA (`../finmotion/qa`) and fails while
-   `web/assets/finmotion` differs from it.
+5. It comes as FinUI does, a Cargo dependency by commit ("FinUI" 5); the QA stage `finmotion` runs its QA
+   (`../finmotion/qa`) and fails while FinStats is built with another commit.
 
 ## Simple mode (`js/simple/`, `simple.css`, `simple-tokens.css`)
 
@@ -1829,8 +1832,7 @@ Learned from real exports; also documented at the top of `import.rs`.
 7. Graphs has the set a classic stats page draws (Media Type, Stream Type, Play Totals) and the one query of its own
    ("Stats layer" 7).
 8. Now playing runs on `nowplaying.js`, the clock and loader both layouts share, with its own stream cards.
-9. Its components are FinUI's (`stat-card`, `stream-card`, `tile-stat`, `stat-figure`, the solid `top-bar`), developed here
-   and copied to `../finui`.
+9. Its components are FinUI's (`stat-card`, `stream-card`, `tile-stat`, `stat-figure`, the solid `top-bar`).
 10. History, a library's, a person's and a title's History tab are one server-sorted table (`simple/history.js`).
 11. Its label is **Tautulli-style** (owner's decision, 2026-10-26: a comparison, never the bare name, which would read as
     Tautulli built in or endorsed), and its help line says it is not affiliated with Tautulli; no Tautulli logo, colours or

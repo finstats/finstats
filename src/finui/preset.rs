@@ -1,14 +1,13 @@
 //! A FinUI preset applied to FinStats itself (Settings → Appearance). The preset is made at FinUI create
 //! (finui.finstats.no/create) and is a code: one base-36 digit per axis of `finui/create/presets.json`. FinStats
-//! keeps FinUI's own generated files of each option's tokens (`finui/p/<axis>/<option>.css`, built by FinUI's
-//! tools/build-site.mjs and copied here; the QA stage `finui` holds them to FinUI's) and does with them what FinUI's
+//! reads FinUI's own generated files of each option's tokens (`finui/p/<axis>/<option>.css`, written by FinUI's
+//! tools/build-looks.mjs and in its package) and does with them what FinUI's
 //! install.sh does: the files the code names, in axis order, after the stylesheet, so a later choice sets a token last.
 //! So there is no second copy of how a choice becomes tokens.
 
 /// Every option file there is for an axis: `p/<axis>/<option>.css` for options 1…, none for the default.
 fn option(axis: usize, option: usize) -> Option<String> {
-    let f = crate::api::WebAssets::get(&format!("assets/finui/p/{axis}/{option}.css"))?;
-    String::from_utf8(f.data.into_owned()).ok()
+    crate::web::text(&format!("assets/finui/p/{axis}/{option}.css")).ok()
 }
 
 /// How many axes a code may spell: one folder of option files each.
@@ -40,7 +39,7 @@ mod tests {
     use super::*;
 
     fn presets() -> serde_json::Value {
-        serde_json::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/assets/finui/create/presets.json")).unwrap()).unwrap()
+        serde_json::from_str(&crate::web::text("assets/finui/create/presets.json").unwrap()).unwrap()
     }
 
     #[test]

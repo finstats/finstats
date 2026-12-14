@@ -1,8 +1,8 @@
-//! finui: FinStats' own component registry, in `web/assets/finui`. Components are source in this repository (a
-//! module and its CSS each, described by the module's own `meta` and listed in `registry.json`), and FinStats serves
+//! FinUI (`github.com/finstats/finui`), the component library the pages are built from, held by its package (`web.rs`). A
+//! component is a module and its CSS, described by the module's own `meta` and listed in `registry.json`, and FinStats serves
 //! their styles as one stylesheet, `/assets/finui.css`: the foundation (tokens, base) and every component's CSS in the
 //! registry's order, read through the same embed as every other file. One request on the critical path and no build
-//! step; the files stay one per component. The tests below hold the registry to what is on disk.
+//! step; the files stay one per component. The tests below hold the registry to what the package has.
 
 use serde::Deserialize;
 
@@ -33,8 +33,7 @@ pub struct Component {
 }
 
 fn file(path: &str) -> anyhow::Result<String> {
-    let f = crate::api::WebAssets::get(&format!("assets/finui/{path}")).ok_or_else(|| anyhow::anyhow!("finui/{path} is listed but not there"))?;
-    Ok(String::from_utf8(f.data.into_owned())?)
+    crate::web::text(&format!("assets/finui/{path}"))
 }
 
 /// The registry, read through the embed.
@@ -45,7 +44,7 @@ pub fn registry() -> anyhow::Result<Registry> {
 /// Every CSS file the registry lists, foundation first, each once, in order.
 pub fn stylesheet() -> anyhow::Result<String> {
     let r = registry()?;
-    let mut out = String::from("/* FinUI: FinStats' components from web/assets/finui, in registry.json's order. */\n");
+    let mut out = String::from("/* FinUI: the components of FinStats, in registry.json's order. */\n");
     for path in r.foundation.iter().chain(r.components.iter().flat_map(|c| c.files.iter())).filter(|p| p.ends_with(".css")) {
         out.push('\n');
         out.push_str(file(path)?.trim());
@@ -94,7 +93,7 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("web")
     }
     fn finui() -> PathBuf {
-        web().join("assets/finui")
+        PathBuf::from(::finui::DIR)
     }
     fn read(p: &Path) -> String {
         std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
@@ -116,6 +115,10 @@ mod tests {
         out.sort();
         out
     }
+    /// Every file the package has, by its path.
+    fn held() -> Vec<String> {
+        ::finui::FILES.iter().map(|(p, _)| p.to_string()).collect()
+    }
     fn listed(r: &Registry) -> Vec<String> {
         r.foundation.iter().cloned().chain(r.components.iter().flat_map(|c| c.files.iter().cloned())).collect()
     }
@@ -136,7 +139,7 @@ mod tests {
 
     #[test]
     fn the_registry_is_finui_s_and_carries_the_repository_s_licence() {
-        let r = registry().expect("web/assets/finui/registry.json");
+        let r = registry().expect("finui/registry.json");
         assert_eq!((r.name.as_str(), r.prefix.as_str()), ("finui", "fui-"));
         let cargo = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"));
         assert!(cargo.contains(&format!("license = \"{}\"", r.license)), "finui is under {}, FinStats under something else", r.license);
@@ -155,7 +158,7 @@ mod tests {
         let listed: BTreeSet<String> = listed(&r).into_iter().collect();
         // FinUI's site files a preset is made of (create/presets.json, p/<axis>/<option>.css) are not components: the
         // QA stage `finui` holds them to FinUI's own.
-        let on_disk: BTreeSet<String> = files_under(&finui()).into_iter().filter(|f| f != "registry.json" && !f.starts_with("p/") && !f.starts_with("create/")).collect();
+        let on_disk: BTreeSet<String> = held().into_iter().filter(|f| f != "registry.json" && !f.starts_with("p/") && !f.starts_with("create/")).collect();
         let missing: Vec<_> = listed.difference(&on_disk).collect();
         let unlisted: Vec<_> = on_disk.difference(&listed).collect();
         assert!(missing.is_empty(), "listed in registry.json but not there: {missing:?}");
@@ -179,7 +182,7 @@ mod tests {
     #[test]
     fn finui_imports_nothing_from_outside_finui() {
         let root = finui().canonicalize().unwrap();
-        for f in files_under(&finui()).iter().filter(|f| f.ends_with(".js")) {
+        for f in held().iter().filter(|f| f.ends_with(".js")) {
             let path = finui().join(f);
             let code = js_code(&read(&path));
             for spec in code.split(['\'', '"', '`']).skip(1).step_by(2).filter(|s| s.starts_with('.') || s.starts_with('/')) {
@@ -201,8 +204,11 @@ mod tests {
     fn no_colour_literal_outside_the_tokens() {
         let assets = web().join("assets");
         let mut found = vec![];
-        for f in files_under(&assets).iter().filter(|f| (f.ends_with(".css") || f.ends_with(".js")) && f.as_str() != "finui/tokens.css" && !f.starts_with("finui/p/")) {
-            let text = read(&assets.join(f));
+        let own = files_under(&assets).into_iter().map(|f| (assets.join(&f), f));
+        let packaged = held().into_iter().filter(|f| f != "tokens.css" && !f.starts_with("p/")).map(|f| (finui().join(&f), format!("finui/{f}")));
+        let moving = ::finmotion::FILES.iter().map(|(f, _)| (Path::new(::finmotion::DIR).join(f), format!("finmotion/{f}")));
+        for (path, f) in own.chain(packaged).chain(moving).filter(|(_, f)| f.ends_with(".css") || f.ends_with(".js")) {
+            let text = read(&path);
             let code = if f.ends_with(".css") { uncommented(&text) } else { js_code(&text) };
             for (n, line) in code.lines().enumerate() {
                 let hex = line.match_indices('#').any(|(i, _)| {
@@ -240,7 +246,7 @@ mod tests {
         // selector made of FinUI's classes alone is a component's definition, and that lives in the component.
         // FinMotion is how FinUI moves, put on top of it: its parts style FinUI's classes on purpose (a column's foot to rise
         // from), and its own checker, in its QA, holds it to FinUI's classes and its own.
-        for f in files_under(&web().join("assets")).iter().filter(|f| f.ends_with(".css") && !f.starts_with("finui/components/") && !f.starts_with("finmotion/")) {
+        for f in files_under(&web().join("assets")).iter().filter(|f| f.ends_with(".css")) {
             let css = uncommented(&read(&web().join("assets").join(f)));
             for selector in css.split('}').filter_map(|rule| rule.rsplit_once('{').map(|(sel, _)| sel.rsplit('{').next().unwrap_or(sel))) {
                 for part in selector.split(',') {

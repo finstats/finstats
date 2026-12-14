@@ -10,6 +10,10 @@ readme = "README.md"
 [dependencies]
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+# The component library and how it moves, each in its own repository: the modules and styles the pages import, held in the
+# binary (`web.rs`). By commit: a change is pushed there first, and then named here.
+finui = { git = "https://github.com/finstats/finui", rev = "a4cb39ae5866f8dcf29c43e242ce9e3baf065bed" }
+finmotion = { git = "https://github.com/finstats/finmotion", rev = "41a1463f74176d7286002060176b6f36206c510e" }
 flate2 = "1"
 # Dates (`dates.rs`): the zone from `TZ` and the system's tzdata, which the image carries.
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }

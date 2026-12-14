@@ -6,13 +6,14 @@ RUN apk add --no-cache musl-dev
 WORKDIR /src
 
 # Dependencies first, so editing finstats itself doesn't rebuild the world. The two cache mounts make
-# even that incremental between builds on one machine: the crate registry and the target directory
+# even that incremental between builds on one machine: the crates, FinUI's and FinMotion's repositories and the target directory
 # survive, so a changed source file recompiles finstats and relinks instead of building everything
 # again, which takes minutes off every local rebuild and every run of the QA image check. They are BuildKit
 # caches and change nothing about the image: the binary is copied out of the cache onto a real layer,
 # and a builder without them (a cold CI runner) simply builds as before.
 COPY Cargo.toml Cargo.lock ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=finstats-registry \
+    --mount=type=cache,target=/usr/local/cargo/git,id=finstats-git \
     --mount=type=cache,target=/src/target,id=finstats-target \
     mkdir -p src web && echo 'fn main() {}' > src/main.rs \
     && cargo build --release --locked \
@@ -31,6 +32,7 @@ COPY changelog ./changelog
 # take the placeholder for up to date: `touch` makes finstats itself build, and the version check refuses an image
 # whose binary is not this finstats.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=finstats-registry \
+    --mount=type=cache,target=/usr/local/cargo/git,id=finstats-git \
     --mount=type=cache,target=/src/target,id=finstats-target \
     touch src/main.rs && cargo build --release --locked && cp target/release/finstats /finstats \
     && /finstats --version | grep -qx "FinStats $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"

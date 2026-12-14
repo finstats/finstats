@@ -318,9 +318,10 @@ Settings and Server are one section at a time (`sections.js`). Contracts: "Front
 
 ### 15.2 FinUI and FinMotion
 
-FinUI (`web/assets/finui/`, `finui.rs`) is FinStats' own component library, also a repository of its own (`../finui`);
+FinUI (`finui.rs`) is FinStats' own component library, in a repository of its own (`../finui`) and a Cargo dependency by
+commit, its files answered by `web.rs`;
 `/assets/finui.css` is every component's CSS in registry order, in the look of the person's preset (`appearance.rs`).
-FinMotion (`web/assets/finmotion/`, `finmotion.rs`, `../finmotion`) moves FinUI's components on four springs, linked
+FinMotion (`finmotion.rs`, `../finmotion`), which comes the same way, moves FinUI's components on four springs, linked
 after it and started once by `main.js`. Contracts: "FinUI", "FinMotion".
 
 ### 15.3 Navigation

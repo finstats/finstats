@@ -60,6 +60,7 @@ mod trash;
 mod upgrade;
 mod watchlist;
 mod welcome;
+mod web;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

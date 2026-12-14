@@ -1,7 +1,7 @@
-//! FinMotion: how FinUI moves, put on top of it (`github.com/finstats/finmotion`, a copy in `web/assets/finmotion`).
+//! FinMotion: how FinUI moves, put on top of it (`github.com/finstats/finmotion`), held by its package (`web.rs`).
 //! FinStats always wears it: `/assets/finmotion.css` is every stylesheet its registry lists, in order (the springs,
 //! then each part's), served as one, as `/assets/finui.css` is; `main.js` calls its `motion()`. The tests below hold the
-//! registry to what is on disk.
+//! registry to what the package has.
 
 use serde::Deserialize;
 
@@ -30,8 +30,7 @@ pub struct Part {
 }
 
 fn file(path: &str) -> anyhow::Result<String> {
-    let f = crate::api::WebAssets::get(&format!("assets/finmotion/{path}")).ok_or_else(|| anyhow::anyhow!("finmotion/{path} is listed but not there"))?;
-    Ok(String::from_utf8(f.data.into_owned())?)
+    crate::web::text(&format!("assets/finmotion/{path}"))
 }
 
 /// The registry, read through the embed.
@@ -42,7 +41,7 @@ pub fn registry() -> anyhow::Result<Registry> {
 /// Every CSS file the registry lists (foundation, parts, components), each once, in order.
 pub fn stylesheet() -> anyhow::Result<String> {
     let r = registry()?;
-    let mut out = String::from("/* FinMotion: how FinUI moves, from web/assets/finmotion in registry.json's order. */\n");
+    let mut out = String::from("/* FinMotion: how FinUI moves, in registry.json's order. */\n");
     for path in r.foundation.iter().chain(r.parts.iter().chain(r.components.iter()).flat_map(|p| p.files.iter())).filter(|p| p.ends_with(".css")) {
         out.push('\n');
         out.push_str(file(path)?.trim());
@@ -73,7 +72,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     fn dir() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("web/assets/finmotion")
+        PathBuf::from(::finmotion::DIR)
     }
     fn listed(r: &Registry) -> Vec<String> {
         r.foundation.iter().chain(r.parts.iter().chain(r.components.iter()).flat_map(|p| p.files.iter())).cloned().collect()
@@ -91,14 +90,8 @@ mod tests {
     fn every_listed_file_exists_and_every_file_is_listed() {
         let r = registry().unwrap();
         let want: std::collections::BTreeSet<String> = listed(&r).into_iter().chain(["registry.json".to_owned()]).collect();
-        let mut on_disk = std::collections::BTreeSet::new();
-        let mut stack = vec![dir()];
-        while let Some(d) = stack.pop() {
-            for e in std::fs::read_dir(&d).unwrap().flatten() {
-                if e.path().is_dir() { stack.push(e.path()); } else { on_disk.insert(e.path().strip_prefix(dir()).unwrap().to_string_lossy().replace('\\', "/")); }
-            }
-        }
-        assert_eq!(on_disk, want);
+        let held: std::collections::BTreeSet<String> = ::finmotion::FILES.iter().map(|(p, _)| p.to_string()).collect();
+        assert_eq!(held, want);
     }
 
     #[test]

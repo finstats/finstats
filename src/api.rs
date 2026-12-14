@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
+use crate::web;
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, HOST, ORIGIN};
@@ -12,7 +13,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use futures_util::StreamExt;
-use rust_embed::RustEmbed;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
@@ -25,10 +25,6 @@ use crate::auth::{self, AuthUser, JellyfinAdmin, Manager};
 use crate::state::{ApiError, ApiResult, App, Settings};
 use crate::db::rusqlite::OptionalExtension;
 use crate::{changelog, db, groups, i18n, import, pipeline, profile, recap, recent, security, services, stats, streamystats, sync, timeline};
-
-#[derive(RustEmbed)]
-#[folder = "$CARGO_MANIFEST_DIR/web"]
-pub(crate) struct WebAssets;
 
 pub fn router(app: App) -> Router {
     let api = Router::new()
@@ -345,11 +341,11 @@ async fn static_handler(State(app): State<App>, headers: HeaderMap, uri: Uri) ->
         };
     }
     // The public page is a template with holes in it; it is only ever served filled, from `/u/{token}`.
-    if let Some(file) = WebAssets::get(path).filter(|_| !path.is_empty() && path != "public.html") {
+    if let Some(file) = web::file(path).filter(|_| !path.is_empty() && path != "public.html") {
         let mime = mime_guess::from_path(path).first_or_octet_stream();
         // Fonts never change; everything else revalidates so upgrades show up immediately.
         let cache = if path.starts_with("assets/fonts/") { "public, max-age=31536000, immutable" } else { "no-cache" };
-        let etag = format!("\"{}\"", hex::encode(&file.metadata.sha256_hash()[..8]));
+        let etag = file.etag;
         if !worth_gzip(mime.as_ref()) || file.data.len() < 256 {
             return asset(&headers, &etag, mime.as_ref(), cache, None, || Body::from(file.data.into_owned()));
         }
@@ -366,7 +362,7 @@ async fn static_handler(State(app): State<App>, headers: HeaderMap, uri: Uri) ->
         return StatusCode::NOT_FOUND.into_response();
     }
     // Client-side routes: /users/abc, /settings, …
-    match WebAssets::get("index.html") {
+    match web::file("index.html") {
         Some(index) => Response::builder()
             .header(CONTENT_TYPE, "text/html; charset=utf-8")
             .header(CACHE_CONTROL, "no-cache")
@@ -648,7 +644,7 @@ fn public_image(mut r: Response) -> ApiResult<Response> {
 /// here, because a link preview is read by a bot that runs no script.
 async fn public_page(State(app): State<App>, Path(token): Path<String>) -> Response {
     let found = crate::public::resolve(&app, token.clone()).await;
-    let page = WebAssets::get("public.html").map(|f| String::from_utf8_lossy(&f.data).into_owned());
+    let page = web::text("public.html").ok();
     let (Ok((_, a)), Some(page)) = (found, page) else {
         let (title, text) = (crate::public::html_escape(&i18n::t("server.api.no_profile_title", &[])), crate::public::html_escape(&i18n::t("server.api.no_profile", &[])));
         let body = format!("<!doctype html><meta charset=utf-8><title>{title}</title><p>{text}</p>");
@@ -2098,9 +2094,9 @@ mod tests {
         let sent = axum::body::to_bytes(r.into_body(), 1 << 24).await.unwrap();
         let mut plain = String::new();
         std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&sent[..]), &mut plain).unwrap();
-        assert_eq!(plain.as_bytes(), &WebAssets::get("assets/js/dom.js").unwrap().data[..]);
-        let file = WebAssets::get("assets/js/dom.js").unwrap();
-        let etag = format!("\"{}\"", hex::encode(&file.metadata.sha256_hash()[..8]));
+        assert_eq!(plain.as_bytes(), &web::file("assets/js/dom.js").unwrap().data[..]);
+        let file = web::file("assets/js/dom.js").unwrap();
+        let etag = file.etag;
         assert!(std::sync::Arc::ptr_eq(&gzipped("assets/js/dom.js", &etag, &file.data), &gzipped("assets/js/dom.js", &etag, &file.data)), "compressed again");
         let plain_asked = static_handler(State(app), HeaderMap::new(), Uri::from_static("/assets/js/dom.js")).await;
         assert!(plain_asked.headers().get("content-encoding").is_none(), "a browser that asked for no gzip was sent it");
@@ -2245,10 +2241,10 @@ mod tests {
 
     #[test]
     fn every_page_tells_dark_reader_to_leave_it_alone() {
-        let pages: Vec<String> = WebAssets::iter().filter(|f| f.ends_with(".html")).map(|f| f.to_string()).collect();
+        let pages: Vec<String> = web::WebAssets::iter().filter(|f| f.ends_with(".html")).map(|f| f.to_string()).collect();
         assert!(pages.len() >= 2, "{pages:?}");
         for page in pages {
-            let html = String::from_utf8(WebAssets::get(&page).unwrap().data.into_owned()).unwrap();
+            let html = web::text(&page).unwrap();
             assert!(html.contains(r#"<meta name="darkreader-lock">"#), "{page} has no darkreader-lock");
             assert!(html.contains(r#"<meta name="color-scheme" content="light dark">"#), "{page} does not say it has both themes");
         }

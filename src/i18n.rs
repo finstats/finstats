@@ -106,7 +106,7 @@ fn catalogue(lang: &str) -> &'static serde_json::Value {
     static ALL: std::sync::OnceLock<Vec<(&'static str, serde_json::Value)>> = std::sync::OnceLock::new();
     let all = ALL.get_or_init(|| {
         LOCALES.iter().map(|&tag| {
-            let file = crate::api::WebAssets::get(&format!("assets/i18n/{tag}.json"));
+            let file = crate::web::file(&format!("assets/i18n/{tag}.json"));
             (tag, file.and_then(|f| serde_json::from_slice(&f.data).ok()).unwrap_or_else(|| serde_json::json!({})))
         }).collect()
     });
@@ -266,8 +266,10 @@ mod pages_tests {
     /// The interface's code: FinStats' modules and FinUI's components, not FinUI create or its gallery.
     fn interface() -> Vec<(String, String)> {
         let w = web();
-        js_files(&w.join("js")).into_iter().chain(js_files(&w.join("finui/components")))
+        let finui = ::finui::FILES.iter().filter(|(p, _)| p.starts_with("components/") && p.ends_with(".js"));
+        js_files(&w.join("js")).into_iter()
             .map(|p| (p.strip_prefix(&w).unwrap().to_string_lossy().replace('\\', "/"), std::fs::read_to_string(&p).unwrap()))
+            .chain(finui.map(|(p, js)| (format!("finui/{p}"), String::from_utf8(js.to_vec()).unwrap())))
             .collect()
     }
     /// The code without comments and without FinUI's `meta` (its gallery's documentation, never shown in FinStats).
