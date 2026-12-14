@@ -853,7 +853,7 @@ Never commit `qa/`. Add a check there for every bug fixed that unit tests cannot
 - History shape: logical commits (backend before UI, `fix(...)` on their own, then `docs:`), then
   `chore(release): x.y.z` bumping `Cargo.toml` + `Cargo.lock`, then an annotated tag `vX.Y.Z`.
 - CI (`.github/workflows/docker.yml`): on push to `main`, tags, PRs. `test` (cargo test, node --check, tag vs version vs
-  changelog), `build` (amd64 + arm64 natively), `publish` (`:edge` from main; `:X.Y.Z`, `:X.Y`, `:X`, `:latest` from a
+  changelog), `build` (amd64 + arm64 natively), `publish` (`:edge` from main; `:dev` from dev; `:X.Y.Z`, `:X.Y`, `:X`, `:latest` from a
   tag), `release` (GitHub release from that changelog section).
 - Bug fixes after an `x.y.0` get their own `x.y.1`; otherwise the owner prefers larger releases.
 
