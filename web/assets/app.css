@@ -1718,7 +1718,12 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
   background: radial-gradient(circle, color-mix(in srgb, var(--story-green-1) 35%, transparent), transparent 70%); box-shadow: 0 0 120px color-mix(in srgb, var(--story-green-1) 35%, transparent);
   animation: st-orb 2.4s ease-in-out infinite; }
 .st-orb-mark { width: 74%; filter: drop-shadow(0 6px 18px color-mix(in srgb, var(--story-stage) 60%, transparent)); }
-@keyframes st-orb { 50% { transform: scale(1.06); box-shadow: 0 0 120px color-mix(in srgb, var(--story-green-1) 70%, transparent); } }
+/* The stronger glow is a layer of its own that fades: a shadow that changes is drawn anew at every frame, a fade is not.
+   54% over the 35% under it makes the 70% it peaks at. */
+.st-orb::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  box-shadow: 0 0 120px color-mix(in srgb, var(--story-green-1) 54%, transparent); animation: st-orb-glow 2.4s ease-in-out infinite; }
+@keyframes st-orb { 50% { transform: scale(1.06); } }
+@keyframes st-orb-glow { 50% { opacity: 1; } }
 
 /* A cover that swings in. */
 .st-cover-wrap { perspective: 900px; }
@@ -1758,8 +1763,9 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
 
 /* Lists */
 .st-list { list-style: none; margin: 0; padding: 0; width: min(92vw, 520px); display: grid; gap: 6px; text-align: left; }
+/* No blur behind the rows here nor the records: only the soft light is there, and it costs a weak device half its frames. */
 .st-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-radius: calc(var(--radius) * 1.5); cursor: pointer; text-align: left;
-  background: color-mix(in srgb, var(--story-stage) 55%, transparent); color: var(--story-ink); backdrop-filter: blur(8px); transition: background .2s ease, transform .2s ease; }
+  background: color-mix(in srgb, var(--story-stage) 55%, transparent); color: var(--story-ink); transition: background .2s ease, transform .2s ease; }
 .st-row:hover { background: color-mix(in srgb, var(--story-ink) 10%, var(--story-glass)); }
 .st-row.is-active { background: color-mix(in srgb, var(--st-accent, var(--story-green-3)) 22%, var(--story-glass)); }
 .st-row-n { width: 1.6em; flex: none; font: 800 18px/1 var(--st-display); color: var(--story-ink-faint); text-align: center; }
@@ -1842,13 +1848,16 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
   background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--st-accent, var(--story-green-3)) 16%, var(--story-stage)), var(--story-stage) 72%);
   --q: clamp(56px, 9vw, 130px); --rim: 2px; --haze: 40px;
   color: color-mix(in srgb, var(--st-accent, var(--story-green-3)) 70%, transparent); font: 900 var(--q)/1 var(--st-display);
-  box-shadow: inset 0 0 0 var(--rim) color-mix(in srgb, var(--st-accent, var(--story-green-3)) 55%, transparent);
-  animation: st-breathe 1.5s ease-in-out infinite alternate; transition: opacity 1.9s cubic-bezier(.3, 0, .2, 1), filter 1.9s ease; }
-.st-veil.is-revealed { opacity: 0; filter: brightness(2.2) blur(10px); animation: none; }
+  box-shadow: inset 0 0 0 var(--rim) color-mix(in srgb, var(--st-accent, var(--story-green-3)) 35%, transparent);
+  transition: opacity 1.9s cubic-bezier(.3, 0, .2, 1), filter 1.9s ease; }
+.st-veil.is-revealed { opacity: 0; filter: brightness(2.2) blur(10px); }
 .st-cover-wrap .st-veil { border-radius: var(--radius-lg); }
 .st-card-front .st-veil { border-radius: calc(var(--radius) * 2); }
-@keyframes st-breathe { from { box-shadow: inset 0 0 0 var(--rim) color-mix(in srgb, var(--st-accent, var(--story-green-3)) 35%, transparent), inset 0 0 var(--haze) transparent; }
-  to { box-shadow: inset 0 0 0 var(--rim) color-mix(in srgb, var(--st-accent, var(--story-green-3)) 85%, transparent), inset 0 0 var(--haze) color-mix(in srgb, var(--st-accent, var(--story-green-3)) 22%, transparent); } }
+/* The breathing is a layer that fades in and out (77% over 35% makes 85%), for the same reason as the opening's glow. */
+.st-veil::after { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0;
+  box-shadow: inset 0 0 0 var(--rim) color-mix(in srgb, var(--st-accent, var(--story-green-3)) 77%, transparent), inset 0 0 var(--haze) color-mix(in srgb, var(--st-accent, var(--story-green-3)) 22%, transparent);
+  animation: st-breathe 1.5s ease-in-out infinite alternate; }
+@keyframes st-breathe { to { opacity: 1; } }
 .st-art { position: relative; }
 .st-burst { position: absolute; left: 50%; top: 45%; width: 160%; aspect-ratio: 1; margin: -80% 0 0 -80%; border-radius: 50%; pointer-events: none; z-index: 3; opacity: 0;
   background: radial-gradient(circle, color-mix(in srgb, var(--story-ink) 70%, transparent), color-mix(in srgb, var(--st-accent, var(--story-green-3)) 45%, transparent) 28%, transparent 62%); }
@@ -1988,7 +1997,7 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
 /* Records */
 .st-records { display: grid; gap: 10px; width: min(92vw, 520px); }
 .st-record { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: calc(var(--radius) * 1.75); text-align: left;
-  background: color-mix(in srgb, var(--story-stage) 60%, transparent); border: 1px solid var(--story-line); backdrop-filter: blur(8px); }
+  background: color-mix(in srgb, var(--story-stage) 60%, transparent); border: 1px solid var(--story-line); }
 .st-record > div { display: grid; gap: 2px; min-width: 0; }
 .st-record i { font: 700 10.5px/1.4 "Inter Variable", var(--sans); font-style: normal; letter-spacing: .08em; text-transform: uppercase; color: var(--story-ink-faint); }
 .st-record b { font: 800 20px/1.15 var(--st-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

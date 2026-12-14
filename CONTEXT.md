@@ -476,7 +476,7 @@ only of companions who started with them, and a stream following one of the same
 **Recap and story (`recap.rs`, `story.rs`, `recap_play.rs`).** One person's year (or the server's); story cards drawn from the typed
 `StoryYear`, which has no field for another person's name, a rank or an app. No rank without `see_everyone`. "Play your
 year" (2.4.0) is the year as a full-screen story in the browser (`web/assets/js/recap/`: `story.js` the player and its
-scenes, `backdrop.js` one WebGL shader for every slide, `cube.js` the persona's ray-marched cube, `pack.js` the actors'
+scenes, `backdrop.js` one WebGL shader for every slide, `pace.js` how much is drawn on a slow device, `cube.js` the persona's ray-marched cube, `pack.js` the actors'
 card pack, `sound.js` theme songs and a synthesised pad, `share.js` the card to save), fed by `play` in `GET /api/recap`
 (`recap_play.rs`: top shows with their months and weeks, top films, actors with their cards' facts, genres with a title,
 the era, the wall's posters, new shows, the years before), app only. Theme songs come through `GET /api/theme/item/{id}`

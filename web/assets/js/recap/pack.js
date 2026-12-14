@@ -297,7 +297,7 @@ async function printTexture(probe, print) {
  * Draw the pack on `canvas`. `onOpen()` is called once when it is torn open. Returns { tearTo(k), release(), unzip(ms),
  * lean(x, y), open(), destroy() }, or null without WebGL (the caller keeps its flat pack).
  */
-export function createPack(canvas, { print, reducedMotion = false, onOpen = () => {} } = {}) {
+export function createPack(canvas, { print, reducedMotion = false, pace = null, onOpen = () => {} } = {}) {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true });
   if (!gl) return null;
   const compile = (vs, fs) => {
@@ -327,7 +327,9 @@ export function createPack(canvas, { print, reducedMotion = false, onOpen = () =
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
-  const U = (p, n) => gl.getUniformLocation(p, n);
+  // Asked for once: asking the driver again at every frame waits for it every time.
+  const places = new Map([[prog, {}], [glowProg, {}]]);
+  const U = (p, n) => { const of = places.get(p); return n in of ? of[n] : (of[n] = gl.getUniformLocation(p, n)); };
   const aPos = gl.getAttribLocation(prog, 'aPos'), aCorner = gl.getAttribLocation(glowProg, 'aCorner');
   const probe = document.createElement('span');
   probe.style.display = 'none';
@@ -360,7 +362,7 @@ export function createPack(canvas, { print, reducedMotion = false, onOpen = () =
   const t0 = performance.now();
 
   function size() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(pace ? pace.now.dpr : 2, window.devicePixelRatio || 1);
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr)), hh = Math.max(1, Math.round(canvas.clientHeight * dpr));
     if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; }
     gl.viewport(0, 0, canvas.width, canvas.height);

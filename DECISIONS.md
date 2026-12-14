@@ -948,7 +948,11 @@ Learned from real exports; also documented at the top of `import.rs`.
     decisions, 2026-12-14.
 19. **Noise in a shader is counted in whole numbers below 2^24** (`perm`, `hash` in `backdrop.js` and `pack.js`), never
     from `fract(sin(x) * 43758.5)`: squares that meet in a corner must agree on it, and graphics cards differ in a
-    sine's last bit, which that blows up to the whole range. Seen on a phone in Firefox as boxes in the story's bands.
+    sine's last bit, which that blows up to the whole range. Seen in Firefox as boxes in the story's bands.
+20. **The story draws less only where a device falls behind, and only what cannot be told apart** (`pace.js`): fewer
+    pixels for the backdrop, which is soft light, and for the finest edges of the cube and the pack. Every device starts
+    with everything; a lower level that does not make it quicker is undone. Glows that breathe are layers that fade,
+    never shadows that change, and nothing has blurred glass where only the backdrop is behind it.
 
 ## Library health (`health.rs`, Server → Library health, `/server/health`, 2.2.0)
 

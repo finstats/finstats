@@ -145,7 +145,7 @@ function tokenColour(probe, name) {
   return parts.map((x) => x / 255);
 }
 
-export function createBackdrop(canvas, { reducedMotion = false } = {}) {
+export function createBackdrop(canvas, { reducedMotion = false, pace = null } = {}) {
   const gl = canvas.getContext('webgl', { antialias: false, alpha: false, premultipliedAlpha: false, powerPreference: 'low-power' });
   if (!gl) return null;
   const shader = (type, src) => {
@@ -186,9 +186,10 @@ export function createBackdrop(canvas, { reducedMotion = false } = {}) {
   // The scene now (a), the scene it is turning into (b), and how far (k, eased in the frame loop).
   const st = { a: palettes.green, ma: MODES.rings, b: palettes.green, mb: MODES.rings, k: 0, from: 0, dur: 1, energy: 0.2, energyTo: 0.2 };
   let raf = 0, t0 = performance.now(), last = t0, clock = 0, running = true;
-  const scale = 0.5;
+  let odd = 0;
 
   function resize() {
+    const scale = pace ? pace.now.scale : 0.5;
     const w = Math.max(1, Math.round(canvas.clientWidth * scale)), hgt = Math.max(1, Math.round(canvas.clientHeight * scale));
     if (canvas.width !== w || canvas.height !== hgt) { canvas.width = w; canvas.height = hgt; gl.viewport(0, 0, w, hgt); }
   }
@@ -200,6 +201,7 @@ export function createBackdrop(canvas, { reducedMotion = false } = {}) {
     if (!running) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
+    if (pace) pace.frame(now);
     clock += dt * (reducedMotion ? 0.15 : 1);
     if (st.k < 1 && st.mb !== null) {
       // A frame's time is when it began, which can be before the turn did: below nothing the curve runs away upwards.
@@ -208,6 +210,7 @@ export function createBackdrop(canvas, { reducedMotion = false } = {}) {
       if (raw >= 1) { st.a = st.b; st.ma = st.mb; st.k = 0; st.mb = null; }
     }
     st.energy += (st.energyTo - st.energy) * Math.min(1, dt * 2);
+    if (pace && pace.now.every > 1 && (odd = (odd + 1) % pace.now.every)) { raf = requestAnimationFrame(frame); return; }
     resize();
     gl.uniform2f(u.res, canvas.width, canvas.height);
     gl.uniform1f(u.t, clock);

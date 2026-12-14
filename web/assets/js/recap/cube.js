@@ -146,7 +146,7 @@ const FACE_COLOURS = [['violet-3', 'violet-1'], ['coral-1', 'teal-2'], ['gold-1'
  * Draw the cube on `canvas` with `names` (six icon names, in face order). `spin(face, ms)` turns it to rest on a face.
  * Null when there is no WebGL: the caller keeps its CSS cube.
  */
-export function createCube(canvas, names, { reducedMotion = false } = {}) {
+export function createCube(canvas, names, { reducedMotion = false, pace = null } = {}) {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true });
   if (!gl) return null;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader'); return s; };
@@ -168,7 +168,9 @@ export function createCube(canvas, names, { reducedMotion = false } = {}) {
   const loc = gl.getAttribLocation(prog, 'p');
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const u = (n) => gl.getUniformLocation(prog, n);
+  // Asked for once: asking the driver again at every frame waits for it every time.
+  const places = {};
+  const u = (n) => (n in places ? places[n] : (places[n] = gl.getUniformLocation(prog, n)));
 
   const probe = document.createElement('span');
   probe.style.display = 'none';
@@ -195,7 +197,7 @@ export function createCube(canvas, names, { reducedMotion = false } = {}) {
 
   let ax = -20, ay = 30, raf = 0, alive = true, idle = 0, rest = [ax, ay];
   function size() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(pace ? pace.now.dpr : 2, window.devicePixelRatio || 1);
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr)), hgt = Math.max(1, Math.round(canvas.clientHeight * dpr));
     if (canvas.width !== w || canvas.height !== hgt) { canvas.width = w; canvas.height = hgt; gl.viewport(0, 0, w, hgt); }
   }

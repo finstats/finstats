@@ -13,6 +13,7 @@ import { t, tParts, lang } from '../i18n.js';
 import { openLayer } from '../router.js';
 import { slider } from '../../finui/components/slider/slider.js';
 import { createBackdrop } from './backdrop.js';
+import { createPace } from './pace.js';
 import { createSound } from './sound.js';
 import { saveCard, heroOf, periodOf } from './share.js';
 import { createCube } from './cube.js';
@@ -252,7 +253,7 @@ function personaScene(d, v) {
   return {
     el,
     enter(api) {
-      gl = createCube(canvas, names, { reducedMotion: reduced() });
+      gl = createCube(canvas, names, { reducedMotion: reduced(), pace: api.pace });
       if (gl) gl.spin(at, 3200);
       else {
         const faces = ['front', 'right', 'back', 'left', 'top', 'bottom'];
@@ -574,7 +575,7 @@ function packScene(d, v, dealt) {
         api.later(reduced() ? 0 : 1500, () => { fan.classList.add('is-fanned'); });
         api.later(reduced() ? 0 : 2500, () => { fanned = true; api.hint(); });
       };
-      pack = createPack(canvas, { print: { band: T('pack_band'), title: T('pack_print_title', { year: periodOf(d) }), foot: T('pack_print_foot') }, reducedMotion: reduced(), onOpen: opened });
+      pack = createPack(canvas, { print: { band: T('pack_band'), title: T('pack_print_title', { year: periodOf(d) }), foot: T('pack_print_foot') }, reducedMotion: reduced(), pace: api.pace, onOpen: opened });
       if (!pack) {
         // No WebGL: the cards are simply shown on a tap.
         canvas.remove();
@@ -956,7 +957,8 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
   const bodyOverflow = document.body.style.overflow;
   document.body.style.overflow = 'hidden';
 
-  const backdrop = createBackdrop(canvas, { reducedMotion: reduced() });
+  const pace = createPace();
+  const backdrop = createBackdrop(canvas, { reducedMotion: reduced(), pace });
   if (!backdrop) root.classList.add('no-gl');
 
   const setChip = ({ track, playing, muted, volume }) => {
@@ -978,6 +980,7 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
   list = slidesFor(d, v, hooks);
 
   const api = {
+    pace,
     music: (s) => sound.set(s),
     hold: () => {},
     pulse: (x = 0.8) => backdrop && backdrop.pulse(x),
@@ -1012,6 +1015,7 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
       if (!seamless && old.leave) { old.leave(); old.leave = null; }
     }
     at = i;
+    pace.ease();
     const slide = list[i];
     root.dataset.slide = slide.key;
     current = prebuilt || make(i);
@@ -1081,7 +1085,7 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
     else if (e.key === 'm' || e.key === 'M') sound.toggleMute();
   };
   document.addEventListener('keydown', onKey);
-  const onVis = () => { sound.setAway(document.hidden); if (!backdrop) return; if (document.hidden) backdrop.pause(); else backdrop.resume(); };
+  const onVis = () => { sound.setAway(document.hidden); if (!backdrop) return; if (document.hidden) backdrop.pause(); else { pace.ease(); backdrop.resume(); } };
   document.addEventListener('visibilitychange', onVis);
 
   // Back closes the story and stays on the page under it, as Esc does.
