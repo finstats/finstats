@@ -461,7 +461,8 @@ export function createPack(canvas, { print, reducedMotion = false, pace = null, 
     const from = st.tear, t1 = performance.now();
     const step = (now) => {
       if (!alive) return;
-      const k = Math.min(1, (now - t1) / (reducedMotion ? 1 : ms));
+      // A frame's time can be before the tap that asked for it.
+      const k = Math.max(0, Math.min(1, (now - t1) / (reducedMotion ? 1 : ms)));
       const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       st.tearTo = from + (1 - from) * e;
       if (k < 1) requestAnimationFrame(step); else { st.unzipping = false; open(); }
