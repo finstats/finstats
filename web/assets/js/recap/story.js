@@ -165,9 +165,12 @@ function monthScene(d, v) {
   const vals = rows.map((m) => Number(m.watch_s) || 0);
   const max = Math.max(1, ...vals);
   const peak = vals.indexOf(Math.max(...vals));
-  const bars = h('div', { class: ['st-months st-in', rows.length > 12 && 'is-thirteen'], style: { '--n': String(rows.length || 12) } }, rows.map((m, i) => h('div', { class: 'st-month' + (i === peak ? ' is-peak' : ''), style: { '--h': String(vals[i] / max), '--i': String(i) } },
+  // Where the names do not all fit, every other one is left out, never the biggest month's: long ones (joulu, груд.) at any
+  // width, thirteen of any length on a phone.
+  const names = rows.map((m) => mShortF().format(monthOf(m.month)));
+  const bars = h('div', { class: ['st-months st-in', rows.length > 12 && 'is-thirteen', names.some((n) => [...n].length > 4) && 'is-long'], style: { '--n': String(rows.length || 12) } }, rows.map((m, i) => h('div', { class: 'st-month' + (i === peak ? ' is-peak' : (i - peak) % 2 ? ' is-odd' : ''), style: { '--h': String(vals[i] / max), '--i': String(i) } },
     h('span', { class: 'st-month-bar' }, i === peak ? h('span', { class: 'st-month-val' }, vals[i] < 3600 ? duration(vals[i]) : hoursNum(vals[i])) : null),
-    h('span', { class: 'st-month-name' }, mShortF().format(monthOf(m.month))))));
+    h('span', { class: 'st-month-name' }, names[i]))));
   const day = d.records && d.records.biggest_day;
   const hours = d.hours || [];
   const peakHour = hours.some((x) => x > 0) ? hours.indexOf(Math.max(...hours)) : null;
