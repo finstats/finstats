@@ -202,7 +202,8 @@ export function createBackdrop(canvas, { reducedMotion = false } = {}) {
     last = now;
     clock += dt * (reducedMotion ? 0.15 : 1);
     if (st.k < 1 && st.mb !== null) {
-      const raw = Math.min(1, (now - st.from) / st.dur);
+      // A frame's time is when it began, which can be before the turn did: below nothing the curve runs away upwards.
+      const raw = Math.max(0, Math.min(1, (now - st.from) / st.dur));
       st.k = raw * raw * (3 - 2 * raw);
       if (raw >= 1) { st.a = st.b; st.ma = st.mb; st.k = 0; st.mb = null; }
     }
