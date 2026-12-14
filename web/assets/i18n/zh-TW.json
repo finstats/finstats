@@ -361,11 +361,11 @@
       "phone_menu_help": "選單在這裡的開啟方式。只保存在這個瀏覽器：每支手機和平板都保有自己的設定。",
       "preset": "FinUI 預設組合",
       "preset_hint": "外觀 樣式 佈景主題 顏色 強調色 圓角 密度 框線 卡片 按鈕 欄位 表格 選單 動態 圖示 對比 appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "在 FinUI create 產生的代碼：顏色、圓角、密度等等。每個頁面都會為你套用它；其他人各自選擇自己的。",
-      "preset_placeholder": "無：FinUI 原始樣式",
-      "preset_default": "每個選項都是預設值：FinUI 原始樣式。",
-      "preset_change": "在 FinUI create 中變更",
-      "preset_make": "在 FinUI create 中製作",
+      "preset_help": "變更 FinStats 的顏色、字型、圓角和間距，只對你生效。在 FinUI 網站上設計外觀，複製代碼並貼到這裡。",
+      "preset_placeholder": "貼上代碼",
+      "preset_default": "你正在使用標準外觀。",
+      "preset_change": "編輯此外觀",
+      "preset_make": "設計自己的外觀",
       "reset": "重設",
       "card_sub": "FinStats 在你眼中的樣子：由你決定，不影響別人",
       "preset_axis": {
@@ -3694,7 +3694,9 @@
       "releases": {
         "other": "{count} 個版本"
       },
-      "versions": "版本"
+      "versions": "版本",
+      "newer": "較新版本",
+      "older": "較舊版本"
     },
     "health": {
       "kind": {
@@ -4935,6 +4937,13 @@
     },
     "drawer": {
       "close": "關閉"
+    },
+    "sheet": {
+      "close": "關閉"
+    },
+    "jump_bar": {
+      "previous": "上一個",
+      "next": "下一個"
     },
     "number_stepper": {
       "in_unit": "{label}，單位：{unit}",

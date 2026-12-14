@@ -430,11 +430,11 @@
       "phone_menu_help": "Как здесь открывается меню. Запоминается только этим браузером: у каждого телефона и планшета свои настройки.",
       "preset": "Пресет FinUI",
       "preset_hint": "оформление вид тема цвета акцент скругление плотность рамки карточки кнопки поля таблицы меню анимация значки контраст пресет код appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "Код, созданный в FinUI create: цвета, скругления, плотность и многое другое. Все страницы показываются вам в нём; остальные выбирают своё.",
-      "preset_placeholder": "Нет: FinUI как есть",
-      "preset_default": "Все параметры по умолчанию: FinUI как есть.",
-      "preset_change": "Изменить в FinUI create",
-      "preset_make": "Создать в FinUI create",
+      "preset_help": "Измените цвета, шрифты, углы и отступы FinStats только для себя. Создайте оформление на сайте FinUI, скопируйте его код и вставьте сюда.",
+      "preset_placeholder": "Вставьте код",
+      "preset_default": "Используется стандартное оформление.",
+      "preset_change": "Изменить оформление",
+      "preset_make": "Создать своё оформление",
       "reset": "Сбросить",
       "card_sub": "Как FinStats выглядит для вас: это ваш выбор и больше ничей",
       "preset_axis": {
@@ -4093,7 +4093,9 @@
         "many": "{count} выпусков",
         "other": "{count} выпуска"
       },
-      "versions": "Версии"
+      "versions": "Версии",
+      "newer": "Более новая версия",
+      "older": "Более старая версия"
     },
     "health": {
       "kind": {
@@ -5526,6 +5528,13 @@
     },
     "drawer": {
       "close": "Закрыть"
+    },
+    "sheet": {
+      "close": "Закрыть"
+    },
+    "jump_bar": {
+      "previous": "Назад",
+      "next": "Далее"
     },
     "number_stepper": {
       "in_unit": "{label}, в единицах: {unit}",

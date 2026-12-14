@@ -315,11 +315,11 @@
       "phone_menu_help": "यहाँ मेनू कैसे खुलता है। सिर्फ़ यही ब्राउज़र इसे याद रखता है: हर फ़ोन और टैबलेट अपनी पसंद रखता है।",
       "preset": "FinUI प्रीसेट",
       "preset_hint": "रूप-रंग थीम रंग एक्सेंट कोने घनत्व बॉर्डर कार्ड बटन फ़ील्ड टेबल मेनू मोशन आइकन कंट्रास्ट प्रीसेट कोड appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "FinUI create में बना एक कोड: रंग, कोने, घनत्व और भी बहुत कुछ। हर पेज आपके लिए इसी रूप में दिखता है; दूसरे लोग अपना रूप खुद चुनते हैं।",
-      "preset_placeholder": "कोई नहीं: FinUI जैसा आता है",
-      "preset_default": "हर विकल्प अपने डिफ़ॉल्ट पर: FinUI जैसा आता है।",
-      "preset_change": "FinUI create में बदलें",
-      "preset_make": "FinUI create में एक बनाएँ",
+      "preset_help": "FinStats के रंग, फ़ॉन्ट, कोने और दूरी बदलें, सिर्फ़ अपने लिए। FinUI की वेबसाइट पर अपना रूप डिज़ाइन करें, उसका कोड कॉपी करें और यहाँ पेस्ट करें।",
+      "preset_placeholder": "कोड पेस्ट करें",
+      "preset_default": "आप मानक रूप इस्तेमाल कर रहे हैं।",
+      "preset_change": "यह रूप बदलें",
+      "preset_make": "अपना रूप डिज़ाइन करें",
       "reset": "रीसेट करें",
       "card_sub": "FinStats आपको कैसा दिखे: आपकी पसंद, किसी और की नहीं",
       "preset_axis": {
@@ -3428,7 +3428,9 @@
       "empty_sub": "यह बिल्ड बिना चेंजलॉग के बना था।",
       "running": "अभी चल रहा",
       "releases": { "one": "{count} रिलीज़", "other": "{count} रिलीज़" },
-      "versions": "वर्ज़न"
+      "versions": "वर्ज़न",
+      "newer": "नया वर्ज़न",
+      "older": "पुराना वर्ज़न"
     },
     "health": {
       "kind": {
@@ -4541,6 +4543,13 @@
     },
     "drawer": {
       "close": "बंद करें"
+    },
+    "sheet": {
+      "close": "बंद करें"
+    },
+    "jump_bar": {
+      "previous": "पिछला",
+      "next": "अगला"
     },
     "number_stepper": {
       "in_unit": "{label}, {unit} में",

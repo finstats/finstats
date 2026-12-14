@@ -315,11 +315,11 @@
       "phone_menu_help": "Wie sich das Menü hier öffnet. Nur in diesem Browser gespeichert: jedes Smartphone und Tablet behält seine eigene Wahl.",
       "preset": "FinUI-Preset",
       "preset_hint": "darstellung aussehen design farben akzent radius dichte rahmen karten schaltflächen felder tabellen menü bewegung symbole kontrast appearance look theme colours accent density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "Ein Code aus FinUI create: Farben, Ecken, Dichte und mehr. Jede Seite trägt ihn für dich; andere wählen ihren eigenen.",
-      "preset_placeholder": "Keins: FinUI wie ausgeliefert",
-      "preset_default": "Jede Wahl auf ihrem Standard: FinUI wie ausgeliefert.",
-      "preset_change": "In FinUI create ändern",
-      "preset_make": "In FinUI create erstellen",
+      "preset_help": "Ändere Farben, Schriften, Ecken und Abstände von FinStats, nur für dich. Gestalte einen Look auf der FinUI-Website, kopiere den Code und füge ihn hier ein.",
+      "preset_placeholder": "Code einfügen",
+      "preset_default": "Du verwendest den Standard-Look.",
+      "preset_change": "Diesen Look bearbeiten",
+      "preset_make": "Eigenen Look gestalten",
       "reset": "Zurücksetzen",
       "card_sub": "Wie FinStats für dich aussieht: deine Wahl, niemandes sonst",
       "preset_axis": {
@@ -3428,7 +3428,9 @@
       "empty_sub": "Dieser Build wurde ohne Änderungsprotokoll erstellt.",
       "running": "Läuft gerade",
       "releases": { "one": "{count} Version", "other": "{count} Versionen" },
-      "versions": "Versionen"
+      "versions": "Versionen",
+      "newer": "Neuere Version",
+      "older": "Ältere Version"
     },
     "health": {
       "kind": {
@@ -4541,6 +4543,13 @@
     },
     "drawer": {
       "close": "Schließen"
+    },
+    "sheet": {
+      "close": "Schließen"
+    },
+    "jump_bar": {
+      "previous": "Zurück",
+      "next": "Weiter"
     },
     "number_stepper": {
       "in_unit": "{label}, in {unit}",

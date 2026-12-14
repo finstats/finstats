@@ -6,9 +6,16 @@ export const band = (d, limit) => Math.sign(d) * (1 - 1 / ((Math.abs(d) * 0.55) 
 /** The pull that gives `b` (band's inverse): a sheet caught mid-spring is dragged on from where it is, not from rest. */
 export const unband = (b, limit) => Math.sign(b) * (1 / (1 - Math.min(Math.abs(b), limit * 0.999) / limit) - 1) * limit / 0.55;
 
-/** A bottom sheet let go `dy` px below where it rests (moving at `v` px/ms, down positive): 'close' when it was pulled a
- *  third of its `height` down or flicked down, 'stay' otherwise. Up is never away. */
+/** How fast a finger was going when it let go at `now`, in px/ms, down positive: over its last tenth of a second, so one
+ *  held still first lets go at no speed. `moves` are { y, t }. */
+export function speed(moves, now) {
+  const late = moves.filter((m) => now - m.t <= 100), a = late[0], b = late[late.length - 1];
+  return late.length > 1 && b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0;
+}
+
+/** A bottom sheet let go `dy` px below where it rests (moving at `v` px/ms, down positive): 'close' when it was pulled
+ *  past half its `height` or flicked down, 'stay' otherwise. Up is never away. */
 export function letGo(dy, height, v) {
   if (v < -0.3) return 'stay';
-  return dy > height / 3 || (dy > 0 && v > 0.6) ? 'close' : 'stay';
+  return dy > height / 2 || (dy > 24 && v > 0.5) ? 'close' : 'stay';
 }

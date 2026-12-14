@@ -361,11 +361,11 @@
       "phone_menu_help": "菜单在这里的打开方式。仅保存在此浏览器中：每台手机和平板各自保留自己的设置。",
       "preset": "FinUI 预设",
       "preset_hint": "外观 样式 主题 颜色 强调色 圆角 密度 边框 卡片 按钮 输入框 表格 菜单 动效 图标 对比度 预设 代码 自定义 appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "在 FinUI create 中生成的代码：颜色、圆角、密度等。所有页面都会为你使用它；其他人各自选择。",
-      "preset_placeholder": "无：FinUI 默认样式",
-      "preset_default": "所有选项均为默认值：FinUI 默认样式。",
-      "preset_change": "在 FinUI create 中修改",
-      "preset_make": "在 FinUI create 中创建",
+      "preset_help": "更改 FinStats 的颜色、字体、圆角和间距，仅对你生效。在 FinUI 网站上设计外观，复制代码并粘贴到这里。",
+      "preset_placeholder": "粘贴代码",
+      "preset_default": "你正在使用标准外观。",
+      "preset_change": "编辑此外观",
+      "preset_make": "设计自己的外观",
       "reset": "重置",
       "card_sub": "FinStats 在你眼中的样子：由你选择，与他人无关",
       "preset_axis": {
@@ -3694,7 +3694,9 @@
       "releases": {
         "other": "{count} 个版本"
       },
-      "versions": "版本"
+      "versions": "版本",
+      "newer": "较新版本",
+      "older": "较旧版本"
     },
     "health": {
       "kind": {
@@ -4935,6 +4937,13 @@
     },
     "drawer": {
       "close": "关闭"
+    },
+    "sheet": {
+      "close": "关闭"
+    },
+    "jump_bar": {
+      "previous": "上一个",
+      "next": "下一个"
     },
     "number_stepper": {
       "in_unit": "{label}（单位：{unit}）",

@@ -315,11 +315,11 @@
       "phone_menu_help": "Come si apre il menu qui. Vale solo per questo browser: ogni telefono e tablet ha la propria scelta.",
       "preset": "Preset di FinUI",
       "preset_hint": "aspetto stile tema colori accento angoli densità bordi schede pulsanti campi tabelle menu movimento icone contrasto personalizza appearance look theme colours accent radius density borders cards buttons fields tables motion icons contrast finui preset code customize create",
-      "preset_help": "Un codice creato con FinUI create: colori, angoli, densità e altro. Ogni pagina lo usa per te; gli altri scelgono il proprio.",
-      "preset_placeholder": "Nessuno: FinUI così com’è",
-      "preset_default": "Ogni scelta al suo valore predefinito: FinUI così com’è.",
-      "preset_change": "Modificalo in FinUI create",
-      "preset_make": "Creane uno in FinUI create",
+      "preset_help": "Cambia colori, caratteri, angoli e spaziatura di FinStats, solo per te. Disegna un aspetto sul sito di FinUI, copia il suo codice e incollalo qui.",
+      "preset_placeholder": "Incolla un codice",
+      "preset_default": "Stai usando l’aspetto standard.",
+      "preset_change": "Modifica questo aspetto",
+      "preset_make": "Disegna il tuo aspetto",
       "reset": "Ripristina",
       "card_sub": "Come ti appare FinStats: una scelta tua, di nessun altro",
       "preset_axis": {
@@ -3428,7 +3428,9 @@
       "empty_sub": "Questa build è stata creata senza un changelog.",
       "running": "In esecuzione ora",
       "releases": { "one": "{count} versione", "other": "{count} versioni" },
-      "versions": "Versioni"
+      "versions": "Versioni",
+      "newer": "Versione più recente",
+      "older": "Versione precedente"
     },
     "health": {
       "kind": {
@@ -4541,6 +4543,13 @@
     },
     "drawer": {
       "close": "Chiudi"
+    },
+    "sheet": {
+      "close": "Chiudi"
+    },
+    "jump_bar": {
+      "previous": "Precedente",
+      "next": "Successivo"
     },
     "number_stepper": {
       "in_unit": "{label}, in {unit}",

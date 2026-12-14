@@ -315,11 +315,11 @@
       "phone_menu_help": "Menünün burada nasıl açıldığı. Yalnızca bu tarayıcıda saklanır: her telefon ve tablet kendi ayarını korur.",
       "preset": "FinUI hazır ayarı",
       "preset_hint": "görünüm tema renkler vurgu köşe yoğunluk kenarlıklar kartlar düğmeler alanlar tablolar menü hareket simgeler kontrast hazır ayar kod özelleştir appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "FinUI create’te hazırlanan bir kod: renkler, köşeler, yoğunluk ve daha fazlası. Her sayfa sizin için bu görünümle açılır; diğerleri kendilerininkini seçer.",
-      "preset_placeholder": "Yok: FinUI’ın varsayılan hâli",
-      "preset_default": "Her seçim varsayılanında: FinUI’ın varsayılan hâli.",
-      "preset_change": "FinUI create’te değiştir",
-      "preset_make": "FinUI create’te bir tane oluştur",
+      "preset_help": "FinStats’ın renklerini, yazı tiplerini, köşelerini ve boşluklarını yalnızca kendiniz için değiştirin. FinUI sitesinde bir görünüm tasarlayın, kodunu kopyalayıp buraya yapıştırın.",
+      "preset_placeholder": "Kod yapıştırın",
+      "preset_default": "Standart görünümü kullanıyorsunuz.",
+      "preset_change": "Bu görünümü düzenle",
+      "preset_make": "Kendi görünümünü tasarla",
       "reset": "Sıfırla",
       "card_sub": "FinStats’in size nasıl göründüğü: sizin seçiminiz, başka kimsenin değil",
       "preset_axis": {
@@ -3428,7 +3428,9 @@
       "empty_sub": "Bu derleme bir değişiklik günlüğü olmadan yapıldı.",
       "running": "Şu an çalışan",
       "releases": { "one": "{count} sürüm", "other": "{count} sürüm" },
-      "versions": "Sürümler"
+      "versions": "Sürümler",
+      "newer": "Daha yeni sürüm",
+      "older": "Daha eski sürüm"
     },
     "health": {
       "kind": {
@@ -4541,6 +4543,13 @@
     },
     "drawer": {
       "close": "Kapat"
+    },
+    "sheet": {
+      "close": "Kapat"
+    },
+    "jump_bar": {
+      "previous": "Önceki",
+      "next": "Sonraki"
     },
     "number_stepper": {
       "in_unit": "{label}, birim: {unit}",

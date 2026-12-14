@@ -315,11 +315,11 @@
       "phone_menu_help": "La façon dont le menu s’ouvre ici. Conservé par ce navigateur uniquement : chaque téléphone et tablette garde le sien.",
       "preset": "Préréglage FinUI",
       "preset_hint": "apparence allure thème couleurs accent arrondi densité bordures cartes boutons champs tableaux menu animation icônes contraste préréglage code personnaliser créer appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "Un code créé dans FinUI create : couleurs, coins, densité et plus encore. Toutes les pages le portent pour vous ; les autres choisissent le leur.",
-      "preset_placeholder": "Aucun : FinUI tel qu’il est livré",
-      "preset_default": "Chaque choix à sa valeur par défaut : FinUI tel qu’il est livré.",
-      "preset_change": "Le modifier dans FinUI create",
-      "preset_make": "En créer un dans FinUI create",
+      "preset_help": "Changez les couleurs, les polices, les coins et l’espacement de FinStats, pour vous seul. Créez un style sur le site de FinUI, copiez son code et collez-le ici.",
+      "preset_placeholder": "Collez un code",
+      "preset_default": "Vous utilisez le style standard.",
+      "preset_change": "Modifier ce style",
+      "preset_make": "Créer votre propre style",
       "reset": "Réinitialiser",
       "card_sub": "L’allure de FinStats pour vous : votre choix, celui de personne d’autre",
       "preset_axis": {
@@ -3428,7 +3428,9 @@
       "empty_sub": "Cette version a été compilée sans journal des modifications.",
       "running": "En service",
       "releases": { "one": "{count} version", "other": "{count} versions" },
-      "versions": "Versions"
+      "versions": "Versions",
+      "newer": "Version plus récente",
+      "older": "Version plus ancienne"
     },
     "health": {
       "kind": {
@@ -4541,6 +4543,13 @@
     },
     "drawer": {
       "close": "Fermer"
+    },
+    "sheet": {
+      "close": "Fermer"
+    },
+    "jump_bar": {
+      "previous": "Précédent",
+      "next": "Suivant"
     },
     "number_stepper": {
       "in_unit": "{label}, en {unit}",

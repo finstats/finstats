@@ -314,11 +314,11 @@
       "phone_menu_help": "How the menu opens here. Kept by this browser alone: every phone and tablet keeps its own.",
       "preset": "FinUI preset",
       "preset_hint": "appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "A code made at FinUI create: colours, corners, density and more. Every page wears it for you; others choose their own.",
-      "preset_placeholder": "None: FinUI as it ships",
-      "preset_default": "Every choice at its default: FinUI as it ships.",
-      "preset_change": "Change it in FinUI create",
-      "preset_make": "Make one in FinUI create",
+      "preset_help": "Change the colours, fonts, corners and spacing of FinStats, only for you. Design a look on the FinUI website, copy its code and paste it here.",
+      "preset_placeholder": "Paste a code",
+      "preset_default": "You are using the standard look.",
+      "preset_change": "Edit this look",
+      "preset_make": "Design your own look",
       "reset": "Reset",
       "card_sub": "How FinStats looks to you: your choice, nobody else’s",
       "preset_axis": {
@@ -3305,7 +3305,9 @@
       "empty_sub": "This build was made without a changelog.",
       "running": "Running now",
       "releases": { "one": "{count} release", "other": "{count} releases" },
-      "versions": "Versions"
+      "versions": "Versions",
+      "newer": "Newer version",
+      "older": "Older version"
     },
     "health": {
       "kind": {
@@ -4418,6 +4420,13 @@
     },
     "drawer": {
       "close": "Close"
+    },
+    "sheet": {
+      "close": "Close"
+    },
+    "jump_bar": {
+      "previous": "Previous",
+      "next": "Next"
     },
     "number_stepper": {
       "in_unit": "{label}, in {unit}",

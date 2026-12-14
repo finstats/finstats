@@ -315,11 +315,11 @@
       "phone_menu_help": "Hvordan menuen åbner her. Gemmes kun i denne browser: hver telefon og tablet har sit eget valg.",
       "preset": "FinUI-forudindstilling",
       "preset_hint": "udseende tema farver accentfarve hjørneradius tæthed kanter kort knapper felter tabeller menu bevægelse ikoner kontrast finui forudindstilling kode tilpas appearance look theme colours accent radius density borders cards buttons fields tables motion icons contrast preset code customize create",
-      "preset_help": "En kode lavet i FinUI create: farver, hjørner, tæthed og mere. Alle sider bruger den for dig; andre vælger deres egen.",
-      "preset_placeholder": "Ingen: FinUI som standard",
-      "preset_default": "Alle valg står på standard: FinUI, som det leveres.",
-      "preset_change": "Skift den i FinUI create",
-      "preset_make": "Lav en i FinUI create",
+      "preset_help": "Skift farver, skrifttyper, hjørner og afstand i FinStats, kun for dig. Design et udseende på FinUI’s hjemmeside, kopiér koden, og indsæt den her.",
+      "preset_placeholder": "Indsæt en kode",
+      "preset_default": "Du bruger standardudseendet.",
+      "preset_change": "Rediger udseendet",
+      "preset_make": "Design dit eget udseende",
       "reset": "Nulstil",
       "card_sub": "Hvordan FinStats ser ud for dig: dit valg, ingen andres",
       "preset_axis": {
@@ -3428,7 +3428,9 @@
       "empty_sub": "Denne version blev bygget uden ændringslog.",
       "running": "Kører nu",
       "releases": { "one": "{count} version", "other": "{count} versioner" },
-      "versions": "Versioner"
+      "versions": "Versioner",
+      "newer": "Nyere version",
+      "older": "Ældre version"
     },
     "health": {
       "kind": {
@@ -4541,6 +4543,13 @@
     },
     "drawer": {
       "close": "Luk"
+    },
+    "sheet": {
+      "close": "Luk"
+    },
+    "jump_bar": {
+      "previous": "Forrige",
+      "next": "Næste"
     },
     "number_stepper": {
       "in_unit": "{label}, i {unit}",

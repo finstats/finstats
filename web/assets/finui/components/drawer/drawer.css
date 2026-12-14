@@ -1,5 +1,7 @@
 /* FinUI: drawer. The modal's overlay holds it to an edge; the panel fills that edge's height (or width) and slides in. */
-.fui-modal__overlay:has(> .fui-drawer) { place-items: stretch; padding: 0; }
+/* Nothing scrolls the overlay: focus, or a row brought into view, while the panel is still below the edge scrolled it there
+   at once, so the panel jumped into place instead of sliding. */
+.fui-modal__overlay:has(> .fui-drawer) { place-items: stretch; padding: 0; overflow: hidden; overflow: clip; }
 .fui-modal__overlay:has(> .fui-drawer--right) { justify-items: end; }
 .fui-modal__overlay:has(> .fui-drawer--left) { justify-items: start; }
 .fui-modal__overlay:has(> .fui-drawer--bottom) { align-items: end; }

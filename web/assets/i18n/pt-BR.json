@@ -315,11 +315,11 @@
       "phone_menu_help": "Como o menu abre aqui. Guardado só por este navegador: cada celular e tablet mantém o seu.",
       "preset": "Predefinição do FinUI",
       "preset_hint": "aparência visual tema cores destaque raio densidade bordas cards botões campos tabelas menu movimento ícones contraste predefinição código personalizar criar appearance look theme colours accent radius density borders cards buttons fields tables motion icons contrast finui preset code customize create",
-      "preset_help": "Um código feito no FinUI create: cores, cantos, densidade e mais. Todas as páginas o usam para você; os outros escolhem o deles.",
-      "preset_placeholder": "Nenhuma: o FinUI como vem",
-      "preset_default": "Todas as opções no padrão: o FinUI como vem.",
-      "preset_change": "Alterar no FinUI create",
-      "preset_make": "Criar uma no FinUI create",
+      "preset_help": "Mude as cores, fontes, cantos e espaçamento do FinStats, só para você. Crie um visual no site do FinUI, copie o código e cole aqui.",
+      "preset_placeholder": "Cole um código",
+      "preset_default": "Você está usando o visual padrão.",
+      "preset_change": "Editar este visual",
+      "preset_make": "Criar seu próprio visual",
       "reset": "Redefinir",
       "card_sub": "Como o FinStats aparece para você: escolha sua, de mais ninguém",
       "preset_axis": {
@@ -3428,7 +3428,9 @@
       "empty_sub": "Esta compilação foi feita sem changelog.",
       "running": "Em execução agora",
       "releases": { "one": "{count} versão", "other": "{count} versões" },
-      "versions": "Versões"
+      "versions": "Versões",
+      "newer": "Versão mais nova",
+      "older": "Versão mais antiga"
     },
     "health": {
       "kind": {
@@ -4541,6 +4543,13 @@
     },
     "drawer": {
       "close": "Fechar"
+    },
+    "sheet": {
+      "close": "Fechar"
+    },
+    "jump_bar": {
+      "previous": "Anterior",
+      "next": "Próximo"
     },
     "number_stepper": {
       "in_unit": "{label}, em {unit}",

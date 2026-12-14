@@ -430,11 +430,11 @@
       "phone_menu_help": "Як тут відкривається меню. Зберігається лише в цьому браузері: кожен телефон і планшет має власне.",
       "preset": "Пресет FinUI",
       "preset_hint": "вигляд тема кольори акцент заокруглення щільність рамки картки кнопки поля таблиці меню анімація значки контраст пресет код налаштувати appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "Код, створений у FinUI create: кольори, кути, щільність тощо. Його носить кожна сторінка для вас; інші обирають власний.",
-      "preset_placeholder": "Немає: FinUI за замовчуванням",
-      "preset_default": "Усі параметри за замовчуванням: FinUI як є.",
-      "preset_change": "Змінити у FinUI create",
-      "preset_make": "Створити у FinUI create",
+      "preset_help": "Змініть кольори, шрифти, кути й відступи FinStats лише для себе. Створіть вигляд на сайті FinUI, скопіюйте його код і вставте сюди.",
+      "preset_placeholder": "Вставте код",
+      "preset_default": "Використовується стандартний вигляд.",
+      "preset_change": "Змінити цей вигляд",
+      "preset_make": "Створити власний вигляд",
       "reset": "Скинути",
       "card_sub": "Яким FinStats бачите ви: ваш вибір, нічий інший",
       "preset_axis": {
@@ -4093,7 +4093,9 @@
         "many": "{count} випусків",
         "other": "{count} випуску"
       },
-      "versions": "Версії"
+      "versions": "Версії",
+      "newer": "Новіша версія",
+      "older": "Старіша версія"
     },
     "health": {
       "kind": {
@@ -5526,6 +5528,13 @@
     },
     "drawer": {
       "close": "Закрити"
+    },
+    "sheet": {
+      "close": "Закрити"
+    },
+    "jump_bar": {
+      "previous": "Назад",
+      "next": "Далі"
     },
     "number_stepper": {
       "in_unit": "{label}, у {unit}",

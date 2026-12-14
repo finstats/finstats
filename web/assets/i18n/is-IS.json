@@ -315,11 +315,11 @@
       "phone_menu_help": "Hvernig valmyndin opnast hér. Aðeins geymt í þessum vafra: hver sími og spjaldtölva heldur sínu.",
       "preset": "FinUI-forstilling",
       "preset_hint": "útlit þema litir áherslulitur rúnnun þéttleiki rammar spjöld hnappar reitir töflur valmynd hreyfing tákn birtuskil forstilling kóði sérsníða appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "Kóði sem búinn er til í FinUI create: litir, horn, þéttleiki og fleira. Allar síður bera hann hjá þér; aðrir velja sitt eigið.",
-      "preset_placeholder": "Ekkert: FinUI eins og það kemur",
-      "preset_default": "Allt á sjálfgefnu gildi: FinUI eins og það kemur.",
-      "preset_change": "Breyta henni í FinUI create",
-      "preset_make": "Búa til eina í FinUI create",
+      "preset_help": "Breyttu litum, letri, hornum og bili í FinStats, bara fyrir þig. Hannaðu útlit á vef FinUI, afritaðu kóðann og límdu hann hér.",
+      "preset_placeholder": "Límdu kóða",
+      "preset_default": "Þú notar staðlaða útlitið.",
+      "preset_change": "Breyta þessu útliti",
+      "preset_make": "Hannaðu þitt eigið útlit",
       "reset": "Endurstilla",
       "card_sub": "Hvernig FinStats lítur út hjá þér: þitt val, enginn annar ræður því",
       "preset_axis": {
@@ -3428,7 +3428,9 @@
       "empty_sub": "Þessi útgáfa var smíðuð án breytingaskrár.",
       "running": "Í keyrslu núna",
       "releases": { "one": "{count} útgáfa", "other": "{count} útgáfur" },
-      "versions": "Útgáfur"
+      "versions": "Útgáfur",
+      "newer": "Nýrri útgáfa",
+      "older": "Eldri útgáfa"
     },
     "health": {
       "kind": {
@@ -4541,6 +4543,13 @@
     },
     "drawer": {
       "close": "Loka"
+    },
+    "sheet": {
+      "close": "Loka"
+    },
+    "jump_bar": {
+      "previous": "Fyrri",
+      "next": "Næsta"
     },
     "number_stepper": {
       "in_unit": "{label}, í {unit}",

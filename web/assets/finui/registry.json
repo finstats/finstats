@@ -745,6 +745,66 @@
       ]
     },
     {
+      "name": "sheet",
+      "category": "pattern",
+      "files": [
+        "components/sheet/plan.js",
+        "components/sheet/sheet.js",
+        "components/sheet/sheet.css"
+      ],
+      "tokens": [
+        "--backdrop",
+        "--bg",
+        "--bg-2",
+        "--border",
+        "--border-strong",
+        "--ease",
+        "--font-heading",
+        "--heading-weight",
+        "--radius",
+        "--radius-lg",
+        "--radius-pill",
+        "--sans",
+        "--shadow",
+        "--text",
+        "--text-faint",
+        "--text-strong"
+      ],
+      "requires": [
+        "core",
+        "button"
+      ]
+    },
+    {
+      "name": "jump-bar",
+      "category": "pattern",
+      "files": [
+        "components/jump-bar/jump-bar.js",
+        "components/jump-bar/jump-bar.css"
+      ],
+      "tokens": [
+        "--accent-hi",
+        "--bg-2",
+        "--border",
+        "--ease",
+        "--hover",
+        "--mono",
+        "--radius",
+        "--radius-control",
+        "--sans",
+        "--selected-bg",
+        "--selected-edge",
+        "--selected-text",
+        "--text",
+        "--text-muted",
+        "--text-strong"
+      ],
+      "requires": [
+        "core",
+        "sheet"
+      ]
+    },
+    {
       "name": "mobile-nav",
       "category": "pattern",
       "files": [
@@ -789,7 +849,8 @@
       ],
       "requires": [
         "core",
-        "search"
+        "search",
+        "sheet"
       ]
     },
     {

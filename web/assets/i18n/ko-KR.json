@@ -361,11 +361,11 @@
       "phone_menu_help": "여기서 메뉴가 열리는 방식입니다. 이 브라우저에만 저장되며, 휴대폰과 태블릿마다 각자의 설정을 유지합니다.",
       "preset": "FinUI 프리셋",
       "preset_hint": "모양 테마 색상 강조색 모서리 밀도 테두리 카드 버튼 입력란 표 메뉴 모션 아이콘 대비 프리셋 코드 사용자 지정 appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "FinUI create에서 만든 코드입니다: 색상, 모서리, 밀도 등. 모든 페이지가 나에게 이 모양으로 보이며, 다른 사람은 각자 고릅니다.",
-      "preset_placeholder": "없음: FinUI 기본 모양",
-      "preset_default": "모든 선택이 기본값입니다: FinUI 기본 모양.",
-      "preset_change": "FinUI create에서 변경",
-      "preset_make": "FinUI create에서 만들기",
+      "preset_help": "FinStats의 색상, 글꼴, 모서리, 간격을 나에게만 보이게 바꿉니다. FinUI 웹사이트에서 모양을 디자인하고 코드를 복사해 여기에 붙여넣으세요.",
+      "preset_placeholder": "코드 붙여넣기",
+      "preset_default": "표준 모양을 사용 중입니다.",
+      "preset_change": "이 모양 편집",
+      "preset_make": "나만의 모양 디자인",
       "reset": "초기화",
       "card_sub": "내게 보이는 FinStats의 모습: 다른 누구도 아닌 나의 선택",
       "preset_axis": {
@@ -3694,7 +3694,9 @@
       "releases": {
         "other": "릴리스 {count}개"
       },
-      "versions": "버전"
+      "versions": "버전",
+      "newer": "더 새로운 버전",
+      "older": "이전 버전"
     },
     "health": {
       "kind": {
@@ -4935,6 +4937,13 @@
     },
     "drawer": {
       "close": "닫기"
+    },
+    "sheet": {
+      "close": "닫기"
+    },
+    "jump_bar": {
+      "previous": "이전",
+      "next": "다음"
     },
     "number_stepper": {
       "in_unit": "{label} (단위: {unit})",

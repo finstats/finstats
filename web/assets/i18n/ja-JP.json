@@ -361,11 +361,11 @@
       "phone_menu_help": "この端末でのメニューの開き方です。このブラウザーにのみ保存され、スマートフォンやタブレットごとに設定を保ちます。",
       "preset": "FinUIプリセット",
       "preset_hint": "外観 見た目 テーマ 色 アクセント 角丸 密度 枠線 カード ボタン 入力欄 テーブル メニュー モーション アイコン コントラスト プリセット コード カスタマイズ appearance look theme colours colors accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "FinUI createで作ったコードです。色、角、密度などを決めます。すべてのページがあなたにはこの見た目で表示され、他の人はそれぞれ自分で選びます。",
-      "preset_placeholder": "なし：標準のFinUI",
-      "preset_default": "すべての項目が既定値です：標準のFinUI。",
-      "preset_change": "FinUI createで変更",
-      "preset_make": "FinUI createで作成",
+      "preset_help": "FinStatsの色、フォント、角、余白を、自分の表示だけ変更できます。FinUIのサイトで見た目をデザインし、コードをコピーしてここに貼り付けてください。",
+      "preset_placeholder": "コードを貼り付け",
+      "preset_default": "標準の見た目を使用しています。",
+      "preset_change": "この見た目を編集",
+      "preset_make": "自分の見た目をデザイン",
       "reset": "リセット",
       "card_sub": "あなたに見えるFinStatsの見た目です。あなただけの設定で、他の人には影響しません",
       "preset_axis": {
@@ -3694,7 +3694,9 @@
       "releases": {
         "other": "{count}件のリリース"
       },
-      "versions": "バージョン"
+      "versions": "バージョン",
+      "newer": "新しいバージョン",
+      "older": "古いバージョン"
     },
     "health": {
       "kind": {
@@ -4935,6 +4937,13 @@
     },
     "drawer": {
       "close": "閉じる"
+    },
+    "sheet": {
+      "close": "閉じる"
+    },
+    "jump_bar": {
+      "previous": "前へ",
+      "next": "次へ"
     },
     "number_stepper": {
       "in_unit": "{label}（単位：{unit}）",

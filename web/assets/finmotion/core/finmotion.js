@@ -4,16 +4,16 @@
 //   import { motion } from './finmotion/core/finmotion.js';
 //   motion();
 //
-// From then on every FinUI component on the page moves, the ones there now and the ones drawn later, at the pace FinUI's
-// Motion choice sets, and none of it under reduced motion. FinUI needs no change for it: a part finds its component by
-// FinUI's own classes and moves what FinUI draws.
+// From then on the FinUI components FinMotion has a part for move, the ones there now and the ones drawn later, at the pace
+// FinUI's Motion choice sets, and none of it under reduced motion; the rest, and a phone's sheets, stay as FinUI has them.
+// FinUI needs no change for it: a part finds its component by FinUI's own classes and moves what FinUI draws.
 
 import { pace } from './motion.js';
 import { PARTS } from '../parts/index.js';
 
 export * from './motion.js';
 
-/** Moves every FinUI component under `root` (the page by default), now and as they are drawn. Answers stop(). */
+/** Moves the FinUI components under `root` (the page by default) that `parts` are for, now and as they are drawn. Answers stop(). */
 export function motion(root = document.body, { parts = PARTS } = {}) {
   pace();
   // A preset may arrive as a stylesheet after this: every stylesheet that loads may change FinUI's --ease.

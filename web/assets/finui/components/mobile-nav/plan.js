@@ -3,6 +3,9 @@
 
 import { say } from '../../i18n.js';
 
+/** When a sheet let go goes away: the sheet's own rules. */
+export { letGo, speed } from '../sheet/plan.js';
+
 /** The styles, the tab bar first: it is what a menu is before anybody chooses. `space` is how much of the bottom of the
  *  screen the style keeps for itself while closed, so the app can leave the end of its page clear of it; `corner` how far up
  *  from the bottom it reaches in the right-hand corner (the safe area aside), so what rests there (to-top) stays clear:
@@ -27,21 +30,6 @@ export function split(pages, n = 4) {
   const fill = pages.filter((p) => !marked.includes(p)).slice(0, n - marked.length);
   const bar = pages.filter((p) => marked.includes(p) || fill.includes(p));
   return { bar, rest: pages.filter((p) => !bar.includes(p)) };
-}
-
-/** How fast a finger was going when it let go at `now`, in px/ms, down positive: over its last tenth of a second, so one
- *  held still first lets go at no speed. `moves` are { y, t }. */
-export function speed(moves, now) {
-  const late = moves.filter((m) => now - m.t <= 100);
-  const [a, b] = [late[0], late[late.length - 1]];
-  return late.length > 1 && b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0;
-}
-
-/** A sheet `height` px high, let go `dy` px below its place at `v` px/ms: 'away' when it was flicked down or less than half
- *  of it is left, 'stay' otherwise. Thrown back up, it stays. */
-export function letGo(dy, height, v) {
-  if (v < -0.3) return 'stay';
-  return dy > height / 2 || (dy > 24 && v > 0.5) ? 'away' : 'stay';
 }
 
 /**

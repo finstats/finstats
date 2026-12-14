@@ -315,11 +315,11 @@
       "phone_menu_help": "Hur menyn öppnas här. Sparas bara i den här webbläsaren: varje telefon och surfplatta har sitt eget val.",
       "preset": "FinUI-förinställning",
       "preset_hint": "utseende tema färger accentfärg hörnradie täthet kanter kort knappar fält tabeller meny rörelse ikoner kontrast finui förinställning kod anpassa appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast preset code customize create",
-      "preset_help": "En kod som skapats i FinUI create: färger, hörn, täthet med mera. Alla sidor använder den för dig; andra väljer sin egen.",
-      "preset_placeholder": "Ingen: FinUI som det levereras",
-      "preset_default": "Alla val står på standard: FinUI som det levereras.",
-      "preset_change": "Ändra den i FinUI create",
-      "preset_make": "Skapa en i FinUI create",
+      "preset_help": "Ändra färger, typsnitt, hörn och avstånd i FinStats, bara för dig. Designa ett utseende på FinUI:s webbplats, kopiera koden och klistra in den här.",
+      "preset_placeholder": "Klistra in en kod",
+      "preset_default": "Du använder standardutseendet.",
+      "preset_change": "Redigera utseendet",
+      "preset_make": "Designa ditt eget utseende",
       "reset": "Återställ",
       "card_sub": "Hur FinStats ser ut för dig: ditt val, ingen annans",
       "preset_axis": {
@@ -3428,7 +3428,9 @@
       "empty_sub": "Den här versionen byggdes utan ändringslogg.",
       "running": "Körs nu",
       "releases": { "one": "{count} version", "other": "{count} versioner" },
-      "versions": "Versioner"
+      "versions": "Versioner",
+      "newer": "Nyare version",
+      "older": "Äldre version"
     },
     "health": {
       "kind": {
@@ -4541,6 +4543,13 @@
     },
     "drawer": {
       "close": "Stäng"
+    },
+    "sheet": {
+      "close": "Stäng"
+    },
+    "jump_bar": {
+      "previous": "Föregående",
+      "next": "Nästa"
     },
     "number_stepper": {
       "in_unit": "{label}, i {unit}",

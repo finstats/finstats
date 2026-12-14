@@ -7,3 +7,7 @@ export function inchworm(from, to) {
   const lead = { spring: 'snap', lag: false }, trail = { spring: 'settle', lag: true };
   return to > from ? { left: trail, right: lead } : { left: lead, right: trail };
 }
+
+/** Where the line's edges are for it to be under a tab `left` px along its row and `width` wide: `left` and `right` are
+ *  measured from a row `seen` px wide as it shows, not from all it scrolls, so `right` is negative under a tab past its end. */
+export const under = ({ left, width }, seen) => ({ left, right: seen - left - width });

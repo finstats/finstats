@@ -315,11 +315,11 @@
       "phone_menu_help": "Korleis menyen vert opna her. Vert lagra berre i denne nettlesaren: kvar telefon og kvart nettbrett har sitt eige val.",
       "preset": "FinUI-førehandsval",
       "preset_hint": "utsjånad tema fargar aksentfarge hjørneradius tettleik kantar kort knappar felt tabellar meny rørsle ikon kontrast finui førehandsval kode tilpass appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast preset code customize create",
-      "preset_help": "Ein kode laga i FinUI create: fargar, hjørne, tettleik og meir. Alle sidene brukar han for deg; andre vel sin eigen.",
-      "preset_placeholder": "Ingen: FinUI som standard",
-      "preset_default": "Alle val står på standard: FinUI slik det vert levert.",
-      "preset_change": "Endre det i FinUI create",
-      "preset_make": "Lag eitt i FinUI create",
+      "preset_help": "Endre fargar, skrifter, hjørne og avstand i FinStats, berre for deg. Design ein utsjånad på nettsida til FinUI, kopier koden og lim han inn her.",
+      "preset_placeholder": "Lim inn ein kode",
+      "preset_default": "Du brukar standardutsjånaden.",
+      "preset_change": "Rediger utsjånaden",
+      "preset_make": "Design din eigen utsjånad",
       "reset": "Tilbakestill",
       "card_sub": "Korleis FinStats ser ut for deg: ditt val og ingen andre sitt",
       "preset_axis": {
@@ -3306,7 +3306,9 @@
       "empty_sub": "Denne versjonen vart bygd utan endringslogg.",
       "running": "Køyrer no",
       "releases": { "one": "{count} versjon", "other": "{count} versjonar" },
-      "versions": "Versjonar"
+      "versions": "Versjonar",
+      "newer": "Nyare versjon",
+      "older": "Eldre versjon"
     },
     "health": {
       "kind": {
@@ -4419,6 +4421,13 @@
     },
     "drawer": {
       "close": "Lukk"
+    },
+    "sheet": {
+      "close": "Lukk"
+    },
+    "jump_bar": {
+      "previous": "Førre",
+      "next": "Neste"
     },
     "number_stepper": {
       "in_unit": "{label}, i {unit}",

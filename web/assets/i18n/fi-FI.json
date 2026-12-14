@@ -315,11 +315,11 @@
       "phone_menu_help": "Miten valikko avautuu täällä. Tallennetaan vain tähän selaimeen: jokainen puhelin ja tabletti pitää omansa.",
       "preset": "FinUI-esiasetus",
       "preset_hint": "ulkoasu teema värit korostus pyöristys tiheys reunat kortit painikkeet kentät taulukot valikko liike kuvakkeet kontrasti esiasetus koodi mukauta appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "FinUI createssa tehty koodi: värit, kulmat, tiheys ja muuta. Jokainen sivu näkyy sinulle sen mukaisena; muut valitsevat omansa.",
-      "preset_placeholder": "Ei mitään: FinUI sellaisenaan",
-      "preset_default": "Jokainen valinta oletusarvossaan: FinUI sellaisenaan.",
-      "preset_change": "Muuta sitä FinUI createssa",
-      "preset_make": "Tee oma FinUI createssa",
+      "preset_help": "Muuta FinStatsin värejä, fontteja, kulmia ja välejä, vain itsellesi. Suunnittele ulkoasu FinUI:n sivustolla, kopioi sen koodi ja liitä se tähän.",
+      "preset_placeholder": "Liitä koodi",
+      "preset_default": "Käytössäsi on vakioulkoasu.",
+      "preset_change": "Muokkaa tätä ulkoasua",
+      "preset_make": "Suunnittele oma ulkoasu",
       "reset": "Palauta",
       "card_sub": "Miltä FinStats näyttää sinulle: sinun valintasi, ei kenenkään muun",
       "preset_axis": {
@@ -3428,7 +3428,9 @@
       "empty_sub": "Tämä koontiversio tehtiin ilman muutoslokia.",
       "running": "Käytössä nyt",
       "releases": { "one": "{count} julkaisu", "other": "{count} julkaisua" },
-      "versions": "Versiot"
+      "versions": "Versiot",
+      "newer": "Uudempi versio",
+      "older": "Vanhempi versio"
     },
     "health": {
       "kind": {
@@ -4541,6 +4543,13 @@
     },
     "drawer": {
       "close": "Sulje"
+    },
+    "sheet": {
+      "close": "Sulje"
+    },
+    "jump_bar": {
+      "previous": "Edellinen",
+      "next": "Seuraava"
     },
     "number_stepper": {
       "in_unit": "{label}, yksikkönä {unit}",

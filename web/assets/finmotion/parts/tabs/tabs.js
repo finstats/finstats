@@ -3,7 +3,7 @@
 
 import { h } from '../../core/dom.js';
 import { play, gap } from '../../core/motion.js';
-import { inchworm } from './plan.js';
+import { inchworm, under } from './plan.js';
 
 export const part = {
   name: 'tabs',
@@ -14,15 +14,16 @@ export const part = {
     const line = h('span', { class: 'fm-tabs__line', 'aria-hidden': 'true' });
     row.append(line);
     let at = -1;
+    const box = (el) => under({ left: el.offsetLeft, width: el.offsetWidth }, row.clientWidth);
     const place = (i, animate) => {
       const b = tabs()[i];
       if (!b || !b.offsetWidth) return;
-      const left = b.offsetLeft, right = row.scrollWidth - left - b.offsetWidth, plan = animate && at >= 0 ? inchworm(at, i) : null;
+      const now = box(b), plan = animate && at >= 0 ? inchworm(at, i) : null;
       if (plan) {
-        const was = { left: line.offsetLeft, right: row.scrollWidth - line.offsetLeft - line.offsetWidth }, now = { left, right };
+        const was = box(line);
         for (const edge of ['left', 'right']) play(line, [{ [edge]: `${was[edge]}px` }, { [edge]: `${now[edge]}px` }], plan[edge].spring, { delay: plan[edge].lag ? gap('snap', line) * 2 : 0, fill: 'backwards' });
       }
-      line.style.left = `${left}px`; line.style.right = `${right}px`;
+      line.style.left = `${now.left}px`; line.style.right = `${now.right}px`;
       row.classList.add('fm-tabs--lined'); at = i;
     };
     // FinUI moves aria-selected; the line follows it. Laid out or resized, it goes under the chosen tab without moving.

@@ -3,6 +3,7 @@
 import { h, icon } from '../dom.js';
 import { api } from '../api.js';
 import { pageHeader, dataView, emptyState, sk } from '../components.js';
+import { jumpBar } from '../../finui/components/jump-bar/jump-bar.js';
 import { markVersionSeen } from '../state.js';
 import { inline, longDate, days, kindName } from '../changelog-text.js';
 import { t } from '../i18n.js';
@@ -22,14 +23,20 @@ const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-redu
 // Every note is a row of its own with its kind named before it, as Zen's release notes do it: no bullets,
 // one column of kinds down the left, so a reader looking for what was fixed reads straight down it.
 // The heading names the group for a screen reader (each row's own name is hidden from it, or every line
-// would say "Added" again), and on a phone, where the column is only the icon, it is what is read.
+// would say "Added" again), and on a phone, which has no room for the column, it is what is read.
 function notes(g) {
   const k = KINDS[g.kind] || KINDS.Changed;
   return h('section', { class: 'cl-group' },
     h('h3', { class: ['cl-kind', k.cls] }, icon(k.icon, 14), kindName(g.kind)),
     h('ul', { class: 'cl-items' }, g.items.map((it) => h('li', null,
-      h('span', { class: ['cl-tag', k.cls], 'aria-hidden': 'true' }, icon(k.icon, 14), h('span', { class: 'cl-tag-word' }, kindName(g.kind))),
-      h('span', { class: 'cl-text' }, inline(it))))));
+      h('span', { class: ['cl-tag', k.cls], 'aria-hidden': 'true' }, icon(k.icon, 14), h('span', null, kindName(g.kind))),
+      h('span', { class: 'cl-text' }, words(it))))));
+}
+
+/** A note that opens on a bold name and a colon: on a phone the name is a line of its own and the colon goes (app.css). */
+function words(note) {
+  const m = /^(\*\*.+?\*\*)(\s?[:：]\s*)(.+)$/s.exec(note);
+  return m ? [h('span', { class: 'cl-lead' }, inline(m[1]), h('span', { class: 'cl-colon' }, m[2])), h('span', { class: 'cl-rest' }, inline(m[3]))] : inline(note);
 }
 
 function release(r, current, about) {
@@ -42,6 +49,8 @@ function release(r, current, about) {
       running ? h('span', { class: 'fui-chip cl-running' }, icon('check', 12), t('pages.changelog.running')) : null,
       r.date ? h('time', { class: 'cl-date', dateTime: r.date }, days(r.started || r.date, r.date)) : null),
     summary ? h('p', { class: 'cl-summary' }, inline(summary)) : null,
+    // On a phone the series has no heading of its own: its x.y.0 carries the title.
+    about && r.summary && !summary ? h('p', { class: 'cl-summary cl-about', 'aria-hidden': 'true' }, inline(about)) : null,
     (r.groups || []).filter((g) => g.items && g.items.length).map(notes));
 }
 
@@ -56,17 +65,20 @@ function series(releases) {
   return groups;
 }
 
+/** What a series was about, from its x.y.0 release; else from its newest. A title line carries no full stop, so it is
+ *  taken whole; anything that is a sentence gives only its first, so a headline is never an introduction cut off. */
+function titleOf(g) {
+  const about = (g.releases[g.releases.length - 1].summary || g.releases[0].summary || '').trim();
+  return { about, headline: (about.match(/^.+?[.!?](?=\s|$)/) || [about])[0] };
+}
+
 function group(g, current, anchors) {
   const newest = g.releases[0];
   const oldest = g.releases[g.releases.length - 1];
   const running = g.releases.some((r) => r.version === current);
   const n = g.releases.length;
   const dates = days(oldest.started || oldest.date, newest.date);
-  // The x.y.0 release says what the series was about; fall back to the newest summary.
-  // A title line carries no full stop, so it is taken whole; anything that is a sentence
-  // gives only its first, so a headline is never an introduction cut off by an ellipsis.
-  const about = (oldest.summary || newest.summary || '').trim();
-  const headline = (about.match(/^.+?[.!?](?=\s|$)/) || [about])[0];
+  const { about, headline } = titleOf(g);
   const articles = g.releases.map((r) => release(r, current, about));
   // Nothing folds: every series stands open and the list of versions is how you get about.
   // A page that hides most of itself behind a click is worse than a long one you can jump around.
@@ -105,6 +117,14 @@ function contents(groups, current, go) {
   return { node, rows, heads };
 }
 
+/** Where the list does not fit beside the notes: FinUI's jump bar, which stays at the top. `go(version)` scrolls to one. */
+function versionBar(releases, groups, current, go) {
+  const bar = jumpBar({ label: t('pages.changelog.versions'), newer: t('pages.changelog.newer'), older: t('pages.changelog.older'), value: releases[0].version, onPick: go,
+    groups: groups.map((g) => ({ title: h('span', null, inline(titleOf(g).headline)),
+      items: g.releases.map((r) => ({ key: r.version, label: 'v' + r.version, note: r.date ? longDate(r.date) : '', mark: r.version === current ? t('pages.changelog.running') : null })) })) });
+  return { node: h('div', { class: 'cl-bar' }, bar.el), show: bar.show, close: bar.close };
+}
+
 // Shared with the prefetcher, so a prefetched view has exactly the address the page asks for.
 const loadChangelog = (signal) => api.get('/changelog', null, { signal });
 export const prefetchChangelog = ({ signal }) => [() => loadChangelog(signal)];
@@ -129,13 +149,21 @@ export default function changelogPage(ctx) {
       const sections = groups.map((g) => group(g, d.current, anchors));
       const list = h('div', { class: 'cl-list' }, sections.map((f) => f.section));
 
-      const go = (key, version) => anchors.get(version)?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
-      const toc = contents(groups, d.current, go);
+      // The version asked for is the one named until the reader scrolls on: the last ones are too short to reach the top.
+      let asked = null;
+      const reach = (version) => anchors.get(version)?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
+      const toc = contents(groups, d.current, (key, version) => reach(version));
+      const bar = versionBar(releases, groups, d.current, (version) => { asked = version; reach(version); });
+      for (const on of ['wheel', 'touchmove', 'keydown']) addEventListener(on, () => { asked = null; }, { passive: true, signal: ctx.signal });
+      ctx.onCleanup(() => bar.close());
+      // It has a ground of its own only while notes pass under it: the page's is not one flat colour.
+      addEventListener('scroll', () => bar.node.classList.toggle('is-stuck', bar.node.getBoundingClientRect().top <= parseFloat(getComputedStyle(bar.node).top) + 1), { passive: true, signal: ctx.signal });
 
       // Which version is being read, marked in the list, together with the series it belongs to.
       const order = releases.map((r) => r.version);
       const of = new Map(sections.flatMap((f) => f.articles.map((a) => [a.dataset.version, f.key])));
       const onScreen = new Set();
+      const narrow = matchMedia('(max-width: 1179px)').matches;   // the bar's layout (app.css): read from just under it
       let at = null;
       spy?.disconnect();
       spy = new IntersectionObserver((entries) => {
@@ -143,6 +171,7 @@ export default function changelogPage(ctx) {
           if (e.isIntersecting) onScreen.add(e.target.dataset.version); else onScreen.delete(e.target.dataset.version);
         }
         const top = order.find((v) => onScreen.has(v)) || null;
+        if (top && !asked) bar.show(top);
         if (top === at) return;
         if (at) toc.rows.get(at)?.classList.remove('is-at');
         at = top;
@@ -157,10 +186,10 @@ export default function changelogPage(ctx) {
         const b = box.getBoundingClientRect();
         if (r.top < b.top + 4) box.scrollTop += r.top - b.top - 4;
         else if (r.bottom > b.bottom - 4) box.scrollTop += r.bottom - b.bottom + 4;
-      }, { rootMargin: '-12% 0px -72% 0px' });
+      }, { rootMargin: narrow ? '-120px 0px -60% 0px' : '-12% 0px -72% 0px' });
       for (const f of sections) for (const a of f.articles) spy.observe(a);
 
-      return h('div', { class: 'cl-wrap' }, toc.node, list);
+      return h('div', { class: 'cl-wrap' }, toc.node, bar.node, list);
     },
   }).load();
 }
