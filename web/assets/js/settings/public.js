@@ -19,7 +19,7 @@ const absolute = (url) => (/^https?:\/\//.test(url) ? url : location.origin + ur
 const pathOf = (url) => url.replace(/^https?:\/\/[^/]+/, '');
 
 export default {
-  key: 'public', label: t('settings.sections.public.label'), sub: t('settings.sections.public.sub'), group: t('settings.groups.account'), icon: 'link',
+  key: 'public', label: t('settings.sections.public.label'), sub: t('settings.sections.public.sub'), group: t('settings.groups.account'), icon: 'globe',
   visible: () => isAdmin() || !!(state.user && state.user.features && state.user.features.public_profiles),
   entries: [
     { id: 'public-mine', label: t('settings.public.yours'), hint: t('settings.public.yours_hint') },

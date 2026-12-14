@@ -14,7 +14,7 @@ const SCOPE_LABEL = { full: t('settings.keys.scope.full'), calendar: t('settings
 const EXPIRY = [['', t('settings.keys.expiry.never')], ['30', t('settings.keys.expiry.d30')], ['90', t('settings.keys.expiry.d90')], ['365', t('settings.keys.expiry.year')]];
 
 export default {
-  key: 'keys', label: t('settings.sections.keys.label'), sub: t('settings.sections.keys.sub'), group: t('settings.groups.account'), icon: 'link',
+  key: 'keys', label: t('settings.sections.keys.label'), sub: t('settings.sections.keys.sub'), group: t('settings.groups.account'), icon: 'key',
   visible: () => true,
   entries: [
     { id: 'keys', label: t('settings.sections.keys.label'), hint: t('settings.keys.keys_hint') },
