@@ -118,7 +118,7 @@ export const meta = {
     render: (o) => {
       const at = o.long ? 20 : 1;
       const open = (into) => {
-        const rows = Array.from({ length: o.long ? 30 : 3 }, (_, i) => h('p', null, i === at ? `Episode ${i + 1}, the one chosen` : `Episode ${i + 1}`));
+        const rows = Array.from({ length: o.long ? 30 : 3 }, (_, i) => h('p', null, i === at && o.start ? `Episode ${i + 1}, the one chosen` : `Episode ${i + 1}`));
         openSheet({ title: 'Low Orbit', body: rows, start: o.start ? rows[at] : null, into });
       };
       // Open in a phone's frame to look at, and a button that opens it over the page.
