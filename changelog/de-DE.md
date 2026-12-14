@@ -11,6 +11,86 @@ oder sparsamer wurde, Stabilität etwas, das nicht mehr abstürzen, anhalten, Le
 kann, Behoben etwas, das eine falsche Antwort gab. Eine `x.y.0`-Version trägt unter ihrer Überschrift eine
 kurze Titelzeile: Diesen Titel nutzt die App als Schlagzeile der ganzen Reihe.
 
+## [2.4.0] - 2026-12-05 to 2026-12-14
+
+Dein Jahr, abgespielt
+
+### Added
+- **Spiel dein Jahr ab**: Der Rückblick ist jetzt auch eine Geschichte, die du im Vollbild ansiehst, eine Idee nach der anderen, vor einem bewegten Hintergrund: das Erste, was du geschaut hast, die hochzählenden Stunden, dein größter Monat, wie alt deine Titel sind, dein Sehtyp auf einem rotierenden Würfel, ein Countdown deiner Top-Serien, der in eine Wand aus deinen Postern eintaucht, ein Stapel Filme zum Durchblättern, deine Top-Darsteller als Sammelkarten aus einem Folienpäckchen, das du durch Ziehen aufreißt (kippe die Karten, dreh sie um), die Serien, die du entdeckt hast, deine Rekorde, eine Zeitmaschine durch die Jahre davor und am Ende eine Karte zum Speichern. Serie, Film und Darsteller des Jahres bleiben im Dunkeln, bis sie verraten werden. Nichts geht von selbst weiter: Tippe oder wische, wenn du so weit bist; am Computer nimmst du die Pfeile, einen Klick oder die Tastatur.
+- **Dazu die Titelmelodien**: Jede Folie spielt die Titelmelodie ihres eigenen Titels, wo Jellyfin eine hat, über FinStats von deinem eigenen Server, und eine eigene leise Hintergrundmusik, wo es keine gibt. Die Lautstärke ist in der Ecke, und dein Browser merkt sie sich.
+- **Auf dem Handy wie am Computer**: Ein Handy stapelt jede Folie wie eine Story; ein breiterer Bildschirm ordnet dieselben Szenen nebeneinander und größer an. Jede Folie passt auf den Bildschirm, und im Querformat steht das Bild neben dem Text.
+- **Die Karte speichern**: die Zusammenfassung der letzten Folie als Bild, vom Handy geteilt oder am Computer heruntergeladen. Wie jede Karte, die FinStats zeichnet, nennt sie niemanden.
+- **Fehlende Porträts holen**: ein Job unter Einstellungen → Aufgaben, der Jellyfin bittet, für jeden Darsteller und Regisseur in deinen Mediatheken ohne Bild eines herunterzuladen, für Server, die vor langer Zeit gespeicherten Personen nie eines zugeordnet haben. Nur ein Administrator kann ihn ausführen, und er ist das Einzige, was FinStats je in Jellyfin ändert.
+- **Alle an einem Ort**: Eine neue Seite Personen listet alle Darsteller und Regisseure in deinen Mediatheken mit ihren Porträts auf. Du kannst nach Namen suchen, nach Namen oder nach der Zahl ihrer Titel sortieren und auf Darsteller oder Regisseure eingrenzen. Jeder Eintrag führt wie bisher zu einer eigenen Seite. Wie alles andere zeigt sie nur die Personen aus Titeln, die Jellyfin dich sehen lässt.
+- **Die Sprache, in der ein Titel entstand**: Die Seite eines Titels nennt seine Originalsprache neben Audio und Untertiteln, und die Seite Wiedergabe zeigt, wie viel in der Originalsprache geschaut wurde und wie viel in einer anderen. Jellyfin gibt sie ab Version 12 an; das erste Lesen der Mediathek nach dem Update bringt sie mit. Eine Wiedergabe, deren Titel oder Tonspur keine Sprache nennt, wird ausgelassen, statt dass geraten wird.
+
+### Security
+- Ein Zeilenumbruch oder ein anderes Steuerzeichen in einem Namen oder Fehler aus Jellyfin oder einem Dienst konnte immer noch eine eigene Zeile ins Protokoll von FinStats schreiben. Jede Zeile des Protokolls wird jetzt beim Schreiben maskiert.
+- Hinter einem Reverse-Proxy, der nicht sagt, wessen Anfrage er weiterreicht (nginx ohne `X-Forwarded-For`), galten alle als zu Hause. Personen, die Jellyfin auf das Heimnetz beschränkt, werden dort jetzt abgewiesen, und das Protokoll sagt, was der Proxy weglässt.
+- Niemand kann durch Anmeldeversuche herausfinden, welche Namen es gibt: Wie schnell eine Anmeldung abgelehnt wurde, verriet es, ebenso die Aufforderung, nach vielen Versuchen zu warten. Ein Name, den es gibt, und einer, den es nicht gibt, bekommen jetzt dieselben Worte im selben Tempo.
+- Ein API-Schlüssel konnte alle Zeitpläne auf den Standard zurücksetzen und die Verbindung zu Sonarr, Radarr oder Seerr entfernen. Beides braucht jetzt einen angemeldeten Browser.
+- Wer in Jellyfin deaktiviert wurde, während er sich gerade anmeldete, kam wieder hinein, bis die Benutzer erneut gelesen wurden.
+- Ein Konto mit einer riesigen Wiedergabe-Warteschlange konnte verhindern, dass Wiedergaben aufgezeichnet wurden, und zwar für alle, und eine einzige Nachricht eines fehlerhaften oder böswilligen Jellyfin konnte den Speicher füllen.
+- Zwei Abhängigkeiten mit im Dezember veröffentlichten Sicherheitshinweisen sind aktualisiert: lettre 0.11.24 → 0.11.26 (Mail) und serde_json 1.0.154 → 1.0.157.
+- Eine eigens dafür gebaute Tautulli-Sicherung konnte den Import stundenlang beschäftigen oder allein beim Hochladen Gigabytes an Speicher belegen. Sie wird Sitzung für Sitzung gelesen, höchstens zehn Minuten lang, und eine, die mehr Personen nennt, als irgendein Server hat, wird abgelehnt.
+- Ein Titel in einer importierten Datei mit einer riesigen Liste von Tonspursprachen konnte minutenlang verhindern, dass Wiedergaben aufgezeichnet wurden, und einer mit einer riesigen Liste von Genres konnte eine Seite Gigabytes kosten lassen. Ein Titel behält höchstens 64 Sprachen und, aus einem Import, 32 Genres.
+- Was ein Import beim Lesen einer Datei auf der Festplatte zwischenlagert, endet bei 4 GB.
+- Ein Ziel, das langsam antwortete, konnte die Benachrichtigungen aller minutenlang aufhalten, auch Sicherheitswarnungen. Kein Ziel wartet jetzt mehr auf ein anderes, und eine Warnung geht vor dem Rest ihrer eigenen Warteschlange hinaus.
+- Eine Warnung zu einer unmöglichen Reise oder einem neuen Land konnte bis zu fünf Minuten auf den Versand warten. Sie geht jetzt sofort hinaus.
+- Eine Warnung, deren Nachricht nicht in die Warteschlange gestellt werden konnte, wurde nie verschickt. Sie wird jetzt bei der nächsten Prüfung wiedergefunden.
+- Ein fehlerhaftes oder böswilliges Seerr, Sonarr oder Radarr konnte Speicher und Festplatte mit sehr langen Namen füllen. Was sie schicken, wird dort gekürzt, wo es gelesen wird.
+- Der Fehler eines Downloads konnte Personen, die nur die Warteschlange sehen dürfen, eine Adresse in deinem Netzwerk zeigen. Auch Adressen, die nicht als Links geschrieben sind, werden jetzt verborgen.
+- Ein Eintrag auf einer Merkliste konnte verraten, dass ein Titel, den Jellyfin vor dem Besitzer der Liste verbirgt, in der Mediathek war, samt Name und Jahr. Einträge erfahren jetzt nur, was ihr Besitzer sehen darf.
+- Die Seite einer Serie listete Episoden auf, die Jellyfin vor dir verbirgt, und eine davon als gesehen zu markieren, konnte eine verborgene Serie öffnen. Beides folgt jetzt Jellyfin, ebenso die Episodenzahl und die Größe einer Serie.
+
+### Stability
+- **Eine lange Wiedergabe-Warteschlange hält die Aufzeichnung nicht mehr an**: Jellyfin 10.10 und 10.11 schicken bei jedem Abruf alles mit, was ein Player eingereiht hat, und eine einzige lange Warteschlange war mehr, als FinStats lesen wollte, für alle.
+- Ein Lesen des Aktivitätsprotokolls von Jellyfin, das mittendrin fehlschlug, hinterließ eine Lücke, die nie gefüllt wurde, Anmeldungen eingeschlossen. Es beginnt jetzt wieder dort, wo es begonnen hatte. Nach einer Neuinstallation von Jellyfin werden auch die neuen Einträge behalten.
+- Eine Mediathek oder Person, zu der Jellyfin keine Antwort geben kann, hält das Lesen aller anderen nicht mehr auf.
+- Eine Uhr, die während des Lesens der Mediathek zurückgestellt wird, markiert nicht mehr die ganze Mediathek als entfernt.
+- **Zwei Titel mit derselben Plex-Nummer behalten ihre eigenen Wiedergaben**: Eine neu aufgebaute Plex-Mediathek verwendet ihre Nummern wieder, und ein Tautulli-Import legte dann die Wiedergaben beider Titel auf einen von ihnen. Jede Wiedergabe geht jetzt an ihren eigenen Titel, und Nicht verknüpfte Medien listet und verknüpft sie getrennt. Wiedergaben, die schon beim falschen Titel gelandet sind, bleiben dort.
+- Die Wiedergaben eines zweiten oder neu installierten Tautulli wurden als bereits vorhanden übersprungen, wenn ihre Nummern mit denen des ersten übereinstimmten. Sie werden jetzt importiert.
+- Ein Titel mit einer riesigen Liste von Genres kann den Speicher nicht mehr füllen, wenn die Seite Diagramme geöffnet wird.
+
+### Fixed
+- Die Live-Verbindung zu Jellyfin 12 hatte keinen Ausweg, wenn etwas zwischen beiden ihre übliche Art der Anmeldung ablehnte: Der zweite Weg nutzte eine Form des Schlüssels, die Jellyfin 12 nicht mehr annimmt.
+- Wird ein Stream umgewandelt, weil die App das Bild nicht drehen kann, ein in Jellyfin 12 neuer Grund, steht das wie jeder andere Grund in deiner Sprache da.
+- Bei einem Player, der den Strom verliert, zählen die fünf bis zehn Minuten nicht mehr mit, in denen Jellyfin ihn weiter meldet.
+- Eine pausierte Wiedergabe, die liegen blieb, startet und stoppt nicht mehr immer wieder, und eine transkodierte Wiedergabe, die nach einer Pause weiterläuft, ist weiterhin eine Transkodierung.
+- Anmelden und Speichern funktionieren hinter zwei Proxys, von denen der äußere das Zertifikat hat, und hinter einem, der den Port weiterreicht.
+- Ein erneuter Import, bei dem ein Plex-Benutzer mit der richtigen Person verbunden ist, bringt dieser Person die Wiedergaben. Der Import bietet dann an, die über das falsche Kabel gekommenen in den Papierkorb zu legen.
+- Ein Teil eines Abends, den FinStats als eine Wiedergabe aufgezeichnet hatte, konnte daneben importiert und doppelt gezählt werden.
+- Ein Import sagt, wie viele Wiedergaben wirklich hereinkamen. Wiedergaben, die sich nach der Zuordnung zu ihrem Titel als schon vorhanden erwiesen, zählten als importiert, und Zeilen, die niemand lesen konnte, als bereits vorhanden.
+- Das Steckbrett zählt die Sitzungen, die ein Import mitbringt.
+- Eine Streamystats-Wiedergabe ohne Ende wurde um ihre eigene Länge zu früh datiert.
+- Eine alte Episode aus einer Jellystat-Sicherung steht nicht mehr bis zum nächsten Lesen der Mediathek neben der echten.
+- Eine Anfrage für einige Staffeln einer Serie wird jetzt verfügbar und gemeldet, wenn diese Staffeln da sind. Bisher wartete sie auf alle Staffeln, die es gibt.
+- Eine spätere Staffel einer Serie, die du schon hattest, galt in dem Moment als angekommen, in dem sie angefragt wurde, und wurde nie gemeldet.
+- Eine Anfrage, deren Titel später gelöscht wurde, taucht nicht mehr als offen auf. Sie wird als verschwunden gezeigt und behält den Tag ihrer Ankunft.
+- Eine Reise ist eine Warnung, auch wenn die Anmeldung davor erst später gelesen wird.
+- Fehlgeschlagene Anmeldungen bei deinem eigenen Konto erreichen dein eigenes Benachrichtigungsziel.
+- Ein Land, das FinStats ohne einen Ort darin kennt, kann als neu gemeldet werden.
+- Ein entferntes Ziel konnte im Speicher bleiben und bis zu einem Neustart verhindern, dass andere benachrichtigt wurden.
+- Bei voller Festplatte konnte dieselbe Nachricht immer wieder verschickt werden.
+- Ein Download oder eine Anfrage mit einem Datum in der Zukunft verhinderte, dass neuere gelesen wurden.
+- Wurde eine Verbindung auf einen anderen Server gerichtet, während sie gelesen wurde, blieb der Verlauf des alten Servers erhalten.
+- Das Speichern einer Verbindung oder eines Ziels macht keine Änderung mehr rückgängig, die inzwischen vorgenommen wurde.
+- Ein als IPv6-Adresse angegebener Mailserver ist erreichbar.
+- Ein Ausfall wird höchstens einmal pro Stunde statt einmal am Tag gemeldet, und die letzte Nachricht über einen Dienst stimmt immer: Einer, der innerhalb der Stunde erneut ausfällt, wird nach Ablauf der Stunde gemeldet, wenn er dann immer noch nicht antwortet.
+- Eine Tautulli-Sitzung, die nach deinem Import fortgesetzt wurde, bekommt beim nächsten Import die Zeit seither dazu.
+- Eine Staffel, die Woche für Woche kommt, wird gemeldet, wenn die ganze Anfrage da ist.
+- Die Pipeline zählt einen später gelöschten Titel als angekommen, wie es der Rückblick tut.
+- Im Jahr des Servers zählte es als Wiederholung, wenn zwei Personen denselben Film schauten. Das gilt jetzt nur noch, wenn eine Person zu einem Titel zurückkehrt.
+- Die Suche in der Aktivität findet eine umbenannte Person unter dem angezeigten Namen.
+- „In Jellyfin als gesehen markiert“ listet keine Personen mehr auf, die den Titel nur zum Favoriten gemacht haben.
+- Das Diagramm der meisten gleichzeitigen Streams zählt einen Stream an jedem Tag, über den er läuft, und lässt Wiedergaben aus Tautulli weg, die sich über Wochen erstrecken können.
+- Der Vergleich mit dem Zeitraum davor und der älteste Monat von „Pro Monat hinzugefügt“ beginnen um Mitternacht Ortszeit.
+- Das Sortieren nach „Zuletzt gespielt“ oder „Letzter Lauf“ funktioniert, wenn jemand noch nie etwas abgespielt hat oder ein Job noch nie gelaufen ist.
+- Wird die letzte Seite einer Liste leer, geht es zur Seite davor, statt dass es heißt, es sei nichts mehr da.
+- Die Seite Merkliste folgt Änderungen, die in der Suche gemacht werden; der Verlauf im Layout im Tautulli-Stil behält seine Filter nach Zurück.
+- Filter und Sortierung behalten bei Bedienung mit der Tastatur den Fokus, und Esc führt nach Zurück zur richtigen Seite.
+- Zwei schnell nacheinander entfernte Auslöser sind beide weg.
+
 ## [2.3.3] - 2026-12-01
 
 ### Security

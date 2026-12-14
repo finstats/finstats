@@ -11,6 +11,86 @@ geworden, Stabiliteit iets wat niet meer kan crashen, vastlopen, lekken of gegev
 verkeerd antwoord gaf. Een `x.y.0`-versie heeft onder de kop een korte titelregel: die titel gebruikt de app als kop van
 de hele reeks.
 
+## [2.4.0] - 2026-12-05 to 2026-12-14
+
+Jouw jaar, afgespeeld
+
+### Added
+- **Speel je jaar af**: de terugblik is nu ook een verhaal dat je op volledig scherm bekijkt, één idee tegelijk, over een bewegende achtergrond: het eerste wat je keek, de uren die oplopen, je grootste maand, hoe oud je titels zijn, je kijkpersoonlijkheid op een draaiende kubus, een aftelling van je topseries die in een muur van je posters duikt, een stapel films om door te bladeren, je topacteurs als verzamelkaarten uit een foliepakje dat je openscheurt door te slepen (kantel de kaarten, draai ze om), de series die je ontdekte, je records, een tijdmachine door de jaren ervoor en een kaart om aan het eind te bewaren. Je serie, film en acteur van het jaar blijven in het donker tot ze worden onthuld. Niets gaat vanzelf verder: tik of veeg wanneer je klaar bent; op een computer met de pijlen, een klik of het toetsenbord.
+- **Met de herkenningsmelodieën eronder**: elke slide speelt de herkenningsmelodie van de titel zelf waar Jellyfin die heeft, via FinStats vanaf je eigen server, en eigen rustige achtergrondmuziek waar die ontbreekt. Het volume staat in de hoek, en je browser onthoudt het.
+- **Op telefoon en computer**: een telefoon stapelt elke slide als een story; een breder scherm zet dezelfde scènes naast elkaar, en groter. Elke slide past op het scherm, en met de telefoon op zijn kant staat de afbeelding naast de tekst.
+- **Bewaar de kaart**: de samenvatting van de laatste slide als afbeelding, gedeeld vanaf een telefoon of gedownload op een computer. Zoals elke kaart die FinStats tekent, noemt hij niemand.
+- **Ontbrekende portretten ophalen**: een taak onder Instellingen → Taken die Jellyfin vraagt een foto te downloaden voor elke acteur en regisseur in je bibliotheken die er geen heeft, voor servers die er nooit een hebben gekoppeld aan mensen die lang geleden zijn opgeslagen. Alleen een beheerder kan hem uitvoeren, en het is het enige wat FinStats ooit in Jellyfin wijzigt.
+- **Iedereen op één plek**: een nieuwe pagina Personen toont elke acteur en regisseur in je bibliotheken, met portret. Je kunt op naam zoeken, sorteren op naam of op het aantal titels waarin ze voorkomen, en beperken tot acteurs of regisseurs. Elk van hen leidt naar een eigen pagina, zoals voorheen. Zoals al het andere toont hij alleen de mensen in titels die Jellyfin jou laat zien.
+- **De taal waarin een titel is gemaakt**: de pagina van een titel noemt de oorspronkelijke taal naast audio en ondertitels, en de pagina Afspelen toont hoeveel er in de oorspronkelijke taal is gekeken en hoeveel in een andere. Jellyfin meldt die vanaf versie 12; de eerste keer dat de bibliotheek na de update wordt gelezen, komt hij mee. Een weergave waarvan de titel of het audiospoor geen taal noemt, wordt weggelaten in plaats van geraden.
+
+### Security
+- Een regeleinde of een ander stuurteken in een naam of een fout van Jellyfin of een dienst kon nog steeds een eigen regel in het log van FinStats schrijven. Elke regel van het log wordt nu bij het schrijven ge-escaped.
+- Achter een reverse proxy die niet zegt wiens verzoek hij doorgeeft (nginx zonder `X-Forwarded-For`), gold iedereen als thuis. Mensen die Jellyfin tot het thuisnetwerk beperkt, worden daar nu geweigerd, en het log zegt wat de proxy weglaat.
+- Niemand kan door te proberen aan te melden nog achterhalen welke namen bestaan: hoe snel een aanmelding werd geweigerd verried het, en ook de melding om na veel pogingen te wachten. Een naam die bestaat en een die niet bestaat, krijgen nu dezelfde woorden in hetzelfde tempo.
+- Een API-sleutel kon elke planning terugzetten op de standaard, en de koppeling met Sonarr, Radarr of Seerr verwijderen. Beide vragen nu een aangemelde browser.
+- Wie in Jellyfin werd uitgeschakeld terwijl diegene zich aanmeldde, kwam weer binnen tot de gebruikers opnieuw werden gelezen.
+- Eén account met een enorme afspeelwachtrij kon ervoor zorgen dat van niemand nog weergaven werden vastgelegd, en één bericht van een defecte of kwaadwillende Jellyfin kon het geheugen vullen.
+- Twee afhankelijkheden met beveiligingsadviezen die in december zijn gepubliceerd, zijn bijgewerkt: lettre 0.11.24 → 0.11.26 (mail) en serde_json 1.0.154 → 1.0.157.
+- Een Tautulli-back-up die ervoor was gemaakt, kon de import urenlang bezighouden, of alleen al bij het uploaden gigabytes geheugen kosten. Hij wordt kijkbeurt voor kijkbeurt gelezen, hooguit tien minuten lang, en een die meer mensen noemt dan welke server ook heeft, wordt geweigerd.
+- Een titel in een geïmporteerd bestand met een enorme lijst audiotalen kon minutenlang voorkomen dat er weergaven werden vastgelegd, en een met een enorme lijst genres kon een pagina gigabytes laten kosten. Een titel houdt hooguit 64 talen en, uit een import, 32 genres.
+- Wat een import tijdens het lezen van een bestand op schijf apart zet, stopt bij 4 GB.
+- Een bestemming die traag antwoordde, kon ieders meldingen minutenlang ophouden, ook beveiligingswaarschuwingen. Geen bestemming wacht nog op een andere, en een waarschuwing gaat vóór de rest van haar eigen wachtrij.
+- Een waarschuwing voor een onmogelijke reis of een nieuw land kon tot vijf minuten wachten voordat ze werd verstuurd. Ze wordt nu meteen verstuurd.
+- Een waarschuwing waarvan het bericht niet in de wachtrij kon, werd nooit verstuurd. Ze wordt nu bij de volgende controle opnieuw gevonden.
+- Een defecte of kwaadwillende Seerr, Sonarr of Radarr kon het geheugen en de schijf vullen met heel lange namen. Wat ze sturen, wordt afgekapt waar het wordt gelezen.
+- De fout van een download kon een adres in je netwerk tonen aan mensen die alleen de wachtrij mogen zien. Adressen die niet als link zijn geschreven, worden nu ook verborgen.
+- Een item op een kijklijst kon verraden dat een titel die Jellyfin voor de eigenaar verbergt in de bibliotheek stond, met naam en jaar. Items krijgen nu alleen te weten wat hun eigenaar mag zien.
+- De pagina van een serie toonde afleveringen die Jellyfin voor jou verbergt, en er een als gezien markeren kon een verborgen serie openen. Beide volgen nu Jellyfin, net als het aantal afleveringen en de grootte van een serie.
+
+### Stability
+- **Een lange afspeelwachtrij stopt het vastleggen niet meer**: Jellyfin 10.10 en 10.11 sturen bij elke uitlezing alles mee wat een speler in de wachtrij heeft, en één lange wachtrij was meer dan FinStats wilde lezen, voor iedereen.
+- Een uitlezing van het activiteitenlog van Jellyfin die halverwege mislukte, liet een gat achter dat nooit werd gevuld, ook bij aanmeldingen. Ze begint nu opnieuw waar ze begon. Nadat Jellyfin opnieuw is geïnstalleerd, worden ook de nieuwe regels bewaard.
+- Eén bibliotheek of één persoon waarvoor Jellyfin geen antwoord kan geven, houdt de uitlezing van alle andere niet meer tegen.
+- Een klok die tijdens het lezen van een bibliotheek wordt teruggezet, markeert niet langer de hele bibliotheek als verwijderd.
+- **Twee titels met hetzelfde Plex-nummer houden hun eigen weergaven**: een Plex-bibliotheek die opnieuw is opgebouwd, hergebruikt haar nummers, en een Tautulli-import zette dan de weergaven van beide titels op één ervan. Elke weergave gaat nu naar de eigen titel, en Niet-gekoppelde media toont en koppelt ze apart. Weergaven die al op de verkeerde titel zijn gezet, blijven daar.
+- De weergaven van een tweede Tautulli, of van een die opnieuw was geïnstalleerd, werden overgeslagen alsof ze er al waren wanneer hun nummers gelijk waren aan die van de eerste. Ze worden nu geïmporteerd.
+- Een titel met een enorme lijst genres kan het geheugen niet meer vullen wanneer de pagina Grafieken wordt geopend.
+
+### Fixed
+- De liveverbinding met Jellyfin 12 kon nergens op terugvallen wanneer iets tussen beide de gebruikelijke manier van aanmelden weigerde: de tweede manier gebruikte een vorm van de sleutel die Jellyfin 12 niet meer aanneemt.
+- Bij een stream die wordt omgezet omdat de app het beeld niet kan draaien, een reden die nieuw is in Jellyfin 12, staat die reden in jouw taal, net als elke andere.
+- Bij een speler die zonder stroom komt te zitten, tellen de vijf tot tien minuten waarin Jellyfin hem blijft melden niet meer mee.
+- Een gepauzeerde weergave die met rust werd gelaten, start en stopt niet meer telkens opnieuw, en een getranscodeerde weergave die na een pauze wordt voortgezet, blijft een transcodering.
+- Aanmelden en opslaan werken achter twee proxy’s waarvan de buitenste het certificaat heeft, en achter een die de poort doorgeeft.
+- Opnieuw importeren met een Plex-gebruiker die met de juiste persoon is verbonden, geeft die persoon de weergaven. De import biedt dan aan om wat via de verkeerde draad binnenkwam naar de prullenbak te verplaatsen.
+- Een deel van een avond die FinStats als één weergave had vastgelegd, kon ernaast worden geïmporteerd en dubbel tellen.
+- Een import zegt hoeveel weergaven er echt zijn binnengekomen. Weergaven die er al bleken te zijn zodra ze aan hun titel waren gekoppeld, telden als geïmporteerd, en rijen die niemand kon lezen als al aanwezig.
+- Het schakelbord telt de kijkbeurten die een import meebrengt.
+- Een Streamystats-weergave zonder einde werd te vroeg gedateerd, met haar eigen lengte.
+- Een oude aflevering uit een Jellystat-back-up staat niet meer naast de echte tot de bibliotheek weer wordt gelezen.
+- Een aanvraag voor enkele seizoenen van een serie wordt nu beschikbaar, en gemeld, zodra die seizoenen er zijn. Voorheen wachtte ze op elk seizoen dat er bestaat.
+- Een later seizoen van een serie die je al had, telde als binnengekomen op het moment dat het werd aangevraagd, en werd nooit gemeld.
+- Een aanvraag waarvan de titel later is verwijderd, komt niet meer terug als open. Ze wordt als verdwenen getoond en houdt de dag waarop de titel binnenkwam.
+- Eén reis is één waarschuwing, ook als de aanmelding ervoor pas later wordt gelezen.
+- Mislukte aanmeldingen op je eigen account bereiken je eigen meldingsbestemming.
+- Een land dat FinStats kent zonder plaats erin, kan als nieuw worden gemeld.
+- Een verwijderde bestemming kon in het geheugen blijven en tot een herstart voorkomen dat anderen bericht kregen.
+- Met een volle schijf kon hetzelfde bericht telkens opnieuw worden verstuurd.
+- Eén download of aanvraag met een datum in de toekomst hield het lezen van nieuwere tegen.
+- Een koppeling naar een andere server laten wijzen terwijl ze werd gelezen, liet de geschiedenis van de oude server staan.
+- Een koppeling of bestemming opslaan maakt een wijziging die intussen is gedaan niet meer ongedaan.
+- Een mailserver die als IPv6-adres is opgegeven, is bereikbaar.
+- Een storing wordt hooguit eens per uur gemeld in plaats van eens per dag, en het laatste bericht over een dienst klopt altijd: een dienst die binnen het uur weer stopt, wordt gemeld als het uur voorbij is, als hij dan nog steeds niet antwoordt.
+- Een Tautulli-kijkbeurt die werd voortgezet nadat je haar had geïmporteerd, krijgt de tijd van daarna erbij als je opnieuw importeert.
+- Een seizoen dat week voor week binnenkomt, wordt gemeld als de hele aanvraag er is.
+- De pagina Onderweg telt een titel die later is verwijderd als binnengekomen, zoals de terugblik dat doet.
+- In het jaar van de server telde het als een herhaling wanneer twee mensen dezelfde film keken. Nu geldt dat alleen voor iemand die zelf naar een titel terugkeert.
+- Wie in Activiteit zoekt naar iemand met een nieuwe naam, vindt diegene onder de naam die wordt getoond.
+- ‘Als afgespeeld gemarkeerd in Jellyfin’ toont geen mensen meer die de titel alleen als favoriet hebben gemarkeerd.
+- De grafiek met de meeste gelijktijdige streams telt een stream op elke dag waarover hij loopt, en laat weergaven uit Tautulli weg, die weken kunnen beslaan.
+- De vergelijking met de periode ervoor, en de oudste maand van ‘Toegevoegd per maand’, beginnen om middernacht lokale tijd.
+- Sorteren op ‘Laatst afgespeeld’ of ‘Laatst uitgevoerd’ werkt ook als iemand nooit iets heeft afgespeeld of een taak nooit is uitgevoerd.
+- Als de laatste pagina van een lijst leegraakt, ga je naar de pagina ervoor in plaats van te lezen dat er niets meer is.
+- De pagina Kijklijst volgt wijzigingen die in het zoekvenster worden gedaan; Geschiedenis in de indeling in Tautulli-stijl houdt haar filters na Terug.
+- Filters en sortering die je met het toetsenbord gebruikt, houden de focus, en Esc leidt na Terug naar de juiste pagina.
+- Twee triggers snel na elkaar verwijderen, verwijdert ze allebei.
+
 ## [2.3.3] - 2026-12-01
 
 ### Security

@@ -10,6 +10,86 @@ na zmianę. Bezpieczeństwo to coś, co ktoś mógł wykorzystać w złej wierze
 Stabilność to coś, co nie może już ulec awarii, zatrzymać się, wyciekać ani tracić danych, a Naprawiono to coś, co dawało
 błędną odpowiedź. Wydanie `x.y.0` ma pod nagłówkiem krótki wiersz tytułowy: aplikacja używa go jako nagłówka całej serii.
 
+## [2.4.0] - 2026-12-05 to 2026-12-14
+
+Twój rok na ekranie
+
+### Added
+- **Odtwórz swój rok**: podsumowanie jest teraz także historią oglądaną na pełnym ekranie, po jednej myśli naraz, na ruchomym tle: pierwsza rzecz, którą obejrzano, rosnący licznik godzin, twój największy miesiąc, wiek twoich tytułów, twój typ widza na obracającym się sześcianie, odliczanie ulubionych seriali, które wpada w ścianę twoich plakatów, stos filmów do przerzucania, najczęściej oglądani aktorzy jako karty kolekcjonerskie z foliowej paczki, którą rozrywa się przesunięciem (karty można przechylać i odwracać), odkryte seriale, twoje rekordy, wehikuł czasu przez poprzednie lata i karta do zapisania na koniec. Serial, film i aktor roku pozostają zakryte, dopóki nie przyjdzie na nie kolej. Nic nie przewija się samo: dotknij lub przesuń, gdy zechcesz, a na komputerze użyj strzałek, kliknięcia lub klawiatury.
+- **Z czołówkami w tle**: każdy slajd odtwarza motyw muzyczny swojego tytułu, jeśli Jellyfin go ma, przez FinStats z twojego własnego serwera, a jeśli nie, cichy podkład muzyczny. Głośność ustawia się w rogu, a przeglądarka ją pamięta.
+- **Na telefonie i na komputerze**: telefon układa każdy slajd pionowo, jak relację, a szerszy ekran pokazuje te same sceny obok siebie i większe. Każdy slajd mieści się na ekranie, a z telefonem w poziomie obraz stoi obok tekstu.
+- **Zapisz kartę**: podsumowanie z ostatniego slajdu jako obrazek, do udostępnienia z telefonu lub pobrania na komputer. Jak każda karta rysowana przez FinStats, nie podaje niczyjej nazwy.
+- **Pobierz brakujące portrety**: zadanie w Ustawienia → Zadania, które prosi Jellyfin o pobranie zdjęcia każdego aktora i reżysera w twoich bibliotekach, który go nie ma; dla serwerów, które nigdy nie dodały zdjęć osobom zapisanym dawno temu. Może je uruchomić tylko administrator i jest to jedyna rzecz, jaką FinStats kiedykolwiek zmienia w Jellyfin.
+- **Wszyscy w jednym miejscu**: nowa strona Osoby wymienia wszystkich aktorów i reżyserów z twoich bibliotek, z portretami, z wyszukiwaniem po nazwisku, sortowaniem według nazwiska lub liczby tytułów i zawężaniem do aktorów lub reżyserów. Każda pozycja prowadzi, jak dotąd, do strony tej osoby. Jak wszędzie indziej, widać tylko osoby z tytułów, które Jellyfin pozwala ci zobaczyć.
+- **Język, w którym powstał tytuł**: strona tytułu podaje język oryginału obok dźwięku i napisów, a strona Odtwarzanie pokazuje, ile obejrzano w języku oryginału, a ile w innym. Jellyfin podaje go od wersji 12; pojawi się po pierwszym odczycie biblioteki po aktualizacji. Odtworzenie, którego tytuł lub ścieżka dźwiękowa nie podaje języka, jest pomijane, a nie zgadywane.
+
+### Security
+- Znak nowego wiersza lub inny znak sterujący w nazwie albo błędzie z Jellyfin lub usługi wciąż mógł zapisać własny wiersz w dzienniku FinStats. Każdy wiersz dziennika jest teraz zabezpieczany w chwili zapisu.
+- Za odwrotnym proxy, które nie mówi, czyje żądanie przekazuje (nginx bez `X-Forwarded-For`), każdy liczył się jako osoba w domu. Osoby, którym Jellyfin pozwala łączyć się tylko z sieci domowej, dostają tam teraz odmowę, a dziennik mówi, czego proxy nie przekazuje.
+- Nikt nie może już sprawdzić, jakie nazwy istnieją, próbując się logować: zdradzało to tempo odmowy, a także prośba o odczekanie po wielu próbach. Nazwa, która istnieje, i ta, która nie istnieje, dostają teraz tę samą odpowiedź w tym samym tempie.
+- Klucz API mógł przywrócić wszystkim harmonogramom ustawienia standardowe i usunąć połączenie z Sonarr, Radarr lub Seerr. Jedno i drugie wymaga teraz zalogowanej przeglądarki.
+- Ktoś wyłączony w Jellyfin w trakcie logowania mimo to wchodził i miał dostęp do następnego odczytu użytkowników.
+- Jedno konto z ogromną kolejką odtwarzania mogło zatrzymać zapisywanie odtworzeń wszystkich, a jedna wiadomość z wadliwego lub wrogiego Jellyfin mogła zapełnić pamięć.
+- Zaktualizowano dwie zależności z ostrzeżeniami opublikowanymi w grudniu: lettre 0.11.24 → 0.11.26 (poczta) i serde_json 1.0.154 → 1.0.157.
+- Spreparowana kopia zapasowa Tautulli mogła zająć import na wiele godzin albo już przy samym przesyłaniu zabrać gigabajty pamięci. Jest teraz czytana po jednym obejrzeniu, najwyżej przez dziesięć minut, a kopia, która wymienia więcej osób, niż ma jakikolwiek serwer, jest odrzucana.
+- Tytuł w importowanym pliku z ogromną listą języków ścieżek mógł na całe minuty wstrzymać zapisywanie wszystkich odtworzeń, a tytuł z ogromną listą gatunków mógł sprawić, że strona zajmowała gigabajty. Tytuł zachowuje najwyżej 64 języki, a z importu najwyżej 32 gatunki.
+- To, co import odkłada na dysk podczas czytania pliku, kończy się na 4 GB.
+- Miejsce docelowe, które odpowiadało powoli, mogło na całe minuty wstrzymać powiadomienia wszystkich, także alerty bezpieczeństwa. Żadne miejsce docelowe nie czeka już na inne, a alert wyprzedza resztę własnej kolejki.
+- Alert o niemożliwej podróży lub nowym kraju mógł czekać na wysłanie do pięciu minut. Teraz wychodzi od razu.
+- Alert, którego wiadomości nie udało się dodać do kolejki, nigdy nie był wysyłany. Teraz zostaje odnaleziony przy następnym sprawdzeniu.
+- Wadliwy lub wrogi Seerr, Sonarr lub Radarr mógł zapełnić pamięć i dysk bardzo długimi nazwami. To, co przysyłają, jest teraz przycinane przy odczycie.
+- Błąd pobierania mógł pokazać adres w twojej sieci osobom, które mogą widzieć tylko kolejkę. Ukrywane są teraz także adresy, które nie są zapisane jako linki.
+- Wpis na liście do obejrzenia mógł zdradzić, że tytuł ukryty w Jellyfin przed właścicielem listy jest w bibliotece, wraz z nazwą i rokiem. Wpisy dowiadują się teraz tylko tego, co może zobaczyć ich właściciel.
+- Strona serialu wymieniała odcinki, które Jellyfin przed tobą ukrywa, a oznaczenie odcinka jako obejrzanego mogło otworzyć ukryty serial. Jedno i drugie idzie teraz za Jellyfin, tak samo jak liczba odcinków i rozmiar serialu.
+
+### Stability
+- **Długa kolejka odtwarzania nie zatrzymuje już zapisywania**: Jellyfin 10.10 i 10.11 przy każdym odczycie wysyłają wszystko, co odtwarzacz ma w kolejce, a jedna długa kolejka przekraczała to, co FinStats był gotów przeczytać, i to dla wszystkich.
+- Odczyt dziennika aktywności Jellyfin, który zawiódł w połowie, zostawiał lukę, której nic już nie wypełniało, także w logowaniach. Teraz zaczyna się ponownie od tego samego miejsca. Po zainstalowaniu Jellyfin od nowa zachowywane są też jego nowe wpisy.
+- Jedna biblioteka lub jedna osoba, o której Jellyfin nie potrafi odpowiedzieć, nie wstrzymuje już odczytu wszystkich pozostałych.
+- Zegar cofnięty podczas odczytu biblioteki nie oznacza już całej biblioteki jako usuniętej.
+- **Dwa tytuły z tym samym numerem Plex zachowują własne odtworzenia**: biblioteka Plex zbudowana od nowa używa swoich numerów ponownie, a import z Tautulli przypisywał wtedy odtworzenia obu tytułów do jednego z nich. Teraz każde odtworzenie trafia do własnego tytułu, a Niepowiązane multimedia wymieniają i łączą je osobno. Odtworzenia, które już trafiły do niewłaściwego tytułu, tam pozostają.
+- Odtworzenia z drugiego Tautulli albo z zainstalowanego ponownie były pomijane jako już obecne, gdy ich numery pokrywały się z numerami pierwszego. Teraz są importowane.
+- Tytuł z ogromną listą gatunków nie może już zapełnić pamięci po otwarciu strony Wykresy.
+
+### Fixed
+- Połączenie na żywo z Jellyfin 12 nie mogło przejść na sposób zapasowy, gdy coś po drodze odrzucało zwykły sposób logowania: ten drugi używał postaci klucza, której Jellyfin 12 już nie przyjmuje.
+- Strumień transkodowany dlatego, że aplikacja nie potrafi obrócić obrazu, czyli z powodu, który pojawił się w Jellyfin 12, ma teraz ten powód podany w twoim języku, jak każdy inny.
+- Odtwarzacz, który stracił zasilanie, nie ma już doliczanych pięciu do dziesięciu minut, przez które Jellyfin nadal go zgłasza.
+- Wstrzymane odtworzenie, które tak zostawiono, nie zaczyna się i nie kończy już w kółko, a transkodowane odtworzenie kontynuowane po przerwie pozostaje transkodowaniem.
+- Logowanie i zapisywanie działa za dwoma proxy, z których zewnętrzne ma certyfikat, oraz za proxy, które przekazuje też port.
+- Ponowny import, w którym użytkownik Plex jest połączony z właściwą osobą, przynosi tej osobie jej odtworzenia. Import proponuje potem przeniesienie do kosza tych, które przyniosło błędne połączenie.
+- Część wieczoru, który FinStats zapisał jako jedno odtworzenie, mogła zostać zaimportowana obok niego i policzona dwa razy.
+- Import mówi, ile odtworzeń naprawdę przybyło. Odtworzenia, które po dopasowaniu do tytułu okazywały się już obecne, były liczone jako zaimportowane, a wiersze, których nie dało się odczytać, jako już obecne.
+- Tablica połączeń liczy obejrzenia, które przyniesie import.
+- Odtworzenie ze Streamystats bez zapisanego końca dostawało zbyt wczesną datę, przesuniętą o własną długość.
+- Stary odcinek z kopii zapasowej Jellystat nie pokazuje się już obok prawdziwego do czasu następnego odczytu biblioteki.
+- Prośba o niektóre sezony serialu staje się teraz dostępna i jest ogłaszana, gdy te sezony już są. Wcześniej czekała na wszystkie istniejące sezony.
+- Kolejny sezon serialu, który już był w bibliotece, liczył się jako dostępny w chwili złożenia prośby i nigdy nie był ogłaszany.
+- Prośba o tytuł, który później usunięto, nie wraca już jako otwarta. Jest pokazywana jako usunięta i zachowuje dzień, w którym tytuł się pojawił.
+- Jedna podróż to jeden alert, także wtedy, gdy wcześniejsze logowanie zostanie odczytane później.
+- Nieudane logowania na twoje własne konto trafiają do twojego własnego miejsca docelowego powiadomień.
+- Kraj, który FinStats zna bez konkretnego miejsca w nim, może zostać zgłoszony jako nowy.
+- Usunięte miejsce docelowe mogło zostać w pamięci i aż do ponownego uruchomienia blokować powiadamianie innych.
+- Przy pełnym dysku ta sama wiadomość mogła być wysyłana w kółko.
+- Jedno pobieranie lub jedna prośba z datą w przyszłości wstrzymywały odczyt nowszych.
+- Skierowanie połączenia na inny serwer w trakcie odczytu zostawiało historię starego serwera.
+- Zapisanie połączenia lub miejsca docelowego nie cofa już zmiany wprowadzonej w międzyczasie.
+- Serwer poczty podany jako adres IPv6 jest teraz osiągalny.
+- O awarii usługi informuje się najwyżej raz na godzinę, a nie raz dziennie, a ostatnia wiadomość o usłudze jest zawsze prawdziwa: jeśli usługa znów przestanie działać w ciągu tej godziny, wiadomość wychodzi po jej upływie, o ile usługa nadal nie odpowiada.
+- Obejrzenie z Tautulli, które kontynuowano po zaimportowaniu, przy ponownym imporcie dostaje czas, który od tamtej pory przybył.
+- Sezon, który ukazuje się co tydzień, jest ogłaszany, gdy jest już wszystko, o co proszono.
+- Strona „W drodze” liczy później usunięty tytuł jako dostępny, tak jak podsumowanie.
+- W podsumowaniu roku całego serwera dwie osoby oglądające ten sam film liczyły się jako powtórka. Teraz liczy się tylko ktoś, kto wraca do tytułu.
+- Wyszukiwanie w Aktywności osoby, której zmieniono nazwę, znajduje ją po wyświetlanej nazwie.
+- „Oznaczone jako obejrzane w Jellyfin” nie wymienia już osób, które tylko dodały tytuł do ulubionych.
+- Wykres największej liczby równoczesnych strumieni liczy strumień w każdym dniu, przez który trwa, i pomija odtworzenia z Tautulli, które mogą ciągnąć się tygodniami.
+- Porównanie z poprzednim okresem i najstarszy miesiąc na wykresie dodanych w poszczególnych miesiącach zaczynają się o północy czasu lokalnego.
+- Sortowanie według ostatniego odtworzenia lub ostatniego uruchomienia działa także wtedy, gdy ktoś nigdy nic nie odtworzył albo zadanie nigdy nie było uruchomione.
+- Opróżnienie ostatniej strony listy przenosi na stronę przed nią, zamiast informować, że nic nie zostało.
+- Strona Do obejrzenia uwzględnia zmiany wprowadzone w wyszukiwaniu, a Historia w układzie w stylu Tautulli zachowuje filtry po powrocie przyciskiem Wstecz.
+- Filtry i sortowanie obsługiwane klawiaturą nie tracą fokusu, a Esc prowadzi na właściwą stronę po użyciu Wstecz.
+- Szybkie usunięcie dwóch wyzwalaczy usuwa oba.
+
 ## [2.3.3] - 2026-12-01
 
 ### Security

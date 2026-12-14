@@ -10,6 +10,86 @@ käyttää jotakin väärin, Suorituskyky, että jokin nopeutui tai keveni, Vaka
 pysähtyä, vuotaa tai hukata tietoja, ja Korjattu, että jokin antoi väärän vastauksen. `x.y.0`-julkaisun
 otsikon alla on lyhyt otsikkorivi: sitä sovellus käyttää koko sarjan pääotsikkona.
 
+## [2.4.0] - 2026-12-05 to 2026-12-14
+
+Vuotesi toistettuna
+
+### Added
+- **Toista vuotesi**: vuosikatsaus on nyt myös tarina, jonka katsot koko näytöllä, yksi ajatus kerrallaan, liikkuvan taustan päällä: ensimmäinen katsomasi nimike, ylöspäin laskevat tunnit, suurin kuukautesi, nimikkeidesi ikä, katsojatyyppisi pyörivällä kuutiolla, suosikkisarjojesi lähtölaskenta, joka sukeltaa julisteidesi seinään, pino elokuvia selattavaksi, suosikkinäyttelijäsi keräilykortteina foliopakkauksesta, jonka repäiset auki vetämällä (kallista kortteja, käännä ne), löytämäsi sarjat, ennätyksesi, aikakone aiempien vuosien halki ja lopuksi tallennettava kortti. Vuoden sarja, elokuva ja näyttelijä pysyvät pimennossa, kunnes ne paljastetaan. Mikään ei etene itsestään: napauta tai pyyhkäise, kun olet valmis; tietokoneella käytä nuolia, napsautusta tai näppäimistöä.
+- **Tunnusmusiikki taustalla**: jokainen dia soittaa nimikkeensä oman tunnusmusiikin, jos Jellyfinillä on sellainen, FinStatsin kautta omalta palvelimeltasi, ja muuten omaa hiljaista taustamusiikkiaan. Äänenvoimakkuus on kulmassa, ja selaimesi muistaa sen.
+- **Yhtä lailla puhelimella ja tietokoneella**: puhelin pinoaa kunkin dian kuin tarinan; leveämpi näyttö asettelee samat kohtaukset vierekkäin ja suurempina. Jokainen dia mahtuu näytölle, ja puhelin kyljellään kuva on tekstin vieressä.
+- **Tallenna kortti**: viimeisen dian yhteenveto kuvana, puhelimesta jaettuna tai tietokoneelle ladattuna. Kuten mikään FinStatsin piirtämä kortti, se ei nimeä ketään.
+- **Hae puuttuvat henkilökuvat**: tehtävä kohdassa Asetukset → Tehtävät, joka pyytää Jellyfiniä lataamaan kuvan jokaiselle kirjastojesi näyttelijälle ja ohjaajalle, jolla sellaista ei ole. Se on palvelimille, jotka eivät koskaan liittäneet kuvaa kauan sitten tallennettuihin henkilöihin. Vain ylläpitäjä voi ajaa sen, ja se on ainoa asia, jota FinStats koskaan muuttaa Jellyfinissä.
+- **Kaikki yhdessä paikassa**: uusi Henkilöt-sivu luettelee kirjastojesi kaikki näyttelijät ja ohjaajat henkilökuvineen. Heitä voi hakea nimellä, lajitella nimen tai nimikkeiden määrän mukaan ja rajata näyttelijöihin tai ohjaajiin. Jokaisesta pääsee hänen omalle sivulleen, kuten ennenkin. Kuten kaikki muukin, sivu näyttää vain niiden nimikkeiden henkilöt, jotka Jellyfin antaa sinun nähdä.
+- **Kieli, jolla nimike tehtiin**: nimikkeen sivu kertoo sen alkukielen äänen ja tekstitysten vieressä, ja Toisto-sivu näyttää, kuinka paljon katsottiin alkukielellä ja kuinka paljon muulla kielellä. Jellyfin kertoo sen versiosta 12 alkaen; ensimmäinen kirjaston luenta päivityksen jälkeen tuo sen. Toisto, jonka nimikkeelle tai ääniraidalle ei ole merkitty kieltä, jätetään pois eikä kieltä arvata.
+
+### Security
+- Rivinvaihto tai muu ohjausmerkki nimessä tai virheessä, joka tuli Jellyfinistä tai palvelusta, saattoi yhä kirjoittaa oman rivinsä FinStatsin lokiin. Lokin jokaisen rivin ohjausmerkit muutetaan nyt vaarattomiksi sitä kirjoitettaessa.
+- Käänteisen välityspalvelimen takana, joka ei kerro, kenen pyynnön se välittää (nginx ilman `X-Forwarded-For`-otsaketta), kaikkien laskettiin olevan kotona. Ne, jotka Jellyfin rajaa kotiverkkoon, torjutaan siellä nyt, ja loki kertoo, mitä välityspalvelin jättää pois.
+- Kukaan ei voi selvittää olemassa olevia nimiä yrittämällä kirjautua: ne paljasti se, kuinka nopeasti kirjautuminen hylättiin, ja myös kehotus odottaa monen yrityksen jälkeen. Olemassa oleva ja olematon nimi saavat nyt samat sanat samaan tahtiin.
+- API-avain saattoi palauttaa kaikki aikataulut oletuksiin ja poistaa yhteyden Sonarriin, Radarriin tai Seerriin. Molemmat vaativat nyt kirjautuneen selaimen.
+- Henkilö, joka poistettiin käytöstä Jellyfinissä kesken kirjautumisensa, pääsi takaisin sisään, kunnes käyttäjät luettiin uudelleen.
+- Yksi tili, jolla oli valtava toistojono, saattoi estää kaikkien toistojen tallentamisen, ja yksi viesti vialliselta tai vihamieliseltä Jellyfiniltä saattoi täyttää muistin.
+- Kaksi riippuvuutta, joista julkaistiin tietoturvatiedote joulukuussa, on päivitetty: lettre 0.11.24 → 0.11.26 (sähköposti) ja serde_json 1.0.154 → 1.0.157.
+- Tarkoitusta varten tehty Tautulli-varmuuskopio saattoi pitää tuonnin kiireisenä tuntikausia tai viedä gigatavuja muistia pelkässä lähetyksessä. Se luetaan katselukerta kerrallaan, enintään kymmenen minuutin ajan, ja varmuuskopio, joka nimeää enemmän ihmisiä kuin millään palvelimella on, hylätään.
+- Tuodun tiedoston nimike, jolla oli valtava luettelo ääniraitojen kieliä, saattoi estää kaikkien toistojen tallentamisen minuuttien ajan, ja nimike, jolla oli valtava luettelo lajityyppejä, saattoi saada sivun viemään gigatavuja. Nimike säilyttää enintään 64 kieltä ja tuonnista 32 lajityyppiä.
+- Se, mitä tuonti panee levylle sivuun tiedostoa lukiessaan, pysähtyy 4 Gt:hen.
+- Hitaasti vastannut kohde saattoi viivästää kaikkien ilmoituksia minuutteja, myös tietoturvahälytyksiä. Mikään kohde ei enää odota toista, ja hälytys lähtee ennen muuta oman jononsa sisältöä.
+- Hälytys mahdottomasta matkustuksesta tai uudesta maasta saattoi odottaa lähettämistä jopa viisi minuuttia. Se lähtee nyt heti.
+- Hälytystä, jonka viestiä ei voitu panna jonoon, ei koskaan lähetetty. Se löydetään nyt uudelleen seuraavassa tarkistuksessa.
+- Viallinen tai vihamielinen Seerr, Sonarr tai Radarr saattoi täyttää muistin ja levyn hyvin pitkillä nimillä. Niiden lähettämä sisältö katkaistaan siinä, missä se luetaan.
+- Latauksen virhe saattoi näyttää verkkosi osoitteen ihmisille, jotka saavat nähdä vain jonon. Myös osoitteet, joita ei ole kirjoitettu linkeiksi, piilotetaan.
+- Katselulistan merkintä saattoi kertoa, että sen omistajalta Jellyfinissä piilotettu nimike oli kirjastossa, nimineen ja vuosineen. Merkinnät saavat nyt tietää vain sen, minkä niiden omistaja saa nähdä.
+- Sarjan sivu luetteli jaksoja, jotka Jellyfin piilottaa sinulta, ja jakson merkitseminen nähdyksi saattoi avata piilotetun sarjan. Molemmat seuraavat nyt Jellyfiniä, samoin sarjan jaksomäärä ja koko.
+
+### Stability
+- **Pitkä toistojono ei enää pysäytä tallentamista**: Jellyfin 10.10 ja 10.11 lähettävät jokaisen lukeman mukana kaiken, mitä soittimella on jonossa, ja yksi pitkä jono oli enemmän kuin FinStats suostui lukemaan, kaikkien osalta.
+- Kesken epäonnistunut Jellyfinin toimintalokin luenta jätti aukon, jota ei koskaan täytetty, kirjautumiset mukaan lukien. Se alkaa nyt uudelleen siitä, mistä se alkoi. Myös uudelleen asennetun Jellyfinin uudet merkinnät säilytetään.
+- Yksi kirjasto tai henkilö, jonka osalta Jellyfin ei pysty vastaamaan, ei enää pysäytä kaikkien muiden luentaa.
+- Kellon siirtäminen taaksepäin kirjaston luennan aikana ei enää merkitse koko kirjastoa poistetuksi.
+- **Kaksi nimikettä, joilla on sama Plex-numero, pitävät omat toistonsa**: uudelleen rakennettu Plex-kirjasto käyttää numeronsa uudestaan, ja Tautulli-tuonti pani silloin molempien nimikkeiden toistot toiselle niistä. Jokainen toisto menee nyt omalle nimikkeelleen, ja Linkittämätön media luettelee ja linkittää ne erikseen. Jo väärälle nimikkeelle pannut toistot jäävät sinne.
+- Toisen Tautullin tai uudelleen asennetun Tautullin toistot ohitettiin jo olemassa olevina, jos niiden numerot olivat samat kuin ensimmäisen. Ne tuodaan nyt.
+- Nimike, jolla on valtava luettelo lajityyppejä, ei voi enää täyttää muistia, kun Kaaviot-sivu avataan.
+
+### Fixed
+- Reaaliaikaisella yhteydellä Jellyfin 12:een ei ollut varakeinoa, kun jokin niiden välissä torjui sen tavallisen kirjautumistavan: toinen tapa käytti avaimesta muotoa, jota Jellyfin 12 ei enää hyväksy.
+- Kun toisto muunnetaan, koska sovellus ei pysty kääntämään kuvaa, mikä on uusi syy Jellyfin 12:ssa, syy kerrotaan omalla kielelläsi kuten kaikki muutkin.
+- Virran menettäneelle soittimelle ei enää lasketa niitä viittä tai kymmentä minuuttia, joiden ajan Jellyfin jatkaa siitä ilmoittamista.
+- Tauolle jätetty toisto ei enää ala ja pysähdy yhä uudelleen, ja tauon jälkeen jatkettu transkoodattu toisto on yhä transkoodaus.
+- Kirjautuminen ja tallentaminen toimivat kahden välityspalvelimen takana, kun varmenne on ulommalla, ja sellaisen takana, joka välittää portin eteenpäin.
+- Kun tuot uudelleen niin, että Plex-käyttäjä on kytketty oikeaan henkilöön, tämä saa toistot. Tuonti tarjoutuu sitten siirtämään väärän johdon tuomat toistot roskakoriin.
+- Osa illasta, jonka FinStats oli tallentanut yhtenä toistona, saatettiin tuoda sen rinnalle ja laskea kahdesti.
+- Tuonti kertoo, montako toistoa todella tuli. Toistot, jotka nimikkeeseensä täsmäämisen jälkeen osoittautuivat jo olemassa oleviksi, laskettiin tuoduiksi, ja rivit, joita kukaan ei pystynyt lukemaan, jo olemassa oleviksi.
+- Kytkentätaulu laskee katselukerrat, jotka tuonti tuo.
+- Streamystats-toisto, jolla ei ollut loppua, päivättiin liian aikaiseksi oman pituutensa verran.
+- Jellystat-varmuuskopion vanha jakso ei enää näy oikean rinnalla seuraavaan kirjaston luentaan asti.
+- Pyyntö, joka koskee joitakin sarjan kausia, tulee nyt saataville ja siitä ilmoitetaan, kun nuo kaudet ovat paikalla. Ennen se odotti sarjan jokaista kautta.
+- Sinulla jo olleen sarjan myöhempi kausi laskettiin saapuneeksi heti, kun sitä pyydettiin, eikä siitä koskaan ilmoitettu.
+- Pyyntö, jonka nimike myöhemmin poistettiin, ei enää palaa avoimena. Se näytetään poistuneena ja säilyttää saapumispäivänsä.
+- Yksi matka on yksi hälytys, myös silloin, kun sitä edeltänyt kirjautuminen luetaan myöhemmin.
+- Oman tilisi epäonnistuneet kirjautumiset tavoittavat oman ilmoituskohteesi.
+- Maasta, jonka FinStats tuntee ilman paikkaa siinä, voidaan ilmoittaa uutena.
+- Poistettu kohde saattoi jäädä muistiin ja estää muita saamasta ilmoituksia uudelleenkäynnistykseen asti.
+- Levyn ollessa täynnä sama viesti saatettiin lähettää yhä uudelleen.
+- Yksi tulevaisuuteen päivätty lataus tai pyyntö esti uudempien lukemisen.
+- Kun yhteys osoitettiin toiseen palvelimeen kesken sen lukemisen, vanhan palvelimen historia jäi jäljelle.
+- Yhteyden tai kohteen tallentaminen ei enää kumoa sillä välin tehtyä muutosta.
+- IPv6-osoitteena annettu sähköpostipalvelin on tavoitettavissa.
+- Katkoksesta kerrotaan enintään kerran tunnissa eikä kerran päivässä, ja viimeisin viesti palvelusta pitää aina paikkansa: tunnin sisällä uudelleen pysähtyneestä palvelusta kerrotaan tunnin täytyttyä, jos se ei vieläkään vastaa.
+- Tautulli-katselukerta, jota jatkettiin tuontisi jälkeen, saa sen jälkeisen ajan, kun tuot uudelleen.
+- Viikko viikolta saapuvasta kaudesta ilmoitetaan, kun koko pyyntö on paikalla.
+- Tulossa-sivu laskee myöhemmin poistetun nimikkeen saapuneeksi, kuten vuosikatsauskin.
+- Palvelimen vuodessa kahden ihmisen katsoma sama elokuva laskettiin uudelleenkatseluksi. Nyt siksi lasketaan vain se, että sama henkilö palaa nimikkeeseen.
+- Toiminta-sivun haku löytää uudelleennimetyn henkilön näytetyllä nimellä.
+- ”Merkitty toistetuksi Jellyfinissä” ei enää luettele ihmisiä, jotka vain merkitsivät nimikkeen suosikiksi.
+- Eniten samanaikaisia toistoja näyttävä kaavio laskee toiston jokaiselle päivälle, jonka yli se kulkee, ja jättää pois Tautullin toistot, jotka voivat kestää viikkoja.
+- Vertailu edelliseen jaksoon ja kohdan ”Lisätty kuukausittain” vanhin kuukausi alkavat paikallisesta keskiyöstä.
+- Lajittelu sarakkeen ”Viimeksi toistettu” tai ”Viimeisin ajo” mukaan toimii, vaikka joku ei olisi koskaan toistanut mitään tai tehtävää ei olisi koskaan ajettu.
+- Kun luettelon viimeinen sivu tyhjenee, siirrytään edelliselle sivulle eikä sanota, ettei mitään ole jäljellä.
+- Katselulista-sivu seuraa haussa tehtyjä muutoksia; Historia säilyttää Tautulli-tyylisessä asettelussa suodattimensa Takaisin-painalluksen jälkeen.
+- Näppäimistöllä käytetyt suodattimet ja lajittelu säilyttävät kohdistuksen, ja Esc vie oikealle sivulle Takaisin-painalluksen jälkeen.
+- Kahden laukaisimen nopea poistaminen poistaa molemmat.
+
 ## [2.3.3] - 2026-12-01
 
 ### Security

@@ -11,6 +11,86 @@ más rápido o pesa menos; Estabilidad, algo que ya no puede bloquearse, detener
 datos; Corregido, algo que daba una respuesta equivocada. Una versión `x.y.0` lleva una línea de título corta
 bajo su encabezado: ese título es el que la aplicación usa como titular de toda la serie.
 
+## [2.4.0] - 2026-12-05 to 2026-12-14
+
+Tu año, reproducido
+
+### Added
+- **Reproduce tu año**: el resumen anual es ahora también una historia que se ve a pantalla completa, una idea cada vez, sobre un fondo en movimiento: lo primero que viste, las horas que van subiendo, tu mes más intenso, la edad de tus títulos, tu personalidad de visionado en un cubo que gira, una cuenta atrás de tus series más vistas que se adentra en un muro con tus pósteres, una pila de películas que ir pasando, tus actores más vistos como cromos en un sobre metalizado que se rasga deslizando el dedo (inclina los cromos, dales la vuelta), las series que descubriste, tus récords, una máquina del tiempo por los años anteriores y una tarjeta para guardar al final. Tu serie, tu película y tu actor del año quedan a oscuras hasta que se desvelan. Nada avanza solo: toca o desliza cuando quieras; en un ordenador, las flechas, un clic o el teclado.
+- **Con sus sintonías de fondo**: en cada diapositiva suena la sintonía del propio título cuando Jellyfin la tiene, a través de FinStats y desde tu propio servidor, y una música de fondo suave y propia cuando no la hay. El volumen está en la esquina, y tu navegador lo recuerda.
+- **Igual en el móvil que en el ordenador**: un móvil apila cada diapositiva como una historia; una pantalla más ancha coloca las mismas escenas una al lado de otra, más grandes. Cada diapositiva cabe en la pantalla y, con el móvil en horizontal, la imagen va junto al texto.
+- **Guarda la tarjeta**: el resumen de la última diapositiva como imagen, para compartir desde un móvil o descargar en un ordenador. Como todas las tarjetas que dibuja FinStats, no nombra a nadie.
+- **Obtener los retratos que faltan**: una tarea en Ajustes → Tareas que pide a Jellyfin que descargue una imagen de cada actor y director de tus bibliotecas que no la tenga, para servidores que nunca se la pusieron a personas guardadas hace mucho. Solo puede ejecutarla un administrador, y es lo único que FinStats cambia en Jellyfin.
+- **Todos en un mismo sitio**: una nueva página Personas reúne a todos los actores y directores de tus bibliotecas, con sus retratos. Se puede buscar por nombre, ordenar por nombre o por el número de títulos en los que aparecen, y limitar a actores o directores. Cada uno lleva a su propia página, como antes. Como todo lo demás, muestra solo a las personas de los títulos que Jellyfin te deja ver.
+- **El idioma original de un título**: la página de un título indica su idioma original junto al audio y los subtítulos, y la página Reproducción muestra cuánto se vio en el idioma original y cuánto en otro. Jellyfin lo indica desde la versión 12; llega con la primera lectura de la biblioteca tras la actualización. Una reproducción cuyo título o pista de audio no indica ningún idioma se deja fuera en lugar de adivinarlo.
+
+### Security
+- Un salto de línea u otro carácter de control en un nombre o en un error de Jellyfin o de un servicio aún podía escribir una línea propia en el registro de FinStats. Ahora cada línea del registro se escapa al escribirse.
+- Detrás de un proxy inverso que no dice de quién es la petición que transmite (nginx sin `X-Forwarded-For`), todos contaban como si estuvieran en casa. Ahora se rechaza ahí a quienes Jellyfin limita a la red de casa, y el registro dice qué omite el proxy.
+- Nadie puede averiguar qué nombres existen probando a iniciar sesión: lo revelaba la rapidez con que se rechazaba un inicio de sesión, y también el aviso de esperar tras muchos intentos. Un nombre que existe y uno que no reciben ahora las mismas palabras al mismo ritmo.
+- Una clave de API podía devolver todas las programaciones a la estándar y quitar la conexión con Sonarr, Radarr o Seerr. Ahora ambas cosas requieren un navegador con la sesión iniciada.
+- Alguien a quien se desactivaba en Jellyfin mientras iniciaba sesión volvía a entrar hasta la siguiente lectura de usuarios.
+- Una sola cuenta con una cola de reproducción enorme podía impedir que se registraran las reproducciones de todos, y un solo mensaje de un Jellyfin defectuoso u hostil podía llenar la memoria.
+- Se actualizan dos dependencias con avisos publicados en diciembre: lettre 0.11.24 → 0.11.26 (correo) y serde_json 1.0.154 → 1.0.157.
+- Una copia de seguridad de Tautulli preparada para ello podía tener ocupada la importación durante horas, o gastar gigabytes de memoria solo con la subida. Ahora se lee visionado a visionado, durante diez minutos como mucho, y se rechaza una que nombre a más personas de las que tiene cualquier servidor.
+- Un título de un archivo importado con una lista inmensa de idiomas de pista podía impedir durante minutos que se registrara ninguna reproducción, y uno con una lista inmensa de géneros podía hacer que una página ocupara gigabytes. Un título guarda como mucho 64 idiomas y, si viene de una importación, 32 géneros.
+- Lo que una importación aparta en el disco mientras lee un archivo se detiene en 4 GB.
+- Un destino que respondía despacio podía retener durante minutos las notificaciones de todos, alertas de seguridad incluidas. Ahora ningún destino espera a otro, y una alerta pasa por delante del resto de su propia cola.
+- Una alerta de viaje imposible o de país nuevo podía esperar hasta cinco minutos antes de enviarse. Ahora sale al momento.
+- Una alerta cuyo mensaje no se podía poner en cola no se enviaba nunca. Ahora se vuelve a encontrar en la siguiente comprobación.
+- Un Seerr, Sonarr o Radarr defectuoso u hostil podía llenar la memoria y el disco con nombres larguísimos. Lo que envían se recorta al leerlo.
+- El error de una descarga podía mostrar una dirección de tu red a quienes solo pueden ver la cola. Ahora también se ocultan las direcciones que no están escritas como enlaces.
+- Una entrada de Mi lista podía revelar que un título que Jellyfin oculta a su dueño estaba en la biblioteca, con su nombre y su año. Ahora las entradas solo reciben lo que su dueño puede ver.
+- La página de una serie listaba episodios que Jellyfin te oculta, y marcar uno como visto podía abrir una serie oculta. Ambas cosas siguen ahora a Jellyfin, igual que el número de episodios y el tamaño de una serie.
+
+### Stability
+- **Una cola de reproducción larga ya no detiene el registro**: Jellyfin 10.10 y 10.11 envían en cada lectura todo lo que un reproductor tiene en cola, y una sola cola larga superaba lo que FinStats llega a leer, para todos.
+- Una lectura del registro de actividad de Jellyfin que fallaba a medias dejaba un hueco que nunca se rellenaba, inicios de sesión incluidos. Ahora vuelve a empezar donde empezó. Cuando Jellyfin se instala de nuevo, también se guardan sus entradas nuevas.
+- Una biblioteca o una persona sobre la que Jellyfin no puede responder ya no detiene la lectura de todas las demás.
+- Un reloj que se atrasa durante una lectura de la biblioteca ya no marca la biblioteca entera como eliminada.
+- **Dos títulos con el mismo número de Plex conservan sus propias reproducciones**: una biblioteca de Plex creada de nuevo reutiliza sus números, y una importación de Tautulli ponía entonces las reproducciones de ambos títulos en uno de ellos. Ahora cada reproducción va a su título, y Contenido sin vincular los lista y los vincula por separado. Las reproducciones que ya fueron a parar al título equivocado se quedan ahí.
+- Las reproducciones de un segundo Tautulli, o de uno instalado de nuevo, se omitían como ya presentes cuando sus números coincidían con los del primero. Ahora se importan.
+- Un título con una lista enorme de géneros ya no puede llenar la memoria al abrir la página Gráficos.
+
+### Fixed
+- La conexión en directo con Jellyfin 12 no podía recurrir a su alternativa cuando algo entre ambos rechazaba su forma habitual de identificarse: la segunda forma usaba un formato de la clave que Jellyfin 12 ya no acepta.
+- Una transmisión convertida porque la aplicación no puede girar la imagen, un motivo nuevo en Jellyfin 12, aparece en tu idioma como cualquier otro motivo.
+- Un reproductor que se queda sin corriente ya no suma los cinco o diez minutos en que Jellyfin sigue informando de él.
+- Una reproducción en pausa que se dejaba sin tocar ya no empieza y se detiene una y otra vez, y una reproducción transcodificada que continúa tras un descanso sigue siendo una transcodificación.
+- Iniciar sesión y guardar funcionan detrás de dos proxies cuando el certificado lo tiene el exterior, y detrás de uno que transmite el puerto.
+- Volver a importar con un usuario de Plex conectado a la persona correcta le da a esa persona las reproducciones. La importación ofrece después mover a la papelera las que trajo el cable equivocado.
+- Parte de una velada que FinStats había registrado como una sola reproducción podía importarse a su lado y contarse dos veces.
+- Una importación dice cuántas reproducciones entraron de verdad. Las que resultaban estar ya aquí, una vez emparejadas con su título, se contaban como importadas, y las filas que nadie podía leer, como ya presentes.
+- El panel de cables cuenta los visionados que trae una importación.
+- Una reproducción de Streamystats sin final quedaba fechada demasiado pronto, en lo que dura ella misma.
+- Un episodio antiguo de una copia de seguridad de Jellystat ya no aparece junto al real hasta la siguiente lectura de la biblioteca.
+- Una solicitud de algunas temporadas de una serie pasa a estar disponible, y se anuncia, cuando esas temporadas están ahí. Antes esperaba a todas las temporadas que existen.
+- Una temporada posterior de una serie que ya tenías contaba como llegada en cuanto se pedía, y nunca se anunciaba.
+- Una solicitud cuyo título se eliminó después ya no vuelve a aparecer como abierta. Se muestra como desaparecida y conserva el día en que llegó.
+- Un viaje es una sola alerta, también cuando el inicio de sesión anterior se lee más tarde.
+- Los inicios de sesión fallidos en tu propia cuenta llegan a tu propio destino de notificaciones.
+- Un país que FinStats conoce sin un lugar concreto dentro de él puede notificarse como nuevo.
+- Un destino quitado podía quedarse en memoria e impedir que otros recibieran avisos, hasta un reinicio.
+- Con el disco lleno, el mismo mensaje podía enviarse una y otra vez.
+- Una sola descarga o solicitud con fecha futura impedía que se leyeran las más recientes.
+- Apuntar una conexión a otro servidor mientras se estaba leyendo conservaba el historial del servidor anterior.
+- Guardar una conexión o un destino ya no deshace un cambio hecho entretanto.
+- Se puede llegar a un servidor de correo indicado como dirección IPv6.
+- Una caída se notifica como mucho una vez por hora en lugar de una vez al día, y el último mensaje sobre un servicio siempre es cierto: si vuelve a caer dentro de esa hora, se avisa cuando la hora termina, si sigue sin responder.
+- Un visionado de Tautulli que continuó después de que lo importaras recibe el tiempo añadido desde entonces cuando vuelves a importar.
+- Una temporada que llega semana a semana se anuncia cuando está toda la solicitud.
+- La página En camino cuenta como llegado un título que se eliminó después, igual que el resumen anual.
+- En el año del servidor, dos personas que veían la misma película contaban como un revisionado. Ahora solo cuenta quien vuelve a un título.
+- Buscar en Actividad a alguien que cambió de nombre lo encuentra por el nombre que se muestra.
+- «Marcado como visto en Jellyfin» ya no lista a quienes solo añadieron el título a favoritos.
+- El gráfico de reproducciones simultáneas cuenta cada reproducción en todos los días por los que pasa, y deja fuera las de Tautulli, que pueden abarcar semanas.
+- La comparación con el periodo anterior y el mes más antiguo de «Añadidos por mes» empiezan a medianoche, hora local.
+- Ordenar por «Última reproducción» o «Última ejecución» funciona cuando alguien nunca ha reproducido nada o una tarea nunca se ha ejecutado.
+- Vaciar la última página de una lista lleva a la página anterior en lugar de decir que no queda nada.
+- La página Mi lista refleja los cambios hechos en la búsqueda, y el Historial del diseño de estilo Tautulli conserva sus filtros al volver atrás.
+- Los filtros y la ordenación usados con el teclado mantienen el foco, y Esc lleva a la página correcta después de volver atrás.
+- Quitar dos disparadores seguidos muy rápido quita ambos.
+
 ## [2.3.3] - 2026-12-01
 
 ### Security

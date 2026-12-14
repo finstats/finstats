@@ -10,6 +10,86 @@ Säkerhet är något som någon kunde ha missbrukat, Prestanda något som har bl
 som inte längre kan krascha, stanna, läcka eller förlora data, och Åtgärdat något som gav fel svar. En `x.y.0`-version
 har en kort titelrad under rubriken: den titeln använder appen som rubrik för hela serien.
 
+## [2.4.0] - 2026-12-05 to 2026-12-14
+
+Ditt år, uppspelat
+
+### Added
+- **Spela upp ditt år**: återblicken är nu också en berättelse som du ser i helskärm, en idé i taget, över en bakgrund i rörelse: det första du såg, timmarna som räknas upp, din största månad, hur gamla dina titlar är, din tittarpersonlighet på en snurrande kub, en nedräkning av dina toppserier som dyker in i en vägg av dina affischer, en hög filmer att bläddra igenom, dina toppskådespelare som samlarkort ur ett foliepaket som du drar i för att riva upp (luta korten, vänd på dem), serierna du upptäckte, dina rekord, en tidsmaskin genom åren före och ett kort att spara på slutet. Årets serie, film och skådespelare hålls mörklagda tills de avslöjas. Ingenting går vidare av sig självt: tryck eller svep när du är redo; på en dator med pilarna, ett klick eller tangentbordet.
+- **Ledmotiv under**: varje bild spelar titelns eget ledmotiv där Jellyfin har ett, genom FinStats från din egen server, och egen stillsam bakgrundsmusik där det saknas. Volymen finns i hörnet, och din webbläsare kommer ihåg den.
+- **På både mobil och dator**: en mobil staplar varje bild som en story; en bredare skärm visar samma scener sida vid sida, i större format. Varje bild får plats på skärmen, och med telefonen på sidan står affischen bredvid texten.
+- **Spara kortet**: den sista bildens sammanfattning som en bild, delad från en mobil eller nedladdad från en dator. Som alla kort FinStats ritar nämner det ingen vid namn.
+- **Hämta saknade porträtt**: ett jobb under Inställningar → Uppgifter som ber Jellyfin ladda ner en bild till varje skådespelare och regissör i dina bibliotek som saknar en, för servrar som aldrig kopplade någon till personer som sparades för länge sedan. Bara en administratör kan köra det, och det är det enda FinStats någonsin ändrar i Jellyfin.
+- **Alla på ett ställe**: en ny sida, Personer, listar alla skådespelare och regissörer i dina bibliotek med porträtt. Du kan söka på namn, sortera efter namn eller efter hur många titlar de är med i, och begränsa till skådespelare eller regissörer. Var och en leder till sin egen sida, som förut. Som allt annat visar den bara personerna i titlar som Jellyfin låter dig se.
+- **Språket en titel gjordes på**: en titels sida anger originalspråket bredvid ljud och undertexter, och sidan Uppspelning visar hur mycket som sågs på originalspråket och hur mycket på ett annat. Jellyfin uppger det från version 12; den första läsningen av biblioteket efter uppdateringen hämtar det. En uppspelning vars titel eller ljudspår inte anger något språk utelämnas i stället för att gissas.
+
+### Security
+- En radbrytning eller ett annat kontrolltecken i ett namn eller ett fel från Jellyfin eller en tjänst kunde fortfarande skriva en egen rad i FinStats logg. Varje rad i loggen escapas nu när den skrivs.
+- Bakom en omvänd proxy som inte säger vems begäran den skickar vidare (nginx utan `X-Forwarded-For`) räknades alla som hemma. De som Jellyfin håller till hemnätverket avvisas där nu, och loggen säger vad proxyn utelämnar.
+- Ingen kan ta reda på vilka namn som finns genom att försöka logga in: det avslöjades av hur snabbt en inloggning avvisades, och av uppmaningen att vänta efter många försök. Ett namn som finns och ett som inte finns får nu samma ord i samma takt.
+- En API-nyckel kunde återställa alla scheman till standard och ta bort anslutningen till Sonarr, Radarr eller Seerr. Båda kräver nu en inloggad webbläsare.
+- Den som inaktiverades i Jellyfin medan hen höll på att logga in kom in igen tills användarna lästes på nytt.
+- Ett konto med en enorm uppspelningskö kunde hindra allas uppspelningar från att registreras, och ett meddelande från en felaktig eller illasinnad Jellyfin kunde fylla minnet.
+- Två beroenden med säkerhetsmeddelanden publicerade i december är uppdaterade: lettre 0.11.24 → 0.11.26 (e-post) och serde_json 1.0.154 → 1.0.157.
+- En Tautulli-säkerhetskopia gjord för ändamålet kunde hålla importen upptagen i timmar, eller ta gigabyte minne bara vid uppladdningen. Den läses en visning i taget, i högst tio minuter, och en som nämner fler personer än någon server har avvisas.
+- En titel i en importerad fil med en enorm lista över ljudspårens språk kunde hindra alla uppspelningar från att registreras i flera minuter, och en med en enorm lista över genrer kunde få en sida att ta gigabyte. En titel behåller högst 64 språk och, från en import, 32 genrer.
+- Det som en import lägger undan på disk medan den läser en fil stannar vid 4 GB.
+- En mottagare som svarade långsamt kunde hålla upp allas aviseringar i flera minuter, även säkerhetslarm. Ingen mottagare väntar på en annan längre, och ett larm går före resten av sin egen kö.
+- Ett larm om omöjlig resa eller nytt land kunde vänta upp till fem minuter innan det skickades. Det går nu ut direkt.
+- Ett larm vars meddelande inte kunde läggas i kö skickades aldrig. Det hittas nu igen vid nästa kontroll.
+- En felaktig eller illasinnad Seerr, Sonarr eller Radarr kunde fylla minnet och disken med mycket långa namn. Det de skickar kortas av där det läses.
+- Ett nedladdningsfel kunde visa en adress i ditt nätverk för personer som bara får se kön. Adresser som inte är skrivna som länkar döljs också.
+- En post i Min lista kunde avslöja att en titel som Jellyfin döljer för listans ägare fanns i biblioteket, med namn och år. Poster får nu bara veta det som deras ägare får se.
+- En series sida listade avsnitt som Jellyfin döljer för dig, och att markera ett som sett kunde öppna en dold serie. Båda följer nu Jellyfin, och det gör även en series antal avsnitt och storlek.
+
+### Stability
+- **En lång uppspelningskö stoppar inte längre registreringen**: Jellyfin 10.10 och 10.11 skickar allt som en spelare har i kö med varje avläsning, och en enda lång kö var mer än FinStats ville läsa, för alla.
+- En läsning av Jellyfins aktivitetslogg som misslyckades halvvägs lämnade en lucka som aldrig fylldes, även för inloggningar. Den börjar nu om där den började. När Jellyfin har installerats på nytt behålls även dess nya poster.
+- Ett bibliotek eller en person som Jellyfin inte kan svara för stoppar inte längre läsningen för alla de andra.
+- En klocka som ställs tillbaka under en läsning av biblioteket markerar inte längre hela biblioteket som borttaget.
+- **Två titlar med samma Plex-nummer behåller sina egna uppspelningar**: ett Plex-bibliotek som har byggts upp på nytt återanvänder sina nummer, och en Tautulli-import lade då båda titlarnas uppspelningar på en av dem. Varje uppspelning går nu till sin egen titel, och Olänkad media listar och länkar dem var för sig. Uppspelningar som redan lagts på fel titel blir kvar där.
+- Uppspelningar från en andra Tautulli, eller från en som installerats på nytt, hoppades över som redan befintliga när deras nummer var desamma som den förstas. De importeras nu.
+- En titel med en enorm lista över genrer kan inte längre fylla minnet när sidan Diagram öppnas.
+
+### Fixed
+- Liveanslutningen till Jellyfin 12 hade ingen reservväg när något mellan de två avvisade dess vanliga sätt att logga in: det andra sättet använde en form av nyckeln som Jellyfin 12 inte längre tar emot.
+- När en ström konverteras för att appen inte kan rotera bilden, en orsak som är ny i Jellyfin 12, står det på ditt språk som alla andra orsaker.
+- En spelare som förlorar strömmen får inte längre med de fem till tio minuter som Jellyfin fortsätter att rapportera den.
+- En pausad uppspelning som lämnades startar och stoppar inte längre om och om igen, och en omkodad uppspelning som fortsätter efter ett uppehåll är fortfarande en omkodning.
+- Det fungerar att logga in och spara bakom två proxyer där den yttre har certifikatet, och bakom en som skickar porten vidare.
+- Om du importerar igen med en Plex-användare kopplad till rätt person får den personen uppspelningarna. Importen erbjuder sedan att flytta dem som den felaktiga kopplingen förde in till papperskorgen.
+- En del av en kväll som FinStats hade registrerat som en enda uppspelning kunde importeras bredvid den och räknas två gånger.
+- En import säger hur många uppspelningar som verkligen kom in. Uppspelningar som visade sig redan finnas här, när de väl matchats med sin titel, räknades som importerade, och rader som ingen kunde läsa som redan befintliga.
+- Kopplingsbordet räknar de visningar som en import för med sig.
+- En Streamystats-uppspelning utan slut daterades för tidigt, med sin egen längd.
+- Ett gammalt avsnitt från en Jellystat-säkerhetskopia visas inte längre bredvid det riktiga fram till nästa läsning av biblioteket.
+- Ett önskemål om några av en series säsonger blir nu tillgängligt, och aviseras, när de säsongerna finns där. Förut väntade det på alla säsonger som finns.
+- En senare säsong av en serie du redan hade räknades som att den hade kommit i samma stund som den önskades, och aviserades aldrig.
+- Ett önskemål vars titel senare togs bort kommer inte längre tillbaka som öppet. Det visas som borta och behåller dagen då det kom.
+- En resa är ett larm, även när inloggningen före den läses senare.
+- Misslyckade inloggningar på ditt eget konto når din egen aviseringsmottagare.
+- Ett land som FinStats känner till utan en plats i det kan rapporteras som nytt.
+- En borttagen mottagare kunde ligga kvar i minnet och hindra andra från att få besked, fram till en omstart.
+- Med en full disk kunde samma meddelande skickas om och om igen.
+- En nedladdning eller ett önskemål daterat i framtiden hindrade nyare från att läsas.
+- När en anslutning riktades mot en annan server medan den lästes blev den gamla serverns historik kvar.
+- Att spara en anslutning eller mottagare ångrar inte längre en ändring som gjorts under tiden.
+- En e-postserver angiven som en IPv6-adress går att nå.
+- Ett avbrott meddelas högst en gång i timmen i stället för en gång om dagen, och det senaste meddelandet om en tjänst stämmer alltid: en som slutar svara igen inom timmen meddelas när timmen är över, om den fortfarande inte svarar.
+- En Tautulli-visning som fortsatte efter att du importerade den får med tiden sedan dess när du importerar igen.
+- En säsong som kommer vecka för vecka aviseras när hela önskemålet finns där.
+- Sidan På väg räknar en titel som senare togs bort som kommen, precis som återblicken.
+- I serverns år räknades det som en omtittning när två personer såg samma film. Nu gäller det bara en person som återvänder till en titel.
+- En sökning i Aktivitet efter någon som har bytt namn hittar personen på namnet som visas.
+- ”Markerad som spelad i Jellyfin” listar inte längre personer som bara gjort titeln till favorit.
+- Diagrammet över flest samtidiga strömmar räknar en ström på varje dag den pågår, och utelämnar uppspelningar från Tautulli, som kan sträcka sig över veckor.
+- Jämförelsen med perioden före, och den äldsta månaden i ”Tillagt per månad”, börjar vid lokal midnatt.
+- Sortering efter ”Senast spelad” eller ”Senaste körning” fungerar när någon aldrig har spelat något eller ett jobb aldrig har körts.
+- När den sista sidan i en lista töms visas sidan före i stället för ett besked om att inget finns kvar.
+- Sidan Min lista följer ändringar som görs i sökningen; Historik i layouten i Tautulli-stil behåller sina filter efter Tillbaka.
+- Filter och sortering som används med tangentbordet behåller fokus, och Esc leder till rätt sida efter Tillbaka.
+- Två utlösare som tas bort snabbt efter varandra tas båda bort.
+
 ## [2.3.3] - 2026-12-01
 
 ### Security

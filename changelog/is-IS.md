@@ -10,6 +10,86 @@ breytingu. Öryggi er eitthvað sem einhver hefði getað misnotað, Afköst eru
 hrunið, stöðvast, lekið eða glatað gögnum, og Lagfært eitthvað sem gaf rangt svar. Útgáfa `x.y.0` ber
 stutta titillínu undir fyrirsögn sinni: þann titil notar forritið sem fyrirsögn allrar raðarinnar.
 
+## [2.4.0] - 2026-12-05 to 2026-12-14
+
+Árið þitt, spilað
+
+### Added
+- **Spilaðu árið þitt**: uppgjörið er nú líka saga sem þú horfir á á öllum skjánum, ein hugmynd í einu, yfir bakgrunni á hreyfingu: það fyrsta sem þú horfðir á, klukkustundirnar sem teljast upp, stærsti mánuðurinn þinn, hve gamlir titlarnir þínir eru, áhorfspersónuleikinn þinn á teningi sem snýst, niðurtalning á helstu þáttaröðunum þínum sem steypist inn í vegg af veggspjöldunum þínum, stafli af kvikmyndum til að fletta í gegnum, helstu leikararnir þínir sem safnkort úr álpakka sem þú dregur til að rífa upp (hallaðu spilunum, snúðu þeim við), þáttaraðirnar sem þú uppgötvaðir, metin þín, tímavél um árin á undan og spjald til að vista í lokin. Þáttaröð, kvikmynd og leikari ársins eru myrkvuð þar til sagt er frá þeim. Ekkert heldur áfram af sjálfu sér: ýttu eða strjúktu þegar þú ert til; í tölvu með örvunum, smelli eða lyklaborðinu.
+- **Þemalög undir**: hver glæra spilar þemalag titilsins sjálfs þar sem Jellyfin á það, í gegnum FinStats frá þínum eigin þjóni, og hljóðláta bakgrunnstónlist þar sem það vantar. Hljóðstyrkurinn er í horninu og vafrinn þinn man hann.
+- **Jafnt í síma og tölvu**: sími staflar hverri glæru eins og sögu; breiðari skjár raðar sömu senum hlið við hlið, stærri. Hver glæra passar á skjáinn, og með símann á hlið stendur myndin við hliðina á textanum.
+- **Vistaðu spjaldið**: samantekt síðustu glærunnar sem mynd, deilt úr síma eða sótt í tölvu. Eins og öll spjöld sem FinStats teiknar nefnir það engan.
+- **Sækja andlitsmyndir sem vantar**: verk undir Stillingar → Verkefni sem biður Jellyfin að sækja mynd af hverjum leikara og leikstjóra í söfnunum þínum sem hefur enga, fyrir þjóna sem tengdu aldrei mynd við fólk sem var vistað fyrir löngu. Aðeins stjórnandi getur keyrt það, og það er það eina sem FinStats breytir nokkurn tíma í Jellyfin.
+- **Allir á einum stað**: ný síða, Fólk, telur upp alla leikara og leikstjóra í söfnunum þínum með andlitsmyndum. Hægt er að leita eftir nafni, raða eftir nafni eða fjölda titla sem þeir koma fyrir í og þrengja að leikurum eða leikstjórum. Hver og einn leiðir á sína eigin síðu, eins og áður. Eins og allt annað sýnir hún aðeins fólkið í titlum sem Jellyfin leyfir þér að sjá.
+- **Tungumálið sem titill var gerður á**: síða titils nefnir frummál hans við hlið hljóðs og skjátexta, og síðan Spilun sýnir hve mikið var horft á á frummálinu og hve mikið á öðru máli. Jellyfin gefur það upp frá útgáfu 12; fyrsti lestur safnsins eftir uppfærsluna sækir það. Spilun þar sem titillinn eða hljóðrásin nefnir ekkert tungumál er sleppt frekar en að giskað sé á það.
+
+### Security
+- Línuskipti eða annar stýristafur í nafni eða villu frá Jellyfin eða þjónustu gat enn skrifað eigin línu í atvikaskrá FinStats. Stýristafir í hverri línu skrárinnar eru nú gerðir óvirkir um leið og hún er skrifuð.
+- Á bak við öfugan milliþjón sem segir ekki hvers beiðni hann sendir áfram (nginx án `X-Forwarded-For`) töldust allir vera heima. Þeim sem Jellyfin heldur á heimanetinu er nú hafnað þar, og atvikaskráin segir hvað milliþjóninn lætur vanta.
+- Enginn getur komist að því hvaða nöfn eru til með því að reyna að skrá sig inn: það sást á því hve fljótt innskráningu var hafnað, og líka á skilaboðunum um að bíða eftir margar tilraunir. Nafn sem er til og nafn sem er það ekki fá nú sömu orð á sama hraða.
+- API-lykill gat sett allar áætlanir aftur á sjálfgefið og fjarlægt tenginguna við Sonarr, Radarr eða Seerr. Hvort tveggja krefst nú innskráðs vafra.
+- Sá sem var gerður óvirkur í Jellyfin á meðan hann skráði sig inn komst aftur inn þar til notendurnir voru lesnir á ný.
+- Einn aðgangur með gríðarlanga spilunarröð gat komið í veg fyrir að spilanir allra væru skráðar, og ein skilaboð frá biluðu eða fjandsamlegu Jellyfin gátu fyllt minnið.
+- Tveir pakkar sem öryggistilkynningar birtust um í desember eru uppfærðir: lettre 0.11.24 → 0.11.26 (tölvupóstur) og serde_json 1.0.154 → 1.0.157.
+- Tautulli-afrit sem var búið til í þeim tilgangi gat haldið innflutningnum uppteknum klukkustundum saman, eða tekið gígabæti af minni við upphleðsluna eina. Það er nú lesið eitt áhorf í einu, í mesta lagi í tíu mínútur, og afriti sem nefnir fleira fólk en nokkur þjónn hefur er hafnað.
+- Titill í innfluttri skrá með gríðarlangan lista yfir tungumál hljóðrása gat komið í veg fyrir skráningu allra spilana í nokkrar mínútur, og titill með gríðarlangan lista yfir tegundir gat látið síðu taka gígabæti. Titill geymir í mesta lagi 64 tungumál og, úr innflutningi, 32 tegundir.
+- Það sem innflutningur leggur til hliðar á diski meðan hann les skrá stöðvast við 4 GB.
+- Viðtakandi sem svaraði hægt gat tafið tilkynningar allra í nokkrar mínútur, öryggisviðvaranir meðtaldar. Enginn viðtakandi bíður nú eftir öðrum, og viðvörun fer á undan öðru í sinni eigin biðröð.
+- Viðvörun um ómögulegt ferðalag eða nýtt land gat beðið í allt að fimm mínútur áður en hún var send. Hún fer nú út strax.
+- Viðvörun var aldrei send ef ekki tókst að setja skilaboð hennar í biðröð. Hún finnst nú aftur við næstu athugun.
+- Bilað eða fjandsamlegt Seerr, Sonarr eða Radarr gat fyllt minnið og diskinn með mjög löngum nöfnum. Það sem þau senda er stytt þar sem það er lesið.
+- Villa í niðurhali gat sýnt vistfang á netinu þínu fólki sem má aðeins sjá biðröðina. Vistföng sem eru ekki skrifuð sem tenglar eru nú líka falin.
+- Færsla á áhorfslista gat sagt frá því að titill sem Jellyfin felur fyrir eigandanum væri í safninu, með nafni og ári. Færslur fá nú aðeins að vita það sem eigandi þeirra má sjá.
+- Síða þáttaraðar taldi upp þætti sem Jellyfin felur fyrir þér, og með því að merkja einn þeirra sem séðan var hægt að opna falda þáttaröð. Hvort tveggja fylgir nú Jellyfin, og það gera fjöldi þátta og stærð þáttaraðar líka.
+
+### Stability
+- **Löng spilunarröð stöðvar ekki lengur skráninguna**: Jellyfin 10.10 og 10.11 senda allt sem spilari hefur í röð með hverjum lestri, og ein löng röð var meira en FinStats vildi lesa, fyrir alla.
+- Lestur á virkniskrá Jellyfin sem mistókst í miðju kafi skildi eftir eyðu sem fylltist aldrei, innskráningar meðtaldar. Hann byrjar nú aftur þar sem hann byrjaði. Þegar Jellyfin er sett upp á nýtt eru nýju færslurnar þess líka geymdar.
+- Eitt safn eða ein manneskja sem Jellyfin getur ekki svarað fyrir stöðvar ekki lengur lesturinn fyrir öll hin.
+- Klukka sem er færð aftur meðan safn er lesið merkir ekki lengur allt safnið sem fjarlægt.
+- **Tveir titlar með sama Plex-númer halda sínum eigin spilunum**: Plex-safn sem var byggt upp á nýtt endurnýtir númerin sín, og Tautulli-innflutningur setti þá spilanir beggja titla á annan þeirra. Hver spilun fer nú á sinn eigin titil, og Ótengt efni telur þá upp og tengir hvorn fyrir sig. Spilanir sem þegar voru settar á rangan titil verða þar áfram.
+- Spilunum úr öðru Tautulli, eða úr Tautulli sem var sett upp aftur, var sleppt eins og þær væru þegar til staðar þegar númer þeirra voru þau sömu og í því fyrsta. Þær eru nú fluttar inn.
+- Titill með gríðarlangan lista yfir tegundir getur ekki lengur fyllt minnið þegar síðan Gröf er opnuð.
+
+### Fixed
+- Rauntímatengingin við Jellyfin 12 átti enga varaleið þegar eitthvað á milli þeirra hafnaði venjulegu innskráningarleiðinni: hin leiðin notaði form af lyklinum sem Jellyfin 12 tekur ekki lengur við.
+- Þegar streymi er umbreytt vegna þess að forritið getur ekki snúið myndinni, sem er ný ástæða í Jellyfin 12, er ástæðan nefnd á þínu tungumáli eins og allar aðrar.
+- Spilari sem missir rafmagn fær ekki lengur taldar með þær fimm til tíu mínútur sem Jellyfin heldur áfram að tilkynna hann.
+- Spilun í hléi sem var skilin eftir byrjar og stöðvast ekki lengur aftur og aftur, og umkóðuð spilun sem haldið er áfram eftir hlé er enn umkóðun.
+- Innskráning og vistun virka á bak við tvo milliþjóna þar sem sá ytri er með skilríkið, og á bak við milliþjón sem sendir gáttina áfram.
+- Ef flutt er inn aftur með Plex-notanda tengdan við rétta manneskju fær hún spilanirnar. Innflutningurinn býður þá að færa þær sem ranga tengingin kom með í ruslið.
+- Hluti af kvöldi sem FinStats hafði skráð sem eina spilun gat verið fluttur inn við hliðina á henni og talinn tvisvar.
+- Innflutningur segir hve margar spilanir komu í raun inn. Spilanir sem reyndust þegar vera hér, þegar þær höfðu verið paraðar við titil sinn, töldust innfluttar, og raðir sem enginn gat lesið töldust þegar til staðar.
+- Tengiborðið telur áhorfin sem innflutningur kemur með.
+- Streamystats-spilun án loka var dagsett of snemma, sem nam lengd hennar sjálfrar.
+- Gamall þáttur úr Jellystat-afriti birtist ekki lengur við hlið þess rétta fram að næsta lestri safnsins.
+- Beiðni um sumar seríur þáttaraðar verður nú tiltæk, og tilkynnt er um hana, þegar þær seríur eru komnar. Áður beið hún eftir öllum seríum sem til eru.
+- Síðari sería þáttaraðar sem þú áttir þegar taldist komin um leið og beðið var um hana, og aldrei var tilkynnt um hana.
+- Beiðni um titil sem var síðar eytt kemur ekki lengur aftur sem opin. Hún er sýnd sem horfin og heldur deginum sem titillinn kom.
+- Eitt ferðalag er ein viðvörun, líka þegar innskráningin á undan því er lesin síðar.
+- Misheppnaðar innskráningar á þinn eigin aðgang berast þínum eigin viðtakanda tilkynninga.
+- Tilkynna má nýtt land þótt FinStats þekki engan stað innan þess.
+- Viðtakandi sem var fjarlægður gat setið eftir í minninu og komið í veg fyrir að aðrir fengju að vita, fram að endurræsingu.
+- Með fullan disk gátu sömu skilaboðin verið send aftur og aftur.
+- Eitt niðurhal eða ein beiðni dagsett í framtíðinni kom í veg fyrir að nýrri væru lesin.
+- Þegar tengingu var beint að öðrum þjóni meðan verið var að lesa hana sat saga gamla þjónsins eftir.
+- Vistun tengingar eða viðtakanda afturkallar ekki lengur breytingu sem var gerð í millitíðinni.
+- Hægt er að ná í póstþjón sem er gefinn upp sem IPv6-vistfang.
+- Sagt er frá rofi í mesta lagi einu sinni á klukkustund í stað einu sinni á dag, og síðustu skilaboðin um þjónustu eru alltaf rétt: frá þjónustu sem stöðvast aftur innan klukkustundarinnar er sagt þegar klukkustundin er liðin, ef hún svarar enn ekki.
+- Tautulli-áhorf sem var haldið áfram eftir að þú fluttir það inn fær tímann síðan þá þegar þú flytur inn aftur.
+- Tilkynnt er um seríu sem kemur viku eftir viku þegar öll beiðnin er komin.
+- Síðan Á leiðinni telur titil sem var síðar eytt sem kominn, eins og uppgjörið gerir.
+- Í ári þjónsins taldist það endurtekið áhorf þegar tvær manneskjur horfðu á sömu kvikmynd. Nú telst það aðeins þegar sama manneskja snýr aftur að titli.
+- Leit í Virkni að manneskju sem hefur fengið nýtt nafn finnur hana eftir nafninu sem er sýnt.
+- „Merkt sem spilað í Jellyfin“ telur ekki lengur upp fólk sem setti titilinn aðeins í eftirlæti.
+- Grafið yfir flest samtímis streymi telur streymi á hverjum degi sem það nær yfir, og sleppir spilunum úr Tautulli, sem geta náð yfir margar vikur.
+- Samanburðurinn við tímabilið á undan, og elsti mánuðurinn í „Bætt við á mánuði“, hefjast á miðnætti að staðartíma.
+- Röðun eftir „Síðast spilað“ eða „Síðasta keyrsla“ virkar þegar einhver hefur aldrei spilað neitt eða verk hefur aldrei keyrt.
+- Þegar síðasta síða lista er tæmd er farið á síðuna á undan í stað þess að segja að ekkert sé eftir.
+- Síðan Áhorfslisti fylgir breytingum sem eru gerðar í leitinni; Ferill í framsetningunni í Tautulli-stíl heldur síunum sínum eftir Til baka.
+- Síur og röðun sem eru notaðar með lyklaborðinu halda fókusnum, og Esc leiðir á rétta síðu eftir Til baka.
+- Þegar tvær kveikjur eru fjarlægðar hratt hverfa þær báðar.
+
 ## [2.3.3] - 2026-12-01
 
 ### Security

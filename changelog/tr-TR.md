@@ -10,6 +10,86 @@ hafif hale gelen bir şey; Kararlılık, artık çökmeyen, durmayan, sızıntı
 Düzeltildi ise yanlış yanıt veren bir şey. Bir `x.y.0` sürümü başlığının altında kısa bir başlık satırı taşır: uygulama
 bu başlığı tüm serinin manşeti olarak kullanır.
 
+## [2.4.0] - 2026-12-05 to 2026-12-14
+
+Yılınız ekranda
+
+### Added
+- **Yılınızı oynatın**: yıl özeti artık tam ekran izlenen bir hikâye de; hareketli bir fon üzerinde, her seferinde tek bir konu anlatır: izlediğiniz ilk şey, artarak sayılan saatler, en yoğun ayınız, içeriklerinizin yaşı, dönen bir küpün üzerinde izleme kişiliğiniz, en çok izlediğiniz dizilerin posterlerinizden oluşan bir duvara dalan geri sayımı, tek tek çevrilecek bir film destesi, kaydırarak yırttığınız folyo paketten çıkan koleksiyon kartları olarak en çok izlediğiniz oyuncular (kartları eğebilir, arkasını çevirebilirsiniz), keşfettiğiniz diziler, rekorlarınız, önceki yıllarda gezinen bir zaman makinesi ve sonunda kaydedilecek bir kart. Yılın dizisi, filmi ve oyuncusu, sırası gelene kadar karanlıkta kalır. Hiçbir şey kendiliğinden ilerlemez: hazır olduğunuzda dokunun ya da kaydırın; bilgisayarda okları, tıklamayı ya da klavyeyi kullanın.
+- **Fonda tema müzikleri**: her slayt, Jellyfin’de varsa kendi içeriğinin tema müziğini FinStats üzerinden, kendi sunucunuzdan çalar; yoksa sakin bir fon müziği çalar. Ses düzeyi köşededir ve tarayıcınız onu hatırlar.
+- **Telefonda da bilgisayarda da**: telefon her slaydı bir hikâye gibi alt alta dizer; daha geniş bir ekran aynı sahneleri yan yana ve daha büyük gösterir. Her slayt ekrana sığar; telefon yan çevrildiğinde resim yazının yanında durur.
+- **Kartı kaydedin**: son slayttaki özet, telefondan paylaşılacak ya da bilgisayara indirilecek bir resim olarak. FinStats’in çizdiği her kart gibi kimsenin adını vermez.
+- **Eksik portreleri getir**: Ayarlar → Görevler altında, kütüphanelerinizdeki fotoğrafı olmayan her oyuncu ve yönetmen için Jellyfin’den bir fotoğraf indirmesini isteyen bir görev; çok önce kaydedilmiş kişilere hiç fotoğraf eklememiş sunucular içindir. Yalnızca bir yönetici çalıştırabilir ve FinStats’in Jellyfin’de değiştirdiği tek şey budur.
+- **Herkes tek bir yerde**: yeni Kişiler sayfası, kütüphanelerinizdeki tüm oyuncuları ve yönetmenleri portreleriyle listeler; ada göre aranabilir, ada ya da yer aldıkları içerik sayısına göre sıralanabilir ve yalnızca oyunculara ya da yönetmenlere daraltılabilir. Her biri, eskisi gibi, kişinin kendi sayfasına götürür. Her yerde olduğu gibi, yalnızca Jellyfin’in görmenize izin verdiği içeriklerdeki kişiler gösterilir.
+- **Bir içeriğin çekildiği dil**: içeriğin sayfası, ses ve altyazıların yanında orijinal dili de belirtir; Oynatma sayfası ise ne kadarının orijinal dilde, ne kadarının başka bir dilde izlendiğini gösterir. Jellyfin bunu 12 sürümünden itibaren bildirir; güncellemeden sonraki ilk kütüphane okumasıyla gelir. İçeriği ya da ses parçası dil belirtmeyen bir oynatma, tahmin edilmek yerine dışarıda bırakılır.
+
+### Security
+- Jellyfin’den ya da bir hizmetten gelen bir addaki veya hatadaki satır sonu ya da başka bir denetim karakteri, FinStats’in günlüğüne hâlâ kendine ait bir satır yazabiliyordu. Artık günlüğün her satırı yazılırken kaçış dizilerine çevrilir.
+- Kimin isteğini ilettiğini söylemeyen bir ters proxy’nin arkasında (`X-Forwarded-For` olmadan nginx) herkes evde sayılıyordu. Jellyfin’in ev ağıyla sınırladığı kişiler artık orada reddedilir ve günlük, proxy’nin neyi iletmediğini söyler.
+- Artık kimse oturum açmayı deneyerek hangi adların var olduğunu öğrenemez: bunu hem bir oturum açmanın ne kadar hızlı reddedildiği hem de çok sayıda denemeden sonra beklemenin istenmesi ele veriyordu. Var olan bir ad da olmayan bir ad da artık aynı sürede aynı yanıtı alır.
+- Bir API anahtarı tüm zamanlamaları standart haline döndürebiliyor ve Sonarr, Radarr ya da Seerr bağlantısını kaldırabiliyordu. Artık ikisi de oturum açılmış bir tarayıcı gerektirir.
+- Oturum açarken Jellyfin’de devre dışı bırakılan biri, kullanıcılar yeniden okunana kadar yine de içeri girebiliyordu.
+- Devasa bir oynatma kuyruğu olan tek bir hesap herkesin oynatmalarının kaydedilmesini durdurabiliyor, arızalı ya da kötü niyetli bir Jellyfin’den gelen tek bir mesaj da belleği doldurabiliyordu.
+- Aralık ayında haklarında duyuru yayımlanan iki bağımlılık güncellendi: lettre 0.11.24 → 0.11.26 (posta) ve serde_json 1.0.154 → 1.0.157.
+- Bu amaçla hazırlanmış bir Tautulli yedeği içe aktarmayı saatlerce meşgul edebiliyor ya da daha yüklenirken gigabaytlarca bellek alabiliyordu. Artık izlemeler tek tek ve en fazla on dakika boyunca okunur; herhangi bir sunucuda bulunabileceğinden fazla kişi içeren bir yedek reddedilir.
+- İçe aktarılan bir dosyada çok uzun bir parça dili listesi olan bir içerik tüm oynatmaların kaydını dakikalarca durdurabiliyor, çok uzun bir tür listesi olan bir içerik de bir sayfanın gigabaytlarca bellek almasına yol açabiliyordu. Bir içerik en fazla 64 dil, bir içe aktarmadan da en fazla 32 tür saklar.
+- Bir içe aktarmanın dosyayı okurken diskte kenara ayırdıkları 4 GB ile sınırlıdır.
+- Yavaş yanıt veren bir hedef, güvenlik uyarıları dahil herkesin bildirimlerini dakikalarca bekletebiliyordu. Artık hiçbir hedef bir başkasını beklemez ve bir uyarı, kendi kuyruğunun geri kalanından önce gider.
+- Bir imkânsız seyahat ya da yeni ülke uyarısı gönderilmeden önce beş dakikaya kadar bekleyebiliyordu. Artık hemen gönderilir.
+- Mesajı kuyruğa alınamayan bir uyarı hiç gönderilmiyordu. Artık bir sonraki denetimde yeniden bulunur.
+- Arızalı ya da kötü niyetli bir Seerr, Sonarr ya da Radarr, çok uzun adlarla belleği ve diski doldurabiliyordu. Gönderdikleri artık okunduğu yerde kesilir.
+- Bir indirmenin hatası, yalnızca kuyruğu görebilen kişilere ağınızdaki bir adresi gösterebiliyordu. Artık bağlantı biçiminde yazılmamış adresler de gizlenir.
+- Bir izleme listesi kaydı, Jellyfin’de listenin sahibinden gizlenen bir içeriğin kütüphanede olduğunu, adı ve yılıyla birlikte söyleyebiliyordu. Kayıtlar artık yalnızca sahiplerinin görebileceklerini öğrenir.
+- Bir dizinin sayfası Jellyfin’in sizden gizlediği bölümleri listeliyordu ve bir bölümü izlendi olarak işaretlemek gizli bir diziyi açabiliyordu. Artık ikisi de Jellyfin’e uyar; dizinin bölüm sayısı ve boyutu da öyle.
+
+### Stability
+- **Uzun bir oynatma kuyruğu artık kaydı durdurmaz**: Jellyfin 10.10 ve 10.11, bir oynatıcının kuyruğundaki her şeyi her okumada gönderir ve tek bir uzun kuyruk, FinStats’in okuyacağından fazlaydı; bu da herkesi etkiliyordu.
+- Jellyfin’in etkinlik günlüğünün yarıda kalan bir okuması, oturum açmalar dahil, hiç doldurulmayan bir boşluk bırakıyordu. Artık başladığı yerden yeniden başlar. Jellyfin yeniden kurulduktan sonra yeni kayıtları da saklanır.
+- Jellyfin’in yanıt veremediği tek bir kütüphane ya da kişi artık diğerlerinin okunmasını durdurmaz.
+- Bir kütüphane okuması sırasında geri alınan saat artık tüm kütüphaneyi kaldırılmış olarak işaretlemez.
+- **Aynı Plex numarasını taşıyan iki içerik kendi oynatmalarını korur**: yeniden oluşturulan bir Plex kütüphanesi numaralarını yeniden kullanır ve bir Tautulli içe aktarması iki içeriğin oynatmalarını da bunlardan birine yazıyordu. Artık her oynatma kendi içeriğine gider ve Bağlanmamış medya bunları ayrı ayrı listeler ve bağlar. Önceden yanlış içeriğe yazılmış oynatmalar orada kalır.
+- İkinci bir Tautulli’nin ya da yeniden kurulan birinin oynatmaları, numaraları ilkininkilerle eşleştiğinde zaten var sayılıp atlanıyordu. Artık içe aktarılır.
+- Çok uzun bir tür listesi olan bir içerik artık Grafikler sayfası açıldığında belleği dolduramaz.
+
+### Fixed
+- Jellyfin 12 ile canlı bağlantı, aradaki bir şey her zamanki oturum açma yolunu reddettiğinde yedek yola geçemiyordu: ikinci yol, anahtarın Jellyfin 12’nin artık kabul etmediği bir biçimini kullanıyordu.
+- Uygulama görüntüyü döndüremediği için kodu dönüştürülen bir akışın nedeni (Jellyfin 12 ile gelen yeni bir neden), diğer tüm nedenler gibi artık sizin dilinizde yazılır.
+- Elektriği kesilen bir oynatıcıya, Jellyfin’in onu bildirmeyi sürdürdüğü beş ila on dakika artık sayılmaz.
+- Duraklatılıp öylece bırakılan bir oynatma artık tekrar tekrar başlayıp durmaz ve bir aradan sonra sürdürülen, kodu dönüştürülen bir oynatma yine kod dönüştürme olarak kalır.
+- Sertifikanın dıştakinde olduğu iki proxy’nin arkasında ve bağlantı noktasını da ileten bir proxy’nin arkasında oturum açma ve kaydetme çalışır.
+- Bir Plex kullanıcısı doğru kişiye bağlanarak yeniden içe aktarıldığında oynatmalar o kişiye gelir. İçe aktarma ardından yanlış kablonun getirdiklerini çöp kutusuna taşımayı önerir.
+- FinStats’in tek bir oynatma olarak kaydettiği bir akşamın bir bölümü, onun yanına içe aktarılıp iki kez sayılabiliyordu.
+- Bir içe aktarma, gerçekte kaç oynatmanın geldiğini söyler. İçeriğiyle eşleştirildiğinde zaten burada olduğu anlaşılan oynatmalar içe aktarılmış, okunamayan satırlar ise zaten burada sayılıyordu.
+- Kablo panosu, bir içe aktarmanın getireceği izlemeleri sayar.
+- Bitişi olmayan bir Streamystats oynatması, kendi süresi kadar erken tarihleniyordu.
+- Bir Jellystat yedeğinden gelen eski bir bölüm, bir sonraki kütüphane okumasına kadar artık gerçeğinin yanında görünmez.
+- Bir dizinin bazı sezonları için yapılan istek, artık o sezonlar geldiğinde kullanılabilir olur ve duyurulur. Eskiden var olan tüm sezonları bekliyordu.
+- Zaten sahip olduğunuz bir dizinin sonraki sezonu, istendiği anda gelmiş sayılıyor ve hiç duyurulmuyordu.
+- İçeriği sonradan silinen bir istek artık açık olarak geri gelmez. Kalkmış olarak gösterilir ve geldiği günü korur.
+- Bir seyahat tek bir uyarıdır; öncesindeki oturum açma sonradan okunsa bile.
+- Kendi hesabınıza yapılan başarısız oturum açma denemeleri kendi bildirim hedefinize ulaşır.
+- FinStats’in, içinde bir yer bilmeden yalnızca ülke olarak tanıdığı bir ülke artık yeni olarak bildirilebilir.
+- Kaldırılan bir hedef bellekte kalabiliyor ve yeniden başlatılana kadar diğerlerine haber verilmesini engelleyebiliyordu.
+- Disk doluyken aynı mesaj tekrar tekrar gönderilebiliyordu.
+- Gelecek tarihli tek bir indirme ya da istek, daha yenilerinin okunmasını durduruyordu.
+- Bir bağlantıyı okunurken başka bir sunucuya yöneltmek eski sunucunun geçmişini bırakıyordu.
+- Bir bağlantıyı ya da hedefi kaydetmek, bu arada yapılmış bir değişikliği artık geri almaz.
+- IPv6 adresi olarak verilen bir posta sunucusuna artık ulaşılabilir.
+- Bir kesinti günde bir kez yerine en fazla saatte bir kez bildirilir ve bir hizmet hakkındaki son mesaj her zaman doğrudur: aynı saat içinde yeniden duran bir hizmet, hâlâ yanıt vermiyorsa saat dolunca bildirilir.
+- İçe aktardıktan sonra sürdürülen bir Tautulli izlemesi, yeniden içe aktardığınızda o zamandan beri eklenen süreyi alır.
+- Hafta hafta gelen bir sezon, isteğin tamamı geldiğinde duyurulur.
+- Yolda sayfası, yıl özeti gibi, sonradan silinen bir içeriği gelmiş sayar.
+- Sunucunun yıl özetinde aynı filmi izleyen iki kişi yeniden izleme sayılıyordu. Artık yalnızca bir içeriğe geri dönen kişi sayılır.
+- Etkinlik sayfasında adı değişmiş birini aramak, onu gösterilen adıyla bulur.
+- “Jellyfin’de oynatıldı olarak işaretli” artık içeriği yalnızca favorilerine ekleyen kişileri listelemez.
+- Aynı anda en çok akış grafiği, bir akışı sürdüğü her günde sayar ve haftalara yayılabilen Tautulli oynatmalarını dışarıda bırakır.
+- Önceki dönemle karşılaştırma ve “Ay başına eklenen” grafiğinin en eski ayı, yerel saatle gece yarısında başlar.
+- Son oynatmaya ya da son çalışmaya göre sıralama, biri hiç oynatma yapmamışken ya da bir iş hiç çalışmamışken de doğru çalışır.
+- Bir listenin son sayfasını boşaltmak, hiçbir şey kalmadığını söylemek yerine bir önceki sayfaya götürür.
+- İzleme listesi sayfası aramada yapılan değişiklikleri izler; Tautulli tarzı düzendeki Geçmiş, Geri’den sonra filtrelerini korur.
+- Klavyeyle kullanılan filtreler ve sıralama odağı korur ve Esc, Geri’den sonra doğru sayfaya götürür.
+- İki tetikleyiciyi art arda hızla kaldırmak ikisini de kaldırır.
+
 ## [2.3.3] - 2026-12-01
 
 ### Security

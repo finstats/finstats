@@ -10,6 +10,86 @@ misused, Performance something that got quicker or lighter, Stability something 
 crash, halt, leak or lose data, Fixed something that gave a wrong answer. An `x.y.0` release carries a short title line under its heading: that title is what
 the app uses as the headline of the whole series.
 
+## [2.4.0] - 2026-12-05 to 2026-12-14
+
+Your year, played
+
+### Added
+- **Play your year**: the recap is now also a story you watch full screen, one idea at a time, over a moving backdrop: the first thing you watched, the hours counting up, your biggest month, how old your titles are, your viewing personality on a spinning cube, a countdown of your top shows that dives into a wall of your posters, a stack of films to flip through, your top actors as trading cards out of a foil pack you slide to tear open (tilt the cards, turn them over), the shows you discovered, your records, a time machine through the years before, and a card to save at the end. Your show, film and actor of the year stay dark until they are told. Nothing moves on by itself: tap or swipe when you are ready; on a computer, the arrows, a click or the keyboard.
+- **Theme songs under it**: each slide plays its title's own theme song where Jellyfin has one, through FinStats from your own server, and a quiet score of its own where it has none. The volume is in the corner, and your browser remembers it.
+- **On a phone and on a computer alike**: a phone stacks each slide like a story; a wider screen lays the same scenes out side by side, larger. Every slide fits the screen, and with the phone on its side the picture stands beside the words.
+- **Save the card**: the last slide's summary as a picture, shared from a phone or downloaded from a computer. Like every card FinStats draws, it names nobody.
+- **Fetch missing portraits**: a job under Settings → Tasks that asks Jellyfin to download a picture for every actor and director in your libraries who has none, for servers that never attached one to people saved long ago. Only an administrator can run it, and it is the only thing FinStats ever changes in Jellyfin.
+- **Everybody in one place**: a new People page lists every actor and director in your libraries, with their portraits, searched by name, sorted by name or by how many titles they are in, and narrowed to actors or directors. Each one leads to their own page, as before. Like everything else, it shows only the people in titles Jellyfin lets you see.
+- **The language a title was made in**: a title's page names its original language beside its audio and subtitles, and the Playback page shows how much was watched in the original language and how much in another. Jellyfin says it from version 12; the first library read after the update brings it. A play whose title or audio track names no language is left out rather than guessed.
+
+### Security
+- A line break or another control character in a name or an error from Jellyfin or a service could still write a line of its own in FinStats' log. Every line of the log is now escaped as it is written.
+- Behind a reverse proxy that does not say whose request it passes on (nginx without `X-Forwarded-For`), everybody counted as being at home. People Jellyfin keeps to the home network are refused there now, and the log says what the proxy leaves out.
+- Nobody can find out which names exist by trying to sign in: how quickly a sign-in was refused told it, and so did being told to wait after many tries. A name that exists and one that does not now get the same words at the same pace.
+- An API key could put every schedule back to the standard one, and remove the connection to Sonarr, Radarr or Seerr. Both need a signed-in browser now.
+- Somebody disabled in Jellyfin while they were signing in got back in until the users were read again.
+- One account with an enormous play queue could stop everybody's plays from being recorded, and one message from a faulty or hostile Jellyfin could fill the memory.
+- Two dependencies with advisories published in December are updated: lettre 0.11.24 → 0.11.26 (mail) and serde_json 1.0.154 → 1.0.157.
+- A Tautulli backup made for it could keep the import busy for hours, or take gigabytes of memory on the upload alone. It is read a viewing at a time, for ten minutes at most, and one that names more people than any server has is refused.
+- A title in an imported file with a vast list of track languages could keep every play from being recorded for minutes, and one with a vast list of genres could make a page take gigabytes. A title keeps at most 64 languages and, from an import, 32 genres.
+- What an import keeps aside on disk while it reads a file stops at 4 GB.
+- A destination that answered slowly could hold up everybody's notifications for minutes, security alerts included. No destination waits for another now, and an alert goes before the rest of its own queue.
+- An impossible-travel or new-country alert could wait up to five minutes before it was sent. It goes out at once.
+- An alert whose message could not be queued was never sent. It is found again at the next check.
+- A faulty or hostile Seerr, Sonarr or Radarr could fill the memory and the disk with very long names. What they send is cut where it is read.
+- A download's error could show an address on your network to people who may only see the queue. Addresses that are not written as links are hidden as well.
+- A watchlist entry could say that a title hidden from its owner in Jellyfin was in the library, with its name and year. Entries now learn only what their owner may see.
+- A show's page listed episodes Jellyfin hides from you, and marking one as seen could open a hidden show. Both now follow Jellyfin, and so do a show's episode count and size.
+
+### Stability
+- **A long play queue no longer stops the recording**: Jellyfin 10.10 and 10.11 send everything a player has queued with every reading, and one long queue was more than FinStats would read, for everybody.
+- A read of Jellyfin's activity log that failed part way left a gap that was never filled, sign-ins included. It begins again where it began. After Jellyfin is installed anew, its new entries are kept too.
+- One library or one person Jellyfin cannot answer for no longer stops the read for all the others.
+- A clock set back during a library read no longer marks the whole library as removed.
+- **Two titles with the same Plex number keep their own plays**: a Plex library that was built again reuses its numbers, and a Tautulli import then put both titles' plays on one of them. Each play now goes to its own title, and Unlinked media lists and links them apart. Plays that were already put on the wrong title stay there.
+- A second Tautulli's plays, or those of one installed again, were skipped as already present when their numbers matched the first one's. They are imported now.
+- A title with an enormous list of genres can no longer fill the memory when the Graphs page is opened.
+
+### Fixed
+- The live connection to Jellyfin 12 could not fall back when something between the two refused its usual way of signing in: the second way used a form of the key that Jellyfin 12 no longer takes.
+- A stream converted because the app cannot rotate the picture, a reason new in Jellyfin 12, is named in your language like every other reason.
+- A player that loses power no longer counts the five to ten minutes Jellyfin goes on reporting it.
+- A paused play that was left alone no longer starts and stops over and over, and a transcoded play continued after a break is still a transcode.
+- Signing in and saving work behind two proxies where the outer one has the certificate, and behind one that passes the port on.
+- Importing again with a Plex user wired to the right person brings that person the plays. The import then offers to move those the wrong wire brought to the trash.
+- Part of an evening FinStats had recorded as one play could be imported beside it and counted twice.
+- An import says how many plays really came in. Plays found to be here already, once matched to their title, were counted as imported, and rows nobody could read as already present.
+- The wiring board counts the viewings an import brings.
+- A Streamystats play without an end was dated too early, by its own length.
+- An old episode from a Jellystat backup no longer shows beside the real one until the next library read.
+- A request for some of a show's seasons now becomes available, and is announced, when those seasons are there. It used to wait for every season there is.
+- A later season of a show you already had counted as arrived the moment it was asked for, and was never announced.
+- A request whose title was deleted later no longer comes back as open. It is shown as gone and keeps the day it arrived.
+- One trip is one alert, also when the sign-in before it is read later.
+- Failed sign-ins on your own account reach your own notification destination.
+- A country FinStats knows without a place in it can be reported as new.
+- A removed destination could stay in memory and keep others from being told, until a restart.
+- With a full disk the same message could be sent again and again.
+- One download or request dated in the future stopped newer ones from being read.
+- Pointing a connection at another server while it was being read kept the old server's history.
+- Saving a connection or destination no longer undoes a change made meanwhile.
+- A mail server given as an IPv6 address can be reached.
+- An outage is told once an hour at most instead of once a day, and the last message about a service is always true: one that stops again within the hour is told when the hour is over, if it still does not answer.
+- A Tautulli viewing that was continued after you imported it gets the time since when you import again.
+- A season that comes week by week is announced when the whole request is there.
+- The Pipeline page counts a title that was deleted later as arrived, as the recap does.
+- On the server's year, two people watching the same film counted as a rewatch. Only a person coming back to a title does now.
+- Searching Activity for somebody who was renamed finds them by the name shown.
+- "Marked played in Jellyfin" no longer lists people who only made the title a favorite.
+- The busiest-streams chart counts a stream on every day it runs through, and leaves out plays from Tautulli, which can span weeks.
+- The comparison with the period before, and the oldest month of "Added per month", begin at local midnight.
+- Sorting by "Last played" or "Last run" works when somebody has never played or a job has never run.
+- Emptying the last page of a list goes to the page before it instead of saying nothing is left.
+- The watchlist page follows changes made in the search; History in the Tautulli-style layout keeps its filters after Back.
+- Filters and sorting used with the keyboard keep the focus, and Esc leads to the right page after Back.
+- Removing two triggers quickly removes both.
+
 ## [2.3.3] - 2026-12-01
 
 ### Security
