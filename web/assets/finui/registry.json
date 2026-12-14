@@ -342,7 +342,8 @@
         "--text-muted"
       ],
       "requires": [
-        "core"
+        "core",
+        "popover"
       ]
     },
     {

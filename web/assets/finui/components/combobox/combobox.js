@@ -3,6 +3,7 @@
 
 import { h, icon, mount } from '../../core.js';
 import { say } from '../../i18n.js';
+import { beside } from '../popover/plan.js';
 
 export function combobox({ value = '', onChange, placeholder = say('combobox.all_users', 'All users'), allLabel = say('combobox.all_users', 'All users'), load, label = say('combobox.user', 'User'),
                            multiple = false, searchable = true, iconName = 'user' }) {
@@ -61,18 +62,25 @@ export function combobox({ value = '', onChange, placeholder = say('combobox.all
     if (multiple) renderList(); else close(true);
     if (chosen.join(',') !== before) onChange(chosen.join(','));
   }
+  /** Under the button's start, or as far to the left of it as keeps the list on the screen. */
+  function place() {
+    const view = { w: document.documentElement.clientWidth, h: innerHeight }, at = root.getBoundingClientRect();
+    pop.style.left = `${beside(at, { w: pop.offsetWidth, h: 0 }, view, { margin: 16 }).left - at.left}px`;
+  }
   function openPop() {
     if (open) return;
-    open = true; pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    open = true; pop.hidden = false; place(); btn.setAttribute('aria-expanded', 'true');
     input.value = ''; activeIdx = 0; renderList();
     (searchable ? input : list).focus();
     document.addEventListener('pointerdown', outside, true);
+    addEventListener('resize', place);
   }
   function close(refocus) {
     if (!open) return;
     open = false; pop.hidden = true; btn.setAttribute('aria-expanded', 'false');
     input.value = ''; // search is cleared on close; the button keeps the full selected label
     document.removeEventListener('pointerdown', outside, true);
+    removeEventListener('resize', place);
     if (refocus) btn.focus();
   }
   const outside = (e) => { if (!root.contains(e.target)) close(false); };
