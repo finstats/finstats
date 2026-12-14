@@ -161,13 +161,16 @@ export default function dashboard(ctx) {
   dv.load();
 }
 
+/** The season or seasons a show's new episodes are of, or what a title is by (its year, its artist). */
+const arrivedIn = (it) => (it.kind !== 'episodes' ? it.sub : it.seasons > 1 ? t('terms.season', { count: it.seasons }) : it.season === 0 ? t('server.timeline.specials') : it.season != null ? t('pages.item.season_n', { number: String(it.season) }) : null);
+
 /** Recently added: one card per arrival. */
 function shelf(items, arrows) {
   return shelfRow(items.map((it) => [h('a', { class: 'shelf-card', href: `/items/${it.id}`, dataset: typed(it.kind === 'episodes' ? 'Series' : it.type) },
     poster(it.image_item_id || it.id, it.name, { w: 300, cls: 'fui-poster--grid' }),
     h('span', { class: 'shelf-when' }, relEl(it.added_at, '')),
     h('span', { class: 'shelf-name' }, it.name),
-    it.sub ? h('span', { class: 'shelf-sub' }, it.sub) : null,
+    arrivedIn(it) ? h('span', { class: 'shelf-sub' }, arrivedIn(it)) : null,
     h('span', { class: 'shelf-sub' }, whatArrived(it))),
     // Beside the card's link, not inside it: a button in a link is two controls in one. Episodes fold into their show,
     // and the show is what goes on a list.

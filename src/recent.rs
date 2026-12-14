@@ -100,6 +100,8 @@ impl Entry {
         json!({
             "kind": "episodes", "type": "Episode", "id": series_id, "name": a.series_name.clone().unwrap_or_else(|| a.name.clone()), "sub": sub,
             "image_item_id": image, "added_at": a.at, "day": a.day, "episodes": self.episodes, "seasons": self.seasons.len(),
+            // Which season, where they are all of one: the page says it, and how many, in its reader's language (`sub` is English).
+            "season": if one_season { a.season_number } else { None },
             // One episode: say which one.
             "episode_number": if self.episodes == 1 { a.episode_number } else { None },
             "episode_name": if self.episodes == 1 { Some(a.name.clone()) } else { None },
@@ -256,6 +258,7 @@ mod tests {
         let out = fold(added.into_iter(), 30);
         assert_eq!(out.len(), 1);
         assert_eq!((out[0]["sub"].as_str(), out[0]["episodes"].as_i64(), out[0]["seasons"].as_i64()), (Some("3 seasons"), Some(60), Some(3)));
+        assert!(out[0].get("season").is_some_and(Value::is_null), "no one season to name");
     }
 
     #[test]
