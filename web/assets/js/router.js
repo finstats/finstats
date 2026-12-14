@@ -93,10 +93,29 @@ export function ownPage(next, fallback = '/') {
   return to.origin === location.origin ? '/' + to.pathname.replace(/^\/+/, '') + to.search + to.hash : fallback;
 }
 
+// Something that lies over the page and is left by Back: the story. It has a history entry of its own, at the page's own
+// address, so Back takes that away and the page under it stays as it was.
+let layer = null;
+let dropping = false;   // the layer closed by itself, and the step back over its entry is on its way
+
+/** Put a layer over the page. `onBack` closes it when Back is pressed. Returns what to call when it closes any other way. */
+export function openLayer(onBack) {
+  history.pushState(nextEntry(), '', location.href);
+  const mine = layer = { onBack };
+  return () => { if (layer !== mine) return; layer = null; dropping = true; history.back(); };
+}
+function stepped() {
+  if (dropping) { dropping = false; return; }
+  if (layer) { const { onBack } = layer; layer = null; onBack(); return; }
+  render(false);
+}
+
 export function navigate(to, { replace = false, scroll = true } = {}) {
   const url = new URL(to, location.origin);
   if (url.origin !== location.origin) return;
   const target = ownPage(url.href);
+  // From a layer, the new page takes the layer's entry: Back from it is the page the layer lay over, once.
+  if (layer) { layer = null; replace = true; }
   if (replace) history.replaceState(sameEntry(), '', target);
   else if (target !== location.pathname + location.search + location.hash) history.pushState(nextEntry(), '', target);
   render(scroll);
@@ -174,7 +193,7 @@ function render(scroll = true) {
 }
 
 export function start() {
-  window.addEventListener('popstate', () => render(false));
+  window.addEventListener('popstate', stepped);
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target.closest && e.target.closest('a[href]');

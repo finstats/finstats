@@ -10,6 +10,7 @@
 import { h as build, icon, num, pct, duration, parseDay, clockTime } from '../dom.js';
 import { imgItem } from '../api.js';
 import { t, tParts, lang } from '../i18n.js';
+import { openLayer } from '../router.js';
 import { slider } from '../../finui/components/slider/slider.js';
 import { createBackdrop } from './backdrop.js';
 import { createSound } from './sound.js';
@@ -1076,12 +1077,15 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
     else if (e.key === 'm' || e.key === 'M') sound.toggleMute();
   };
   document.addEventListener('keydown', onKey);
-  const onVis = () => { if (!backdrop) return; if (document.hidden) backdrop.pause(); else backdrop.resume(); };
+  const onVis = () => { sound.setAway(document.hidden); if (!backdrop) return; if (document.hidden) backdrop.pause(); else backdrop.resume(); };
   document.addEventListener('visibilitychange', onVis);
 
+  // Back closes the story and stays on the page under it, as Esc does.
+  const dropLayer = openLayer(() => close());
   function close() {
     if (closed) return;
     closed = true;
+    dropLayer();
     timers.forEach(clearTimeout);
     clearTimeout(hintTimer);
     if (current && current.leave) current.leave();

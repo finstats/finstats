@@ -128,6 +128,7 @@ export function createSound(onChange = () => {}) {
 
   let want = null;          // the title the story wants now: {id, name, sub} or null for the pad
   let playing = false;
+  let away = false;         // the tab is hidden: nothing sounds, and everything goes on where it was when it is seen again
   let lastTick = -1;        // the click variant played last, never played twice in a row
   const silent = new Set(); // titles found to have no theme song: the pad plays for them at once
 
@@ -137,7 +138,7 @@ export function createSound(onChange = () => {}) {
 
   audio.addEventListener('playing', () => {
     // A song that was still on its way when its slide was left: the pad has the stage, and keeps it.
-    if (!want || silent.has(want.id)) { audio.pause(); return; }
+    if (away || !want || silent.has(want.id)) { audio.pause(); return; }
     playing = true;
     if (pad) pad.off();
     fadeSong(SONG_LEVEL);
@@ -163,7 +164,12 @@ export function createSound(onChange = () => {}) {
     if (!t || silent.has(t.id)) { stopSong(); padOn(); return; }
     fadeSong(0, 0.25);
     audio.src = themeUrl(t.id);
-    if (muted) return;
+    goOn();
+  }
+
+  /** Let the song sound, unless something keeps it quiet. */
+  function goOn() {
+    if (muted || away || !want || silent.has(want.id)) return;
     const p = audio.play();
     if (p && typeof p.catch === 'function') p.catch(() => {});
   }
@@ -175,7 +181,7 @@ export function createSound(onChange = () => {}) {
     else audio.volume = SONG_LEVEL * level();
     if (muted && !wasMuted) { audio.pause(); if (pad) pad.off(); }
     else if (!muted && wasMuted) {
-      if (want && !silent.has(want.id)) { const p = audio.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); }
+      if (want && !silent.has(want.id)) goOn();
       else padOn();
     }
     tell();
@@ -234,6 +240,12 @@ export function createSound(onChange = () => {}) {
       muted = !muted;
       applied(!muted);
       return muted;
+    },
+    /** The tab hidden (`true`) or seen again: a story nobody sees is not heard either. */
+    setAway(on) {
+      if (away === on) return;
+      away = on;
+      if (on) { audio.pause(); if (ctx) ctx.suspend(); } else { if (ctx) ctx.resume(); goOn(); }
     },
     /** Called from the click that starts the story: the browser lets sound start only from a person's action. */
     unlock() { if (ctx && ctx.state === 'suspended') ctx.resume(); },
