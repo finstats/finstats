@@ -933,9 +933,11 @@ Learned from real exports; also documented at the top of `import.rs`.
     (`artwork::known`, as for a picture): the key reaches every library. At most `THEMES_AT_ONCE` songs are in memory, and
     a song's place is given back when its reader has taken it, not when it was fetched; past that, `503` and the pad.
 14. **The saved card names nobody** (`share.js`), as every card FinStats draws (6): no login name, not even the owner's.
-15. **The story's volume is always on the screen**, on a phone too, never folded behind the mute button. At nothing it is
-    muted, and unmuting goes back to the last level that could be heard. After a drag the keyboard is the story's again,
-    or the next arrow would turn the sound up instead of the slide.
+15. **The story shows the mute button alone, and its slider while a pointer is on it** (the owner's decision,
+    2026-12-14; first it was always out). It slides out to the left, so the button never moves. A phone has only the
+    button; the keyboard brings the slider out with Tab. At nothing it is muted, and unmuting goes back to the last
+    level that could be heard. After a drag the keyboard is the story's again, or the next arrow would turn the sound up
+    instead of the slide.
 16. **Queries over people and genres add the plays up per title first** (`titles_sql`) and write the join order with
     `CROSS JOIN`: an install that never imported has no SQLite statistics, and the server's year read every play once
     per credit. A rewatch is one person's. The story's months are the window's last twelve.

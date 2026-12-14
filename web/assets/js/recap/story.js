@@ -237,7 +237,8 @@ function personaScene(d, v) {
   let gl = null, cssCube = null;
   const prev = (d.versus && d.versus.watch_s) || 0, now = (d.totals && d.totals.watch_s) || 0;
   const change = prev > 0 ? (now - prev) / prev : null;
-  const name = t(`pages.recap.persona.name.${p.key}`).toLocaleLowerCase(L());
+  // Inside a sentence it is a common noun: small in every language here but German.
+  const said = t(`pages.recap.persona.name.${p.key}`), name = L().startsWith('de') ? said : said.toLocaleLowerCase(L());
   const reveal = h('div', { class: 'st-words st-phase is-later' },
     eyebrow(VT(v, 'persona_eyebrow')),
     big(V(v, 'persona_big', { persona: ac(name) })),
@@ -920,8 +921,8 @@ export function playStory(d, v, { onClose = () => {} } = {}) {
   const canvas = h('canvas', { class: 'st-bg', 'aria-hidden': 'true' });
   const chip = h('div', { class: 'st-chip-now', 'aria-live': 'polite' });
   const muteBtn = h('button', { type: 'button', class: 'st-icon-btn', 'aria-label': T('mute') }, icon('volumeUp', 18));
-  // The volume beside it, always there. FinUI's slider is moved by the person only, so when the mute button or M moves
-  // the level, it is drawn again at the new one.
+  // The volume beside it, out while a pointer is on it (app.css). FinUI's slider is moved by the person only, so when the
+  // mute button or M moves the level, it is drawn again at the new one.
   const volBox = h('span', { class: 'st-vol' }, muteBtn);
   let volShown = null;
   const showVolume = (v) => {

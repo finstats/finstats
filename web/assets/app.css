@@ -1622,13 +1622,20 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
   background: var(--story-glass); color: var(--story-ink); backdrop-filter: blur(10px); transition: transform .15s ease, background .15s ease; }
 .st-icon-btn:hover { transform: scale(1.06); }
 .st-icon-btn:focus-visible, .st-pill:focus-visible, .st-row:focus-visible, .st-edge:focus-visible, .st-year:focus-visible { outline: 2px solid var(--story-ink); outline-offset: 2px; }
-/* The volume: the mute button and its slider on one glass, in the stage's ink. The press area is the bar's height. */
-.st-vol { display: inline-flex; align-items: center; height: 40px; padding-right: 8px; border-radius: var(--radius-pill); background: var(--story-glass); backdrop-filter: blur(10px); }
-.st-vol .st-icon-btn { background: none; backdrop-filter: none; }
-.st-vol .fui-slider { --accent: var(--story-ink); --track: var(--story-ink-faint); --knob: var(--story-ink); display: block; width: 72px; }
+/* The volume: the mute button alone, and its slider sliding out to the left of it while a pointer is on them, so the button
+   stays where it is. Without a pointer that can rest (a phone) there is only the button; the keyboard brings the slider
+   out with Tab, and it stays out while its thumb is held. The press area is the bar's height. */
+.st-vol { display: inline-flex; flex-direction: row-reverse; align-items: center; height: 40px; border-radius: var(--radius-pill); background: var(--story-glass); backdrop-filter: blur(10px); }
+.st-vol .st-icon-btn { flex: none; background: none; backdrop-filter: none; }
+.st-vol .st-icon-btn:hover { transform: none; }
+.st-vol .fui-slider { --accent: var(--story-ink); --track: var(--story-ink-faint); --knob: var(--story-ink); display: grid; align-content: center; gap: 0; width: 0; height: 40px;
+  overflow: hidden; opacity: 0; transition: width .28s cubic-bezier(.2, .8, .2, 1) .25s, margin .28s ease .25s, opacity .2s ease .25s; }
+.st-vol:hover .fui-slider, .st-vol:has(:focus-visible) .fui-slider, .st-vol:has(.fui-slider__thumb:focus) .fui-slider { width: var(--st-vol, 72px); margin-left: 10px; opacity: 1; transition-delay: 0s; }
+@media (hover: none) and (pointer: coarse) { .st-vol .fui-slider { display: none; } }
+@media (prefers-reduced-motion: reduce) { .st-vol .fui-slider { transition: none; } }
 .st-vol .fui-slider__head { display: none; }
-.st-vol .fui-slider__track { height: 4px; margin: 0 7px; }
-.st-vol .fui-slider__track::before { content: ""; position: absolute; inset: -18px -7px; }
+.st-vol .fui-slider__track { height: 4px; margin: 0 9px; }
+.st-vol .fui-slider__track::before { content: ""; position: absolute; inset: -18px -9px; }
 .st-vol .fui-slider__thumb { width: 14px; height: 14px; margin: -7px 0 0 -7px; }
 .st-vol .fui-slider__thumb:focus-visible { outline: 2px solid var(--story-ink); outline-offset: 2px; }
 .st-chip-now { flex: 1; display: flex; justify-content: center; min-width: 0; }
@@ -2033,7 +2040,7 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
   .st-edge { display: grid; }
   .st-bar { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; }
   .st-bar > .st-icon-btn { justify-self: start; }
-  .st-vol .fui-slider { width: 120px; }
+  .st-vol { --st-vol: 124px; }
   .st-wide-only { display: block; }
   .st-icon-btn.st-wide-only { display: inline-grid; }
   .st-slide { padding-bottom: 120px; }
@@ -2056,7 +2063,8 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
   .st-row-img { width: 56px; height: 56px; }
   .st-row-name { font-size: 18px; }
   .st-row-sub { font-size: 13.5px; }
-  .st-months { width: min(36vw, 560px); height: min(44vh, 380px); }
+  /* Never wider than its half of the slide: past it, the last months lay over the words. */
+  .st-months { width: min(36vw, 560px, 100%); height: min(44vh, 380px); }
   .st-year-body { grid-template-columns: auto minmax(0, 1fr); max-width: 980px; }
 }
 @media (prefers-reduced-motion: reduce) {
