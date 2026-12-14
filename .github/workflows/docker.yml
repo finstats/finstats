@@ -185,6 +185,7 @@ jobs:
           if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then echo "$version is released: nothing to announce"; exit 0; fi
           {
             printf '> [!WARNING]\n> FinStats %s before it is released, for trying it out: `%s:dev` follows the `dev` branch.\n' "$version" "$image"
+            printf '> The branch may be rebased, so `:dev` can change or lose something from one day to the next, and what you report may already be gone. Run it on a copy of your data, not on the server you rely on.\n'
             printf '> An older FinStats does not open a database this one has updated. The copy made before the update, in `pre-update-backups` in the data folder, is the way back.\n'
             awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md
             printf '\n---\n\n```sh\ndocker pull %s:dev\n```\n\nBuilt from %s.\n' "$image" "$GITHUB_SHA"

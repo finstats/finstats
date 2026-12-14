@@ -13,6 +13,8 @@ The short version:
 - For anything bigger than a bug fix, **talk before you build**: open a
   [feature request](https://github.com/finstats/finstats/issues/new?template=feature_request.yml) or think out loud in
   [Discussions → Ideas](https://github.com/finstats/finstats/discussions/categories/ideas).
+- The `dev` branch may be rebased while a release is being made: do not base work you want to keep on it, and do not count
+  on the `:dev` image to stay as it is. `main` is never rewritten.
 - A vulnerability is reported privately; see [`SECURITY.md`](SECURITY.md).
 - **Never attach** `finstats.db`, a backup or a tracker export, and blur names, titles and addresses in logs and
   screenshots. Code, tests, docs and commit messages use invented data only.

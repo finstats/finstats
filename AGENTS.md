@@ -331,7 +331,8 @@ keep them together.
   the old home any more (a QA static check holds it), and the 25 GitHub releases up to 1.6.5 were rewritten to match.
 - `.github/workflows/docker.yml` runs the unit tests, builds amd64 and arm64 on native runners (no QEMU), and publishes
   `:edge` from `main`, `:dev` from `dev` (with a GitHub pre-release `X.Y.Z-dev`, gone when X.Y.Z is out) and `:X.Y.Z`, `:X.Y`, `:X`, `:latest` from a `vX.Y.Z` tag, then creates the GitHub release from that
-  version's `CHANGELOG.md` section. It refuses a tag that does not match `Cargo.toml` or has no changelog entry, so the
+  version's `CHANGELOG.md` section. `dev` may be rebased until its release (owner's decision, 2026-12-14; the pre-release and
+  `CONTRIBUTING.md` say so), `main` never. It refuses a tag that does not match `Cargo.toml` or has no changelog entry, so the
   release commit and its tag must be pushed together. Docs always point at the published image, never at a locally built tag.
 
 ## Logos
