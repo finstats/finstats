@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-14 (2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.4.0; schema `user_version` 44; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-14 (2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.4.1; schema `user_version` 44; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -34,8 +34,8 @@ the administrator-only "Fetch missing portraits" job (`portraits.rs`, 2.4.0), po
 | GeoIP | `maxminddb` (mmap of a private copy) |
 | Errors / logs | `anyhow` internally, `ApiError` at the HTTP edge; `tracing` |
 | Frontend | Vanilla ES modules, **no build step, no npm dependencies, no CDN**, served from the binary via `rust-embed` |
-| Component library | FinUI (`web/assets/finui/`, its own repo `../finui`) |
-| Motion | FinMotion (`web/assets/finmotion/`, its own repo `../finmotion`) |
+| Component library | FinUI (its own repo `../finui`, a Cargo dependency by commit) |
+| Motion | FinMotion (its own repo `../finmotion`, likewise) |
 | Packaging | Docker image `ghcr.io/finstats/finstats` (amd64 + arm64), Alpine runtime |
 | Users | Jellyfin users sign in with their Jellyfin credentials; Jellyfin administrators are FinStats administrators |
 
@@ -50,6 +50,7 @@ the administrator-only "Fetch missing portraits" job (`portraits.rs`, 2.4.0), po
 finstats/
 ├── Cargo.toml / Cargo.lock      Crate manifest; release profile thin-LTO + strip + overflow-checks. No dev-dependencies.
 ├── src/                          The whole server. Flat: one module per subsystem (see §3 and §7).
+│   ├── web.rs                    Every file of the UI: web/, and FinUI's and FinMotion's from their packages.
 │   └── finui/preset.rs           Decodes a FinUI preset code into token-file overlays.
 ├── web/                          Embedded UI (debug builds read it from disk; release builds embed it)
 │   ├── index.html                SPA shell (finui.css, finmotion.css, app.css, theme.js, main.js)
@@ -64,8 +65,6 @@ finstats/
 │       │   ├── simple/           Simple mode (Tautulli-like layout) and its pages/
 │       │   └── public/           Public profile page script
 │       ├── i18n/                 UI catalogues, one JSON per language (24; en-GB the source)
-│       ├── finui/                FinUI copy: registry.json, tokens.css, base.css, core.js, components/, create/, p/
-│       ├── finmotion/            FinMotion copy: registry.json, core/, parts/, components/
 │       ├── fonts/                Bundled woff2 families + their OFL licences (preset-selectable)
 │       ├── geo/world.json        Pre-projected Natural Earth map for the Security page
 │       └── logo.svg, mark-*.svg, apple-touch-icon.png
@@ -434,6 +433,9 @@ the play was already in, so a pause never becomes watch time.
 sources either end within `merge_window_s`. Importers call `insert_imported`, never `insert`. `STOP_S`, `PLAY_FRAC`,
 `SEEN_AT` (0.8) are the one rule for where a play stopped and whether it counts as seen.
 
+**Dates (`dates.rs`).** The one module that names a date format or a zone, on `jiff` (chrono until 2.4.1): days as
+`YYYY-MM-DD`, moments as unix seconds, the zone from `TZ` and the image's tzdata.
+
 **Library sync and scheduling (`sync.rs`, `schedule.rs`).** Every paged Jellyfin read stops on a short page or a page
 with no new id (`page_adds_ids`, a fresh set per query). Jobs: `sync_users`, `sync_libraries`, `sync_events`,
 `sync_server`, `sync_userdata`, `sync_changes`, `backup`, `geoip`, Pipeline syncs; `people_images` (`portraits.rs`) is
@@ -609,16 +611,15 @@ export default function personPage(ctx) {
 
 ### 8.5 FinUI and FinMotion
 
-- **FinUI** (`web/assets/finui/`): `registry.json` lists foundation files (`tokens.css`, `base.css`, `core.js`,
-  `format.js`, `i18n.js`; `core.js`'s `h()`/`s()` set an address only when it is http(s) or relative, never `srcdoc`, a change
-  that must stay in step with `../finui`, where it is already) and components (`components/<name>/` with `<name>.js` exporting a builder + `meta`,
+- **FinUI** (`../finui`, served under `/assets/finui/`): `registry.json` lists foundation files (`tokens.css`, `base.css`, `core.js`,
+  `format.js`, `i18n.js`; `core.js`'s `h()`/`s()` set an address only when it is http(s) or relative, never `srcdoc`) and components (`components/<name>/` with `<name>.js` exporting a builder + `meta`,
   `<name>.css` styling only `fui-<name>`, often a pure `plan.js`). The server concatenates every CSS file in registry
   order into `/assets/finui.css`, then appends the person's preset overlay (`create/presets.json` axes; token files
   `p/<axis>/<option>.css`; a preset code is one base-36 digit per axis).
-- **FinMotion** (`web/assets/finmotion/`): springs (`--spring-settle|snap|drift|glide`) paced by FinUI's Motion
+- **FinMotion** (`../finmotion`, served under `/assets/finmotion/`): springs (`--spring-settle|snap|drift|glide`) paced by FinUI's Motion
   choice; parts that enhance FinUI components by their classes; `motion(root)` called once. Served as `/assets/finmotion.css`.
-- **Both are developed here and copied to their own repositories** (`../finui`, `../finmotion`) in the same sitting; QA
-  fails while the copies differ. FinUI imports nothing from outside `finui/`; FinMotion imports nothing from FinUI.
+- **Both are developed in their own repositories and come as Cargo dependencies by commit** (`Cargo.toml`; `web.rs` answers
+  their files): push there first (branch `dev`), then name the commit here. QA fails while the two differ. FinUI imports nothing from outside `finui/`; FinMotion imports nothing from FinUI.
 
 ### 8.6 CSS
 
@@ -748,7 +749,8 @@ cargo fetch && python3 tools/make-third-party.py        # after any dependency c
 python3 tools/make-benchmark-chart.py                   # sanitized idle/playback JSON to combined README graph; --check detects stale output
 python3 tools/make-languages.py                         # after a catalogue, changelog translation or language changes (--check: QA)
 python3 tools/make-world-map.py <ne_50m.geojson> web/assets/geo/world.json
-node ../finui/tools/build-site.mjs <dir>                # then copy p/, create/presets.json, fonts/ into web/assets/finui
+node ../finui/tools/build-looks.mjs                     # in FinUI, after a change to create/presets.json or preset.js
+cargo run --config 'patch."https://github.com/finstats/finui".finui.path="../finui"'   # FinStats on the FinUI beside it
 
 # Docker
 docker build -t finstats:latest .
@@ -814,7 +816,7 @@ Rust tools (`qa/tool`: `qa-seed` invented data, `qa-mock` Jellyfin / breakable J
 | `live`, `socket` | the browser WebSocket; collector transport scenarios against a misbehaving mock |
 | `badjellyfin` | wrong Jellyfin data keeps the DB and halts with 70 |
 | `firstrun`, `cli`, `geo`, `docker` | wizard, CLI, GeoIP, the image on fresh folders like a stranger's machine |
-| `finui`, `finmotion` | those repos' QA, and that the copies here match |
+| `finui`, `finmotion` | those repos' QA, and that FinStats is built with their commit |
 | `endurance` | `kill -9` torture, full disk, damaged DBs, soak for leaks |
 | `coverage` | instrumented Rust + browser JS coverage, ratcheted in `qa/baseline.json` |
 | `screenshots` | retakes the docs' screenshots from showcase data |
