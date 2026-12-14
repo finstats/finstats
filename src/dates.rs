@@ -123,6 +123,26 @@ mod tests {
         assert_eq!(local_date(1_797_202_800, &oslo), day("2026-12-14"));
     }
 
+    /// In Chile the clocks go forward at midnight, so one day a year has no 00:00: it begins at 01:00, which is where a
+    /// daily job at midnight runs and where Capacity's local day starts.
+    #[test]
+    fn a_day_whose_midnight_is_skipped_begins_at_one() {
+        let santiago = TimeZone::get("America/Santiago").unwrap();
+        let at = |d: &str, min| local_moment(day(d).unwrap(), min, &santiago).unwrap();
+        let start = at("2026-09-06", 0);
+        assert_eq!(iso(start).as_deref(), Some("2026-09-06T04:00:00Z"));
+        assert_eq!(said(start, &santiago, "%Y-%m-%d %H:%M").as_deref(), Some("2026-09-06 01:00"));
+        assert_eq!(at("2026-09-06", 30), start + 1800, "00:30 is 01:30 that night");
+        assert_eq!(at("2026-09-06", 60), start, "and 01:00 is itself");
+        assert_eq!(local_date(start, &santiago), day("2026-09-06"));
+        assert_eq!(local_date(start - 1, &santiago), day("2026-09-05"), "the second before is still the day before");
+        assert_eq!(start - at("2026-09-05", 0), 24 * 3600);
+        assert_eq!(at("2026-09-07", 0) - start, 23 * 3600, "that day has 23 hours");
+        // In autumn 23:00 to midnight comes twice, and the day after still begins once.
+        assert_eq!(at("2026-04-05", 0) - at("2026-04-04", 0), 25 * 3600);
+        assert_eq!(at("2026-04-04", 23 * 60 + 30) + 90 * 60, at("2026-04-05", 0), "23:30 the first time");
+    }
+
     #[test]
     fn weeks_begin_on_monday_and_days_are_counted_over_a_leap_day() {
         assert_eq!(monday(day("2026-12-14").unwrap()), day("2026-12-14").unwrap());
