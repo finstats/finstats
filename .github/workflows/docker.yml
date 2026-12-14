@@ -1,7 +1,7 @@
 # Builds the FinStats image and publishes it to the GitHub Container Registry.
 #
 #   push to main      → ghcr.io/<owner>/finstats:edge
-#   push to dev       → :dev, the next version before it is released
+#   push to dev       → :dev, the next version before it is released, and its pre-release on GitHub, kept up to date
 #   tag vX.Y.Z        → :X.Y.Z, :X.Y, :X and :latest, plus a GitHub release with that version's patch notes
 #   pull request      → tests and a build of both platforms, nothing is published
 #
@@ -162,3 +162,37 @@ jobs:
           awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md > notes.md
           printf '\n---\n\n```sh\ndocker pull %s:%s\n```\n' "$image" "$version" >> notes.md
           gh release create "$GITHUB_REF_NAME" --title "FinStats $version" --notes-file notes.md --verify-tag
+          # Its pre-release, and the tag that had, are done with.
+          gh release delete "$version-dev" --cleanup-tag --yes || true
+
+  prerelease:
+    name: GitHub pre-release
+    needs: publish
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Say what the next version brings
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          # No "v": a version tag is what releases.
+          tag="$version-dev"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then echo "$version is released: nothing to announce"; exit 0; fi
+          {
+            printf '> [!WARNING]\n> FinStats %s before it is released, for trying it out: `%s:dev` follows the `dev` branch.\n' "$version" "$image"
+            printf '> An older FinStats does not open a database this one has updated. The copy made before the update, in `pre-update-backups` in the data folder, is the way back.\n'
+            awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md
+            printf '\n---\n\n```sh\ndocker pull %s:dev\n```\n\nBuilt from %s.\n' "$image" "$GITHUB_SHA"
+          } > notes.md
+          # One pre-release a version: its tag moves along, and nobody is told of every push.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
+            gh release edit "$tag" --title "FinStats $version (pre-release)" --notes-file notes.md --prerelease
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "FinStats $version (pre-release)" --notes-file notes.md --prerelease --latest=false
+          fi
