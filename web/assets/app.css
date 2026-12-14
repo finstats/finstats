@@ -1750,6 +1750,8 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
 .st-month-name { justify-self: center; white-space: nowrap; font-size: 10.5px; color: var(--story-ink-faint); text-transform: uppercase; letter-spacing: .04em; }
 /* Thirteen names do not fit a phone's width: every other one. */
 .st-months.is-long .is-odd .st-month-name { visibility: hidden; }
+@media (max-width: 430px), (max-height: 559px) { .st-month-name { font-size: 9px; letter-spacing: 0; } }
+@media (max-width: 359px) { .is-odd .st-month-name { visibility: hidden; } }
 @media (max-width: 600px) { .st-months.is-thirteen .is-odd .st-month-name { visibility: hidden; } }
 
 /* Era: a record that spins under the year it rolls to. */
@@ -1868,8 +1870,9 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
 .st-gold.is-waiting .st-card-face { box-shadow: 0 0 0 2px color-mix(in srgb, var(--story-gold-1) 40%, transparent), 0 30px 70px color-mix(in srgb, var(--story-stage) 80%, transparent); }
 /* The wall is built --wk times larger than it looks and set that much further back (a thing at depth z under a 700 px
    perspective looks 700 / (700 - z) its size): the browser draws a 3D layer's bitmap at the size it starts at, so a small
-   wall blown up by the dive arrives soft, while this one is already drawn at the size the cover lands at. */
-.st-wall-plane { --wk: 3; position: absolute; left: 50%; top: 50%; width: calc(1000px * var(--wk)); display: grid; grid-template-columns: repeat(7, 1fr); gap: calc(18px * var(--wk)); transform-style: preserve-3d;
+   wall blown up by the dive arrives soft, while this one is already drawn at the size the cover lands at. --far hangs it
+   further back, and --lift higher, where the screen is too narrow for it (wallAt() in story.js). */
+.st-wall-plane { --wk: 3; --far: 1; --lift: 0%; position: absolute; left: 50%; top: 50%; width: calc(1000px * var(--wk)); display: grid; grid-template-columns: repeat(7, 1fr); gap: calc(18px * var(--wk)); transform-style: preserve-3d;
   transform: translate(-50%, -50%) rotateX(52deg) translateZ(-420px); animation: st-fly 2.4s cubic-bezier(.4, 0, .2, 1) both, st-drift 7s ease-in-out 2.4s infinite alternate; }
 .st-tile { aspect-ratio: 2 / 3; border-radius: calc(var(--radius-control) * var(--wk)); overflow: hidden; opacity: .35; filter: grayscale(.5) brightness(.6); transition: opacity .4s ease, filter .4s ease, transform .6s ease; }
 .st-tile-img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -1877,14 +1880,14 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
 .st-tile.is-pick.is-lit { opacity: 1; filter: none; transform: translateZ(calc(30px * var(--wk))) scale(1.06);
   transition: opacity .6s ease, filter .6s ease, transform .9s cubic-bezier(.2, .8, .2, 1); }
 /* While it waits, the camera keeps creeping in and leaning, so the wall never stands still. */
-@keyframes st-drift { from { transform: translate(-50%, -70%) rotateX(24deg) translateZ(calc(700px - var(--wk) * 820px)) rotateZ(0deg); }
-  to { transform: translate(-51.5%, -70.5%) rotateX(21deg) translateZ(calc(700px - var(--wk) * 760px)) rotateZ(1.2deg); } }
+@keyframes st-drift { from { transform: translate(-50%, calc(-70% - var(--lift))) rotateX(24deg) translateZ(calc(700px - var(--wk) * var(--far) * 820px)) rotateZ(0deg); }
+  to { transform: translate(-51.5%, calc(-70.5% - var(--lift))) rotateX(21deg) translateZ(calc(700px - var(--wk) * var(--far) * 760px)) rotateZ(1.2deg); } }
 /* The glance that hops from cover to cover while the wall waits. */
 .st-tile.is-glance { opacity: .9; filter: none; transition: opacity .12s ease, filter .12s ease; }
 /* A fake pick looks exactly like the real one being lit, then lets go. */
 .st-tile.is-tempt { opacity: 1; filter: none; transform: translateZ(calc(30px * var(--wk))) scale(1.06);
   transition: opacity .6s ease, filter .6s ease, transform .9s cubic-bezier(.2, .8, .2, 1); }
-@keyframes st-fly { from { transform: translate(-50%, -56%) rotateX(62deg) translateZ(calc(700px - var(--wk) * 1700px)) rotateZ(-10deg); } to { transform: translate(-50%, -70%) rotateX(24deg) translateZ(calc(700px - var(--wk) * 820px)) rotateZ(0deg); } }
+@keyframes st-fly { from { transform: translate(-50%, calc(-56% - var(--lift))) rotateX(62deg) translateZ(calc(700px - var(--wk) * var(--far) * 1700px)) rotateZ(-10deg); } to { transform: translate(-50%, calc(-70% - var(--lift))) rotateX(24deg) translateZ(calc(700px - var(--wk) * var(--far) * 820px)) rotateZ(0deg); } }
 
 /* The crate of albums */
 .st-crate { position: relative; width: calc(var(--st-art) * .78); aspect-ratio: 3 / 4.3; perspective: 1100px; touch-action: none; cursor: grab; outline: none; }
@@ -2082,6 +2085,56 @@ a[href^="/items/"], a[href^="/users/"], a[href^="/people/"], a[href^="/libraries
   /* Never wider than its half of the slide: past it, the last months lay over the words. */
   .st-months { width: min(36vw, 560px, 100%); height: min(44vh, 380px); }
   .st-year-body { grid-template-columns: auto minmax(0, 1fr); max-width: 980px; }
+}
+/* A phone: the portrait leaves the card room for the name and the figures under it. */
+@media (max-width: 899px) { .st-card-photo { width: 84%; justify-self: center; } }
+/* A short phone, or one whose browser keeps its bars: the same slides, tighter, so nothing is under the top bar. */
+@media (max-width: 899px) and (orientation: portrait) and (max-height: 700px) {
+  .st { --st-art: min(62vw, 34vh); }
+  .st-slide { padding-bottom: 66px; gap: 12px; }
+  .st-split { gap: 14px; }
+  .st-art, .st-words, .st-group { gap: 9px; }
+  .st-list { gap: 5px; }
+  .st-row { padding: 5px 12px; }
+  .st-row-img { width: 38px; height: 38px; }
+  .st-records { gap: 7px; }
+  .st-record { padding: 7px 12px; }
+  .st-record-icon { width: 42px; height: 42px; }
+  .st-months { height: 28vh; }
+  .st-card-face { gap: 6px; padding: 8% 9%; }
+  .st-card-photo { width: 70%; }
+  .st-card-stats { font-size: 17px; }
+}
+/* A phone on its side: the picture beside the words, as on a wide screen. */
+@media (orientation: landscape) and (max-height: 559px) {
+  .st { --st-art: min(50vh, 32vw); }
+  .st-slide { padding-bottom: 44px; gap: 10px; }
+  .st-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: none; align-items: center; justify-items: stretch; gap: clamp(20px, 4vw, 56px); max-width: 900px; }
+  .st-slide.st-split { justify-self: center; text-align: left; }
+  .st-split > .st-art { justify-items: center; }
+  .st-split > .st-words { justify-items: start; text-align: left; }
+  .st-art, .st-words, .st-group { gap: 8px; }
+  .st-split .st-big { max-width: 15ch; font-size: clamp(24px, 4.2vw, 38px); }
+  .st-split .st-actions { justify-content: flex-start; }
+  .st[data-slide="persona"] .st-split { grid-template-areas: "art words"; }
+  .st-count { font-size: 72px; }
+  .st-list, .st-records { width: 100%; gap: 5px; }
+  .st-row { padding: 3px 12px; }
+  .st-row-img { width: 34px; height: 34px; border-radius: var(--radius-sm); }
+  .st-record { padding: 3px 12px; }
+  .st-record > div { gap: 0; }
+  .st-record span { font-size: 12px; }
+  .st-record b { font-size: 16px; }
+  .st-record-icon { width: 36px; height: 36px; }
+  .st-record-img { width: 28px; height: 42px; }
+  .st-months { width: 100%; height: 50vh; }
+  .st-cube-stage { margin: 0; }
+  .st-pack3d { width: var(--st-art); }
+  .st-card-face { gap: 4px; padding: 7% 9%; }
+  .st-card-photo { width: 62%; }
+  .st-card-stats { font-size: 15px; }
+  .st-year-body { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .st-next-hint { bottom: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .st, .st *, .st *::before, .st *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }

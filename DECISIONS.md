@@ -953,6 +953,9 @@ Learned from real exports; also documented at the top of `import.rs`.
     pixels for the backdrop, which is soft light, and for the finest edges of the cube and the pack. Every device starts
     with everything; a lower level that does not make it quicker is undone. Glows that breathe are layers that fade,
     never shadows that change, and nothing has blurred glass where only the backdrop is behind it.
+21. **Every slide is whole on every phone, below the top bar**: upright and short (under 700 px) it is the same slide,
+    tighter; on its side the picture stands beside the words. The countdown's wall hangs as far back as it takes for
+    every poster that can be lit to be whole (`wallAt`). Only the last slide scrolls.
 
 ## Library health (`health.rs`, Server → Library health, `/server/health`, 2.2.0)
 

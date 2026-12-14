@@ -287,6 +287,14 @@ function wallPlaces() {
   });
 }
 
+/** How much further back than on a wide screen the wall hangs (--far), so that every poster which can be lit is whole on
+ *  this one, through the camera's drift and its own lift; measured: what is lit spans 490 px over three columns, 810 over
+ *  five. The tilt sinks a wall further back, so an upright screen has it higher by as much (--lift). */
+function wallAt() {
+  const low = innerHeight < 500, far = Math.max(low ? 1.1 : 1, (innerWidth < 700 ? 575 : 900) / innerWidth);
+  return { '--far': far.toFixed(3), '--lift': low ? '0%' : `${(22 * (far - 1)).toFixed(1)}%` };
+}
+
 /** A poster, a box or a card kept dark until it is told (the year's #1s): a dark face with a question mark and a
  *  breathing rim of the slide's light, which fades away when `tell` adds `is-revealed`. */
 const veil = () => h('span', { class: 'st-veil', 'aria-hidden': 'true' }, '?');
@@ -307,7 +315,7 @@ export function countdownScene(d, v, rank, s) {
   const others = (d.play.wall || []).filter((p) => p && !top3.has(p));
   const wall = others.length ? others : [s.image_item_id];
   const tiles = Array.from({ length: WALL_COLS * WALL_ROWS }, (_, i) => (i === WALL_PICK ? s.image_item_id : wall[(i * 7 + rank * 3) % wall.length]));
-  const plane = h('div', { class: 'st-wall-plane' }, tiles.map((p, i) => {
+  const plane = h('div', { class: 'st-wall-plane', style: wallAt() }, tiles.map((p, i) => {
     const dist = Math.hypot(Math.floor(i / WALL_COLS) - Math.floor(WALL_PICK / WALL_COLS), (i % WALL_COLS) - (WALL_PICK % WALL_COLS));
     return h('div', { class: 'st-tile' + (i === WALL_PICK ? ' is-pick' : ''), style: { '--dist': dist.toFixed(2) } }, pic(p, i === WALL_PICK ? 480 : 160, 'st-tile-img'));
   }));
