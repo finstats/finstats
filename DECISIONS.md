@@ -1691,7 +1691,8 @@ Learned from real exports; also documented at the top of `import.rs`.
 6. Pinned's pins are the browser's too (`finstats.desktopNavPins`; nothing stored is the primary pages).
 7. Below 820 px, one of five (Tab bar, the default, Peek, Full screen, Thumb arc, Address bar), offered only at that width;
    the three that keep the bottom of the screen take the status bar's place (`.app.has-mobile-dock`,
-   `--mobile-nav-space`).
+   `--mobile-nav-space`). A sheet dragged down and let go closes only when it was flicked or is past half its height
+   (owner's decision; `letGo` in `mobile-nav/plan.js`), and dragged up it has its own colour below it.
 8. Pages carry `group` and `primary` in `navItems`, which both menus read. The rules that are not drawing (styles, sides,
    groups, pins, the arc's rings, the dock's hiding, the search's flight) are each component's `plan.js`, tested in FinUI's
    repository.

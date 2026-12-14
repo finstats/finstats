@@ -21,7 +21,9 @@
 .fui-mobile-nav__sheet {
   inset: auto 0 0 0; max-height: 88%; display: flex; flex-direction: column; gap: 10px; padding: 0 12px calc(14px + var(--fui-mobile-nav-safe));
   background: var(--bg-2); border-top: 1px solid var(--border); border-radius: calc(var(--radius-lg) * 2.4) calc(var(--radius-lg) * 2.4) 0 0;
-  box-shadow: 0 -18px 50px color-mix(in srgb, var(--shadow) 40%, transparent);
+  /* The sheet's own colour on below it, for when it is dragged up: shadows, as Peek clips what is inside it, each within
+     the lowest sheet's height (240px) of the one before so that no gap shows between them. */
+  box-shadow: 0 200px 0 var(--bg-2), 0 400px 0 var(--bg-2), 0 600px 0 var(--bg-2), 0 -18px 50px color-mix(in srgb, var(--shadow) 40%, transparent);
   translate: 0 104%; transition: translate var(--fui-mobile-nav-move), visibility 0s linear 300ms, max-height var(--fui-mobile-nav-move);
 }
 .fui-mobile-nav.is-open .fui-mobile-nav__sheet { translate: 0 0; transition: translate var(--fui-mobile-nav-move), visibility 0s, max-height var(--fui-mobile-nav-move); }
@@ -49,7 +51,7 @@
 
 /* ---- Tab bar: four pages and More, always there; More raises a sheet from behind the bar */
 .fui-mobile-nav--tabs .fui-mobile-nav__scrim { bottom: var(--fui-mobile-nav-bar); }
-.fui-mobile-nav--tabs .fui-mobile-nav__sheet { bottom: var(--fui-mobile-nav-bar); max-height: calc(88% - var(--fui-mobile-nav-bar)); padding-bottom: 14px; border-bottom: 1px solid var(--border-soft); }
+.fui-mobile-nav--tabs .fui-mobile-nav__sheet { bottom: var(--fui-mobile-nav-bar); max-height: calc(88% - var(--fui-mobile-nav-bar)); padding-bottom: 14px; }
 .fui-mobile-nav--tabs .fui-mobile-nav__dock {
   inset: auto 0 0 0; height: var(--fui-mobile-nav-bar); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   padding: 6px 6px calc(10px + var(--fui-mobile-nav-safe)); background: var(--bg-sunken); border-top: 1px solid var(--border-soft);

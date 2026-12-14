@@ -5,7 +5,7 @@
 // the style has for it. Which style, which page is open and what sits at its foot are the app's.
 
 import { h, icon } from '../../core.js';
-import { STYLES, styleOf, split, arc } from './plan.js';
+import { STYLES, styleOf, split, arc, letGo, speed } from './plan.js';
 import { grow, shrink } from '../search/search.js';
 import { say } from '../../i18n.js';
 
@@ -45,16 +45,18 @@ export function mobileNav({ style, pages, current = null, foot = null, onSearch 
     b.addEventListener('click', () => onSearch(b));
     return b;
   }
-  /** The handle of a sheet: a tap or a drag down closes it, a drag up calls `up`; the sheet follows the finger. */
+  /** The handle of a sheet: a tap closes it, and so does a flick down or a drag past half its height (plan.js'
+   *  letGo); a drag up calls `up`; the sheet follows the finger. */
   function grab(sheet, { up = null, down = () => close(true), tap = () => close(true) } = {}) {
     const b = h('button', { type: 'button', class: 'fui-mobile-nav__grab', 'aria-label': say('mobile_nav.close_menu', 'Close menu') }, h('span', { class: 'fui-mobile-nav__grab-bar' }));
-    let y0 = null, dy = 0;
-    b.addEventListener('pointerdown', (e) => { y0 = e.clientY; dy = 0; b.setPointerCapture(e.pointerId); sheet.classList.add('is-dragging'); });
-    b.addEventListener('pointermove', (e) => { if (y0 == null) return; dy = e.clientY - y0; sheet.style.translate = `0 ${dy < 0 ? (up ? dy : dy / 4) : dy}px`; });
-    const end = () => {
+    let y0 = null, dy = 0, dragged = false, moves = [];
+    b.addEventListener('pointerdown', (e) => { y0 = e.clientY; dy = 0; dragged = false; moves = [{ y: y0, t: e.timeStamp }]; b.setPointerCapture(e.pointerId); sheet.classList.add('is-dragging'); });
+    b.addEventListener('pointermove', (e) => { if (y0 == null) return; dy = e.clientY - y0; dragged ||= Math.abs(dy) >= 5; moves.push({ y: e.clientY, t: e.timeStamp }); sheet.style.translate = `0 ${dy < 0 ? (up ? dy : dy / 4) : dy}px`; });
+    const end = (e) => {
       if (y0 == null) return;
       y0 = null; sheet.classList.remove('is-dragging'); sheet.style.translate = '';
-      if (dy > 70) down(); else if (dy < -50 && up) up(); else if (Math.abs(dy) < 5) tap();
+      if (e.type === 'pointercancel') return;   // the browser took the touch: nobody let go
+      if (!dragged) tap(); else if (dy < -50 && up) up(); else if (letGo(dy, sheet.offsetHeight, speed(moves, e.timeStamp)) === 'away') down();
     };
     b.addEventListener('pointerup', end);
     b.addEventListener('pointercancel', end);
