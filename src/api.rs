@@ -130,6 +130,7 @@ pub fn router(app: App) -> Router {
         .route("/import/streamystats", post(import_streamystats).layer(DefaultBodyLimit::disable()))
         .route("/import/tautulli", get(tautulli_board).post(tautulli_upload).delete(tautulli_cancel).layer(DefaultBodyLimit::disable()))
         .route("/import/tautulli/run", post(tautulli_run))
+        .route("/import/tautulli/misplaced", post(tautulli_misplaced))
         .route("/library/missing", get(library_missing))
         .route("/library/missing/{id}/candidates", get(missing_candidates))
         .route("/library/locate", post(locate_title))
@@ -1719,12 +1720,30 @@ fn history_being_written(app: &App) -> bool {
 async fn tautulli_board(State(app): State<App>, Manager(user): Manager) -> ApiResult {
     may_locate(&user)?;
     let path = app.data_dir.join(crate::tautulli::UPLOAD);
+    let misplaced = app.db.call(|c| crate::tautulli::misplaced(c)).await?;
     if !path.exists() {
-        return Ok(Json(json!({ "board": null })));
+        return Ok(Json(json!({ "board": null, "misplaced": misplaced })));
     }
     let db = app.db.clone();
     let board = blocking(move || crate::tautulli::board(&db, &path)).await.map_err(anyhow::Error::from)?;
-    Ok(Json(json!({ "board": board.ok() })))
+    Ok(Json(json!({ "board": board.ok(), "misplaced": misplaced })))
+}
+
+#[derive(Deserialize)]
+pub struct MisplacedBody {
+    trash: bool,
+}
+
+/// `POST /api/import/tautulli/misplaced` `{"trash": true|false}`: what becomes of the last import's viewings that somebody
+/// else has too, from an import with another wire: into the trash, or left as they are.
+async fn tautulli_misplaced(State(app): State<App>, Manager(user): Manager, Json(body): Json<MisplacedBody>) -> ApiResult {
+    may_locate(&user)?;
+    let window = app.settings().group_window_s;
+    let moved = app.db.call(move |c| crate::tautulli::settle_misplaced(c, body.trash, db::now(), window)).await?;
+    if moved > 0 {
+        audit::record(&app, audit::Entry::new("plays_deleted", Actor::from(&user)).target("tautulli").detail(json!({ "count": moved })));
+    }
+    Ok(Json(json!({ "ok": true, "moved": moved })))
 }
 
 /// `POST /api/import/tautulli`: the backup (`.db`, or the zip Tautulli's download gives) as the raw body. Nothing is

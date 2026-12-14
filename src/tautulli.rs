@@ -27,9 +27,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::db::rusqlite::{Connection, OpenFlags, OptionalExtension};
-#[cfg(test)]
-use crate::db::rusqlite::params;
+use crate::db::rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use crate::db::{Db, rusqlite};
 use crate::media::Streams;
 use crate::playback::PlayRecord;
@@ -72,6 +70,67 @@ pub struct ImportResult {
     pub users_wired: u64,
     /// Viewings from no time a server ran.
     pub unreadable_rows: u64,
+    /// Viewings already here that were resumed since: the time since was added to them.
+    pub plays_extended: u64,
+    /// Viewings of this backup that somebody else has too, from an import with another wire ([`misplaced`]).
+    pub misplaced: u64,
+}
+
+/// The setting that names the last import's viewings that somebody else has too: the ids of those plays, as a JSON array.
+const MISPLACED_KEY: &str = "tautulli_misplaced";
+
+/// Those of them that are still somebody's, as a condition on `?1`, which is the stored array.
+const MISPLACED_SQL: &str = "id IN (SELECT value FROM json_each(?1)) AND source = 'tautulli' AND active = 0 AND deleted_at IS NULL";
+
+fn misplaced_ids(conn: &Connection) -> Result<String> {
+    Ok(crate::db::get_setting(conn, MISPLACED_KEY)?.unwrap_or_else(|| "[]".into()))
+}
+
+/// How many of the last import's viewings somebody else has too, and nobody has said yet what should become of those. One
+/// Plex user's viewing is one person's: the other got it from an import with the wrong wire.
+pub fn misplaced(conn: &Connection) -> Result<usize> {
+    Ok(conn.query_row(&format!("SELECT COUNT(*) FROM visible_playbacks WHERE {MISPLACED_SQL}"), [misplaced_ids(conn)?], |r| r.get::<_, i64>(0))? as usize)
+}
+
+/// The owner's word on them: into the trash, where they can be brought back from for thirty days, or left as they are. How
+/// many were moved. Not asked again until the next import finds some.
+pub fn settle_misplaced(conn: &mut Connection, to_trash: bool, now: i64, group_window_s: i64) -> Result<usize> {
+    let tx = conn.transaction()?;
+    let moved = match to_trash {
+        true => tx.execute(&format!("UPDATE playbacks SET deleted_at = ?2, group_id = NULL WHERE {MISPLACED_SQL}"), params![misplaced_ids(&tx)?, now])?,
+        false => 0,
+    };
+    tx.execute("DELETE FROM settings WHERE key = ?1", [MISPLACED_KEY])?;
+    tx.commit()?;
+    if moved > 0 {
+        crate::groups::detect(conn, group_window_s, None)?;
+    }
+    Ok(moved)
+}
+
+/// The plays this viewing was written as for anybody but `user`: its own row id, begun the same second.
+fn elsewhere(conn: &Connection, row_id: &str, user: &str, started_at: i64) -> Result<Vec<i64>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT id FROM playbacks WHERE (source_id = ?1 OR (source_id > ?1 || ':' AND source_id < ?1 || ';')) AND user_id <> ?2 AND started_at = ?3
+               AND source = 'tautulli' AND deleted_at IS NULL",
+        )?
+        .query_map(params![row_id, user, started_at], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// Adds to a viewing already here what Tautulli has seen of it since: resumed, it ends later. Its own row alone, and never
+/// where another tracker (FinStats, by then) has that person playing the title in the time added, which would count twice.
+fn extend(conn: &Connection, rec: &PlayRecord) -> Result<bool> {
+    Ok(conn
+        .prepare_cached(
+            "UPDATE playbacks SET ended_at = ?2, duration_s = MAX(duration_s, ?3), paused_s = MAX(paused_s, ?4), position_s = COALESCE(?5, position_s)
+             WHERE source_id = ?1 AND source = 'tautulli' AND user_id = ?6 AND started_at = ?7 AND ended_at < ?2 AND active = 0 AND deleted_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM playbacks o WHERE o.user_id = playbacks.user_id AND o.item_id = playbacks.item_id AND o.id <> playbacks.id
+                                 AND o.deleted_at IS NULL AND o.started_at < ?2 AND o.ended_at > playbacks.ended_at)",
+        )?
+        .execute(params![rec.source_id, rec.ended_at, rec.duration_s, rec.paused_s, rec.position_s, rec.user_id, rec.started_at])?
+        > 0)
 }
 
 /// If the upload is a zip (Tautulli's download is), put the one database inside in its place. A file that is not a
@@ -831,6 +890,8 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
     let mut choices = untitled_choices(&tx)?;
     let written = crate::import::Written::from_here(&tx)?;
     let kept = spool.kept();
+    // Somebody else's copies of these viewings, for the owner to say what becomes of them.
+    let mut wrong: Vec<i64> = vec![];
     for (seen, row) in spool.rows()?.enumerate() {
         let viewing: Viewing = serde_json::from_value(row?.1)?;
         let head = &viewing.head;
@@ -844,9 +905,11 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
                     continue;
                 }
                 (rec.item_id, rec.series_id) = stand_in_ids(&tx, &rec, &mut choices)?;
+                wrong.extend(elsewhere(&tx, rec.source_id.as_deref().unwrap_or_default(), &rec.user_id, rec.started_at)?);
                 rec.source_id = rec.source_id.take().map(|id| source_id(&tx, id, &rec.user_id, rec.started_at)).transpose()?;
                 match rec.insert_imported(&tx, settings.merge_window_s)? {
                     Some(_) => res.plays_imported += 1,
+                    None if extend(&tx, &rec)? => res.plays_extended += 1,
                     None => res.plays_skipped += 1,
                 }
             }
@@ -859,6 +922,8 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
     report(&crate::i18n::t("server.import.linking", &[]), Some(0.96));
     crate::import::finalize(&tx)?;
     written.settle(&tx, &mut res.plays_imported, &mut res.plays_skipped)?;
+    crate::db::set_setting(&tx, MISPLACED_KEY, &serde_json::to_string(&wrong)?)?;
+    res.misplaced = misplaced(&tx)? as u64;
     report(&crate::i18n::t("server.import.saving", &[]), Some(0.99));
     tx.commit()?;
     crate::groups::detect(&mut conn, settings.group_window_s, None)?;
@@ -1228,7 +1293,7 @@ mod tests {
         }
         let db = finstats(&dir);
         let res = run(&db, &path, &[wire(101, "ja")], None).unwrap();
-        assert_eq!(res, ImportResult { plays_imported: 1, plays_skipped: 0, not_wired: 1, other_media: 1, users_wired: 1, unreadable_rows: 0 });
+        assert_eq!(res, ImportResult { plays_imported: 1, plays_skipped: 0, not_wired: 1, other_media: 1, users_wired: 1, ..Default::default() });
         let got = plays(&db);
         assert_eq!(got.len(), 1);
         let p = &got[0];
@@ -1566,7 +1631,7 @@ mod tests {
     }
 
     /// Wired to the wrong person and then to the right one: the right one gets the play. What was written for the first
-    /// stays, for the owner to delete.
+    /// stays until the owner says it goes, and can be brought back from the trash.
     #[test]
     fn a_corrected_wire_brings_the_play_to_the_person_it_now_names() {
         let dir = temp("rewired");
@@ -1575,28 +1640,60 @@ mod tests {
         let db = finstats(&dir);
         run(&db, &path, &[wire(101, "jb")], None).unwrap();
         for imported in [1, 0] {
-            assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_imported, imported);
+            let res = run(&db, &path, &[wire(101, "ja")], None).unwrap();
+            assert_eq!((res.plays_imported, res.misplaced), (imported, 1), "the first copy is found each time");
         }
         let mut whose: Vec<String> = plays(&db).into_iter().map(|p| p.0).collect();
         whose.sort();
-        assert_eq!(whose, ["ja", "jb"]);
+        assert_eq!(whose, ["ja", "jb"], "and nothing moves it but the owner");
+        // Moved on their word: the wrong person's copy alone, into the trash.
+        let mut c = db.conn().unwrap();
+        assert_eq!(misplaced(&c).unwrap(), 1);
+        assert_eq!(settle_misplaced(&mut c, true, 5_000, 60).unwrap(), 1);
+        let left: Vec<(String, Option<i64>)> = c.prepare("SELECT user_id, deleted_at FROM playbacks ORDER BY user_id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(left, [("ja".to_string(), None), ("jb".to_string(), Some(5_000))]);
+        assert_eq!((misplaced(&c).unwrap(), settle_misplaced(&mut c, true, 6_000, 60).unwrap()), (0, 0), "once");
+        drop(c);
+        // Wired back: now alice's is the wrong one. Left alone on the owner's word, it is not asked about again until the next import.
+        let res = run(&db, &path, &[wire(101, "jb")], None).unwrap();
+        assert_eq!(res.misplaced, 1);
+        let mut c = db.conn().unwrap();
+        assert_eq!(settle_misplaced(&mut c, false, 7_000, 60).unwrap(), 0);
+        assert_eq!(misplaced(&c).unwrap(), 0);
+        assert_eq!(c.query_row("SELECT deleted_at FROM playbacks WHERE user_id = 'ja'", [], |r| r.get::<_, Option<i64>>(0)).unwrap(), None);
+        drop(c);
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A newer backup in which a viewing already here was resumed: it is the same viewing, and what is stored is not
-    /// rewritten.
+    /// A newer backup in which a viewing already here was resumed: it is the same viewing, longer. The time since is added
+    /// to Tautulli's own row, never taken from it, and not where something else recorded what came after.
     #[test]
-    fn a_viewing_resumed_since_the_last_import_is_still_the_viewing_already_here() {
+    fn a_viewing_resumed_since_the_last_import_gets_the_time_since() {
         let dir = temp("resumed-since");
         let path = backup(&dir);
         let first = session(&Connection::open(&path).unwrap(), 0, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 1000, 1300, 0, 300_000, 600_000, "direct play");
         let db = finstats(&dir);
         run(&db, &path, &[wire(101, "ja")], None).unwrap();
-        let before = times(&db);
+        let old = std::fs::read(&path).unwrap();
         session(&Connection::open(&path).unwrap(), first, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 90_000, 90_300, 0, 600_000, 600_000, "direct play");
-        let again = run(&db, &path, &[wire(101, "ja")], None).unwrap();
-        assert_eq!((again.plays_imported, again.plays_skipped), (0, 1));
-        assert_eq!(times(&db), before);
+        // FinStats was running by then and has the second half itself: added to the row as well, it would count twice.
+        db.conn().unwrap().execute_batch("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('live', 'ja', 'alice', 'film1', 'Big Buck Bunny', 'Movie', 1790090005, 1790090295, 290)").unwrap();
+        let kept = run(&db, &path, &[wire(101, "ja")], None).unwrap();
+        assert_eq!((kept.plays_imported, kept.plays_skipped, kept.plays_extended), (0, 1, 0));
+        db.conn().unwrap().execute("DELETE FROM playbacks WHERE source = 'live'", []).unwrap();
+        for extended in [1, 0] {
+            let again = run(&db, &path, &[wire(101, "ja")], None).unwrap();
+            assert_eq!((again.plays_imported, again.plays_skipped, again.plays_extended), (0, 1 - extended, extended));
+            assert_eq!(times(&db), [("Big Buck Bunny".to_string(), 1_790_001_000, 1_790_090_300, 600)]);
+        }
+        // The older backup again: nothing is taken back.
+        std::fs::write(&path, old).unwrap();
+        assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_extended, 0);
+        assert_eq!(times(&db), [("Big Buck Bunny".to_string(), 1_790_001_000, 1_790_090_300, 600)]);
+        // Nor is one in the trash woken.
+        db.conn().unwrap().execute("UPDATE playbacks SET deleted_at = 1, ended_at = 1790001300, duration_s = 300", []).unwrap();
+        session(&Connection::open(&path).unwrap(), first, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 90_000, 90_300, 0, 600_000, 600_000, "direct play");
+        assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_extended, 0);
         let _ = std::fs::remove_dir_all(dir);
     }
 

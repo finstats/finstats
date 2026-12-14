@@ -18,7 +18,7 @@ const KINDS = [
   'target_added', 'target_changed', 'target_removed',
   'backup_made', 'backup_restored', 'backup_deleted', 'backup_undeleted', 'backup_downloaded',
   'task_run', 'task_schedule_changed', 'import_started', 'import_finished',
-  'play_deleted', 'play_undeleted', 'trash_purged', 'title_located',
+  'play_deleted', 'plays_deleted', 'play_undeleted', 'trash_purged', 'title_located',
   'alert_resolved', 'alert_reopened',
   'finding_dismissed', 'finding_undismissed',
   'profile_published', 'profile_changed', 'profile_unpublished',
@@ -53,6 +53,7 @@ function detailText(e) {
     case 'task_run': case 'task_schedule_changed': parts.push(e.target || ''); break;
     case 'import_started': parts.push(e.target || ''); break;
     case 'import_finished': parts.push(e.target || ''); if (d.plays_imported != null) parts.push(t('pages.audit.detail.plays_imported', { count: d.plays_imported, skipped: d.plays_skipped })); if (d.error) parts.push(d.error); break;
+    case 'plays_deleted': parts.push(t('terms.play', { count: d.count || 0 })); break;
     case 'play_deleted': case 'play_undeleted': parts.push(t('pages.audit.detail.title_by', { title: d.title || '', user: d.user || '' })); if (d.started_at) parts.push(dateTime(d.started_at)); break;
     case 'trash_purged': parts.push(t('pages.audit.detail.purged', { plays: t('terms.play', { count: d.plays || 0 }), backups: t('pages.audit.detail.backups', { count: d.backups || 0 }) })); break;
     case 'profile_published': case 'profile_changed': parts.push(Object.entries(d.sections || {}).filter(([, on]) => on).map(([k]) => k).join(', ') || t('pages.audit.detail.no_sections')); break;

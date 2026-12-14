@@ -7,7 +7,7 @@
 import { h, icon, num, bytes, relTime, dateTime, mount } from '../dom.js';
 import { can } from '../state.js';
 import { api, uploadRaw } from '../api.js';
-import { card, spinner, inlineError } from '../components.js';
+import { card, spinner, inlineError, setBusy } from '../components.js';
 import { wiringBoard } from './wiring.js';
 import { button } from '../../finui/components/button/button.js';
 import { t, tParts } from '../i18n.js';
@@ -51,7 +51,7 @@ export const IMPORTERS = [
       ['copy'],
       ['upload_then_wire'],
     ],
-    rows: ['plays_imported', 'plays_skipped', 'unreadable_rows', 'users_wired', 'not_wired', 'other_media'],
+    rows: ['plays_imported', 'plays_extended', 'plays_skipped', 'unreadable_rows', 'users_wired', 'not_wired', 'other_media'],
   },
 ].map((imp) => ({ ...imp,
   file: t(`settings.import.${imp.key}.file`), title: t('settings.import.title', { name: imp.name }), sub: t(`settings.import.${imp.key}.sub`), note: t(`settings.import.${imp.key}.note`),
@@ -66,6 +66,8 @@ const notifyUpload = () => uploadSubs.forEach((fn) => fn());
 
 // A board waiting for its wires, per importer that draws one: what the upload answered, or what the server still holds.
 const boards = {};
+// How many of the last import's plays somebody else has too, from an import with another wire: asked about until answered.
+const misplaced = {};
 
 function startUpload(file, imp) {
   Object.assign(upload, { active: true, progress: 0, loaded: 0, total: file.size, fileName: file.name, error: null, doneAt: 0, source: imp.key });
@@ -110,7 +112,7 @@ export default {
     let finished = '';
     store.onTasks(() => {
       const now = JSON.stringify(IMPORTERS.map((i) => { const t = store.task(i.task); return t && t.state === 'ok' ? t.finished_at : null; }));
-      if (finished && now !== finished) unlinked();
+      if (finished && now !== finished) { unlinked(); ask(); }
       finished = now;
     });
 
@@ -163,7 +165,7 @@ export default {
       const elsewhere = IMPORTERS.some((other) => other.key !== imp.key && store.task(other.task) && store.task(other.task).state === 'running');
       const uploading = upload.active && mine;
       const waiting = !!(imp.board && boards[imp.key]) && !running;
-      const now = JSON.stringify([task, running, !!justUploaded, uploading, upload.loaded, upload.error && mine, localErr[imp.key], elsewhere, waiting && views[imp.key] ? views[imp.key].data === boards[imp.key] : waiting]);
+      const now = JSON.stringify([task, running, !!justUploaded, uploading, upload.loaded, upload.error && mine, localErr[imp.key], elsewhere, misplaced[imp.key] || 0, waiting && views[imp.key] ? views[imp.key].data === boards[imp.key] : waiting]);
       if (now === sig[imp.key]) return; // keep the drop zone (and its focus) stable between polls
       sig[imp.key] = now;
 
@@ -197,12 +199,24 @@ export default {
           drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('is-over'); const f = e.dataTransfer.files[0]; if (f) pick(f, imp); });
         }
 
-        let outcome = null;
+        let outcome = null, wrong = null;
+        if (misplaced[imp.key]) {
+          const err = h('div');
+          const answer = (trash) => async (e) => {
+            const btn = e.currentTarget;
+            setBusy(btn, true, t('common.loading')); mount(err);
+            try { await api.post(`${imp.endpoint}/misplaced`, { trash }); misplaced[imp.key] = 0; paintAll(); } catch (x) { setBusy(btn, false); mount(err, inlineError('import-misplaced-err', x.message)); }
+          };
+          wrong = h('div', { class: 'import-result import-misplaced', role: 'status' },
+            h('p', { class: 'fui-field__help' }, t('settings.import.misplaced', { count: misplaced[imp.key] })),
+            h('div', { class: 'import-stage-row' }, button({ size: 'sm', type: 'button', onClick: answer(true) }, icon('trash', 14), t('settings.import.misplaced_trash')),
+              button({ size: 'sm', variant: 'ghost', type: 'button', onClick: answer(false) }, t('settings.import.misplaced_keep'))), err);
+        }
         if (task && task.state === 'ok' && task.result) {
           outcome = h('div', { class: 'import-result' },
             h('div', { class: 'fui-badge--status fui-badge--good' }, icon('check', 14), t('settings.import.finished'), task.finished_at ? h('span', { class: 'muted mono', title: dateTime(task.finished_at) }, ' ' + relTime(task.finished_at)) : null),
             task.message ? h('p', { class: 'fui-field__help' }, task.message) : null,
-            h('table', { class: 'fui-data-table fui-data-table--dense result-table' }, h('tbody', null, imp.rows.filter(([k]) => task.result[k] != null && (k !== 'unreadable_rows' || task.result[k] > 0)).map(([k, label]) =>
+            h('table', { class: 'fui-data-table fui-data-table--dense result-table' }, h('tbody', null, imp.rows.filter(([k]) => task.result[k] != null && (!['unreadable_rows', 'plays_extended'].includes(k) || task.result[k] > 0)).map(([k, label]) =>
               h('tr', null, h('th', { scope: 'row' }, label), h('td', { class: 'mono r' }, num(task.result[k])))))),
             button({ size: 'sm', href: '/' }, t('settings.import.see_stats'), icon('chevronRight', 14)));
         } else if (task && task.state === 'error') {
@@ -212,7 +226,7 @@ export default {
         stage = [drop,
           localErr[imp.key] ? inlineError(`import-local-err-${imp.key}`, localErr[imp.key]) : null,
           upload.error && mine ? inlineError(`import-upload-err-${imp.key}`, t('settings.import.upload_failed', { error: upload.error })) : null,
-          outcome];
+          outcome, wrong];
       }
 
       // The board takes the whole card: the wires need the width, and the export steps are done by now.
@@ -224,6 +238,11 @@ export default {
           h('div', null, h('h3', { class: 'section-label' }, t('settings.import.upload_backup')), fileInputs[imp.key], stage,
             h('p', { class: 'fui-field__help import-note' }, icon('info', 13), ' ', imp.note))));
     }
+    function ask() {
+      for (const imp of IMPORTERS.filter((i) => i.board)) {
+        api.get(imp.endpoint).then((d) => { boards[imp.key] = d.board || null; misplaced[imp.key] = d.misplaced || 0; paintAll(); }, () => {});
+      }
+    }
     const paintAll = () => { for (const imp of IMPORTERS) paint(imp); };
 
     const onUpload = () => { paintAll(); if (!upload.active && upload.doneAt) store.poke(1000); };
@@ -234,8 +253,6 @@ export default {
     paintAll();
     store.loadTasks().catch(() => {});
     // A board left waiting (the page closed half-way through the wiring) is picked up where it was.
-    for (const imp of IMPORTERS.filter((i) => i.board)) {
-      api.get(imp.endpoint).then((d) => { boards[imp.key] = d.board || null; paintAll(); }, () => {});
-    }
+    ask();
   },
 };
