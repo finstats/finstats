@@ -536,16 +536,21 @@ pub async fn sync_requests(app: &App) -> Result<String> {
 /// Only what arrived in the last few hours: anything older is history, and a first read of Seerr on an
 /// install with years of requests must not become years of messages.
 pub fn announce_available(conn: &Connection, bus: &crate::notify::Fanout) -> Result<usize> {
-    /// (service, request, title, kind, available at, asked at, who it was, their name, the title in the library)
+    /// (service, request, title, kind, when it became news, asked at, who it was, their name, the title in the library)
     type Arrived = (i64, i64, String, String, i64, i64, Option<String>, Option<String>, Option<String>);
     let cutoff = db::now() - crate::notify::HISTORIC_S;
     let rows: Vec<Arrived> = conn
         .prepare_cached(concat!(
-            "SELECT r.service_id, r.request_id, COALESCE(r.title, 'Something you asked for'), r.media_type, r.available_at, r.requested_at,
+            "SELECT r.service_id, r.request_id, COALESCE(r.title, 'Something you asked for'), r.media_type,
+                    CASE WHEN r.available_at >= ?1 THEN r.available_at ELSE r.seen_available_at END AS news_at, r.requested_at,
                     r.user_id, COALESCE(u.name, r.jellyfin_username, r.seerr_user_name), r.item_id
              FROM requests r LEFT JOIN users u ON u.id = r.user_id
-             WHERE r.available_at IS NOT NULL AND r.available_at >= ?1 AND r.removed_at IS NULL AND ", arrived_sql!("r"), "
-             ORDER BY r.available_at",
+             WHERE r.available_at IS NOT NULL AND r.removed_at IS NULL AND ", arrived_sql!("r"), "
+               AND (r.available_at >= ?1
+                    -- a season that came week by week: it arrived with its first episode, and is news when it is complete. Only
+                    -- one seen waiting (else the two are the same moment), and not one completed while nobody could read it
+                    OR (r.media_type = 'tv' AND r.seen_available_at >= ?1 AND r.updated_at >= ?1 AND r.seen_available_at <> r.updated_at))
+             ORDER BY news_at",
         ))?
         .query_map([cutoff], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
@@ -827,6 +832,24 @@ mod tests {
         assert_eq!(at(), Some(now - 600), "its first episode");
         let f = bus(&c, vec![target(1, None, &[Kind::RequestAvailable])]);
         assert_eq!(announce_available(&c, &f).unwrap(), 1, "and that is news");
+
+        // Its episodes came week by week, the first a month ago: the request is complete today, and that is the news.
+        let weekly = Request { id: 77, requested_at: now - 60 * 86_400, updated_at: now - 60 * 86_400, ..asked.clone() };
+        c.execute("UPDATE items SET date_created = ?1 WHERE id = 'ep-s2'", [now - 30 * 86_400]).unwrap();
+        store(&c, 1, &weekly, now - 3_000).unwrap();
+        crate::pipeline::link(&c).unwrap();
+        assert_eq!(announce_available(&c, &f).unwrap(), 0, "still coming");
+        store(&c, 1, &Request { status: 5, updated_at: now - 120, ..weekly.clone() }, now).unwrap();
+        crate::pipeline::link(&c).unwrap();
+        assert_eq!((announce_available(&c, &f).unwrap(), announce_available(&c, &f).unwrap()), (1, 0), "said once");
+        // Completed while Seerr could not be read for days, or before FinStats first read it: history.
+        let missed = Request { id: 78, ..weekly.clone() };
+        store(&c, 1, &missed, now - 5 * 86_400).unwrap();
+        store(&c, 1, &Request { status: 5, updated_at: now - 4 * 86_400, ..missed }, now).unwrap();
+        store(&c, 1, &Request { id: 79, status: 5, updated_at: now - 120, ..weekly }, now).unwrap();
+        crate::pipeline::link(&c).unwrap();
+        assert_eq!(announce_available(&c, &f).unwrap(), 0);
+        c.execute("DELETE FROM requests WHERE request_id >= 77", []).unwrap();
 
         // Its episodes are not in the library FinStats reads: the moment it was first seen here, not the show's year-old date.
         c.execute("UPDATE items SET removed = 1 WHERE id = 'ep-s2'", []).unwrap();
