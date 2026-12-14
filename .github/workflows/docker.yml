@@ -7,7 +7,7 @@
 # amd64 and arm64 are each built on a runner of their own architecture (no emulation: compiling Rust
 # under QEMU takes the better part of an hour), pushed by digest, and joined into one multi-platform tag.
 #
-# Every action is pinned to a commit, with its version beside it; Dependabot (.github/dependabot.yml) moves the pins.
+# Every action is pinned to a commit, with its version beside it. The pins are moved by hand, with a release.
 name: Docker image
 
 on:
