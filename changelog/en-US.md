@@ -10,6 +10,25 @@ misused, Performance something that got quicker or lighter, Stability something 
 crash, halt, leak or lose data, Fixed something that gave a wrong answer. An `x.y.0` release carries a short title line under its heading: that title is what
 the app uses as the headline of the whole series.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Patch notes on a phone: a bar stays at the top with the version you are reading, arrows to the next one, and the list of them all when you tap it. Each kind of change is named once, over its notes.
+- Settings → Appearance says what a FinUI preset is for: design your own look on the FinUI website, copy its code and paste it.
+- Settings: API keys and Public profile have icons of their own, a key and a globe, and Unlinked media a broken link. All three had the same one.
+
+### Fixed
+- The phone menu stays when you drag it down a little and let go. It closes when you flick it down, or drag it past half its height.
+- On a phone, dragging the menu up no longer shows the page underneath it: the menu's own color fills the space.
+- On a phone, the list of a filter (users, play methods, trackers) opens inside the screen. It could run off the right edge and make the whole page scroll sideways.
+- On a small phone, the buttons under an opened show, beside a backup and of a new connection go on a second line instead of off the screen.
+- On a phone, the line under the tab you are on is as wide as the tab.
+- Signing in no longer interrupts the recording: Jellyfin closed the connection FinStats listens on at every sign-in, and what is playing was asked for on a timer for up to half a minute.
+- Busiest moments: a play left paused, or never ended, from one evening into the next no longer makes the two one.
+
+### Removed
+- The date library `chrono` 0.4.45: its developers have stopped maintaining it (RUSTSEC-2026-0543). FinStats now works out dates and time zones with `jiff` 1.1.1, which they recommend instead. The dates and statistics you see stay the same.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Your year, played

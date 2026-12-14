@@ -10,6 +10,25 @@ na zmianę. Bezpieczeństwo to coś, co ktoś mógł wykorzystać w złej wierze
 Stabilność to coś, co nie może już ulec awarii, zatrzymać się, wyciekać ani tracić danych, a Naprawiono to coś, co dawało
 błędną odpowiedź. Wydanie `x.y.0` ma pod nagłówkiem krótki wiersz tytułowy: aplikacja używa go jako nagłówka całej serii.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Informacje o wersjach na telefonie: u góry zostaje pasek z czytaną wersją, strzałkami do następnej i listą wszystkich po dotknięciu. Każdy rodzaj zmiany jest nazwany raz, nad swoimi punktami.
+- Ustawienia → Wygląd mówią, do czego służy preset FinUI: zaprojektuj własny wygląd na stronie FinUI, skopiuj kod i wklej go.
+- Ustawienia: klucze API i profil publiczny mają własne ikony, klucz i globus, a niepowiązane multimedia zerwane ogniwo. Wszystkie trzy miały tę samą.
+
+### Fixed
+- Menu na telefonie zostaje otwarte, gdy przeciągniesz je trochę w dół i puścisz. Zamyka się po szybkim machnięciu w dół albo po przeciągnięciu poza połowę wysokości.
+- Na telefonie przeciągnięcie menu w górę nie odsłania już strony pod nim: miejsce wypełnia kolor menu.
+- Na telefonie lista filtra (użytkownicy, metody odtwarzania, źródła) otwiera się w obrębie ekranu. Mogła wychodzić poza prawą krawędź i sprawiać, że cała strona przewijała się na boki.
+- Na małym telefonie przyciski pod rozwiniętym serialem, przy kopii zapasowej i przyciski nowego połączenia przechodzą do drugiej linii, zamiast wychodzić poza ekran.
+- Na telefonie linia pod otwartą kartą jest tak szeroka jak karta.
+- Logowanie nie przerywa już zapisu: przy każdym logowaniu Jellyfin zamykał połączenie, na którym nasłuchuje FinStats, a o to, co jest odtwarzane, pytano co pewien czas nawet przez pół minuty.
+- Najbardziej obciążone chwile: odtwarzanie wstrzymane lub nigdy niezakończone od jednego wieczoru do następnego nie łączy ich już w jeden.
+
+### Removed
+- Biblioteka dat `chrono` 0.4.45: jej twórcy przestali ją utrzymywać (RUSTSEC-2026-0543). FinStats oblicza teraz daty i strefy czasowe za pomocą `jiff` 1.1.1, którą sami polecają w zamian. Wyświetlane daty i statystyki pozostają takie same.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Twój rok na ekranie

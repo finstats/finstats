@@ -11,6 +11,25 @@ más rápido o pesa menos; Estabilidad, algo que ya no puede bloquearse, detener
 datos; Corregido, algo que daba una respuesta equivocada. Una versión `x.y.0` lleva una línea de título corta
 bajo su encabezado: ese título es el que la aplicación usa como titular de toda la serie.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Novedades en el móvil: arriba queda una barra con la versión que lees, flechas a la siguiente y la lista de todas al tocarla. Cada tipo de cambio se nombra una vez, encima de sus notas.
+- Ajustes → Apariencia explica para qué sirve un preajuste de FinUI: diseña tu propio aspecto en la web de FinUI, copia su código y pégalo.
+- Ajustes: las claves API y el perfil público tienen su propio icono, una llave y un globo, y los medios sin vincular un enlace roto. Los tres tenían el mismo.
+
+### Fixed
+- El menú del móvil se queda abierto si lo arrastras un poco hacia abajo y lo sueltas. Se cierra con un gesto rápido hacia abajo o al arrastrarlo más allá de la mitad de su altura.
+- En el móvil, al arrastrar el menú hacia arriba ya no se ve la página por debajo: el color del propio menú llena el espacio.
+- En el móvil, la lista de un filtro (usuarios, métodos de reproducción, fuentes) se abre dentro de la pantalla. Podía salirse por el borde derecho y hacer que toda la página se desplazara de lado.
+- En un móvil pequeño, los botones de una serie abierta, los de una copia de seguridad y los de una conexión nueva pasan a una segunda línea en lugar de salirse de la pantalla.
+- En el móvil, la línea bajo la pestaña en la que estás es tan ancha como la pestaña.
+- Iniciar sesión ya no interrumpe el registro: Jellyfin cerraba en cada inicio de sesión la conexión por la que escucha FinStats, y lo que se reproduce se consultaba cada cierto tiempo durante hasta medio minuto.
+- Momentos de más actividad: una reproducción en pausa, o que nunca terminó, de una noche a la siguiente ya no las convierte en una sola.
+
+### Removed
+- La biblioteca de fechas `chrono` 0.4.45: sus desarrolladores han dejado de mantenerla (RUSTSEC-2026-0543). FinStats calcula ahora las fechas y zonas horarias con `jiff` 1.1.1, la que ellos recomiendan en su lugar. Las fechas y estadísticas que ves siguen igual.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Tu año, reproducido

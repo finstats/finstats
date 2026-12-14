@@ -12,6 +12,25 @@ fuir ou perdre de données, Corrections ce qui donnait une réponse fausse. Une 
 courte ligne de titre sous son en-tête : c’est ce titre que l’application utilise comme intitulé de toute
 la série.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Notes de version sur téléphone : une barre reste en haut avec la version que vous lisez, des flèches vers la suivante et la liste de toutes quand vous la touchez. Chaque type de changement est nommé une fois, au-dessus de ses notes.
+- Paramètres → Apparence dit à quoi sert un préréglage FinUI : créez votre propre style sur le site de FinUI, copiez son code et collez-le.
+- Paramètres : les clés API et le profil public ont chacun leur icône, une clé et un globe, et les médias non liés un lien brisé. Les trois avaient la même.
+
+### Fixed
+- Le menu sur téléphone reste ouvert quand on le tire un peu vers le bas et qu’on le lâche. Il se ferme d’un geste rapide vers le bas, ou tiré au-delà de la moitié de sa hauteur.
+- Sur téléphone, tirer le menu vers le haut ne laisse plus voir la page en dessous : la couleur du menu remplit l’espace.
+- Sur téléphone, la liste d’un filtre (utilisateurs, méthodes de lecture, sources) s’ouvre dans l’écran. Elle pouvait dépasser du bord droit et faire défiler toute la page de côté.
+- Sur un petit téléphone, les boutons d’une série ouverte, ceux d’une sauvegarde et ceux d’une nouvelle connexion passent à la ligne au lieu de sortir de l’écran.
+- Sur téléphone, le trait sous l’onglet ouvert est aussi large que l’onglet.
+- Se connecter n’interrompt plus l’enregistrement : à chaque connexion, Jellyfin fermait la liaison sur laquelle FinStats écoute, et la lecture en cours était demandée à intervalles réguliers pendant une demi-minute au plus.
+- Moments les plus chargés : une lecture restée en pause, ou jamais terminée, d’une soirée à la suivante n’en fait plus une seule.
+
+### Removed
+- La bibliothèque de dates `chrono` 0.4.45 : ses développeurs ne la maintiennent plus (RUSTSEC-2026-0543). FinStats calcule désormais les dates et fuseaux horaires avec `jiff` 1.1.1, qu’ils recommandent à la place. Les dates et statistiques affichées restent les mêmes.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Votre année, en lecture

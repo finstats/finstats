@@ -11,6 +11,25 @@ crash, bloccarsi, consumare memoria senza restituirla o perdere dati, Corretto q
 sbagliata. Una versione `x.y.0` ha una breve riga di titolo sotto l’intestazione: quel titolo è ciò che l’app
 usa come titolo dell’intera serie.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Note di versione sul telefono: in alto resta una barra con la versione che stai leggendo, le frecce per la successiva e l’elenco di tutte quando la tocchi. Ogni tipo di modifica è nominato una volta, sopra le sue note.
+- Impostazioni → Aspetto dice a che cosa serve un preset di FinUI: disegna il tuo aspetto sul sito di FinUI, copia il codice e incollalo.
+- Impostazioni: le chiavi API e il profilo pubblico hanno icone proprie, una chiave e un globo, e i contenuti non collegati un collegamento spezzato. Tutti e tre avevano la stessa.
+
+### Fixed
+- Il menu sul telefono resta aperto se lo trascini un po’ verso il basso e lo lasci. Si chiude con un gesto rapido verso il basso o trascinandolo oltre metà della sua altezza.
+- Sul telefono, trascinando il menu verso l’alto non si vede più la pagina sottostante: il colore del menu riempie lo spazio.
+- Sul telefono l’elenco di un filtro (utenti, metodi di riproduzione, fonti) si apre dentro lo schermo. Poteva uscire dal bordo destro e far scorrere di lato tutta la pagina.
+- Su un telefono piccolo, i pulsanti di una serie aperta, quelli di un backup e quelli di una nuova connessione vanno su una seconda riga invece di uscire dallo schermo.
+- Sul telefono la linea sotto la scheda aperta è larga quanto la scheda.
+- Accedere non interrompe più la registrazione: a ogni accesso Jellyfin chiudeva la connessione su cui FinStats ascolta, e ciò che è in riproduzione veniva chiesto a intervalli regolari per mezzo minuto al massimo.
+- Momenti di maggior carico: una riproduzione rimasta in pausa, o mai terminata, da una sera alla successiva non ne fa più una sola.
+
+### Removed
+- La libreria per le date `chrono` 0.4.45: i suoi sviluppatori non la mantengono più (RUSTSEC-2026-0543). FinStats calcola ora date e fusi orari con `jiff` 1.1.1, che loro stessi consigliano al suo posto. Le date e le statistiche che vedi restano uguali.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Il tuo anno, in riproduzione

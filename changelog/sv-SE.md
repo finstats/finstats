@@ -10,6 +10,25 @@ Säkerhet är något som någon kunde ha missbrukat, Prestanda något som har bl
 som inte längre kan krascha, stanna, läcka eller förlora data, och Åtgärdat något som gav fel svar. En `x.y.0`-version
 har en kort titelrad under rubriken: den titeln använder appen som rubrik för hela serien.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Versionsnyheter på en telefon: en rad stannar högst upp med versionen du läser, pilar till nästa och listan över alla när du trycker på den. Varje slags ändring nämns en gång, ovanför sina punkter.
+- Inställningar → Utseende säger vad en FinUI-förinställning är till för: designa ett eget utseende på FinUI:s webbplats, kopiera koden och klistra in den.
+- Inställningar: API-nycklar och offentlig profil har egna ikoner, en nyckel och en jordglob, och olänkade medier en bruten länk. Alla tre hade samma.
+
+### Fixed
+- Menyn på en telefon stannar kvar när du drar den lite nedåt och släpper. Den stängs när du sveper den snabbt nedåt eller drar den förbi halva höjden.
+- På en telefon syns inte längre sidan under menyn när den dras upp: menyns egen färg fyller utrymmet.
+- På en telefon öppnas listan i ett filter (användare, uppspelningsmetoder, källor) inom skärmen. Den kunde gå utanför högerkanten och få hela sidan att rulla i sidled.
+- På en liten telefon går knapparna under en öppnad serie, vid en säkerhetskopia och de för en ny anslutning ner på en andra rad i stället för ut ur skärmen.
+- På en telefon är strecket under den öppna fliken lika brett som fliken.
+- Att logga in avbryter inte längre registreringen: Jellyfin stängde anslutningen som FinStats lyssnar på vid varje inloggning, och det som spelas efterfrågades med jämna mellanrum i upp till en halv minut.
+- Mest belastade stunder: en uppspelning som stod pausad, eller aldrig avslutades, från en kväll till nästa gör dem inte längre till en.
+
+### Removed
+- Datumbiblioteket `chrono` 0.4.45: utvecklarna underhåller det inte längre (RUSTSEC-2026-0543). FinStats räknar nu ut datum och tidszoner med `jiff` 1.1.1, som de själva rekommenderar i stället. Datumen och statistiken du ser är desamma som förut.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Ditt år, uppspelat

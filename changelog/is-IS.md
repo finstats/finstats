@@ -10,6 +10,25 @@ breytingu. Öryggi er eitthvað sem einhver hefði getað misnotað, Afköst eru
 hrunið, stöðvast, lekið eða glatað gögnum, og Lagfært eitthvað sem gaf rangt svar. Útgáfa `x.y.0` ber
 stutta titillínu undir fyrirsögn sinni: þann titil notar forritið sem fyrirsögn allrar raðarinnar.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Útgáfulýsingar í síma: efst helst stika með útgáfunni sem þú lest, örvum á þá næstu og lista yfir allar þegar þú ýtir á hana. Hver tegund breytinga er nefnd einu sinni, fyrir ofan atriðin sín.
+- Stillingar → Útlit segir til hvers FinUI-forstilling er: hannaðu þitt eigið útlit á vef FinUI, afritaðu kóðann og límdu hann.
+- Stillingar: API-lyklar og opinber prófíll hafa sín eigin tákn, lykil og hnött, og ótengt efni rofinn hlekk. Öll þrjú voru með sama táknið.
+
+### Fixed
+- Valmyndin í síma helst opin þegar þú dregur hana aðeins niður og sleppir. Hún lokast þegar þú strýkur henni hratt niður eða dregur hana niður um meira en helming hæðar sinnar.
+- Í síma sést síðan ekki lengur undir valmyndinni þegar hún er dregin upp: litur valmyndarinnar fyllir plássið.
+- Í síma opnast listi síu (notendur, spilunaraðferðir, heimildir) innan skjásins. Hann gat farið út fyrir hægri brúnina og látið alla síðuna skruna til hliðar.
+- Í litlum síma fara hnapparnir undir opnaðri þáttaröð, við afrit og í nýrri tengingu í aðra línu í stað þess að fara út af skjánum.
+- Í síma er línan undir opna flipanum jafn breið og flipinn.
+- Innskráning truflar ekki lengur skráninguna: Jellyfin lokaði tengingunni sem FinStats hlustar á við hverja innskráningu, og spurt var um það sem er í spilun með jöfnu millibili í allt að hálfa mínútu.
+- Annasömustu stundirnar: spilun sem var í bið, eða lauk aldrei, frá einu kvöldi til þess næsta gerir þau ekki lengur að einu.
+
+### Removed
+- Dagsetningasafnið `chrono` 0.4.45: höfundar þess viðhalda því ekki lengur (RUSTSEC-2026-0543). FinStats reiknar nú dagsetningar og tímabelti með `jiff` 1.1.1, sem þeir mæla sjálfir með í staðinn. Dagsetningar og tölur sem þú sérð eru óbreyttar.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Árið þitt, spilað

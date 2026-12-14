@@ -11,6 +11,25 @@ geworden, Stabiliteit iets wat niet meer kan crashen, vastlopen, lekken of gegev
 verkeerd antwoord gaf. Een `x.y.0`-versie heeft onder de kop een korte titelregel: die titel gebruikt de app als kop van
 de hele reeks.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Versienotities op een telefoon: bovenaan blijft een balk staan met de versie die je leest, pijlen naar de volgende en de lijst van allemaal als je erop tikt. Elk soort wijziging wordt één keer genoemd, boven de punten.
+- Instellingen → Uiterlijk zegt waar een FinUI-preset voor is: ontwerp je eigen stijl op de website van FinUI, kopieer de code en plak die.
+- Instellingen: API-sleutels en het openbare profiel hebben een eigen pictogram, een sleutel en een wereldbol, en niet-gekoppelde media een gebroken schakel. Alle drie hadden hetzelfde.
+
+### Fixed
+- Het menu op een telefoon blijft open als je het een stukje omlaag sleept en loslaat. Het sluit als je het snel omlaag veegt of voorbij de helft van de hoogte sleept.
+- Op een telefoon is de pagina eronder niet meer te zien als je het menu omhoog sleept: de kleur van het menu vult de ruimte.
+- Op een telefoon opent de lijst van een filter (gebruikers, afspeelmethoden, bronnen) binnen het scherm. Die kon over de rechterrand lopen, waardoor de hele pagina zijwaarts scrolde.
+- Op een kleine telefoon gaan de knoppen onder een geopende serie, naast een back-up en die van een nieuwe verbinding naar een tweede regel in plaats van buiten het scherm.
+- Op een telefoon is de lijn onder het geopende tabblad even breed als het tabblad.
+- Aanmelden onderbreekt de registratie niet meer: Jellyfin sloot bij elke aanmelding de verbinding waarop FinStats luistert, en wat er speelt werd tot een halve minuut lang met vaste tussenpozen opgevraagd.
+- Drukste momenten: een weergave die van de ene avond tot de volgende op pauze stond, of nooit eindigde, maakt er niet langer één avond van.
+
+### Removed
+- De datumbibliotheek `chrono` 0.4.45: de ontwikkelaars onderhouden die niet meer (RUSTSEC-2026-0543). FinStats berekent datums en tijdzones nu met `jiff` 1.1.1, dat zij zelf als vervanging aanraden. De datums en statistieken die je ziet blijven hetzelfde.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Jouw jaar, afgespeeld

@@ -11,6 +11,25 @@ ou mais leve, Estabilidade algo que não pode mais travar, parar, vazar ou perde
 resposta errada. Uma versão `x.y.0` traz uma linha curta de título sob o cabeçalho: esse título é o que o app usa como
 manchete de toda a série.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Notas de versão no celular: uma barra fica no topo com a versão que você está lendo, setas para a próxima e a lista de todas ao tocar nela. Cada tipo de mudança é citado uma vez, acima das suas notas.
+- Configurações → Aparência explica para que serve uma predefinição do FinUI: crie seu próprio visual no site do FinUI, copie o código e cole.
+- Configurações: as chaves de API e o perfil público têm ícones próprios, uma chave e um globo, e as mídias não vinculadas um elo partido. Os três tinham o mesmo.
+
+### Fixed
+- O menu no celular continua aberto quando você o arrasta um pouco para baixo e solta. Ele fecha com um gesto rápido para baixo ou quando é arrastado além da metade da altura.
+- No celular, arrastar o menu para cima não mostra mais a página por baixo: a cor do próprio menu preenche o espaço.
+- No celular, a lista de um filtro (usuários, métodos de reprodução, fontes) abre dentro da tela. Ela podia passar da borda direita e fazer a página inteira rolar para o lado.
+- Em um celular pequeno, os botões de uma série aberta, os de um backup e os de uma nova conexão passam para uma segunda linha em vez de sair da tela.
+- No celular, a linha sob a aba aberta tem a largura da aba.
+- Entrar não interrompe mais o registro: a cada entrada, o Jellyfin fechava a conexão em que o FinStats escuta, e o que está em reprodução era consultado de tempos em tempos por até meio minuto.
+- Momentos mais movimentados: uma reprodução pausada, ou que nunca terminou, de uma noite até a seguinte não transforma mais as duas em uma só.
+
+### Removed
+- A biblioteca de datas `chrono` 0.4.45: seus desenvolvedores deixaram de mantê-la (RUSTSEC-2026-0543). O FinStats agora calcula datas e fusos horários com a `jiff` 1.1.1, que eles mesmos recomendam no lugar. As datas e estatísticas que você vê continuam iguais.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Seu ano, reproduzido

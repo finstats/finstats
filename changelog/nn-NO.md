@@ -11,6 +11,25 @@ vart raskare eller lettare, Stabilitet noko som ikkje lenger kan krasje, stanse,
 som gav feil svar. Ei `x.y.0`-utgjeving har ei kort tittellinje under overskrifta si: den tittelen brukar appen
 som overskrift for heile serien.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Versjonsnotat på telefon: ei linje blir ståande øvst med versjonen du les, piler til den neste og lista over alle når du trykkjer på ho. Kvar type endring er nemnd éin gong, over punkta sine.
+- Innstillingar → Utsjånad seier kva eit FinUI-førehandsval er til: design din eigen utsjånad på nettsida til FinUI, kopier koden og lim han inn.
+- Innstillingar: API-nøklar og Offentleg profil har eigne ikon, ein nøkkel og ein globus, og medium utan kopling ei broten lenkje. Alle tre hadde det same.
+
+### Fixed
+- Menyen på telefon blir verande når du dreg han litt ned og slepper. Han blir lukka når du sveipar han raskt ned, eller dreg han forbi halve høgda.
+- På telefon viser menyen ikkje lenger sida under når han blir dregen opp: fargen til menyen fyller plassen.
+- På telefon opnar lista i eit filter (brukarar, avspelingsmetodar, kjelder) seg innanfor skjermen. Ho kunne gå utanfor høgre kant og få heile sida til å rulle sidelengs.
+- På ein liten telefon går knappane under ein opna serie, ved ein tryggingskopi og knappane for ei ny tilkopling ned på neste linje i staden for ut av skjermen.
+- På telefon er streken under fana du er på, like brei som fana.
+- Innlogging avbryt ikkje lenger registreringa: Jellyfin lukka sambandet FinStats lyttar på ved kvar innlogging, og det som vert spelt, vart spurt etter med jamne mellomrom i opptil eit halvt minutt.
+- Travlaste augneblink: ei avspeling som står på pause, eller aldri vart avslutta, frå éin kveld til den neste, gjer dei ikkje lenger til éin.
+
+### Removed
+- Datobiblioteket `chrono` 0.4.45: utviklarane held det ikkje lenger ved like (RUSTSEC-2026-0543). FinStats reknar no ut datoar og tidssoner med `jiff` 1.1.1, som dei sjølve rår til i staden. Datoane og statistikken du ser, er dei same som før.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Året ditt, spela av

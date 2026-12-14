@@ -10,6 +10,25 @@ hafif hale gelen bir şey; Kararlılık, artık çökmeyen, durmayan, sızıntı
 Düzeltildi ise yanlış yanıt veren bir şey. Bir `x.y.0` sürümü başlığının altında kısa bir başlık satırı taşır: uygulama
 bu başlığı tüm serinin manşeti olarak kullanır.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Telefonda sürüm notları: okuduğunuz sürümü, sonrakine götüren okları ve dokununca tüm sürümlerin listesini gösteren bir çubuk üstte kalır. Her değişiklik türü bir kez, kendi maddelerinin üstünde yazılır.
+- Ayarlar → Görünüm, FinUI hazır ayarının ne işe yaradığını söylüyor: FinUI sitesinde kendi görünümünüzü tasarlayın, kodunu kopyalayıp yapıştırın.
+- Ayarlar: API anahtarları ve herkese açık profil kendi simgelerine kavuştu, bir anahtar ve bir küre; bağlantısız medya da kopuk bir zincire. Üçünün de simgesi aynıydı.
+
+### Fixed
+- Telefondaki menü, biraz aşağı sürükleyip bıraktığınızda açık kalır. Hızla aşağı kaydırdığınızda ya da yüksekliğinin yarısından fazla sürüklediğinizde kapanır.
+- Telefonda menüyü yukarı sürüklemek artık alttaki sayfayı göstermez: boşluğu menünün kendi rengi doldurur.
+- Telefonda bir filtrenin listesi (kullanıcılar, oynatma yöntemleri, kaynaklar) ekranın içinde açılır. Sağ kenardan taşıp bütün sayfanın yana kaymasına yol açabiliyordu.
+- Küçük bir telefonda, açılan bir dizinin, bir yedeğin ve yeni bir bağlantının düğmeleri ekrandan taşmak yerine ikinci satıra geçer.
+- Telefonda açık sekmenin altındaki çizgi sekme kadar geniş.
+- Oturum açmak artık kaydı kesintiye uğratmaz: Jellyfin her oturum açmada FinStats’in dinlediği bağlantıyı kapatıyordu ve oynatılanlar yarım dakikaya kadar belirli aralıklarla soruluyordu.
+- En yoğun anlar: bir akşamdan ertesine kadar duraklatılmış kalan veya hiç bitmeyen bir oynatma artık ikisini tek akşam yapmaz.
+
+### Removed
+- Tarih kitaplığı `chrono` 0.4.45: geliştiricileri artık bakımını yapmıyor (RUSTSEC-2026-0543). FinStats tarihleri ve saat dilimlerini artık onların yerine önerdiği `jiff` 1.1.1 ile hesaplıyor. Gördüğünüz tarihler ve istatistikler aynı kalıyor.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Yılınız ekranda
@@ -332,7 +351,7 @@ Kütüphane sağlığı ve FinUI
 - Bilerek öyle olan bir bulguyu bir notla **yok sayın**. Dosyaları değiştiğinde kendiliğinden geri gelir. FinStats’i yönetebilen ve sunucuyu görebilenler yok sayabilir; yok saymalar denetim günlüğünde yer alır ve yedeğin parçasıdır.
 - Bir kütüphanenin sayfası orada bakılacak kaç şey olduğunu söyler ve onlara götürür.
 - **FinUI**, FinStats’in üzerine kurulduğu bileşenler, artık kendi başına bir proje (`github.com/finstats/finui`): her düğme, kart ve denetim, her durumda ve iki temada `finui.finstats.no` adresinde; ayrıca renklerini, köşe yuvarlaklığını, yoğunluğunu ve daha fazlasını izleyerek değiştirip tek bir komutla evinize götürebileceğiniz **FinUI create**. **Ayarlar → Sistem** oraya götürür.
-- **Ayarlar → Görünüm**: herkes FinStats’in kendisine nasıl görüneceğini bir FinUI ön ayarının koduyla seçer: temel renk, vurgu, grafik renkleri, kontrast, köşe yuvarlaklığı, yoğunluk, kenarlıklar, kartlar, düğmeler, alanlar, tablolar, vurgulama, hareket, simgeler, menü, her şeyin arkasındaki sayfa, odak halkası, başlıkların nasıl dizildiği ve metin, başlık ve sayılar için yazı tipleri. Seçiminiz yalnızca size aittir; sayfa kodun ne anlama geldiğini gösterir ve değiştirmek için FinUI create’e götürür.
+- **Ayarlar → Görünüm**: herkes FinStats’in kendisine nasıl görüneceğini bir FinUI hazır ayarının koduyla seçer: temel renk, vurgu, grafik renkleri, kontrast, köşe yuvarlaklığı, yoğunluk, kenarlıklar, kartlar, düğmeler, alanlar, tablolar, vurgulama, hareket, simgeler, menü, her şeyin arkasındaki sayfa, odak halkası, başlıkların nasıl dizildiği ve metin, başlık ve sayılar için yazı tipleri. Seçiminiz yalnızca size aittir; sayfa kodun ne anlama geldiğini gösterir ve değiştirmek için FinUI create’e götürür.
 - **Stiller**: FinUI create’te tek seçimle başlanabilecek on bir bütünlüklü görünüm; kodunu Ayarlar → Görünüm alır. Bunlar Washi (FinStats’in geldiği hali), Studio, Noir, Matinee, Console, Pastille, Ledger, Gazette, Arcade, Canopy ve Harbour. FinStats’in kendisi tek bir görünümle gelir ve stil listesi sunmaz.
 - **Hareket eden simgeler**: bir bağlantıdaki, düğmedeki ya da sekmedeki her simge, üzerine gelindiğinde kendine özgü hareketini bir kez yapar (yenile döner, indirmenin oku tepsisine düşer, çöp kutusu kapağını kaldırır) ve basılan bir yenile düğmesi yanıtı gelene kadar dönmeye devam eder. Azaltılmış hareket açıkken ve Hareket: Kapalı seçiliyken durağan kalır.
 - **FinMotion ile hareket**: FinUI’nin bileşenleri artık hareket ediyor: bir anahtarın topuzu karşıya fırlatılır, bir sekmenin alt çizgisi bir sonraki sekmeye doğru süzülür, reddedilen bir alan başını iki yana sallar, kopyalama onayı tek bir darbeyle çizilir, bildirimler bir el iskambil kâğıdı gibi üst üste yığılır ve üzerine gelindiğinde yelpaze gibi açılır, telefonun sayfası çekildiğinde lastik gibi esner, sıralanmış bir tablonun satırları yerlerine kayar, değişen bir rakam kilometre sayacı gibi döner ve grafikler ilk görüldüklerinde kendilerini çizer. Hepsi Ayarlar → Görünüm’deki Hareket seçimine uyar ve azaltılmış hareketle durağan kalır. FinMotion, FinUI’nin üzerine konan kendi başına bir projedir (`github.com/finstats/finmotion`).

@@ -11,6 +11,25 @@ oder sparsamer wurde, Stabilität etwas, das nicht mehr abstürzen, anhalten, Le
 kann, Behoben etwas, das eine falsche Antwort gab. Eine `x.y.0`-Version trägt unter ihrer Überschrift eine
 kurze Titelzeile: Diesen Titel nutzt die App als Schlagzeile der ganzen Reihe.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Versionshinweise auf dem Handy: Oben bleibt eine Leiste mit der Version, die du liest, mit Pfeilen zur nächsten und der Liste aller Versionen, wenn du darauf tippst. Jede Art von Änderung wird einmal genannt, über ihren Punkten.
+- Einstellungen → Darstellung sagt, wozu ein FinUI-Preset da ist: Gestalte auf der FinUI-Website deinen eigenen Look, kopiere den Code und füge ihn ein.
+- Einstellungen: API-Schlüssel und Öffentliches Profil haben eigene Symbole, einen Schlüssel und eine Weltkugel, und nicht verknüpfte Medien eine gebrochene Kette. Alle drei hatten dasselbe.
+
+### Fixed
+- Das Menü auf dem Handy bleibt offen, wenn du es ein wenig nach unten ziehst und loslässt. Es schließt, wenn du es nach unten wischst oder über die Hälfte seiner Höhe hinaus ziehst.
+- Auf dem Handy ist beim Hochziehen des Menüs nicht mehr die Seite darunter zu sehen: Die Farbe des Menüs füllt den Platz.
+- Auf dem Handy öffnet sich die Liste eines Filters (Benutzer, Wiedergabemethoden, Quellen) innerhalb des Bildschirms. Sie konnte über den rechten Rand hinausragen, sodass sich die ganze Seite seitwärts scrollen ließ.
+- Auf einem kleinen Handy rücken die Schaltflächen unter einer aufgeklappten Serie, neben einem Backup und die einer neuen Verbindung in eine zweite Zeile, statt aus dem Bildschirm zu laufen.
+- Auf dem Handy ist die Linie unter dem aktiven Tab so breit wie der Tab.
+- Das Anmelden unterbricht die Aufzeichnung nicht mehr: Jellyfin schloss bei jeder Anmeldung die Verbindung, auf der FinStats zuhört, und was läuft, wurde bis zu einer halben Minute lang in festen Abständen abgefragt.
+- Vollste Momente: Eine Wiedergabe, die von einem Abend bis zum nächsten pausiert blieb oder nie endete, macht aus beiden nicht mehr einen.
+
+### Removed
+- Die Datumsbibliothek `chrono` 0.4.45: Ihre Entwickler pflegen sie nicht mehr (RUSTSEC-2026-0543). FinStats berechnet Daten und Zeitzonen jetzt mit `jiff` 1.1.1, das sie stattdessen empfehlen. Die angezeigten Daten und Statistiken bleiben gleich.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Dein Jahr, abgespielt

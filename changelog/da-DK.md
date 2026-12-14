@@ -11,6 +11,25 @@ Stabilitet noget, der ikke længere kan gå ned, standse, lække eller miste dat
 forkert svar. En `x.y.0`-version har en kort titellinje under overskriften: den titel bruger appen som
 overskrift for hele serien.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Versionsnoter på en telefon: en bjælke bliver øverst med den version, du læser, pile til den næste og listen over dem alle, når du trykker på den. Hver slags ændring nævnes én gang, over sine punkter.
+- Indstillinger → Udseende siger, hvad en FinUI-forudindstilling er til: design dit eget udseende på FinUI’s hjemmeside, kopiér koden, og indsæt den.
+- Indstillinger: API-nøgler og Offentlig profil har hver sit ikon, en nøgle og en globus, og Ikke-tilknyttede medier et brudt link. Alle tre havde det samme.
+
+### Fixed
+- Menuen på telefonen bliver, når du trækker den lidt ned og slipper. Den lukker, når du svirper den ned eller trækker den forbi halvdelen af dens højde.
+- På en telefon viser menuen ikke længere siden nedenunder, når den trækkes op: menuens egen farve fylder pladsen.
+- På en telefon åbner listen i et filter (brugere, afspilningsmetoder, kilder) inden for skærmen. Den kunne gå ud over højre kant og få hele siden til at rulle sidelæns.
+- På en lille telefon går knapperne under en åbnet serie, ved en backup og dem til en ny forbindelse ned på en linje mere i stedet for ud over skærmen.
+- På en telefon er stregen under den fane, du er på, lige så bred som fanen.
+- At logge ind afbryder ikke længere registreringen: Jellyfin lukkede den forbindelse, FinStats lytter på, ved hvert login, og der blev spurgt efter det, der afspilles, med faste mellemrum i op til et halvt minut.
+- Travleste øjeblikke: en afspilning, der står på pause eller aldrig sluttede fra den ene aften til den næste, gør dem ikke længere til én.
+
+### Removed
+- Datobiblioteket `chrono` 0.4.45: udviklerne vedligeholder det ikke længere (RUSTSEC-2026-0543). FinStats beregner nu datoer og tidszoner med `jiff` 1.1.1, som de selv anbefaler i stedet. Datoer og statistik er de samme som før.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Dit år, afspillet

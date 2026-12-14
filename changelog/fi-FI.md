@@ -10,6 +10,25 @@ käyttää jotakin väärin, Suorituskyky, että jokin nopeutui tai keveni, Vaka
 pysähtyä, vuotaa tai hukata tietoja, ja Korjattu, että jokin antoi väärän vastauksen. `x.y.0`-julkaisun
 otsikon alla on lyhyt otsikkorivi: sitä sovellus käyttää koko sarjan pääotsikkona.
 
+## [2.4.1] - 2026-12-14
+
+### Changed
+- Julkaisutiedot puhelimessa: yläreunassa pysyy palkki, jossa on luettava versio, nuolet seuraavaan ja napautuksella luettelo kaikista. Kukin muutoslaji mainitaan kerran, kohtiensa yläpuolella.
+- Asetukset → Ulkoasu kertoo, mihin FinUI-esiasetusta käytetään: suunnittele oma ulkoasu FinUI:n sivustolla, kopioi sen koodi ja liitä se.
+- Asetukset: API-avaimilla ja julkisella profiililla on omat kuvakkeensa, avain ja maapallo, ja linkittämättömällä medialla katkennut linkki. Kaikilla kolmella oli sama.
+
+### Fixed
+- Puhelimen valikko pysyy auki, kun vedät sitä vähän alas ja päästät irti. Se sulkeutuu, kun pyyhkäiset sen alas tai vedät sen yli puolet sen korkeudesta.
+- Puhelimessa valikon vetäminen ylös ei enää paljasta sivua sen alta: valikon oma väri täyttää tilan.
+- Puhelimessa suodattimen luettelo (käyttäjät, toistotavat, lähteet) avautuu näytön sisälle. Se saattoi mennä oikean reunan yli ja saada koko sivun vierimään sivusuunnassa.
+- Pienellä puhelimella avatun sarjan, varmuuskopion ja uuden yhteyden painikkeet siirtyvät toiselle riville eivätkä mene ulos näytöltä.
+- Puhelimessa avoinna olevan välilehden alla oleva viiva on yhtä leveä kuin välilehti.
+- Kirjautuminen ei enää keskeytä tallennusta: Jellyfin sulki jokaisella kirjautumisella yhteyden, jota FinStats kuuntelee, ja toistossa olevaa kysyttiin ajastimella jopa puolen minuutin ajan.
+- Kiireisimmät hetket: toisto, joka jäi tauolle tai ei koskaan päättynyt illasta seuraavaan, ei enää tee niistä yhtä.
+
+### Removed
+- Päivämääräkirjasto `chrono` 0.4.45: sen kehittäjät eivät enää ylläpidä sitä (RUSTSEC-2026-0543). FinStats laskee päivämäärät ja aikavyöhykkeet nyt kirjastolla `jiff` 1.1.1, jota he itse suosittelevat tilalle. Näkemäsi päivämäärät ja tilastot pysyvät samoina.
+
 ## [2.4.0] - 2026-12-05 to 2026-12-14
 
 Vuotesi toistettuna
