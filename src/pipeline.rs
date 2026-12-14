@@ -417,7 +417,8 @@ fn summary(conn: &Connection, seen: &Seen, days: i64, min_play: i64) -> Result<V
         let key = (who, r["media_type"].as_str().unwrap_or("").to_string(), r["tmdb_id"].as_i64().unwrap_or_else(|| -r["requested_at"].as_i64().unwrap_or(0)));
         let t = titles.entry(key).or_default();
         let state = r["state"].as_str().unwrap_or("");
-        t.0 |= state == "available";
+        // One deleted since arrived all the same: it keeps the day it did.
+        t.0 |= state == "available" || (state == "removed" && !r["available_at"].is_null());
         t.1 |= r["watched"].as_bool().unwrap_or(false);
         t.2 |= matches!(state, "pending" | "approved" | "processing" | "partial");
         t.3 |= r["watched_by_anyone"].as_bool().unwrap_or(false);
@@ -941,6 +942,11 @@ mod tests {
         assert_eq!(s["people"][0], json!({ "user_id": "ua", "user_name": "alice", "requests": 2, "arrived": 2, "watched": 0 }));
         let never: Vec<&str> = s["never_played"].as_array().unwrap().iter().map(|r| r["title"].as_str().unwrap()).collect();
         assert!(never.contains(&"Low Orbit") && never.contains(&"Glasshouse") && !never.contains(&"Winterline"), "{never:?}");
+        // Deleted since, it arrived all the same, as the recap counts it; it is not listed as waiting to be watched.
+        c.execute("UPDATE requests SET media_status = 7 WHERE title = 'Glasshouse'", []).unwrap();
+        let s = summary(&c, &Seen::of(&everyone("ua"), None), 0, 120).unwrap();
+        assert_eq!((&s["totals"]["arrived"], &s["totals"]["open"]), (&json!(3), &json!(1)));
+        assert!(s["never_played"].as_array().unwrap().iter().all(|r| r["title"] != "Glasshouse"));
         // Sorting only by known columns; anything else falls back to newest first.
         assert!(requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { sort: Some("r.secret; DROP TABLE requests".into()), ..query() }, 120).is_ok());
         assert_eq!(requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { status: Some("open".into()), ..query() }, 120).unwrap()["total"], json!(1));
