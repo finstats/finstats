@@ -21,7 +21,9 @@ varying vec2 vUv, vObj;
 varying float vSide;
 const float W = ${W}, H = ${H}, ST = ${SEAL_TOP}, SB = ${SEAL_BOTTOM}, SM = ${SEAM}, CUT = ${CUT}, T = ${T};
 
-float hash(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+// Whole numbers, so that squares side by side agree on the corner they share (see backdrop.js).
+float perm(float x) { return mod((34.0 * x + 57.0) * x, 256.0); }
+float hash(vec2 q) { q = mod(floor(q + 0.5), 256.0); return perm(perm(q.x) + q.y) / 256.0; }
 float noise(vec2 q) { vec2 i = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
 

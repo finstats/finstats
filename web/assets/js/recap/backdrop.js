@@ -32,7 +32,13 @@ uniform float energy;
 // fade(lo, hi, x) is 1 below lo and 0 above hi.
 float fade(float lo, float hi, float x) { return 1.0 - smoothstep(lo, hi, x); }
 
-float hash(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+// Every corner of the noise's grid is worked out by the (up to) four squares that meet there, and must come out the same in
+// each, or the squares show. So it is counted in whole numbers below 2^24, which a float holds exactly: the usual
+// fract(sin(x) * 43758.5) blows the last bit up to the whole range, and some graphics cards differ in that bit.
+float perm(float x) { return mod((34.0 * x + 57.0) * x, 256.0); }
+float hash(vec2 q) { q = mod(floor(q + 0.5), 256.0); return perm(perm(q.x) + q.y) / 256.0; }
+// Grain, a pixel of its own each: nothing has to agree.
+float grain(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 q) {
   vec2 i = floor(q), f = fract(q);
   f = f * f * (3.0 - 2.0 * f);
@@ -127,7 +133,7 @@ void main() {
   vec3 col = scene(ma, uv, a0, a1, a2);
   if (k > 0.001) col = mix(col, scene(mb, uv, b0, b1, b2), k);
   col = stage + col * (0.82 + energy * 0.3);
-  col += (hash(gl_FragCoord.xy + fract(t) * 91.0) - 0.5) * 0.05;
+  col += (grain(gl_FragCoord.xy + fract(t) * 91.0) - 0.5) * 0.05;
   col *= fade(0.6, 2.3, length(uv * vec2(0.8, 1.0)));
   gl_FragColor = vec4(col, 1.0);
 }`;
