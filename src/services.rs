@@ -914,6 +914,7 @@ fn reconnects(was: &Service, next: &Service) -> bool {
 pub async fn update(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Path(id): Path<i64>, Json(body): Json<ServiceBody>) -> FormResult {
     crate::keys::needs_a_session(&user)?;
     let stored = find(&app, id)?;
+    let was_called = stored.name.clone();
     let taken: Vec<String> = names(&app).into_iter().filter(|n| *n != stored.name).collect();
     let svc = describe(body, Some(&stored), &taken)?;
     let reconnect = reconnects(&stored, &svc);
@@ -937,6 +938,7 @@ pub async fn update(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, 
         })
         .await?;
     app.service_health.write().unwrap().remove(&id);
+    crate::notify::forget_service(&app, &was_called);
     if moved {
         forget_posters(&app.data_dir.join("cache").join("img"), id);
     }

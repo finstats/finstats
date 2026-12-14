@@ -51,6 +51,8 @@ pub struct AppState {
     /// from inside a transaction; `notify_wake` is how the sending loop is told there is something to do.
     pub notify_targets: RwLock<Arc<Vec<Arc<crate::notify::Target>>>>,
     pub notify_wake: Notify,
+    /// How each thing FinStats reads from is, for what is said about it (`notify::service_state`).
+    pub outages: Mutex<std::collections::HashMap<String, crate::notify::Outage>>,
     /// When a page last said it was showing the downloads, and how to wake their loop.
     pub downloads_watched: Mutex<i64>,
     pub downloads_wake: Notify,
@@ -452,6 +454,7 @@ pub fn test_app() -> App {
         jf_jobs: Mutex::new(Default::default()),
         notify_targets: Default::default(),
         notify_wake: Notify::new(),
+        outages: Default::default(),
         wake: Notify::new(),
         halt: Notify::new(),
         halt_reason: Mutex::new(None),

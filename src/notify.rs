@@ -721,27 +721,136 @@ fn backup_failed_event(error: &str) -> Event {
     .link("/settings/backups")
 }
 
-/// Something FinStats reads from stopped answering, or started again. Both are worth saying once.
+/// What was last said about a service: whether it was down, when that was, and when it was last said to be down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Told {
+    down: bool,
+    at: i64,
+    last_down: Option<i64>,
+}
+
+/// Whether to say how a service is now, or when to look again.
+#[derive(Debug, PartialEq)]
+enum Say {
+    Now,
+    At(i64),
+    Nothing,
+}
+
+/// The least time between two messages that one service is down.
+const OUTAGE_EVERY_S: i64 = 3_600;
+
+fn say(told: Option<Told>, down: bool, now: i64) -> Say {
+    let Some(told) = told else { return Say::Now };
+    // A clock set back leaves moments in the future: they count as now, or they would hold everything until they came.
+    let since = |at: i64| now - at.min(now);
+    match (told.down, down) {
+        (true, false) => Say::Now,
+        (false, true) => match told.last_down.map_or(OUTAGE_EVERY_S, since) {
+            s if s >= OUTAGE_EVERY_S => Say::Now,
+            s => Say::At(now + OUTAGE_EVERY_S - s),
+        },
+        // The same again: news only as the next outage, where nobody saw the end of the last (FinStats was off).
+        _ if since(told.at) >= OUTAGE_EVERY_S => Say::Now,
+        _ => Say::Nothing,
+    }
+}
+
+/// How a service is, as far as FinStats knows, and when to say so where it could not be said at once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outage {
+    what: String,
+    down: Option<String>,
+    held: Option<i64>,
+}
+
+/// What was last said about this service, from the history of notifications: a restart does not forget it.
+fn told_of(conn: &Connection, name: &str) -> Result<Option<Told>> {
+    let (down, back) = (outage_key("down", name), outage_key("back", name));
+    let last = |prefix: &str| -> Result<Option<i64>> {
+        Ok(conn.prepare_cached("SELECT MAX(at) FROM notify_events WHERE dedupe > ?1 || ':' AND dedupe < ?1 || ';'")?.query_row([prefix], |r| r.get(0))?)
+    };
+    let (last_down, last_back) = (last(&down)?, last(&back)?);
+    let is_down = last_down > last_back
+        || (last_down.is_some() && last_down == last_back && conn.query_row(
+            "SELECT kind = 'service_down' FROM notify_events WHERE (dedupe > ?1 || ':' AND dedupe < ?1 || ';') OR (dedupe > ?2 || ':' AND dedupe < ?2 || ';') ORDER BY at DESC, id DESC LIMIT 1",
+            params![down, back],
+            |r| r.get(0),
+        )?);
+    Ok(last_down.max(last_back).map(|at| Told { down: is_down, at, last_down }))
+}
+
+fn outage_key(prefix: &str, name: &str) -> String {
+    format!("notify:{prefix}:{name}")
+}
+
+/// Says what was held back, where its hour is over and it still holds. When the next is due, if any is.
+async fn outages_held(app: &App) -> Option<i64> {
+    let held = |app: &App| -> Vec<(String, i64)> { app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().filter_map(|(n, o)| Some((n.clone(), o.held?))).collect() };
+    for (name, _) in held(app) {
+        tell_outage(app, &name).await;
+    }
+    held(app).into_iter().map(|(_, at)| at).min()
+}
+
+/// A service taken away, renamed or switched off in Settings: nothing more is said about it under that name.
+pub fn forget_service(app: &App, name: &str) {
+    app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(name);
+}
+
+/// Something FinStats reads from stopped answering, or started again. At most one pair of messages an hour, and the last
+/// word is always how it is: an outage inside the hour of the one before is told when the hour is over, if it lasts.
 pub async fn service_state(app: &App, name: &str, what: &str, down: Option<&str>) {
-    raise(app, service_state_event(name, what, down)).await;
+    let now = Outage { what: what.to_string(), down: down.map(str::to_string), held: None };
+    app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(name.to_string(), now);
+    tell_outage(app, name).await;
+}
+
+async fn tell_outage(app: &App, name: &str) {
+    if !all(app).iter().any(|t| t.enabled && (t.wants(Kind::ServiceDown) || t.wants(Kind::ServiceBack))) {
+        return;
+    }
+    let current = |app: &App| app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(name).cloned();
+    let Some(outage) = current(app) else { return };
+    let (app2, name2, is) = (app.clone(), name.to_string(), outage.clone());
+    let done = app
+        .db
+        .call(move |c| {
+            let f = Fanout::of(c, &app2)?;
+            whole(c, || {
+                let said = say(told_of(c, &name2)?, is.down.is_some(), db::now());
+                let raised = said == Say::Now && raise_in(c, &f, &service_state_event(&name2, &is.what, is.down.as_deref()))?;
+                Ok((said, raised))
+            })
+        })
+        .await;
+    let held = match done {
+        Ok((Say::At(at), _)) => Some(at),
+        Ok(_) => None,
+        Err(e) => {
+            tracing::warn!("could not write a notification: {e:#}");
+            Some(db::now() + 60)
+        }
+    };
+    // Unless it changed meanwhile: whoever changed it has said so, or is about to.
+    if let Some(o) = app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(name).filter(|o| (&o.what, &o.down) == (&outage.what, &outage.down)) {
+        o.held = held;
+    }
+    app.notify_wake.notify_one();
 }
 
 fn service_state_event(name: &str, what: &str, down: Option<&str>) -> Event {
+    // Told apart by the moment, to the thousandth: `say` decides how often, not the key.
+    let key = |prefix: &str| format!("{}:{}", outage_key(prefix, name), chrono::Utc::now().timestamp_millis());
     let event = match down {
         Some(error) => Event::new(
             Kind::ServiceDown,
-            daily("down", name),
+            key("down"),
             format!("{name} is not answering"),
             format!("FinStats cannot read from {name} ({what})."),
         )
         .field("Error", error.chars().take(400).collect::<String>()),
-        None => Event::new(
-            Kind::ServiceBack,
-            daily("back", name),
-            format!("{name} is answering again"),
-            // The last word of the day about it, also when it stops again (`daily`): so it says where the truth is.
-            format!("FinStats can read from {name} ({what}) again. An outage is told once a day at most: Settings shows how it is now."),
-        ),
+        None => Event::new(Kind::ServiceBack, key("back"), format!("{name} is answering again"), format!("FinStats can read from {name} ({what}) again.")),
     };
     event.field("Connection", name.to_string()).link("/settings/connections")
 }
@@ -1099,8 +1208,9 @@ pub async fn run(app: App) {
                 tracing::debug!("could not thin out the notification history: {e:#}");
             }
         }
+        let held = outages_held(&app).await;
         let (resting, rested) = sending.resting(db::now());
-        let next = app.db.call(move |c| next_due_at(c, &resting)).await.ok().flatten().into_iter().chain(rested).min();
+        let next = app.db.call(move |c| next_due_at(c, &resting)).await.ok().flatten().into_iter().chain(rested).chain(held).min();
         tokio::select! {
             _ = app.notify_wake.notified() => {}
             _ = tokio::time::sleep(sleep_until(next)) => {}
@@ -2176,14 +2286,45 @@ pub(crate) mod tests {
         assert_eq!((now.url.as_str(), now.enabled, now.events, now.name, now.with_addresses, now.min_severity), ("https://example.com/new", false, vec!["travel".into()], "Phone".into(), true, WARN.into()));
     }
 
-    /// Each of the two is said once a day, so a service that stops, comes back and stops again has "answering again" as the
-    /// last word about it. That message says so, since no other will.
+    /// An outage is told once an hour at most, and the last word about a service is always how it is: one that stops again
+    /// within the hour is told when the hour is over, if it still does not answer.
     #[test]
-    fn answering_again_says_that_it_is_said_once_a_day() {
-        let back = service_state_event("Sonarr", "Sonarr", None);
-        assert!(back.body.contains("once a day") && back.body.contains("Settings"), "{}", back.body);
-        assert_eq!(back.link.as_deref(), Some("/settings/connections"));
-        assert!(!service_state_event("Sonarr", "Sonarr", Some("502")).body.contains("once a day"));
+    fn an_outage_is_told_at_most_once_an_hour_and_the_last_word_is_true() {
+        let t = 100_000;
+        let told = |down: bool, at: i64, last_down: Option<i64>| Some(Told { down, at, last_down });
+        assert_eq!(say(None, true, t), Say::Now, "nothing was said yet");
+        assert_eq!(say(None, false, t), Say::Now, "for somebody who hears only of the good news");
+        assert_eq!(say(told(true, t - 60, Some(t - 60)), false, t), Say::Now, "back, whenever it is");
+        assert_eq!(say(told(false, t - 60, Some(t - 120)), true, t), Say::At(t - 120 + 3_600), "again within the hour: held");
+        assert_eq!(say(told(false, t - 60, Some(t - 3_600)), true, t), Say::Now);
+        assert_eq!(say(told(true, t - 60, Some(t - 60)), true, t), Say::Nothing, "said already");
+        assert_eq!(say(told(true, t - 90_000, Some(t - 90_000)), true, t), Say::Now, "another outage, its end never seen");
+        assert_eq!(say(told(false, t - 60, Some(t - 120)), false, t), Say::Nothing, "back before anybody was told it was gone again");
+        assert_eq!(say(told(false, t + 90_000, Some(t + 80_000)), true, t), Say::At(t + 3_600), "a clock that was set back holds it an hour, not a day");
+    }
+
+    #[tokio::test]
+    async fn a_service_that_stops_again_within_the_hour_is_told_when_the_hour_is_over() {
+        let app = crate::state::test_app();
+        app.db.call(|c| Ok(c.execute("INSERT INTO notify_targets(id, kind, name, url, secret, events, min_severity, created_at) VALUES (1, 'webhook', 'Hook', 'https://example.com', '', '[\"service_down\",\"service_back\"]', 'info', 0)", [])?)).await.unwrap();
+        reload(&app).await.unwrap();
+        let said = || app.db.call(|c| Ok(c.prepare("SELECT kind FROM notify_events ORDER BY id")?.query_map([], |r| r.get::<_, String>(0))?.collect::<std::result::Result<Vec<_>, _>>()?));
+        for down in [Some("502"), None, Some("502"), None, Some("502")] {
+            service_state(&app, "Sonarr", "Sonarr", down).await;
+        }
+        assert_eq!(said().await.unwrap(), ["service_down", "service_back"], "one pair an hour");
+        assert!(outages_held(&app).await.is_some(), "the third outage waits for the hour");
+        assert_eq!(said().await.unwrap().len(), 2, "which is not over");
+        app.db.call(|c| Ok(c.execute("UPDATE notify_events SET at = at - 3600", [])?)).await.unwrap();
+        assert!(outages_held(&app).await.is_none());
+        assert_eq!(said().await.unwrap(), ["service_down", "service_back", "service_down"], "still down: that is the last word");
+        // One that went quiet again and was then taken away in Settings is nobody's news.
+        service_state(&app, "Sonarr", "Sonarr", None).await;
+        service_state(&app, "Sonarr", "Sonarr", Some("502")).await;
+        forget_service(&app, "Sonarr");
+        app.db.call(|c| Ok(c.execute("UPDATE notify_events SET at = at - 3600", [])?)).await.unwrap();
+        assert!(outages_held(&app).await.is_none());
+        assert_eq!(said().await.unwrap().len(), 4);
     }
 
     /// Two edits at once: each reads the destinations and then puts them in memory, and the older reading could land last

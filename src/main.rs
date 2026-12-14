@@ -355,6 +355,7 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
         jf_jobs: Mutex::new(Default::default()),
         notify_targets: Default::default(),
         notify_wake: Notify::new(),
+        outages: Default::default(),
         wake: Notify::new(),
         halt: Notify::new(),
         halt_reason: Mutex::new(None),
