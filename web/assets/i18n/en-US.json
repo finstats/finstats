@@ -1508,6 +1508,7 @@
       "home_only": "Jellyfin lets you sign in only from the home network.",
       "no_access": "You haven't been given access to FinStats. A Jellyfin administrator can allow you in Settings.",
       "setup_code": "That isn’t the setup code in FinStats’ log",
+      "not_signed_in": "Wrong username or password. If you are sure it is right, wait a minute and try again",
       "already_set_up": "FinStats is already set up",
       "not_admin": "That account is not a Jellyfin administrator. Set FinStats up with an administrator account."
     },

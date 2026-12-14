@@ -1508,6 +1508,7 @@
       "home_only": "Jellyfin vil berre sleppe deg inn frå heimenettverket.",
       "no_access": "Du har ikkje fått tilgang til FinStats. Ein Jellyfin-administrator kan sleppe deg inn under Innstillingar.",
       "setup_code": "Det er ikkje oppsettskoden i loggen til FinStats",
+      "not_signed_in": "Feil brukarnamn eller passord. Er du sikker på at det er rett, vent eit minutt og prøv igjen",
       "already_set_up": "FinStats er alt sett opp",
       "not_admin": "Den kontoen er ikkje Jellyfin-administrator. Set opp FinStats med ein administratorkonto."
     },

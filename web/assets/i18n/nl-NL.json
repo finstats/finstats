@@ -1498,6 +1498,7 @@
       "not_connected": "FinStats is nog niet met Jellyfin verbonden",
       "enter_username": "Vul je Jellyfin-gebruikersnaam in",
       "wrong_password": "Onjuiste gebruikersnaam of wachtwoord",
+      "not_signed_in": "Onjuiste gebruikersnaam of wachtwoord. Weet je zeker dat het klopt, wacht dan een minuut en probeer het opnieuw",
       "unreachable": "Kon Jellyfin niet bereiken om je aanmelding te controleren",
       "home_only": "Jellyfin laat je alleen aanmelden vanaf het thuisnetwerk.",
       "no_access": "Je hebt geen toegang tot FinStats gekregen. Een Jellyfin-beheerder kan je toelaten in Instellingen.",

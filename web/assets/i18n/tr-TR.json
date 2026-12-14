@@ -1498,6 +1498,7 @@
       "not_connected": "FinStats henüz Jellyfin’e bağlı değil",
       "enter_username": "Jellyfin kullanıcı adınızı girin",
       "wrong_password": "Kullanıcı adı veya parola yanlış",
+      "not_signed_in": "Kullanıcı adı veya parola yanlış. Doğru olduğundan eminseniz bir dakika bekleyip yeniden deneyin",
       "unreachable": "Oturum açma bilgilerinizi kontrol etmek için Jellyfin’e ulaşılamadı",
       "home_only": "Jellyfin yalnızca ev ağından oturum açmanıza izin veriyor.",
       "no_access": "Size FinStats erişimi verilmemiş. Bir Jellyfin yöneticisi Ayarlar’dan izin verebilir.",

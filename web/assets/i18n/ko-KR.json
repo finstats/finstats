@@ -1592,6 +1592,7 @@
       "not_connected": "FinStats가 아직 Jellyfin에 연결되지 않았습니다",
       "enter_username": "Jellyfin 사용자 이름을 입력하세요",
       "wrong_password": "사용자 이름 또는 비밀번호가 잘못되었습니다",
+      "not_signed_in": "사용자 이름 또는 비밀번호가 잘못되었습니다. 정확하다고 확신하면 1분 후 다시 시도하세요",
       "unreachable": "로그인을 확인하기 위해 Jellyfin에 연결하지 못했습니다",
       "home_only": "Jellyfin은 홈 네트워크에서만 로그인할 수 있게 합니다.",
       "no_access": "FinStats 접근 권한이 없습니다. Jellyfin 관리자가 설정에서 허용할 수 있습니다.",

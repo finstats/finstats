@@ -1498,6 +1498,7 @@
       "not_connected": "FinStats er ekki enn tengt við Jellyfin",
       "enter_username": "Sláðu inn notandanafnið þitt í Jellyfin",
       "wrong_password": "Rangt notandanafn eða lykilorð",
+      "not_signed_in": "Rangt notandanafn eða lykilorð. Ef þú ert viss um að þetta sé rétt skaltu bíða í mínútu og reyna aftur",
       "unreachable": "Náði ekki sambandi við Jellyfin til að staðfesta innskráninguna",
       "home_only": "Jellyfin leyfir þér aðeins að skrá þig inn af heimanetinu.",
       "no_access": "Þú hefur ekki fengið aðgang að FinStats. Stjórnandi í Jellyfin getur hleypt þér inn í Stillingum.",

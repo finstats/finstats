@@ -1498,6 +1498,7 @@
       "not_connected": "FinStatsia ei ole vielä yhdistetty Jellyfiniin",
       "enter_username": "Anna Jellyfin-käyttäjänimesi",
       "wrong_password": "Väärä käyttäjänimi tai salasana",
+      "not_signed_in": "Väärä käyttäjänimi tai salasana. Jos olet varma, että ne ovat oikein, odota minuutti ja yritä uudelleen",
       "unreachable": "Jellyfiniin ei saatu yhteyttä kirjautumisen tarkistamiseksi",
       "home_only": "Jellyfin sallii kirjautumisen vain kotiverkosta.",
       "no_access": "Sinulle ei ole annettu pääsyä FinStatsiin. Jellyfinin ylläpitäjä voi sallia sen asetuksissa.",

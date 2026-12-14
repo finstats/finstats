@@ -1592,6 +1592,7 @@
       "not_connected": "FinStatsはまだJellyfinに接続されていません",
       "enter_username": "Jellyfinのユーザー名を入力してください",
       "wrong_password": "ユーザー名またはパスワードが正しくありません",
+      "not_signed_in": "ユーザー名またはパスワードが正しくありません。正しいはずの場合は、1分待ってからもう一度お試しください",
       "unreachable": "サインインの確認のためにJellyfinに接続できませんでした",
       "home_only": "Jellyfin はホームネットワークからのサインインだけを許可しています。",
       "no_access": "FinStatsへのアクセスが許可されていません。Jellyfinの管理者が設定で許可できます。",

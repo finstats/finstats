@@ -1592,6 +1592,7 @@
       "not_connected": "FinStats 尚未連線到 Jellyfin",
       "enter_username": "請輸入你的 Jellyfin 使用者名稱",
       "wrong_password": "使用者名稱或密碼錯誤",
+      "not_signed_in": "使用者名稱或密碼錯誤。如果確定無誤，請等待一分鐘後再試",
       "unreachable": "無法連線到 Jellyfin 驗證你的登入",
       "home_only": "Jellyfin 只允許你從家用網路登入。",
       "no_access": "你尚未獲得 FinStats 的存取權。Jellyfin 管理員可以在設定中允許你。",

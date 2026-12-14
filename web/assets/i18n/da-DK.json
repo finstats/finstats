@@ -1498,6 +1498,7 @@
       "not_connected": "FinStats er ikke forbundet til Jellyfin endnu",
       "enter_username": "Indtast dit Jellyfin-brugernavn",
       "wrong_password": "Forkert brugernavn eller adgangskode",
+      "not_signed_in": "Forkert brugernavn eller adgangskode. Er du sikker på, at det er rigtigt, så vent et minut og prøv igen",
       "unreachable": "Kunne ikke få kontakt med Jellyfin for at tjekke dit login",
       "home_only": "Jellyfin lader dig kun logge ind fra hjemmenetværket.",
       "no_access": "Du har ikke fået adgang til FinStats. En Jellyfin-administrator kan give dig adgang under Indstillinger.",

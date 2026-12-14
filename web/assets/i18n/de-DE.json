@@ -1498,6 +1498,7 @@
       "not_connected": "FinStats ist noch nicht mit Jellyfin verbunden",
       "enter_username": "Gib deinen Jellyfin-Benutzernamen ein",
       "wrong_password": "Falscher Benutzername oder falsches Passwort",
+      "not_signed_in": "Falscher Benutzername oder falsches Passwort. Wenn du sicher bist, dass alles stimmt, warte eine Minute und versuche es erneut",
       "unreachable": "Jellyfin war nicht erreichbar, um deine Anmeldung zu prüfen",
       "home_only": "Jellyfin lässt dich nur aus dem Heimnetz anmelden.",
       "no_access": "Dir wurde noch kein Zugriff auf FinStats gegeben. Ein Jellyfin-Administrator kann dich in den Einstellungen zulassen.",

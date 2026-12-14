@@ -1592,6 +1592,7 @@
       "not_connected": "FinStats 尚未连接到 Jellyfin",
       "enter_username": "请输入你的 Jellyfin 用户名",
       "wrong_password": "用户名或密码错误",
+      "not_signed_in": "用户名或密码错误。如果确定无误，请等待一分钟后重试",
       "unreachable": "无法连接 Jellyfin 来验证你的登录",
       "home_only": "Jellyfin 只允许你从家庭网络登录。",
       "no_access": "你尚未获得 FinStats 的访问权限。Jellyfin 管理员可以在“设置”中允许你访问。",

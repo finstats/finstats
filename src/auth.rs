@@ -864,15 +864,13 @@ fn room(map: &HashMap<IpAddr, Bucket>, key: IpAddr, max: u32, now: i64) -> Resul
     }
 }
 
-/// Sliding-window limiter against password guessing through FinStats: per address (an IPv6 /64), per IPv6 /48, and the
-/// failures of the whole server in the last minute.
+/// Sliding-window limiter against password guessing through FinStats: per address (an IPv6 /64) and per IPv6 /48. The whole
+/// server's minute is looked at where a name is put to Jellyfin (`forward`), never here: only real names fill it, so a
+/// refusal of everybody once it is full said that the names tried were real.
 fn check_rate_limit(app: &App, ip: IpAddr) -> Result<(), ApiError> {
     let now = db::now();
     let mut a = app.login_attempts.lock().unwrap();
     a.forget_old(now);
-    if a.failures.len() + a.forwarded >= FAILURES_PER_MINUTE {
-        return Err(too_many(60 - (now - a.failures.front().copied().unwrap_or(now))));
-    }
     let key = attempt_bucket(ip);
     room(&a.buckets, key, MAX_ATTEMPTS, now)?;
     let wide = wide_bucket(ip);
@@ -1087,14 +1085,16 @@ pub async fn login(
             let who = Actor { user_id: None, user_name: Some(username.chars().take(100).collect()), ip: Some(ip), key_id: None };
             audit::record(app, audit::Entry::new("sign_in_failed", who).outcome("failed"));
         }
-        ApiError::new(StatusCode::UNAUTHORIZED, crate::i18n::t("server.auth.wrong_password", &[]))
+        ApiError::new(StatusCode::UNAUTHORIZED, crate::i18n::t("server.auth.not_signed_in", &[]))
     };
 
     // Only a name that may use FinStats is put to Jellyfin, which counts every failure against the account (and locks it),
     // judges its "remote access" on FinStats' own address and logs FinStats as the one trying. Anybody else is told what a
-    // wrong password is told, no sooner than Jellyfin would have told them.
+    // wrong password is told, no sooner than Jellyfin would have told them. So is a real name when the server's minute is
+    // full: told to wait, it was known to be real. The words tell everybody to try again in a minute, for the one who is right.
     let (settings, typed) = (app.settings(), username.to_string());
-    if app.db.call(move |c| may_try(c, &settings, &typed)).await? == Some(false) {
+    let tried = app.db.call(move |c| may_try(c, &settings, &typed)).await? != Some(false);
+    let Some(place) = tried.then(|| forward(&app).ok()).flatten() else {
         let typical = FAILURE_TIME.lock().unwrap().typical();
         // While Jellyfin cannot answer, what a name put to it is told, and no sooner than that took.
         if let Some(took) = unanswered(jf.base()) {
@@ -1103,9 +1103,8 @@ pub async fn login(
         }
         refuse_no_sooner(began, typical).await;
         return Err(failure(&app));
-    }
+    };
 
-    let place = forward(&app)?;
     let base = jf.base().to_string();
     let jf = app.jellyfin_anonymous(&base);
     let (asked, asked_at) = (std::time::Instant::now(), db::now());
@@ -1501,7 +1500,7 @@ mod tests {
         for name in ["bob", "mallory"] {
             let body = Json(LoginBody { username: name.into(), password: "x".into() });
             let err = login(State(app.clone()), ConnectInfo(peer), HeaderMap::new(), body).await.expect_err("refused");
-            assert_eq!((err.0, err.1), (StatusCode::UNAUTHORIZED, crate::i18n::t("server.auth.wrong_password", &[])), "{name}");
+            assert_eq!((err.0, err.1), (StatusCode::UNAUTHORIZED, crate::i18n::t("server.auth.not_signed_in", &[])), "{name}");
         }
         let asked = crate::state::finstats_knock(&jellyfin, std::time::Duration::from_millis(50)).await;
         assert!(asked.is_none(), "Jellyfin was asked about a name that may not sign in");
@@ -1588,6 +1587,43 @@ mod tests {
         up.store(true, Ordering::SeqCst);
         assert_eq!(try_as("alice", 3).await.0, StatusCode::UNAUTHORIZED, "Jellyfin answers again");
         assert_eq!(try_as("mallory", 4).await.0, StatusCode::UNAUTHORIZED, "and so a name refused here is a wrong password again");
+    }
+
+    /// Sixty failed sign-ins a minute are all Jellyfin is asked to judge, and only real names are put to it: past them a
+    /// real name was told to wait and an invented one that the password was wrong, and everybody's next try was refused
+    /// only where the sixty had been real. Either said which names are somebody.
+    #[tokio::test]
+    async fn a_full_minute_tells_nothing_about_which_names_are_real() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let app = crate::state::test_app();
+        let jellyfin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", jellyfin.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = jellyfin.accept().await {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut buf = vec![0u8; 8192];
+                let _ = sock.read(&mut buf).await;
+                let _ = sock.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            }
+        });
+        *app.config.write().unwrap() = Some(JfConfig { url, api_key: "k".into(), server_name: "Jellyfin".into(), server_version: String::new(), from_env: false });
+        app.db.call(|c| Ok(c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alice', 1, 1);
+                                             INSERT INTO task_runs(task, state, started_at, finished_at) VALUES ('sync_users', 'ok', 1, 2);")?)).await.unwrap();
+        for _ in 0..FAILURES_PER_MINUTE {
+            forward(&app).unwrap().refused();
+        }
+        let mut told = vec![];
+        for (n, name) in ["alice", "mallory"].into_iter().enumerate() {
+            let peer: SocketAddr = format!("198.51.100.{}:4000", n + 1).parse().unwrap();
+            let err = login(State(app.clone()), ConnectInfo(peer), HeaderMap::new(), Json(LoginBody { username: name.into(), password: "x".into() })).await.expect_err("refused");
+            told.push((err.0, err.1));
+        }
+        assert_eq!(told[0], told[1]);
+        assert_eq!(told[0].0, StatusCode::UNAUTHORIZED);
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0, "Jellyfin was asked past the minute's sixty");
+        assert!(told[0].1.contains("minute"), "somebody whose password is right is told what to do: {}", told[0].1);
     }
 
     /// Whether a connection was asked to read its access again.
@@ -1690,7 +1726,8 @@ mod tests {
             check_rate_limit(&app, ip).unwrap();
             forward(&app).unwrap().refused();
         }
-        assert!(check_rate_limit(&app, "198.51.100.1".parse().unwrap()).is_err());
+        assert!(forward(&app).is_err());
+        assert!(check_rate_limit(&app, "198.51.100.1".parse().unwrap()).is_ok(), "refused before its name was looked at, an address would learn that the sixty were real names");
     }
 
     /// Only an attempt put to Jellyfin counts against the server's minute. A name refused here costs Jellyfin nothing, and
@@ -1718,7 +1755,6 @@ mod tests {
             waiting.push(forward(&app).unwrap());
         }
         assert!(forward(&app).is_err(), "one more was put to Jellyfin beside sixty under way");
-        assert!(check_rate_limit(&app, "198.51.100.1".parse().unwrap()).is_err());
         drop(waiting.pop());
         assert!(forward(&app).is_ok(), "an attempt Jellyfin accepted did not give its place back");
     }
