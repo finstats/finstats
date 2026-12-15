@@ -244,8 +244,10 @@ impl AppState {
         cfg.as_ref().map(|c| Jellyfin::new(self.http.clone(), &c.url, Some(c.api_key.clone()), &self.device_id))
     }
 
+    /// For a sign-in, as a device of its own: Jellyfin ends every session of a device when one of its tokens is signed out,
+    /// which every sign-in's is at once, and under FinStats' own id that cut the connection plays are recorded over.
     pub fn jellyfin_anonymous(&self, url: &str) -> Jellyfin {
-        Jellyfin::new(self.http.clone(), url, None, &self.device_id)
+        Jellyfin::new(self.http.clone(), url, None, &format!("{}-sign-in", self.device_id))
     }
 
     pub fn settings(&self) -> Settings {
@@ -600,6 +602,18 @@ mod tests {
         let with = |s: i64| Settings { merge_window_s: s, ..Settings::default() }.validate();
         assert!(with(3600).is_ok());
         assert!(with(3601).is_err());
+    }
+
+    /// Jellyfin ends every session of a device when one of its tokens is signed out, and a sign-in signs its own out at
+    /// once: under FinStats' own id, each sign-in cut the connection plays are recorded over.
+    #[test]
+    fn a_sign_in_is_another_device_than_the_one_listening() {
+        let app = test_app();
+        let device = |j: crate::jellyfin::Jellyfin| j.socket_handshake().unwrap().1.split("DeviceId=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+        let listening = device(Jellyfin::new(app.http.clone(), "http://box:8096", Some("k".into()), &app.device_id));
+        let signing_in = device(app.jellyfin_anonymous("http://box:8096"));
+        assert_ne!(signing_in, listening);
+        assert!(signing_in.starts_with(&listening), "and is told from another FinStats': {signing_in}");
     }
 
     #[test]
