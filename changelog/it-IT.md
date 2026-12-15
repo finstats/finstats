@@ -27,6 +27,7 @@ Il tuo anno, in riproduzione
 ### Security
 - Un a capo o un altro carattere di controllo in un nome o in un errore di Jellyfin o di un servizio poteva ancora scrivere una riga tutta sua nel log di FinStats. Ora ogni riga del log viene sottoposta a escape mentre viene scritta.
 - Dietro un reverse proxy che non dice di chi è la richiesta che inoltra (nginx senza `X-Forwarded-For`), tutti risultavano a casa. Ora chi Jellyfin limita alla rete di casa lì viene rifiutato, e il log dice che cosa omette il proxy.
+- Dietro un proxy che chiama `wss` la connessione in tempo reale (Traefik lo fa), FinStats la considera https: lì non viene più accettato un cookie di sessione semplice, che un nome vicino può impostare.
 - Nessuno può scoprire quali nomi esistono provando ad accedere: lo rivelava la rapidità con cui un accesso veniva rifiutato, e così l’invito ad aspettare dopo molti tentativi. Un nome che esiste e uno che non esiste ora ricevono le stesse parole con gli stessi tempi.
 - Una chiave API poteva riportare ogni pianificazione a quella standard e rimuovere la connessione a Sonarr, Radarr o Seerr. Ora per entrambe le cose serve un browser con accesso effettuato.
 - Chi veniva disattivato in Jellyfin mentre stava accedendo rientrava fino alla successiva lettura degli utenti.
@@ -58,6 +59,7 @@ Il tuo anno, in riproduzione
 - Un lettore a cui manca la corrente non conta più i cinque-dieci minuti in cui Jellyfin continua a segnalarlo.
 - Una riproduzione in pausa lasciata lì non inizia e si ferma più di continuo, e una riproduzione transcodificata ripresa dopo una pausa resta una transcodifica.
 - Accedere e salvare funzionano dietro due proxy quando il certificato è su quello più esterno, e dietro uno che inoltra la porta.
+- Gli aggiornamenti in tempo reale funzionano in https dietro Traefik: lì venivano rifiutati e le pagine tornavano a chiedere a intervalli regolari.
 - Importare di nuovo con un utente Plex collegato alla persona giusta porta a quella persona le riproduzioni. L’importazione propone poi di spostare nel cestino quelle portate dal cavo sbagliato.
 - Parte di una serata che FinStats aveva registrato come una sola riproduzione poteva essere importata accanto a essa e contata due volte.
 - Un’importazione dice quante riproduzioni sono entrate davvero. Quelle che risultavano già qui, una volta abbinate al loro titolo, venivano contate come importate, e le righe che nessuno poteva leggere come già presenti.

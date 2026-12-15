@@ -28,6 +28,7 @@ Votre année, en lecture
 ### Security
 - Un saut de ligne ou un autre caractère de contrôle dans un nom ou une erreur venant de Jellyfin ou d’un service pouvait encore écrire sa propre ligne dans le journal de FinStats. Chaque ligne du journal est désormais échappée au moment où elle est écrite.
 - Derrière un proxy inverse qui ne dit pas de qui vient la requête qu’il transmet (nginx sans `X-Forwarded-For`), tout le monde passait pour être au domicile. Les personnes que Jellyfin limite au réseau domestique y sont désormais refusées, et le journal dit ce que le proxy omet.
+- Derrière un proxy qui nomme la connexion en direct `wss` (c’est le cas de Traefik), FinStats la compte comme du https : un cookie de session simple, qu’un nom voisin peut poser, n’y est plus accepté.
 - Personne ne peut plus découvrir quels noms existent en essayant de se connecter : la rapidité d’un refus le révélait, tout comme l’invitation à patienter après de nombreux essais. Un nom qui existe et un nom qui n’existe pas reçoivent désormais les mêmes mots, au même rythme.
 - Une clé d’API pouvait remettre toutes les planifications à leur valeur standard et supprimer la connexion à Sonarr, Radarr ou Seerr. Il faut désormais un navigateur connecté pour l’un comme pour l’autre.
 - Une personne désactivée dans Jellyfin pendant qu’elle se connectait retrouvait son accès jusqu’à la lecture suivante des utilisateurs.
@@ -59,6 +60,7 @@ Votre année, en lecture
 - Un lecteur privé de courant ne compte plus les cinq à dix minutes pendant lesquelles Jellyfin continue de le signaler.
 - Une lecture en pause laissée telle quelle ne démarre et ne s’arrête plus sans cesse, et une lecture transcodée reprise après une interruption reste un transcodage.
 - Se connecter et enregistrer fonctionnent derrière deux proxys quand c’est le plus extérieur qui porte le certificat, et derrière un proxy qui transmet le port.
+- Les mises à jour en direct fonctionnent en https derrière Traefik : elles y étaient refusées, et les pages redemandaient à intervalles réguliers.
 - Importer à nouveau avec un utilisateur Plex relié à la bonne personne apporte les lectures à celle-ci. L’importation propose ensuite de mettre à la corbeille celles que le mauvais câble avait apportées.
 - Une partie d’une soirée que FinStats avait enregistrée comme une seule lecture pouvait être importée à côté et comptée deux fois.
 - Une importation dit combien de lectures sont vraiment entrées. Celles qui se révélaient déjà présentes, une fois associées à leur titre, étaient comptées comme importées, et les lignes que personne ne pouvait lire comme déjà présentes.

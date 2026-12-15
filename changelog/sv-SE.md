@@ -26,6 +26,7 @@ Ditt år, uppspelat
 ### Security
 - En radbrytning eller ett annat kontrolltecken i ett namn eller ett fel från Jellyfin eller en tjänst kunde fortfarande skriva en egen rad i FinStats logg. Varje rad i loggen escapas nu när den skrivs.
 - Bakom en omvänd proxy som inte säger vems begäran den skickar vidare (nginx utan `X-Forwarded-For`) räknades alla som hemma. De som Jellyfin håller till hemnätverket avvisas där nu, och loggen säger vad proxyn utelämnar.
+- Bakom en proxy som kallar liveanslutningen `wss` (det gör Traefik) räknar FinStats den som https: en vanlig sessionscookie, som ett närliggande namn kan sätta, tas inte längre emot där.
 - Ingen kan ta reda på vilka namn som finns genom att försöka logga in: det avslöjades av hur snabbt en inloggning avvisades, och av uppmaningen att vänta efter många försök. Ett namn som finns och ett som inte finns får nu samma ord i samma takt.
 - En API-nyckel kunde återställa alla scheman till standard och ta bort anslutningen till Sonarr, Radarr eller Seerr. Båda kräver nu en inloggad webbläsare.
 - Den som inaktiverades i Jellyfin medan hen höll på att logga in kom in igen tills användarna lästes på nytt.
@@ -57,6 +58,7 @@ Ditt år, uppspelat
 - En spelare som förlorar strömmen får inte längre med de fem till tio minuter som Jellyfin fortsätter att rapportera den.
 - En pausad uppspelning som lämnades startar och stoppar inte längre om och om igen, och en omkodad uppspelning som fortsätter efter ett uppehåll är fortfarande en omkodning.
 - Det fungerar att logga in och spara bakom två proxyer där den yttre har certifikatet, och bakom en som skickar porten vidare.
+- Liveuppdateringar fungerar över https bakom Traefik: de nekades där, och sidorna frågade i stället igen med jämna mellanrum.
 - Om du importerar igen med en Plex-användare kopplad till rätt person får den personen uppspelningarna. Importen erbjuder sedan att flytta dem som den felaktiga kopplingen förde in till papperskorgen.
 - En del av en kväll som FinStats hade registrerat som en enda uppspelning kunde importeras bredvid den och räknas två gånger.
 - En import säger hur många uppspelningar som verkligen kom in. Uppspelningar som visade sig redan finnas här, när de väl matchats med sin titel, räknades som importerade, och rader som ingen kunde läsa som redan befintliga.

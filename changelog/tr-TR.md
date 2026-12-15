@@ -26,6 +26,7 @@ Yılınız ekranda
 ### Security
 - Jellyfin’den ya da bir hizmetten gelen bir addaki veya hatadaki satır sonu ya da başka bir denetim karakteri, FinStats’in günlüğüne hâlâ kendine ait bir satır yazabiliyordu. Artık günlüğün her satırı yazılırken kaçış dizilerine çevrilir.
 - Kimin isteğini ilettiğini söylemeyen bir ters proxy’nin arkasında (`X-Forwarded-For` olmadan nginx) herkes evde sayılıyordu. Jellyfin’in ev ağıyla sınırladığı kişiler artık orada reddedilir ve günlük, proxy’nin neyi iletmediğini söyler.
+- Canlı bağlantıya `wss` diyen bir proxy’nin arkasında (Traefik böyle yapar) FinStats bunu https sayar: komşu bir adın ayarlayabileceği düz bir oturum çerezi orada artık kabul edilmez.
 - Artık kimse oturum açmayı deneyerek hangi adların var olduğunu öğrenemez: bunu hem bir oturum açmanın ne kadar hızlı reddedildiği hem de çok sayıda denemeden sonra beklemenin istenmesi ele veriyordu. Var olan bir ad da olmayan bir ad da artık aynı sürede aynı yanıtı alır.
 - Bir API anahtarı tüm zamanlamaları standart haline döndürebiliyor ve Sonarr, Radarr ya da Seerr bağlantısını kaldırabiliyordu. Artık ikisi de oturum açılmış bir tarayıcı gerektirir.
 - Oturum açarken Jellyfin’de devre dışı bırakılan biri, kullanıcılar yeniden okunana kadar yine de içeri girebiliyordu.
@@ -57,6 +58,7 @@ Yılınız ekranda
 - Elektriği kesilen bir oynatıcıya, Jellyfin’in onu bildirmeyi sürdürdüğü beş ila on dakika artık sayılmaz.
 - Duraklatılıp öylece bırakılan bir oynatma artık tekrar tekrar başlayıp durmaz ve bir aradan sonra sürdürülen, kodu dönüştürülen bir oynatma yine kod dönüştürme olarak kalır.
 - Sertifikanın dıştakinde olduğu iki proxy’nin arkasında ve bağlantı noktasını da ileten bir proxy’nin arkasında oturum açma ve kaydetme çalışır.
+- Canlı güncellemeler Traefik arkasında https üzerinden çalışır: orada reddediliyordu ve sayfalar bunun yerine belirli aralıklarla yeniden soruyordu.
 - Bir Plex kullanıcısı doğru kişiye bağlanarak yeniden içe aktarıldığında oynatmalar o kişiye gelir. İçe aktarma ardından yanlış kablonun getirdiklerini çöp kutusuna taşımayı önerir.
 - FinStats’in tek bir oynatma olarak kaydettiği bir akşamın bir bölümü, onun yanına içe aktarılıp iki kez sayılabiliyordu.
 - Bir içe aktarma, gerçekte kaç oynatmanın geldiğini söyler. İçeriğiyle eşleştirildiğinde zaten burada olduğu anlaşılan oynatmalar içe aktarılmış, okunamayan satırlar ise zaten burada sayılıyordu.

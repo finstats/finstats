@@ -27,6 +27,7 @@ Dit år, afspillet
 ### Security
 - Et linjeskift eller et andet kontroltegn i et navn eller en fejl fra Jellyfin eller en tjeneste kunne stadig skrive sin egen linje i FinStats’ log. Hver linje i loggen escapes nu, når den skrives.
 - Bag en reverse proxy, der ikke siger, hvis forespørgsel den sender videre (nginx uden `X-Forwarded-For`), regnedes alle som hjemme. De personer, Jellyfin holder til hjemmenetværket, afvises der nu, og loggen siger, hvad proxyen udelader.
+- Bag en proxy, der kalder liveforbindelsen `wss` (det gør Traefik), regner FinStats den som https: en almindelig sessionscookie, som et nabonavn kan sætte, tages ikke længere imod der.
 - Ingen kan finde ud af, hvilke navne der findes, ved at prøve at logge ind: det blev afsløret af, hvor hurtigt et login blev afvist, og af beskeden om at vente efter mange forsøg. Et navn, der findes, og et, der ikke gør, får nu de samme ord i samme tempo.
 - En API-nøgle kunne sætte alle tidsplaner tilbage til standard og fjerne forbindelsen til Sonarr, Radarr eller Seerr. Begge dele kræver nu en browser, der er logget ind.
 - En person, der blev deaktiveret i Jellyfin, mens vedkommende var ved at logge ind, kom ind igen, indtil brugerne blev læst på ny.
@@ -58,6 +59,7 @@ Dit år, afspillet
 - En afspiller, der mister strømmen, får ikke længere talt de fem til ti minutter med, hvor Jellyfin bliver ved med at melde den.
 - En afspilning på pause, der blev efterladt, starter og stopper ikke længere igen og igen, og en omkodet afspilning, der fortsættes efter en pause, er stadig en omkodning.
 - Det virker at logge ind og gemme bag to proxyer, hvor den yderste har certifikatet, og bag en, der sender porten med videre.
+- Liveopdateringer virker over https bag Traefik: de blev afvist der, og siderne spurgte i stedet igen med faste mellemrum.
 - Importerer du igen med en Plex-bruger forbundet til den rette person, får den person afspilningerne. Importen tilbyder derefter at flytte dem, den forkerte ledning bragte, til papirkurven.
 - En del af en aften, som FinStats havde registreret som én afspilning, kunne blive importeret ved siden af den og talt to gange.
 - En import siger, hvor mange afspilninger der faktisk kom ind. Afspilninger, der viste sig at være her allerede, da de var matchet med deres titel, blev talt som importeret, og rækker, ingen kunne læse, som allerede til stede.

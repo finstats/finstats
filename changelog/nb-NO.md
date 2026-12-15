@@ -26,6 +26,7 @@ den tittelen bruker appen som overskrift for hele serien.
 ### Security
 - Et linjeskift eller et annet kontrolltegn i et navn eller en feilmelding fra Jellyfin eller en tjeneste kunne fortsatt skrive en egen linje i loggen til FinStats. Nå blir slike tegn gjort ufarlige i hver linje som skrives i loggen.
 - Bak en omvendt proxy som ikke sier hvem den sender videre for (nginx uten `X-Forwarded-For`), ble alle regnet som hjemme. Personer Jellyfin holder til hjemmenettverket, avvises nå der, og loggen sier hva proxyen utelater.
+- Bak en proxy som kaller direktetilkoblingen `wss` (det gjør Traefik), regner FinStats den som https: en vanlig øktcookie, som et nabonavn kan sette, godtas ikke lenger der.
 - Ingen kan finne ut hvilke navn som finnes ved å prøve å logge inn: hvor raskt innloggingen ble avvist, røpte det, og det gjorde også beskjeden om å vente etter mange forsøk. Et navn som finnes og et som ikke finnes, får nå de samme ordene i samme tempo.
 - En API-nøkkel kunne sette alle tidsplaner tilbake til standard og fjerne tilkoblingen til Sonarr, Radarr eller Seerr. Begge krever nå en innlogget nettleser.
 - En person som ble deaktivert i Jellyfin mens de logget inn, slapp inn igjen til brukerne ble lest på nytt.
@@ -57,6 +58,7 @@ den tittelen bruker appen som overskrift for hele serien.
 - En spiller som mister strømmen, får ikke lenger med de fem til ti minuttene Jellyfin fortsetter å melde den.
 - En avspilling på pause som ble forlatt, starter og stopper ikke lenger om og om igjen, og en omkodet avspilling som fortsetter etter en pause, er fortsatt omkodet.
 - Innlogging og lagring virker bak to proxyer der den ytterste har sertifikatet, og bak en som sender med porten.
+- Direkteoppdateringer virker over https bak Traefik: de ble avvist der, og sidene spurte i stedet på nytt med jevne mellomrom.
 - Importerer du på nytt med en Plex-bruker koblet til riktig person, får den personen avspillingene. Importen tilbyr deretter å flytte dem som kom med feil kobling, til papirkurven.
 - En del av en kveld FinStats hadde registrert som én avspilling, kunne bli importert ved siden av og telt to ganger.
 - En import sier hvor mange avspillinger som faktisk kom inn. Avspillinger som viste seg å finnes fra før, ble talt som importert, og rader ingen kunne lese, som om de fantes fra før.

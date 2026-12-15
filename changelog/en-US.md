@@ -26,6 +26,7 @@ Your year, played
 ### Security
 - A line break or another control character in a name or an error from Jellyfin or a service could still write a line of its own in FinStats' log. Every line of the log is now escaped as it is written.
 - Behind a reverse proxy that does not say whose request it passes on (nginx without `X-Forwarded-For`), everybody counted as being at home. People Jellyfin keeps to the home network are refused there now, and the log says what the proxy leaves out.
+- Behind a proxy that calls the live connection `wss` (Traefik does), FinStats counts it as https: a plain session cookie, which a neighboring name can set, is no longer taken there.
 - Nobody can find out which names exist by trying to sign in: how quickly a sign-in was refused told it, and so did being told to wait after many tries. A name that exists and one that does not now get the same words at the same pace.
 - An API key could put every schedule back to the standard one, and remove the connection to Sonarr, Radarr or Seerr. Both need a signed-in browser now.
 - Somebody disabled in Jellyfin while they were signing in got back in until the users were read again.
@@ -57,6 +58,7 @@ Your year, played
 - A player that loses power no longer counts the five to ten minutes Jellyfin goes on reporting it.
 - A paused play that was left alone no longer starts and stops over and over, and a transcoded play continued after a break is still a transcode.
 - Signing in and saving work behind two proxies where the outer one has the certificate, and behind one that passes the port on.
+- Live updates work over https behind Traefik: they were refused there, and pages asked again on a timer instead.
 - Importing again with a Plex user wired to the right person brings that person the plays. The import then offers to move those the wrong wire brought to the trash.
 - Part of an evening FinStats had recorded as one play could be imported beside it and counted twice.
 - An import says how many plays really came in. Plays found to be here already, once matched to their title, were counted as imported, and rows nobody could read as already present.

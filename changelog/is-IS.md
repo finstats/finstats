@@ -26,6 +26,7 @@ stutta titillínu undir fyrirsögn sinni: þann titil notar forritið sem fyrirs
 ### Security
 - Línuskipti eða annar stýristafur í nafni eða villu frá Jellyfin eða þjónustu gat enn skrifað eigin línu í atvikaskrá FinStats. Stýristafir í hverri línu skrárinnar eru nú gerðir óvirkir um leið og hún er skrifuð.
 - Á bak við öfugan milliþjón sem segir ekki hvers beiðni hann sendir áfram (nginx án `X-Forwarded-For`) töldust allir vera heima. Þeim sem Jellyfin heldur á heimanetinu er nú hafnað þar, og atvikaskráin segir hvað milliþjóninn lætur vanta.
+- Á bak við milliþjón sem kallar beinu tenginguna `wss` (það gerir Traefik) telur FinStats hana sem https: venjuleg lotukaka, sem nágrannanafn getur sett, er ekki lengur tekin gild þar.
 - Enginn getur komist að því hvaða nöfn eru til með því að reyna að skrá sig inn: það sást á því hve fljótt innskráningu var hafnað, og líka á skilaboðunum um að bíða eftir margar tilraunir. Nafn sem er til og nafn sem er það ekki fá nú sömu orð á sama hraða.
 - API-lykill gat sett allar áætlanir aftur á sjálfgefið og fjarlægt tenginguna við Sonarr, Radarr eða Seerr. Hvort tveggja krefst nú innskráðs vafra.
 - Sá sem var gerður óvirkur í Jellyfin á meðan hann skráði sig inn komst aftur inn þar til notendurnir voru lesnir á ný.
@@ -57,6 +58,7 @@ stutta titillínu undir fyrirsögn sinni: þann titil notar forritið sem fyrirs
 - Spilari sem missir rafmagn fær ekki lengur taldar með þær fimm til tíu mínútur sem Jellyfin heldur áfram að tilkynna hann.
 - Spilun í hléi sem var skilin eftir byrjar og stöðvast ekki lengur aftur og aftur, og umkóðuð spilun sem haldið er áfram eftir hlé er enn umkóðun.
 - Innskráning og vistun virka á bak við tvo milliþjóna þar sem sá ytri er með skilríkið, og á bak við milliþjón sem sendir gáttina áfram.
+- Uppfærslur í beinni virka yfir https á bak við Traefik: þeim var hafnað þar og síðurnar spurðu þess í stað aftur með jöfnu millibili.
 - Ef flutt er inn aftur með Plex-notanda tengdan við rétta manneskju fær hún spilanirnar. Innflutningurinn býður þá að færa þær sem ranga tengingin kom með í ruslið.
 - Hluti af kvöldi sem FinStats hafði skráð sem eina spilun gat verið fluttur inn við hliðina á henni og talinn tvisvar.
 - Innflutningur segir hve margar spilanir komu í raun inn. Spilanir sem reyndust þegar vera hér, þegar þær höfðu verið paraðar við titil sinn, töldust innfluttar, og raðir sem enginn gat lesið töldust þegar til staðar.

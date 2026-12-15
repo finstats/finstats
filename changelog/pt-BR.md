@@ -27,6 +27,7 @@ Seu ano, reproduzido
 ### Security
 - Uma quebra de linha ou outro caractere de controle num nome ou num erro do Jellyfin ou de um serviço ainda podia escrever uma linha própria no log do FinStats. Agora cada linha do log é escapada ao ser escrita.
 - Atrás de um proxy reverso que não diz de quem é a requisição que repassa (nginx sem `X-Forwarded-For`), todo mundo contava como se estivesse em casa. Quem o Jellyfin mantém na rede de casa agora é recusado ali, e o log diz o que o proxy deixa de informar.
+- Atrás de um proxy que chama a conexão ao vivo de `wss` (o Traefik faz isso), o FinStats a conta como https: um cookie de sessão comum, que um nome vizinho pode definir, não é mais aceito ali.
 - Ninguém consegue descobrir quais nomes existem tentando entrar: a rapidez com que um login era recusado revelava isso, e também o aviso para esperar depois de muitas tentativas. Um nome que existe e um que não existe agora recebem as mesmas palavras no mesmo ritmo.
 - Uma chave de API podia devolver todos os agendamentos ao padrão e remover a conexão com o Sonarr, o Radarr ou o Seerr. Agora as duas coisas exigem um navegador com sessão iniciada.
 - Alguém desativado no Jellyfin enquanto entrava voltava a ter acesso até a próxima leitura dos usuários.
@@ -58,6 +59,7 @@ Seu ano, reproduzido
 - Um player que fica sem energia não conta mais os cinco a dez minutos em que o Jellyfin continua a informá-lo.
 - Uma reprodução pausada e deixada de lado não começa e para mais sem parar, e uma reprodução transcodificada que continua depois de uma pausa segue sendo uma transcodificação.
 - Entrar e salvar funcionam atrás de dois proxies quando o certificado está no mais externo, e atrás de um que repassa a porta.
+- As atualizações ao vivo funcionam por https atrás do Traefik: elas eram recusadas ali, e as páginas voltavam a perguntar de tempos em tempos.
 - Importar de novo com um usuário do Plex ligado à pessoa certa leva as reproduções para essa pessoa. A importação então oferece mover para a lixeira as que o fio errado trouxe.
 - Parte de uma noite que o FinStats tinha registrado como uma só reprodução podia ser importada ao lado dela e contada duas vezes.
 - Uma importação diz quantas reproduções entraram de fato. As que se descobria já estarem aqui, depois de associadas ao título, eram contadas como importadas, e as linhas que ninguém conseguia ler, como já existentes.

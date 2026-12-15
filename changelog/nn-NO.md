@@ -27,6 +27,7 @@ som overskrift for heile serien.
 ### Security
 - Eit linjeskift eller eit anna kontrollteikn i eit namn eller ei feilmelding frå Jellyfin eller ei teneste kunne framleis skrive ei eiga linje i loggen til FinStats. No blir slike teikn gjorde ufarlege i kvar linje som blir skriven i loggen.
 - Bak ein omvend proxy som ikkje seier kven han sender vidare for (nginx utan `X-Forwarded-For`), vart alle rekna som heime. Personar Jellyfin held til heimenettverket, blir no avviste der, og loggen seier kva proxyen utelèt.
+- Bak ein proxy som kallar direktetilkoplinga `wss` (det gjer Traefik), reknar FinStats henne som https: ein vanleg øktcookie, som eit nabonamn kan setje, vert ikkje lenger godteken der.
 - Ingen kan finne ut kva namn som finst ved å prøve å logge inn: kor raskt innlogginga vart avvist, røpte det, og det gjorde òg beskjeden om å vente etter mange forsøk. Eit namn som finst og eit som ikkje finst, får no dei same orda i same tempo.
 - Ein API-nøkkel kunne setje alle tidsplanar tilbake til standard og fjerne tilkoplinga til Sonarr, Radarr eller Seerr. Begge krev no ein innlogga nettlesar.
 - Ein person som vart deaktivert i Jellyfin medan dei logga inn, slapp inn att til brukarane vart lesne på nytt.
@@ -58,6 +59,7 @@ som overskrift for heile serien.
 - Ein spelar som mistar straumen, får ikkje lenger med dei fem til ti minutta Jellyfin held fram med å melde han.
 - Ei avspeling på pause som vart forlaten, startar og stoppar ikkje lenger om og om att, og ei omkoda avspeling som held fram etter ein pause, er framleis omkoda.
 - Innlogging og lagring verkar bak to proxyar der den ytste har sertifikatet, og bak ein som sender med porten.
+- Direkteoppdateringar verkar over https bak Traefik: dei vart avviste der, og sidene spurde i staden på nytt med jamne mellomrom.
 - Importerer du på nytt med ein Plex-brukar kopla til rett person, får den personen avspelingane. Importen tilbyr deretter å flytte dei som kom med feil kopling, til papirkorga.
 - Ein del av ein kveld FinStats hadde registrert som éi avspeling, kunne bli importert ved sida av og talt to gonger.
 - Ein import seier kor mange avspelingar som faktisk kom inn. Avspelingar som synte seg å finnast frå før, vart talde som importerte, og rader ingen kunne lese, som om dei fanst frå før.

@@ -27,6 +27,7 @@ Dein Jahr, abgespielt
 ### Security
 - Ein Zeilenumbruch oder ein anderes Steuerzeichen in einem Namen oder Fehler aus Jellyfin oder einem Dienst konnte immer noch eine eigene Zeile ins Protokoll von FinStats schreiben. Jede Zeile des Protokolls wird jetzt beim Schreiben maskiert.
 - Hinter einem Reverse-Proxy, der nicht sagt, wessen Anfrage er weiterreicht (nginx ohne `X-Forwarded-For`), galten alle als zu Hause. Personen, die Jellyfin auf das Heimnetz beschränkt, werden dort jetzt abgewiesen, und das Protokoll sagt, was der Proxy weglässt.
+- Hinter einem Proxy, der die Live-Verbindung `wss` nennt (Traefik tut das), zählt FinStats sie als https: Ein einfaches Sitzungscookie, das ein benachbarter Name setzen kann, wird dort nicht mehr angenommen.
 - Niemand kann durch Anmeldeversuche herausfinden, welche Namen es gibt: Wie schnell eine Anmeldung abgelehnt wurde, verriet es, ebenso die Aufforderung, nach vielen Versuchen zu warten. Ein Name, den es gibt, und einer, den es nicht gibt, bekommen jetzt dieselben Worte im selben Tempo.
 - Ein API-Schlüssel konnte alle Zeitpläne auf den Standard zurücksetzen und die Verbindung zu Sonarr, Radarr oder Seerr entfernen. Beides braucht jetzt einen angemeldeten Browser.
 - Wer in Jellyfin deaktiviert wurde, während er sich gerade anmeldete, kam wieder hinein, bis die Benutzer erneut gelesen wurden.
@@ -58,6 +59,7 @@ Dein Jahr, abgespielt
 - Bei einem Player, der den Strom verliert, zählen die fünf bis zehn Minuten nicht mehr mit, in denen Jellyfin ihn weiter meldet.
 - Eine pausierte Wiedergabe, die liegen blieb, startet und stoppt nicht mehr immer wieder, und eine transkodierte Wiedergabe, die nach einer Pause weiterläuft, ist weiterhin eine Transkodierung.
 - Anmelden und Speichern funktionieren hinter zwei Proxys, von denen der äußere das Zertifikat hat, und hinter einem, der den Port weiterreicht.
+- Live-Aktualisierungen funktionieren über https hinter Traefik: Sie wurden dort abgelehnt, und die Seiten fragten stattdessen in festen Abständen nach.
 - Ein erneuter Import, bei dem ein Plex-Benutzer mit der richtigen Person verbunden ist, bringt dieser Person die Wiedergaben. Der Import bietet dann an, die über das falsche Kabel gekommenen in den Papierkorb zu legen.
 - Ein Teil eines Abends, den FinStats als eine Wiedergabe aufgezeichnet hatte, konnte daneben importiert und doppelt gezählt werden.
 - Ein Import sagt, wie viele Wiedergaben wirklich hereinkamen. Wiedergaben, die sich nach der Zuordnung zu ihrem Titel als schon vorhanden erwiesen, zählten als importiert, und Zeilen, die niemand lesen konnte, als bereits vorhanden.

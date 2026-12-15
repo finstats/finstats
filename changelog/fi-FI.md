@@ -26,6 +26,7 @@ Vuotesi toistettuna
 ### Security
 - Rivinvaihto tai muu ohjausmerkki nimessä tai virheessä, joka tuli Jellyfinistä tai palvelusta, saattoi yhä kirjoittaa oman rivinsä FinStatsin lokiin. Lokin jokaisen rivin ohjausmerkit muutetaan nyt vaarattomiksi sitä kirjoitettaessa.
 - Käänteisen välityspalvelimen takana, joka ei kerro, kenen pyynnön se välittää (nginx ilman `X-Forwarded-For`-otsaketta), kaikkien laskettiin olevan kotona. Ne, jotka Jellyfin rajaa kotiverkkoon, torjutaan siellä nyt, ja loki kertoo, mitä välityspalvelin jättää pois.
+- Kun välityspalvelin kutsuu reaaliaikaista yhteyttä nimellä `wss` (kuten Traefik), FinStats laskee sen https-yhteydeksi: tavallista istuntoevästettä, jonka naapurinimi voi asettaa, ei enää hyväksytä siellä.
 - Kukaan ei voi selvittää olemassa olevia nimiä yrittämällä kirjautua: ne paljasti se, kuinka nopeasti kirjautuminen hylättiin, ja myös kehotus odottaa monen yrityksen jälkeen. Olemassa oleva ja olematon nimi saavat nyt samat sanat samaan tahtiin.
 - API-avain saattoi palauttaa kaikki aikataulut oletuksiin ja poistaa yhteyden Sonarriin, Radarriin tai Seerriin. Molemmat vaativat nyt kirjautuneen selaimen.
 - Henkilö, joka poistettiin käytöstä Jellyfinissä kesken kirjautumisensa, pääsi takaisin sisään, kunnes käyttäjät luettiin uudelleen.
@@ -57,6 +58,7 @@ Vuotesi toistettuna
 - Virran menettäneelle soittimelle ei enää lasketa niitä viittä tai kymmentä minuuttia, joiden ajan Jellyfin jatkaa siitä ilmoittamista.
 - Tauolle jätetty toisto ei enää ala ja pysähdy yhä uudelleen, ja tauon jälkeen jatkettu transkoodattu toisto on yhä transkoodaus.
 - Kirjautuminen ja tallentaminen toimivat kahden välityspalvelimen takana, kun varmenne on ulommalla, ja sellaisen takana, joka välittää portin eteenpäin.
+- Reaaliaikaiset päivitykset toimivat https-yhteydellä Traefikin takana: ne torjuttiin siellä, ja sivut kysyivät sen sijaan uudelleen ajastimella.
 - Kun tuot uudelleen niin, että Plex-käyttäjä on kytketty oikeaan henkilöön, tämä saa toistot. Tuonti tarjoutuu sitten siirtämään väärän johdon tuomat toistot roskakoriin.
 - Osa illasta, jonka FinStats oli tallentanut yhtenä toistona, saatettiin tuoda sen rinnalle ja laskea kahdesti.
 - Tuonti kertoo, montako toistoa todella tuli. Toistot, jotka nimikkeeseensä täsmäämisen jälkeen osoittautuivat jo olemassa oleviksi, laskettiin tuoduiksi, ja rivit, joita kukaan ei pystynyt lukemaan, jo olemassa oleviksi.

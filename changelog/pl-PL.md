@@ -26,6 +26,7 @@ Twój rok na ekranie
 ### Security
 - Znak nowego wiersza lub inny znak sterujący w nazwie albo błędzie z Jellyfin lub usługi wciąż mógł zapisać własny wiersz w dzienniku FinStats. Każdy wiersz dziennika jest teraz zabezpieczany w chwili zapisu.
 - Za odwrotnym proxy, które nie mówi, czyje żądanie przekazuje (nginx bez `X-Forwarded-For`), każdy liczył się jako osoba w domu. Osoby, którym Jellyfin pozwala łączyć się tylko z sieci domowej, dostają tam teraz odmowę, a dziennik mówi, czego proxy nie przekazuje.
+- Za proxy, które nazywa połączenie na żywo `wss` (robi tak Traefik), FinStats traktuje je jako https: zwykłe ciasteczko sesji, które może ustawić sąsiednia nazwa, nie jest tam już przyjmowane.
 - Nikt nie może już sprawdzić, jakie nazwy istnieją, próbując się logować: zdradzało to tempo odmowy, a także prośba o odczekanie po wielu próbach. Nazwa, która istnieje, i ta, która nie istnieje, dostają teraz tę samą odpowiedź w tym samym tempie.
 - Klucz API mógł przywrócić wszystkim harmonogramom ustawienia standardowe i usunąć połączenie z Sonarr, Radarr lub Seerr. Jedno i drugie wymaga teraz zalogowanej przeglądarki.
 - Ktoś wyłączony w Jellyfin w trakcie logowania mimo to wchodził i miał dostęp do następnego odczytu użytkowników.
@@ -57,6 +58,7 @@ Twój rok na ekranie
 - Odtwarzacz, który stracił zasilanie, nie ma już doliczanych pięciu do dziesięciu minut, przez które Jellyfin nadal go zgłasza.
 - Wstrzymane odtworzenie, które tak zostawiono, nie zaczyna się i nie kończy już w kółko, a transkodowane odtworzenie kontynuowane po przerwie pozostaje transkodowaniem.
 - Logowanie i zapisywanie działa za dwoma proxy, z których zewnętrzne ma certyfikat, oraz za proxy, które przekazuje też port.
+- Aktualizacje na żywo działają przez https za Traefikiem: były tam odrzucane, a strony zamiast tego ponawiały zapytania co pewien czas.
 - Ponowny import, w którym użytkownik Plex jest połączony z właściwą osobą, przynosi tej osobie jej odtworzenia. Import proponuje potem przeniesienie do kosza tych, które przyniosło błędne połączenie.
 - Część wieczoru, który FinStats zapisał jako jedno odtworzenie, mogła zostać zaimportowana obok niego i policzona dwa razy.
 - Import mówi, ile odtworzeń naprawdę przybyło. Odtworzenia, które po dopasowaniu do tytułu okazywały się już obecne, były liczone jako zaimportowane, a wiersze, których nie dało się odczytać, jako już obecne.

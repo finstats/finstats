@@ -27,6 +27,7 @@ Jouw jaar, afgespeeld
 ### Security
 - Een regeleinde of een ander stuurteken in een naam of een fout van Jellyfin of een dienst kon nog steeds een eigen regel in het log van FinStats schrijven. Elke regel van het log wordt nu bij het schrijven ge-escaped.
 - Achter een reverse proxy die niet zegt wiens verzoek hij doorgeeft (nginx zonder `X-Forwarded-For`), gold iedereen als thuis. Mensen die Jellyfin tot het thuisnetwerk beperkt, worden daar nu geweigerd, en het log zegt wat de proxy weglaat.
+- Achter een proxy die de liveverbinding `wss` noemt (Traefik doet dat), telt FinStats die als https: een gewone sessiecookie, die een naburige naam kan zetten, wordt daar niet meer aangenomen.
 - Niemand kan door te proberen aan te melden nog achterhalen welke namen bestaan: hoe snel een aanmelding werd geweigerd verried het, en ook de melding om na veel pogingen te wachten. Een naam die bestaat en een die niet bestaat, krijgen nu dezelfde woorden in hetzelfde tempo.
 - Een API-sleutel kon elke planning terugzetten op de standaard, en de koppeling met Sonarr, Radarr of Seerr verwijderen. Beide vragen nu een aangemelde browser.
 - Wie in Jellyfin werd uitgeschakeld terwijl diegene zich aanmeldde, kwam weer binnen tot de gebruikers opnieuw werden gelezen.
@@ -58,6 +59,7 @@ Jouw jaar, afgespeeld
 - Bij een speler die zonder stroom komt te zitten, tellen de vijf tot tien minuten waarin Jellyfin hem blijft melden niet meer mee.
 - Een gepauzeerde weergave die met rust werd gelaten, start en stopt niet meer telkens opnieuw, en een getranscodeerde weergave die na een pauze wordt voortgezet, blijft een transcodering.
 - Aanmelden en opslaan werken achter twee proxy’s waarvan de buitenste het certificaat heeft, en achter een die de poort doorgeeft.
+- Live-updates werken via https achter Traefik: ze werden daar geweigerd, en pagina’s vroegen in plaats daarvan met vaste tussenpozen opnieuw.
 - Opnieuw importeren met een Plex-gebruiker die met de juiste persoon is verbonden, geeft die persoon de weergaven. De import biedt dan aan om wat via de verkeerde draad binnenkwam naar de prullenbak te verplaatsen.
 - Een deel van een avond die FinStats als één weergave had vastgelegd, kon ernaast worden geïmporteerd en dubbel tellen.
 - Een import zegt hoeveel weergaven er echt zijn binnengekomen. Weergaven die er al bleken te zijn zodra ze aan hun titel waren gekoppeld, telden als geïmporteerd, en rijen die niemand kon lezen als al aanwezig.

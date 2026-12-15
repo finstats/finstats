@@ -27,6 +27,7 @@ Tu año, reproducido
 ### Security
 - Un salto de línea u otro carácter de control en un nombre o en un error de Jellyfin o de un servicio aún podía escribir una línea propia en el registro de FinStats. Ahora cada línea del registro se escapa al escribirse.
 - Detrás de un proxy inverso que no dice de quién es la petición que transmite (nginx sin `X-Forwarded-For`), todos contaban como si estuvieran en casa. Ahora se rechaza ahí a quienes Jellyfin limita a la red de casa, y el registro dice qué omite el proxy.
+- Detrás de un proxy que llama `wss` a la conexión en directo (Traefik lo hace), FinStats la cuenta como https: allí ya no se acepta una cookie de sesión normal, que un nombre vecino puede poner.
 - Nadie puede averiguar qué nombres existen probando a iniciar sesión: lo revelaba la rapidez con que se rechazaba un inicio de sesión, y también el aviso de esperar tras muchos intentos. Un nombre que existe y uno que no reciben ahora las mismas palabras al mismo ritmo.
 - Una clave de API podía devolver todas las programaciones a la estándar y quitar la conexión con Sonarr, Radarr o Seerr. Ahora ambas cosas requieren un navegador con la sesión iniciada.
 - Alguien a quien se desactivaba en Jellyfin mientras iniciaba sesión volvía a entrar hasta la siguiente lectura de usuarios.
@@ -58,6 +59,7 @@ Tu año, reproducido
 - Un reproductor que se queda sin corriente ya no suma los cinco o diez minutos en que Jellyfin sigue informando de él.
 - Una reproducción en pausa que se dejaba sin tocar ya no empieza y se detiene una y otra vez, y una reproducción transcodificada que continúa tras un descanso sigue siendo una transcodificación.
 - Iniciar sesión y guardar funcionan detrás de dos proxies cuando el certificado lo tiene el exterior, y detrás de uno que transmite el puerto.
+- Las actualizaciones en directo funcionan por https detrás de Traefik: allí se rechazaban y las páginas volvían a preguntar cada cierto tiempo.
 - Volver a importar con un usuario de Plex conectado a la persona correcta le da a esa persona las reproducciones. La importación ofrece después mover a la papelera las que trajo el cable equivocado.
 - Parte de una velada que FinStats había registrado como una sola reproducción podía importarse a su lado y contarse dos veces.
 - Una importación dice cuántas reproducciones entraron de verdad. Las que resultaban estar ya aquí, una vez emparejadas con su título, se contaban como importadas, y las filas que nadie podía leer, como ya presentes.
