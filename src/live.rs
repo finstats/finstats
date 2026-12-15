@@ -88,11 +88,18 @@ pub fn off_course(shown: &Shown, pos: i64, now: i64) -> bool {
 pub struct Course(HashMap<String, Shown>);
 
 impl Course {
-    /// Remember what was just pushed.
+    /// Remember what was just pushed. A stream still on its course keeps the clock it had, as the page does
+    /// (`nowplaying.js`): begun again at every push, another stream's pauses hid how far this one had drifted.
     pub fn set(&mut self, sessions: &[Value], now: i64) {
+        let old = std::mem::take(&mut self.0);
         self.0 = sessions
             .iter()
-            .filter_map(|s| Some((s["key"].as_str()?.to_string(), Shown { pos: s["position_s"].as_i64().unwrap_or(0), at: now, paused: s["is_paused"].as_bool().unwrap_or(false) })))
+            .filter_map(|s| {
+                let key = s["key"].as_str()?.to_string();
+                let new = Shown { pos: s["position_s"].as_i64().unwrap_or(0), at: now, paused: s["is_paused"].as_bool().unwrap_or(false) };
+                let kept = old.get(&key).filter(|o| o.paused == new.paused && !off_course(o, new.pos, now)).copied();
+                Some((key, kept.unwrap_or(new)))
+            })
             .collect();
     }
 
@@ -858,6 +865,21 @@ mod tests {
         assert!(!course.moved(&[stream("k2", 600)], 1_005), "a stream never pushed is a new shape, not a seek");
         course.set(&[stream("k1", 600)], 1_005);
         assert!(!course.moved(&[stream("k1", 605)], 1_010), "the new course");
+    }
+
+    /// A page that is sent a stream still on its course keeps counting from where it was (`nowplaying.js`), so the course
+    /// is not begun again either: somebody else's pause, again and again, hid a drift that grew past what a page allows.
+    #[test]
+    fn a_push_for_another_stream_does_not_hide_this_ones_drift() {
+        let mut course = Course::default();
+        course.set(&[stream("k1", 100), stream("k2", 5)], 1_000);
+        course.set(&[stream("k1", 112), stream("k2", 500)], 1_010);
+        assert!(!course.moved(&[stream("k1", 122), stream("k2", 510)], 1_020), "two seconds ahead, and the seek is known");
+        assert!(course.moved(&[stream("k1", 124), stream("k2", 510)], 1_020), "four seconds ahead of the clock the page runs");
+        let mut paused = stream("k1", 112);
+        paused["is_paused"] = json!(true);
+        course.set(&[paused.clone()], 1_010);
+        assert!(!course.moved(&[paused], 1_300), "a pause stops the clock where it is");
     }
 
     #[test]
