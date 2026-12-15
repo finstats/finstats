@@ -886,12 +886,9 @@ Never commit `qa/`. Add a check there for every bug fixed that unit tests cannot
 
 **Open findings from the 2.3.0 bug hunt, left for 2.3.1 (2026-10-26)**
 
-- `capacity::recompute` reads the whole play history each time it runs (after every read of the server's details), where
-  only the plays since its last run can change the busiest moments.
-- `capacity::busiest_of` joins two evenings into one spell while a play is stuck active between them.
-- The live channel: a tab's own drift can hide behind a reset of the shared course. (A key revoked, a sign-in or a
-  sign-out now rechecks only the connections it concerns, and a topic taken away at a recheck comes back on the same
-  connection when it is allowed again.)
+- `capacity::recompute` reads the whole play history each time it runs (after every read of the server's details). Measured
+  for 2.4.1: the read is about 24 ms for 123,000 plays, so it stays. (The hunt's other two, the two evenings made one and
+  the hidden drift, are fixed in 2.4.1.)
 
 **Left with the owner after the 2.3.1 security passes (2026-10-28)**
 

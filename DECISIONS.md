@@ -429,7 +429,8 @@ Contents:
    the history, `groups::replayed`, when a title has more than one person on it).
 4. **Push on change**: `now_playing` when `live::shape` changes (everything a card draws but position, time watched and
    transcode progress: the UI's `shapeOf`) or a position leaves the course the page counts along (`off_course`, the UI's
-   own 3 s / 15 s), never for a clock moving on. A connection sends a topic only when its answer differs from what it last
+   own 3 s / 15 s), never for a clock moving on. A push leaves a stream still on its course the clock it had, as the page
+   does (`Course::set`, 2.4.1), or others' pauses hide its drift. A connection sends a topic only when its answer differs from what it last
    sent. Each topic is a `watch` (a latest value, not a queue).
 5. **The downloads heartbeat**: a visible tab subscribed to `downloads` stamps the queue through `downloads::watched` every
    10 s, exactly as `?live=1` does; a hidden or unsubscribed one does not (`live::stamps`, the rule `visibleOnly` held).
@@ -986,7 +987,9 @@ Learned from real exports; also documented at the top of `import.rs`.
 1. **Will this server cope, from what FinStats already holds**, never "your server can handle N", which it cannot know.
 2. Every rule is a pure function over plain rows, recomputed after a library read and after a read of the server's details
    (`recompute`, stored in `capacity_findings` and the `capacity` setting); a page only reads what was stored.
-3. The busiest moments come from the plays (Tautulli's are Plex's, another server, and left out).
+3. The busiest moments come from the plays (Tautulli's are Plex's, another server, and left out), one for each spell of
+   playing. Six hours in which nothing starts or ends are the end of a spell too (`LULL_S`, 2.4.1): a play stuck from one
+   evening to the next made them one.
 4. A disk is the library folders on one device Jellyfin names, or at one free space without a device, less the folders
    inside Jellyfin's own (its Collections).
 5. **A disk's growth is each library's on it, from a month after that library's first file** (its first month is its
@@ -1003,7 +1006,9 @@ Learned from real exports; also documented at the top of `import.rs`.
 ## Auth (`auth.rs`, `keys.rs`)
 
 1. Login forwards credentials to Jellyfin's `AuthenticateByName`, immediately logs that Jellyfin session out, and mints an
-   own opaque session token (stored hashed, HttpOnly SameSite=Lax cookie).
+   own opaque session token (stored hashed, HttpOnly SameSite=Lax cookie). **The sign-in is a device of its own there**
+   (`jellyfin_anonymous`, the id with `-sign-in`, 2.4.1): signing a token out ends every session of its device, and under
+   FinStats' own id each sign-in cut the socket the plays come over.
 2. **Two credentials, one resolution point**: `auth::resolve` reads `Authorization: Bearer fs_…` first (`looks_like_key`
    gates before any query; an invalid header never falls back to the cookie: header beats cookie), else the cookie, and
    both end in the same `AuthUser`, which carries `credential` (`Session` | `Key{id, scope}`) and `ip`.
