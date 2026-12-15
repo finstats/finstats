@@ -64,8 +64,12 @@ pub const BUSIEST_LISTED: usize = 5;
 /// "Lately": the busiest moment of the last 90 days is shown beside the busiest ever, since a household changes.
 pub const RECENT_DAYS: i64 = 90;
 
-/// The busiest moment of each spell of playing (from the first stream starting to the last one ending), busiest spells
-/// first: most streams, then most transcodes, then the earlier. One evening of four streams is one moment, not the
+/// Playing in which nothing starts or ends for this long is over, whatever still counts as playing: a play left paused, or
+/// never ended by a player that crashed, ran from one evening into the next and made them one.
+const LULL_S: i64 = 6 * 3_600;
+
+/// The busiest moment of each spell of playing (from the first stream starting to the last one ending, or to a
+/// [`LULL_S`]), busiest spells first: most streams, then most transcodes, then the earlier. One evening of four streams is one moment, not the
 /// dozen instants it touched four.
 pub fn busiest(plays: &[Play], n: usize) -> Vec<Moment> {
     let mut points: Vec<u64> = plays.iter().filter(|p| p.end > p.start).flat_map(|p| points_of(p.start, p.end, p.way)).collect();
@@ -94,6 +98,9 @@ pub fn busiest_of(points: &mut [u64], n: usize) -> Vec<Moment> {
     let rank = |a: &Moment, b: &Moment| (b.streams, b.transcodes).cmp(&(a.streams, a.transcodes)).then(a.at.cmp(&b.at));
     for (i, &point) in points.iter().enumerate() {
         let (at, delta) = ((point >> 3) as i64, if point & 0b100 != 0 { 1 } else { -1 });
+        if at - now.at > LULL_S {
+            spells.extend(best.take());
+        }
         now.streams += delta;
         match point & 0b11 {
             1 => now.hardware += delta,
@@ -108,11 +115,15 @@ pub fn busiest_of(points: &mut [u64], n: usize) -> Vec<Moment> {
         if !instant_done {
             continue;
         }
-        if best.is_none_or(|b| (now.streams, now.transcodes) > (b.streams, b.transcodes)) && now.streams > 0 {
+        // After a lull a play's end is the rest of what was told already, not a moment of its own.
+        let began = delta > 0;
+        if (began || best.is_some()) && best.is_none_or(|b| (now.streams, now.transcodes) > (b.streams, b.transcodes)) && now.streams > 0 {
             best = Some(now);
         }
         if now.streams == 0 {
             spells.extend(best.take());
+        }
+        if best.is_none() {
             // Only the best few are kept: a long history has a spell for nearly every evening.
             if spells.len() >= 4 * n.max(1) {
                 spells.sort_by(rank);
@@ -641,6 +652,24 @@ mod tests {
         assert_eq!((b[2].at, b[2].streams, b[2].transcodes), (2 * DAY + 60, 2, 0));
         assert_eq!(busiest(&plays, 1).len(), 1);
         assert!(busiest(&[], 5).is_empty());
+    }
+
+    /// A play left paused, or never ended by a player that crashed, runs from one evening into the next. They were one
+    /// spell then, and the second evening was not in the list at all.
+    #[test]
+    fn a_play_stuck_between_two_evenings_does_not_make_them_one() {
+        const H: i64 = 3_600;
+        let plays = [
+            play(0, DAY + 2 * H, Way::Direct), // stuck from the first evening to the end of the second
+            play(H, 2 * H, Way::Direct), play(H, 2 * H, Way::Direct),
+            play(DAY, DAY + H, Way::Direct), play(DAY, DAY + H, Way::Direct), play(DAY, DAY + H, Way::Direct),
+        ];
+        let b = busiest(&plays, 5);
+        assert_eq!(b.iter().map(|m| (m.at, m.streams)).collect::<Vec<_>>(), [(DAY, 4), (H, 3)], "each evening's own moment");
+        // A long film alone, or two people with a long break between them, is still one spell.
+        assert_eq!(busiest(&[play(0, 5 * H, Way::Direct), play(4 * H, 6 * H, Way::Direct)], 5).len(), 1);
+        // …and a play stuck on its own is one moment, not one for each day it lasted.
+        assert_eq!(busiest(&[play(0, 3 * DAY, Way::Direct)], 5).len(), 1);
     }
 
     #[test]
