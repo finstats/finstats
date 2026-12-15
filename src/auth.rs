@@ -650,7 +650,13 @@ fn is_https(app: &App, headers: &HeaderMap) -> bool {
 /// Whether `X-Forwarded-Proto` says https, as the first proxy (the one the browser reached) wrote it. The same reading
 /// for where a session begins and for which cookie name is taken, or a session begun as a plain one was refused.
 fn proxy_says_https(headers: &HeaderMap) -> bool {
-    headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).and_then(|v| v.split(',').next()).is_some_and(|v| v.trim().eq_ignore_ascii_case("https"))
+    headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).and_then(|v| v.split(',').next()).is_some_and(|v| means_https(v.trim()))
+}
+
+/// Whether a scheme in `X-Forwarded-Proto` is https's: `wss` is the same for a WebSocket, and Traefik writes that on an
+/// upgrade.
+pub(crate) fn means_https(scheme: &str) -> bool {
+    scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("wss")
 }
 
 /// Whether the request was asked for at FinStats' public address (its `Host`) and that address is https. Only then: the
@@ -1810,6 +1816,9 @@ mod tests {
         let mut chain = HeaderMap::new();
         chain.insert("x-forwarded-proto", "https, http".parse().unwrap());
         assert!(reached_by_https(&app, &chain, Some(peer)) && is_https(&app, &chain), "the first proxy's word, the browser's side, for both");
+        let mut socket = HeaderMap::new();
+        socket.insert("x-forwarded-proto", "wss".parse().unwrap());
+        assert!(reached_by_https(&app, &socket, Some(peer)), "the live channel's upgrade, as Traefik names it");
         let mut said_http = HeaderMap::new();
         said_http.insert("x-forwarded-proto", "http".parse().unwrap());
         assert!(!reached_by_https(&app, &said_http, Some(peer)) && !is_https(&app, &said_http));

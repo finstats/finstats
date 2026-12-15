@@ -94,6 +94,7 @@ Contents:
    request ran on the async threads.
 4. `api.rs` adds an Origin check on writes. It compares the scheme too where FinStats knows how it is reached (a believed
    proxy's `X-Forwarded-Proto`, or a page on the host of `public_url`); `X-Forwarded-Host` counts only from a believed peer.
+   `wss` there is https (`means_https`, 2.4.0): Traefik writes the socket's own scheme on the live channel's upgrade.
 5. `harden`'s headers go on every answer: a strict CSP (`img-src 'self' data:`, no `blob:`; `style-src 'self'`: the UI
    must not use inline `<style>` or `style=""`; `el.style.x` from JS is fine), `Cross-Origin-Opener-Policy: same-origin` (a
    page that opened FinStats could later turn its tab into a sign-in page of its own) and a `Permissions-Policy` denying
@@ -1081,7 +1082,7 @@ Learned from real exports; also documented at the top of `import.rs`.
     `store_users`, 2.3.3). `may_try` asks for it, or for a finished `ok` run on an install upgraded from before it,
     never for the last run's state, which a failed read lowers.
 26. **`X-Forwarded-Proto: https` is believed from any peer** (its first entry, `proxy_says_https`, 2.3.3), by `is_https`
-    and by `reached_by_https` alike: it can only make the cookie rule stricter. `X-Forwarded-Host` and `X-Forwarded-For`
+    and by `reached_by_https` alike, `wss` as well as `https` (2.4.0): it can only make the cookie rule stricter. `X-Forwarded-Host` and `X-Forwarded-For`
     still need a peer named in `FINSTATS_TRUST_PROXY`.
 27. **While Jellyfin cannot answer a sign-in, every name is told the same** (2.3.3): once a forwarded sign-in gets no
     answer from a Jellyfin, a name refused here gets the same 502, no sooner than a refusal or the failed question took,

@@ -259,7 +259,7 @@ pub(crate) fn cross_site(origin: Option<&str>, host: Option<&str>, forwarded: Op
     let proxied = trust_proxy.then_some(forwarded_proto).flatten().and_then(|p| p.split(',').next()).map(str::trim).filter(|p| !p.is_empty());
     let public = public_url.trim().split_once("://").filter(|(_, rest)| rest.split('/').next().is_some_and(|h| h.eq_ignore_ascii_case(origin_host))).map(|(s, _)| s);
     // Only the weaker page is another site: an https page where a proxy says http is TLS that ended one proxy earlier.
-    let https = |s: &str| s.eq_ignore_ascii_case("https");
+    let https = crate::auth::means_https;
     !https(scheme) && (proxied.is_some_and(https) || public.is_some_and(https))
 }
 
@@ -2618,6 +2618,11 @@ mod tests {
         assert!(!cross_site(Some("https://finstats.example"), Some(us), None, Some("http"), true, ""));
         assert!(!cross_site(Some("https://finstats.example"), Some(us), None, Some("http"), true, "https://finstats.example"));
         assert!(cross_site(Some("http://finstats.example"), Some(us), None, Some("http"), true, "https://finstats.example"), "what the public address says still holds");
+        // A live channel's upgrade: some proxies (Traefik) name the socket's own scheme, `wss` for https and `ws` for http.
+        assert!(!cross_site(Some("https://finstats.example"), Some(us), None, Some("wss"), true, ""));
+        assert!(!cross_site(Some("https://finstats.example"), Some(us), None, Some("wss"), true, "https://finstats.example"));
+        assert!(!cross_site(Some("http://finstats.example"), Some(us), None, Some("ws"), true, ""));
+        assert!(cross_site(Some("http://finstats.example"), Some(us), None, Some("wss"), true, ""), "a plain http page on the https socket");
         // A proxy that passes the port on: the scheme's own port is no port, as the browser's Origin leaves it out.
         assert!(!cross_site(Some("https://finstats.example"), Some("finstats.example:443"), None, None, false, ""));
         assert!(!cross_site(Some("http://finstats.example"), Some("finstats.example:80"), None, None, false, ""));
