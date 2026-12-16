@@ -5274,5 +5274,61 @@
     "done": "Klar",
     "skip": "Hoppa över",
     "skip_note": "Brittisk engelska, 31/01/2026, 13:05, enhetens färger och FinStats."
+  },
+  "update": {
+    "page_title": "Uppdaterar FinStats",
+    "bar_label": "Databasuppdatering",
+    "title_running": "Uppdaterar din databas",
+    "lead_running": "FinStats {version} ger din databas en ny, framtidssäker struktur. Det sker en gång, och FinStats öppnas av sig själv när det är klart.",
+    "time_left": "Tid kvar",
+    "eta": {
+      "working": "Räknar på det",
+      "note_waiting": "En uppskattning kommer när de första uppspelningarna har flyttats",
+      "about_min": "Ungefär {n} min",
+      "about_s": "Ungefär {n} s",
+      "seconds": "Några sekunder",
+      "note_rate": "{n} uppspelningar i sekunden, mätt medan de flyttades",
+      "note_measured": "Mätt utifrån hur snabbt uppspelningarna flyttades"
+    },
+    "title_done": "Din databas är klar",
+    "lead_done": "Varje uppspelning, titel och konto ligger i den nya strukturen. FinStats öppnas.",
+    "lead_done_counted": "Varje uppspelning, titel och konto ligger i den nya strukturen. Inget lämnades kvar: {n} uppspelningar före uppdateringen, {n} efter. FinStats öppnas.",
+    "took": "Det tog",
+    "title_failed": "Uppdateringen stannade. Inget gick förlorat.",
+    "lead_failed": "Din databas är precis som den var: ändringen ångrades, och säkerhetskopian rördes aldrig.",
+    "failed": {
+      "disk": {
+        "title": "Inte tillräckligt med utrymme på disken",
+        "body": "Uppdateringen behöver ungefär {size} ledigt i datamappen medan den körs. Frigör utrymme och försök igen, eller gå tillbaka till versionen du hade. Oavsett vilket är din historik intakt.",
+        "body_free": "Uppdateringen behöver ungefär {size} ledigt i datamappen medan den körs, och {free} är ledigt. Frigör utrymme och försök igen, eller gå tillbaka till versionen du hade. Oavsett vilket är din historik intakt.",
+        "as_much": "lite mer än databasens storlek"
+      },
+      "other": { "title": "Något stoppade den", "body": "Loggen för FinStats säger vad. Försök igen, eller gå tillbaka till versionen du hade. Oavsett vilket är din historik intakt." }
+    },
+    "of": "{done} av {total}",
+    "stopped_at": "stoppad vid {where}",
+    "stopped": "stoppad",
+    "not_run": "inte körd",
+    "step_of": "Steg {n} av {total}: {name}",
+    "all_done": "Alla {total} steg är klara",
+    "stopped_step": "Stoppad vid steg {n} av {total}: {name}",
+    "started": "Startade {time}, {duration} hittills",
+    "finished": "Startade {from}, klar {to}",
+    "stopped_times": "Startade {from}, stoppades {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "Säkerhetskopian tas innan något ändras. Om uppdateringen avbryts är din databas som den var, och uppdateringen börjar om.",
+    "note_tab": "Du kan stänga den här fliken. Uppdateringen körs på servern, och den här sidan visar hur långt den har kommit när du kommer tillbaka.",
+    "note_done": "Säkerhetskopian från före uppdateringen ligger kvar i din datamapp, ifall du någon gång vill gå tillbaka.",
+    "state": { "done": "Klar", "running": "Körs", "waiting": "Väntar", "failed": "Stoppad" },
+    "steps": {
+      "copy": { "name": "Säkerhetskopia", "detail": "Kopierar databasen till mappen pre-update-backups innan något ändras" },
+      "server": { "name": "Förbereder", "detail": "Lägger till det som den nya strukturen behöver" },
+      "plays": { "name": "Uppspelningar", "detail": "Flyttar varje uppspelning till den nya strukturen" },
+      "library": { "name": "Titlar och bibliotek", "detail": "Flyttar filmer, avsnitt och bibliotek till den nya strukturen" },
+      "accounts": { "name": "Konton", "detail": "Flyttar konton och det som hör till dem till den nya strukturen" },
+      "indexes": { "name": "Index", "detail": "Bygger om indexen som håller sidorna snabba" },
+      "check": { "name": "Kontroll", "detail": "Räknar varje uppspelning igen och ser till att ingen saknas" }
+    }
   }
 }

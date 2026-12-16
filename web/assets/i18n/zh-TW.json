@@ -5674,5 +5674,61 @@
     "done": "完成",
     "skip": "略過",
     "skip_note": "英式英文、31/01/2026、13:05、裝置的配色和 FinStats。"
+  },
+  "update": {
+    "page_title": "正在更新 FinStats",
+    "bar_label": "資料庫更新",
+    "title_running": "正在更新你的資料庫",
+    "lead_running": "FinStats {version} 為你的資料庫換上能因應未來的全新結構。這只會進行一次，完成後 FinStats 會自動開啟。",
+    "time_left": "剩餘時間",
+    "eta": {
+      "working": "計算中",
+      "note_waiting": "第一批播放搬移後就會有預估時間",
+      "about_min": "大約 {n} 分鐘",
+      "about_s": "大約 {n} 秒",
+      "seconds": "幾秒鐘",
+      "note_rate": "每秒 {n} 次播放，搬移時實際測得",
+      "note_measured": "依播放搬移的速度測得"
+    },
+    "title_done": "你的資料庫已準備好",
+    "lead_done": "每一次播放、每一部作品和每一個帳號都已在新結構中。FinStats 正在開啟。",
+    "lead_done_counted": "每一次播放、每一部作品和每一個帳號都已在新結構中。沒有任何遺漏：更新前 {n} 次播放，更新後 {n} 次。FinStats 正在開啟。",
+    "took": "花費時間",
+    "title_failed": "更新已停止。沒有遺失任何東西。",
+    "lead_failed": "你的資料庫和之前完全一樣：變更已復原，安全副本從未被動過。",
+    "failed": {
+      "disk": {
+        "title": "磁碟空間不足",
+        "body": "更新執行期間，資料資料夾需要大約 {size} 的可用空間。請釋出一些空間後再試一次，或回到你原本使用的版本。無論如何，你的記錄都完好無缺。",
+        "body_free": "更新執行期間，資料資料夾需要大約 {size} 的可用空間，而目前可用 {free}。請釋出一些空間後再試一次，或回到你原本使用的版本。無論如何，你的記錄都完好無缺。",
+        "as_much": "略大於資料庫大小"
+      },
+      "other": { "title": "有狀況讓更新停了下來", "body": "FinStats 的記錄檔會說明原因。請再試一次，或回到你原本使用的版本。無論如何，你的記錄都完好無缺。" }
+    },
+    "of": "{done} / {total}",
+    "stopped_at": "停在 {where}",
+    "stopped": "已停止",
+    "not_run": "未執行",
+    "step_of": "第 {n} 步，共 {total} 步：{name}",
+    "all_done": "全部 {total} 步已完成",
+    "stopped_step": "停在第 {n} 步，共 {total} 步：{name}",
+    "started": "{time} 開始，目前已花 {duration}",
+    "finished": "{from} 開始，{to} 完成",
+    "stopped_times": "{from} 開始，{to} 停止",
+    "min_s": "{min} 分 {s} 秒",
+    "s": "{s} 秒",
+    "note_copy": "安全副本會在任何變更之前建立。如果更新中斷，你的資料庫會維持原狀，更新會重新開始。",
+    "note_tab": "你可以關閉這個分頁。更新在伺服器上執行，你隨時回來，這個頁面都會顯示目前的進度。",
+    "note_done": "更新前的安全副本會留在你的資料資料夾中，以備你日後想要回復。",
+    "state": { "done": "完成", "running": "執行中", "waiting": "等待中", "failed": "已停止" },
+    "steps": {
+      "copy": { "name": "安全副本", "detail": "在變更任何東西之前，將資料庫複製到 pre-update-backups 資料夾" },
+      "server": { "name": "準備", "detail": "加入新結構需要的內容" },
+      "plays": { "name": "播放", "detail": "將每一次播放搬到新結構" },
+      "library": { "name": "作品與媒體庫", "detail": "將電影、單集和媒體庫搬到新結構" },
+      "accounts": { "name": "帳號", "detail": "將帳號及其所屬內容搬到新結構" },
+      "indexes": { "name": "索引", "detail": "重建讓頁面保持快速的索引" },
+      "check": { "name": "檢查", "detail": "重新清點每一次播放，確認沒有遺漏" }
+    }
   }
 }

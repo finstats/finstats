@@ -5274,5 +5274,61 @@
     "done": "Concluir",
     "skip": "Pular",
     "skip_note": "Inglês britânico, 31/01/2026, 13:05, as cores do dispositivo e FinStats."
+  },
+  "update": {
+    "page_title": "Atualizando o FinStats",
+    "bar_label": "Atualização do banco de dados",
+    "title_running": "Atualizando seu banco de dados",
+    "lead_running": "O FinStats {version} dá ao seu banco de dados uma estrutura nova, preparada para o futuro. Isso acontece uma única vez, e o FinStats abre sozinho quando terminar.",
+    "time_left": "Tempo restante",
+    "eta": {
+      "working": "Calculando",
+      "note_waiting": "A estimativa aparece depois que as primeiras reproduções forem movidas",
+      "about_min": "Cerca de {n} min",
+      "about_s": "Cerca de {n} s",
+      "seconds": "Alguns segundos",
+      "note_rate": "{n} reproduções por segundo, medidas enquanto eram movidas",
+      "note_measured": "Medido pela velocidade com que as reproduções foram movidas"
+    },
+    "title_done": "Seu banco de dados está pronto",
+    "lead_done": "Cada reprodução, título e conta está na nova estrutura. O FinStats está abrindo.",
+    "lead_done_counted": "Cada reprodução, título e conta está na nova estrutura. Nada ficou para trás: {n} reproduções antes da atualização, {n} depois. O FinStats está abrindo.",
+    "took": "Levou",
+    "title_failed": "A atualização parou. Nada foi perdido.",
+    "lead_failed": "Seu banco de dados está exatamente como antes: a alteração foi desfeita, e a cópia de segurança nunca foi tocada.",
+    "failed": {
+      "disk": {
+        "title": "Espaço insuficiente no disco",
+        "body": "Enquanto roda, a atualização precisa de espaço livre na pasta de dados: cerca de {size}. Libere espaço e tente de novo, ou volte para a versão que você tinha. De qualquer forma, seu histórico está intacto.",
+        "body_free": "Enquanto roda, a atualização precisa de espaço livre na pasta de dados: cerca de {size}, e há {free} livres. Libere espaço e tente de novo, ou volte para a versão que você tinha. De qualquer forma, seu histórico está intacto.",
+        "as_much": "um pouco mais que o tamanho do banco de dados"
+      },
+      "other": { "title": "Algo a interrompeu", "body": "O log do FinStats diz o quê. Tente de novo, ou volte para a versão que você tinha. De qualquer forma, seu histórico está intacto." }
+    },
+    "of": "{done} de {total}",
+    "stopped_at": "parou em {where}",
+    "stopped": "parou",
+    "not_run": "não executado",
+    "step_of": "Passo {n} de {total}: {name}",
+    "all_done": "Todos os {total} passos concluídos",
+    "stopped_step": "Parou no passo {n} de {total}: {name}",
+    "started": "Início: {time}, {duration} até agora",
+    "finished": "Início: {from}, término: {to}",
+    "stopped_times": "Início: {from}, parada: {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "A cópia de segurança é feita antes de qualquer mudança. Se a atualização for interrompida, seu banco de dados fica como estava e a atualização começa de novo.",
+    "note_tab": "Você pode fechar esta aba. A atualização roda no servidor, e esta página mostra em que ponto ela está sempre que você voltar.",
+    "note_done": "A cópia de segurança de antes da atualização fica na sua pasta de dados, caso um dia você queira voltar.",
+    "state": { "done": "Concluído", "running": "Rodando", "waiting": "Aguardando", "failed": "Parado" },
+    "steps": {
+      "copy": { "name": "Cópia de segurança", "detail": "Copiando o banco de dados para a pasta pre-update-backups antes de qualquer mudança" },
+      "server": { "name": "Preparação", "detail": "Adicionando o que a nova estrutura precisa" },
+      "plays": { "name": "Reproduções", "detail": "Movendo cada reprodução para a nova estrutura" },
+      "library": { "name": "Títulos e bibliotecas", "detail": "Movendo filmes, episódios e bibliotecas para a nova estrutura" },
+      "accounts": { "name": "Contas", "detail": "Movendo as contas e o que pertence a elas para a nova estrutura" },
+      "indexes": { "name": "Índices", "detail": "Reconstruindo os índices que mantêm as páginas rápidas" },
+      "check": { "name": "Verificação", "detail": "Contando cada reprodução de novo para garantir que nenhuma ficou de fora" }
+    }
   }
 }

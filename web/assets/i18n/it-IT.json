@@ -5274,5 +5274,61 @@
     "done": "Fatto",
     "skip": "Salta",
     "skip_note": "Inglese britannico, 31/01/2026, 13:05, i colori del dispositivo e FinStats."
+  },
+  "update": {
+    "page_title": "Aggiornamento di FinStats",
+    "bar_label": "Aggiornamento del database",
+    "title_running": "Aggiornamento del tuo database",
+    "lead_running": "FinStats {version} dà al tuo database una struttura nuova, pronta per il futuro. Succede una volta sola, e FinStats si apre da solo quando ha finito.",
+    "time_left": "Tempo rimanente",
+    "eta": {
+      "working": "Calcolo in corso",
+      "note_waiting": "Una stima arriva appena le prime riproduzioni sono state spostate",
+      "about_min": "Circa {n} min",
+      "about_s": "Circa {n} s",
+      "seconds": "Pochi secondi",
+      "note_rate": "{n} riproduzioni al secondo, misurate mentre venivano spostate",
+      "note_measured": "Misurato dalla velocità con cui sono state spostate le riproduzioni"
+    },
+    "title_done": "Il tuo database è pronto",
+    "lead_done": "Ogni riproduzione, titolo e account è nella nuova struttura. FinStats si sta aprendo.",
+    "lead_done_counted": "Ogni riproduzione, titolo e account è nella nuova struttura. Niente è rimasto indietro: {n} riproduzioni prima dell’aggiornamento, {n} dopo. FinStats si sta aprendo.",
+    "took": "Durata",
+    "title_failed": "L’aggiornamento si è fermato. Non è andato perso nulla.",
+    "lead_failed": "Il tuo database è esattamente com’era prima: la modifica è stata annullata e la copia di sicurezza non è mai stata toccata.",
+    "failed": {
+      "disk": {
+        "title": "Spazio insufficiente sul disco",
+        "body": "Mentre è in corso, l’aggiornamento ha bisogno di spazio libero nella cartella dei dati: circa {size}. Libera spazio e riprova, oppure torna alla versione che avevi. In ogni caso la tua cronologia è intatta.",
+        "body_free": "Mentre è in corso, l’aggiornamento ha bisogno di spazio libero nella cartella dei dati: circa {size}, e lo spazio libero è {free}. Libera spazio e riprova, oppure torna alla versione che avevi. In ogni caso la tua cronologia è intatta.",
+        "as_much": "poco più della dimensione del database"
+      },
+      "other": { "title": "Qualcosa lo ha fermato", "body": "Il log di FinStats dice che cosa. Riprova, oppure torna alla versione che avevi. In ogni caso la tua cronologia è intatta." }
+    },
+    "of": "{done} di {total}",
+    "stopped_at": "fermato a {where}",
+    "stopped": "fermato",
+    "not_run": "non eseguito",
+    "step_of": "Passaggio {n} di {total}: {name}",
+    "all_done": "Tutti i {total} passaggi completati",
+    "stopped_step": "Fermato al passaggio {n} di {total}: {name}",
+    "started": "Inizio: {time}, {duration} finora",
+    "finished": "Inizio: {from}, fine: {to}",
+    "stopped_times": "Inizio: {from}, arresto: {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "La copia di sicurezza viene fatta prima che cambi qualsiasi cosa. Se l’aggiornamento viene interrotto, il tuo database resta com’era e l’aggiornamento ricomincia.",
+    "note_tab": "Puoi chiudere questa scheda. L’aggiornamento gira sul server, e questa pagina mostra a che punto è ogni volta che torni.",
+    "note_done": "La copia di sicurezza di prima dell’aggiornamento resta nella tua cartella dei dati, nel caso tu voglia tornare indietro.",
+    "state": { "done": "Fatto", "running": "In esecuzione", "waiting": "In attesa", "failed": "Fermato" },
+    "steps": {
+      "copy": { "name": "Copia di sicurezza", "detail": "Copia del database nella cartella pre-update-backups prima di qualsiasi modifica" },
+      "server": { "name": "Preparazione", "detail": "Aggiunta di ciò che serve alla nuova struttura" },
+      "plays": { "name": "Riproduzioni", "detail": "Spostamento di ogni riproduzione nella nuova struttura" },
+      "library": { "name": "Titoli e librerie", "detail": "Spostamento di film, episodi e librerie nella nuova struttura" },
+      "accounts": { "name": "Account", "detail": "Spostamento degli account e di ciò che appartiene loro nella nuova struttura" },
+      "indexes": { "name": "Indici", "detail": "Ricostruzione degli indici che mantengono veloci le pagine" },
+      "check": { "name": "Verifica", "detail": "Nuovo conteggio di ogni riproduzione, per assicurarsi che non ne manchi nessuna" }
+    }
   }
 }

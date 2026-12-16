@@ -6274,5 +6274,61 @@
     "done": "Gotowe",
     "skip": "Pomiń",
     "skip_note": "Angielski brytyjski, 31/01/2026, 13:05, kolory urządzenia i FinStats."
+  },
+  "update": {
+    "page_title": "Aktualizowanie FinStats",
+    "bar_label": "Aktualizacja bazy danych",
+    "title_running": "Trwa aktualizacja bazy danych",
+    "lead_running": "FinStats {version} nadaje bazie danych nową, przyszłościową strukturę. Dzieje się to raz, a FinStats otworzy się sam, gdy wszystko będzie gotowe.",
+    "time_left": "Pozostały czas",
+    "eta": {
+      "working": "Trwa obliczanie",
+      "note_waiting": "Szacunek pojawi się, gdy zostaną przeniesione pierwsze odtworzenia",
+      "about_min": "Około {n} min",
+      "about_s": "Około {n} s",
+      "seconds": "Kilka sekund",
+      "note_rate": "Odtworzeń na sekundę: {n}, zmierzono podczas przenoszenia",
+      "note_measured": "Zmierzono na podstawie szybkości przenoszenia odtworzeń"
+    },
+    "title_done": "Baza danych jest gotowa",
+    "lead_done": "Każde odtworzenie, każdy tytuł i każde konto są w nowej strukturze. FinStats się otwiera.",
+    "lead_done_counted": "Każde odtworzenie, każdy tytuł i każde konto są w nowej strukturze. Nic nie zostało pominięte. Odtworzeń przed aktualizacją: {n}, po aktualizacji: {n}. FinStats się otwiera.",
+    "took": "Zajęło to",
+    "title_failed": "Aktualizacja zatrzymała się. Nic nie zostało utracone.",
+    "lead_failed": "Baza danych jest dokładnie taka jak przedtem: zmiana została cofnięta, a kopia bezpieczeństwa pozostała nietknięta.",
+    "failed": {
+      "disk": {
+        "title": "Za mało miejsca na dysku",
+        "body": "Podczas działania aktualizacja potrzebuje wolnego miejsca w folderze danych: około {size}. Zwolnij miejsce i spróbuj ponownie albo wróć do poprzedniej wersji. Tak czy inaczej historia pozostaje nienaruszona.",
+        "body_free": "Podczas działania aktualizacja potrzebuje wolnego miejsca w folderze danych: około {size}, a wolne jest {free}. Zwolnij miejsce i spróbuj ponownie albo wróć do poprzedniej wersji. Tak czy inaczej historia pozostaje nienaruszona.",
+        "as_much": "trochę więcej niż rozmiar bazy danych"
+      },
+      "other": { "title": "Coś ją zatrzymało", "body": "Dziennik FinStats mówi, co to było. Spróbuj ponownie albo wróć do poprzedniej wersji. Tak czy inaczej historia pozostaje nienaruszona." }
+    },
+    "of": "{done} z {total}",
+    "stopped_at": "zatrzymano na {where}",
+    "stopped": "zatrzymano",
+    "not_run": "nie uruchomiono",
+    "step_of": "Krok {n} z {total}: {name}",
+    "all_done": "Ukończono wszystkie kroki ({total})",
+    "stopped_step": "Zatrzymano na kroku {n} z {total}: {name}",
+    "started": "Rozpoczęto o {time}, jak dotąd {duration}",
+    "finished": "Rozpoczęto o {from}, zakończono o {to}",
+    "stopped_times": "Rozpoczęto o {from}, zatrzymano o {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "Kopia bezpieczeństwa powstaje, zanim cokolwiek się zmieni. Jeśli aktualizacja zostanie przerwana, baza danych pozostanie taka, jaka była, a aktualizacja zacznie się od nowa.",
+    "note_tab": "Możesz zamknąć tę kartę. Aktualizacja działa na serwerze, a ta strona pokaże, na jakim jest etapie, gdy tylko wrócisz.",
+    "note_done": "Kopia bezpieczeństwa sprzed aktualizacji zostaje w folderze danych, na wypadek gdyby kiedyś trzeba było wrócić.",
+    "state": { "done": "Gotowe", "running": "W toku", "waiting": "Oczekuje", "failed": "Zatrzymano" },
+    "steps": {
+      "copy": { "name": "Kopia bezpieczeństwa", "detail": "Kopiowanie bazy danych do folderu pre-update-backups, zanim cokolwiek zostanie zmienione" },
+      "server": { "name": "Przygotowanie", "detail": "Dodawanie tego, czego potrzebuje nowa struktura" },
+      "plays": { "name": "Odtworzenia", "detail": "Przenoszenie każdego odtworzenia do nowej struktury" },
+      "library": { "name": "Tytuły i biblioteki", "detail": "Przenoszenie filmów, odcinków i bibliotek do nowej struktury" },
+      "accounts": { "name": "Konta", "detail": "Przenoszenie kont i tego, co do nich należy, do nowej struktury" },
+      "indexes": { "name": "Indeksy", "detail": "Przebudowywanie indeksów, dzięki którym strony działają szybko" },
+      "check": { "name": "Kontrola", "detail": "Ponowne liczenie wszystkich odtworzeń i sprawdzanie, czy żadnego nie brakuje" }
+    }
   }
 }

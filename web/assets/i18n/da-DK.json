@@ -5274,5 +5274,61 @@
     "done": "Færdig",
     "skip": "Spring over",
     "skip_note": "Britisk engelsk, 31/01/2026, 13:05, enhedens farver og FinStats."
+  },
+  "update": {
+    "page_title": "Opdaterer FinStats",
+    "bar_label": "Databaseopdatering",
+    "title_running": "Opdaterer din database",
+    "lead_running": "FinStats {version} giver din database en ny, fremtidssikret struktur. Det sker én gang, og FinStats åbner af sig selv, når det er færdigt.",
+    "time_left": "Tid tilbage",
+    "eta": {
+      "working": "Regner på det",
+      "note_waiting": "Et estimat kommer, når de første afspilninger er flyttet",
+      "about_min": "Ca. {n} min",
+      "about_s": "Ca. {n} s",
+      "seconds": "Et par sekunder",
+      "note_rate": "{n} afspilninger i sekundet, målt mens de blev flyttet",
+      "note_measured": "Målt ud fra, hvor hurtigt afspilningerne blev flyttet"
+    },
+    "title_done": "Din database er klar",
+    "lead_done": "Hver afspilning, titel og konto ligger i den nye struktur. FinStats åbner.",
+    "lead_done_counted": "Hver afspilning, titel og konto ligger i den nye struktur. Intet blev efterladt: {n} afspilninger før opdateringen, {n} efter. FinStats åbner.",
+    "took": "Det tog",
+    "title_failed": "Opdateringen stoppede. Intet gik tabt.",
+    "lead_failed": "Din database er præcis, som den var før: ændringen blev fortrudt, og sikkerhedskopien blev aldrig rørt.",
+    "failed": {
+      "disk": {
+        "title": "Ikke nok plads på disken",
+        "body": "Opdateringen skal bruge omkring {size} ledigt i datamappen, mens den kører. Frigør plads, og prøv igen, eller gå tilbage til den version, du havde. Uanset hvad er din historik intakt.",
+        "body_free": "Opdateringen skal bruge omkring {size} ledigt i datamappen, mens den kører, og {free} er ledigt. Frigør plads, og prøv igen, eller gå tilbage til den version, du havde. Uanset hvad er din historik intakt.",
+        "as_much": "lidt mere end databasens størrelse"
+      },
+      "other": { "title": "Noget stoppede den", "body": "FinStats’ log fortæller hvad. Prøv igen, eller gå tilbage til den version, du havde. Uanset hvad er din historik intakt." }
+    },
+    "of": "{done} af {total}",
+    "stopped_at": "stoppet ved {where}",
+    "stopped": "stoppet",
+    "not_run": "ikke kørt",
+    "step_of": "Trin {n} af {total}: {name}",
+    "all_done": "Alle {total} trin er færdige",
+    "stopped_step": "Stoppet ved trin {n} af {total}: {name}",
+    "started": "Startet {time}, {duration} indtil nu",
+    "finished": "Startet {from}, færdig {to}",
+    "stopped_times": "Startet {from}, stoppet {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "Sikkerhedskopien tages, før noget ændres. Bliver opdateringen afbrudt, er din database, som den var, og opdateringen starter forfra.",
+    "note_tab": "Du kan lukke denne fane. Opdateringen kører på serveren, og denne side viser, hvor langt den er, når du kommer tilbage.",
+    "note_done": "Sikkerhedskopien fra før opdateringen bliver liggende i din datamappe, hvis du en dag vil gå tilbage.",
+    "state": { "done": "Færdig", "running": "Kører", "waiting": "Venter", "failed": "Stoppet" },
+    "steps": {
+      "copy": { "name": "Sikkerhedskopi", "detail": "Kopierer databasen til mappen pre-update-backups, før noget ændres" },
+      "server": { "name": "Forbereder", "detail": "Tilføjer det, den nye struktur har brug for" },
+      "plays": { "name": "Afspilninger", "detail": "Flytter hver afspilning til den nye struktur" },
+      "library": { "name": "Titler og biblioteker", "detail": "Flytter film, episoder og biblioteker til den nye struktur" },
+      "accounts": { "name": "Konti", "detail": "Flytter konti og det, der hører til dem, til den nye struktur" },
+      "indexes": { "name": "Indekser", "detail": "Genopbygger de indekser, der holder siderne hurtige" },
+      "check": { "name": "Kontrol", "detail": "Tæller hver afspilning igen og sikrer, at ingen mangler" }
+    }
   }
 }

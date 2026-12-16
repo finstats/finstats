@@ -5152,5 +5152,61 @@
     "done": "Ferdig",
     "skip": "Hopp over",
     "skip_note": "Britisk engelsk, 31/01/2026, 13:05, fargane til eininga og FinStats."
+  },
+  "update": {
+    "page_title": "Oppdaterer FinStats",
+    "bar_label": "Databaseoppdatering",
+    "title_running": "Oppdaterer databasen din",
+    "lead_running": "FinStats {version} gjev databasen din ein ny og framtidsretta struktur. Dette skjer éin gong, og FinStats opnar seg sjølv når det er ferdig.",
+    "time_left": "Tid att",
+    "eta": {
+      "working": "Reknar på det",
+      "note_waiting": "Eit overslag kjem når dei første avspelingane er flytta",
+      "about_min": "Om lag {n} min",
+      "about_s": "Om lag {n} s",
+      "seconds": "Nokre sekund",
+      "note_rate": "{n} avspelingar i sekundet, målt medan dei vart flytta",
+      "note_measured": "Målt ut frå kor fort avspelingane vart flytta"
+    },
+    "title_done": "Databasen din er klar",
+    "lead_done": "Kvar avspeling, tittel og konto ligg i den nye strukturen. FinStats opnar.",
+    "lead_done_counted": "Kvar avspeling, tittel og konto ligg i den nye strukturen. Ingenting vart att: {n} avspelingar før oppdateringa, {n} etter. FinStats opnar.",
+    "took": "Det tok",
+    "title_failed": "Oppdateringa stoppa. Ingenting gjekk tapt.",
+    "lead_failed": "Databasen din er akkurat som han var: endringa vart angra, og tryggingskopien vart aldri rørt.",
+    "failed": {
+      "disk": {
+        "title": "Ikkje nok plass på disken",
+        "body": "Oppdateringa treng om lag {size} ledig i datamappa medan ho går. Frigjer plass og prøv igjen, eller gå tilbake til versjonen du hadde. Uansett er historikken din intakt.",
+        "body_free": "Oppdateringa treng om lag {size} ledig i datamappa medan ho går, og {free} er ledig. Frigjer plass og prøv igjen, eller gå tilbake til versjonen du hadde. Uansett er historikken din intakt.",
+        "as_much": "litt meir enn storleiken på databasen"
+      },
+      "other": { "title": "Noko stoppa ho", "body": "Loggen til FinStats seier kva. Prøv igjen, eller gå tilbake til versjonen du hadde. Uansett er historikken din intakt." }
+    },
+    "of": "{done} av {total}",
+    "stopped_at": "stoppa ved {where}",
+    "stopped": "stoppa",
+    "not_run": "ikkje køyrd",
+    "step_of": "Steg {n} av {total}: {name}",
+    "all_done": "Alle {total} steg er ferdige",
+    "stopped_step": "Stoppa på steg {n} av {total}: {name}",
+    "started": "Starta {time}, {duration} så langt",
+    "finished": "Starta {from}, ferdig {to}",
+    "stopped_times": "Starta {from}, stoppa {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "Tryggingskopien blir teken før noko blir endra. Blir oppdateringa avbroten, er databasen din som han var, og oppdateringa startar på nytt.",
+    "note_tab": "Du kan lukke denne fana. Oppdateringa går på tenaren, og denne sida viser kor langt ho er når du kjem tilbake.",
+    "note_done": "Tryggingskopien frå før oppdateringa blir liggjande i datamappa di, i tilfelle du vil gå tilbake.",
+    "state": { "done": "Ferdig", "running": "Køyrer", "waiting": "Ventar", "failed": "Stoppa" },
+    "steps": {
+      "copy": { "name": "Tryggingskopi", "detail": "Kopierer databasen til mappa pre-update-backups før noko blir endra" },
+      "server": { "name": "Førebur", "detail": "Legg til det den nye strukturen treng" },
+      "plays": { "name": "Avspelingar", "detail": "Flyttar kvar avspeling til den nye strukturen" },
+      "library": { "name": "Titlar og bibliotek", "detail": "Flyttar filmar, episodar og bibliotek til den nye strukturen" },
+      "accounts": { "name": "Kontoar", "detail": "Flyttar kontoar og det som høyrer til dei, til den nye strukturen" },
+      "indexes": { "name": "Indeksar", "detail": "Byggjer opp att indeksane som held sidene raske" },
+      "check": { "name": "Kontroll", "detail": "Tel kvar avspeling på nytt og ser etter at ingen manglar" }
+    }
   }
 }

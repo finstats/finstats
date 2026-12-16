@@ -5274,5 +5274,61 @@
     "done": "Lokið",
     "skip": "Sleppa",
     "skip_note": "Bresk enska, 31/01/2026, 13:05, litir tækisins og FinStats."
+  },
+  "update": {
+    "page_title": "Uppfærir FinStats",
+    "bar_label": "Uppfærsla gagnagrunns",
+    "title_running": "Uppfærir gagnagrunninn þinn",
+    "lead_running": "FinStats {version} gefur gagnagrunninum þínum nýja uppbyggingu sem endist til framtíðar. Þetta gerist einu sinni og FinStats opnast sjálfkrafa þegar því er lokið.",
+    "time_left": "Tími eftir",
+    "eta": {
+      "working": "Reiknar",
+      "note_waiting": "Mat kemur þegar fyrstu spilanirnar hafa verið færðar",
+      "about_min": "Um {n} mín",
+      "about_s": "Um {n} s",
+      "seconds": "Nokkrar sekúndur",
+      "note_rate": "{n} spilanir á sekúndu, mælt á meðan þær voru færðar",
+      "note_measured": "Mælt út frá því hve hratt spilanirnar voru færðar"
+    },
+    "title_done": "Gagnagrunnurinn þinn er tilbúinn",
+    "lead_done": "Hver einasta spilun, titill og aðgangur er í nýju uppbyggingunni. FinStats er að opnast.",
+    "lead_done_counted": "Hver einasta spilun, titill og aðgangur er í nýju uppbyggingunni. Ekkert varð eftir: {n} spilanir fyrir uppfærsluna, {n} eftir hana. FinStats er að opnast.",
+    "took": "Það tók",
+    "title_failed": "Uppfærslan stöðvaðist. Ekkert tapaðist.",
+    "lead_failed": "Gagnagrunnurinn þinn er nákvæmlega eins og hann var: breytingin var tekin til baka og öryggisafritið var aldrei snert.",
+    "failed": {
+      "disk": {
+        "title": "Ekki nóg pláss á diskinum",
+        "body": "Uppfærslan þarf laust pláss í gagnamöppunni á meðan hún keyrir: um það bil {size}. Losaðu pláss og reyndu aftur, eða farðu aftur í útgáfuna sem þú varst með. Ferillinn þinn er óskertur hvort sem er.",
+        "body_free": "Uppfærslan þarf laust pláss í gagnamöppunni á meðan hún keyrir: um það bil {size}, og {free} er laust. Losaðu pláss og reyndu aftur, eða farðu aftur í útgáfuna sem þú varst með. Ferillinn þinn er óskertur hvort sem er.",
+        "as_much": "aðeins meira en stærð gagnagrunnsins"
+      },
+      "other": { "title": "Eitthvað stöðvaði hana", "body": "Atvikaskrá FinStats segir hvað. Reyndu aftur, eða farðu aftur í útgáfuna sem þú varst með. Ferillinn þinn er óskertur hvort sem er." }
+    },
+    "of": "{done} af {total}",
+    "stopped_at": "stöðvaðist við {where}",
+    "stopped": "stöðvaðist",
+    "not_run": "ekki keyrt",
+    "step_of": "Skref {n} af {total}: {name}",
+    "all_done": "Öllum {total} skrefum lokið",
+    "stopped_step": "Stöðvaðist í skrefi {n} af {total}: {name}",
+    "started": "Hófst {time}, {duration} hingað til",
+    "finished": "Hófst {from}, lauk {to}",
+    "stopped_times": "Hófst {from}, stöðvaðist {to}",
+    "min_s": "{min} mín {s} s",
+    "s": "{s} s",
+    "note_copy": "Öryggisafritið er tekið áður en nokkru er breytt. Ef uppfærslan er rofin er gagnagrunnurinn þinn eins og hann var og uppfærslan byrjar aftur.",
+    "note_tab": "Þú getur lokað þessum flipa. Uppfærslan keyrir á þjóninum og þessi síða sýnir hvar hún er stödd hvenær sem þú kemur aftur.",
+    "note_done": "Öryggisafritið frá því fyrir uppfærsluna verður áfram í gagnamöppunni þinni, ef þú vilt einhvern tíma fara til baka.",
+    "state": { "done": "Lokið", "running": "Í gangi", "waiting": "Bíður", "failed": "Stöðvað" },
+    "steps": {
+      "copy": { "name": "Öryggisafrit", "detail": "Afritar gagnagrunninn í möppuna pre-update-backups áður en nokkru er breytt" },
+      "server": { "name": "Undirbúningur", "detail": "Bætir við því sem nýja uppbyggingin þarf" },
+      "plays": { "name": "Spilanir", "detail": "Færir hverja spilun yfir í nýju uppbygginguna" },
+      "library": { "name": "Titlar og söfn", "detail": "Færir kvikmyndir, þætti og söfn yfir í nýju uppbygginguna" },
+      "accounts": { "name": "Aðgangar", "detail": "Færir aðganga og það sem þeim tilheyrir yfir í nýju uppbygginguna" },
+      "indexes": { "name": "Vísar", "detail": "Endurbyggir vísana sem halda síðunum hröðum" },
+      "check": { "name": "Athugun", "detail": "Telur hverja spilun aftur og gengur úr skugga um að enga vanti" }
+    }
   }
 }

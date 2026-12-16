@@ -5274,5 +5274,61 @@
     "done": "Valmis",
     "skip": "Ohita",
     "skip_note": "Brittienglanti, 31/01/2026, 13:05, laitteen värit ja FinStats."
+  },
+  "update": {
+    "page_title": "FinStatsia päivitetään",
+    "bar_label": "Tietokannan päivitys",
+    "title_running": "Tietokantaasi päivitetään",
+    "lead_running": "FinStats {version} antaa tietokannallesi uuden, tulevaisuudenkestävän rakenteen. Tämä tehdään kerran, ja FinStats avautuu itsestään, kun se on valmis.",
+    "time_left": "Aikaa jäljellä",
+    "eta": {
+      "working": "Lasketaan",
+      "note_waiting": "Arvio saadaan, kun ensimmäiset toistot on siirretty",
+      "about_min": "Noin {n} min",
+      "about_s": "Noin {n} s",
+      "seconds": "Muutama sekunti",
+      "note_rate": "{n} toistoa sekunnissa, mitattu siirron aikana",
+      "note_measured": "Mitattu siitä, kuinka nopeasti toistot siirtyivät"
+    },
+    "title_done": "Tietokantasi on valmis",
+    "lead_done": "Jokainen toisto, nimike ja tili on uudessa rakenteessa. FinStats avautuu.",
+    "lead_done_counted": "Jokainen toisto, nimike ja tili on uudessa rakenteessa. Mitään ei jäänyt pois: {n} toistoa ennen päivitystä, {n} sen jälkeen. FinStats avautuu.",
+    "took": "Kesto",
+    "title_failed": "Päivitys pysähtyi. Mitään ei menetetty.",
+    "lead_failed": "Tietokantasi on täsmälleen ennallaan: muutos peruttiin, eikä varmuuskopioon koskettu lainkaan.",
+    "failed": {
+      "disk": {
+        "title": "Levyllä ei ole tarpeeksi tilaa",
+        "body": "Päivitys tarvitsee ajon aikana vapaata tilaa datakansiossa: noin {size}. Vapauta tilaa ja yritä uudelleen, tai palaa versioon, joka sinulla oli. Historiasi on kummassakin tapauksessa tallessa.",
+        "body_free": "Päivitys tarvitsee ajon aikana vapaata tilaa datakansiossa: noin {size}, ja vapaana on {free}. Vapauta tilaa ja yritä uudelleen, tai palaa versioon, joka sinulla oli. Historiasi on kummassakin tapauksessa tallessa.",
+        "as_much": "hieman enemmän kuin tietokannan koko"
+      },
+      "other": { "title": "Jokin pysäytti sen", "body": "FinStatsin loki kertoo, mikä. Yritä uudelleen, tai palaa versioon, joka sinulla oli. Historiasi on kummassakin tapauksessa tallessa." }
+    },
+    "of": "{done} / {total}",
+    "stopped_at": "pysähtyi kohtaan {where}",
+    "stopped": "pysähtyi",
+    "not_run": "ei ajettu",
+    "step_of": "Vaihe {n}/{total}: {name}",
+    "all_done": "Kaikki {total} vaihetta valmiina",
+    "stopped_step": "Pysähtyi vaiheeseen {n}/{total}: {name}",
+    "started": "Aloitettu {time}, kestänyt tähän mennessä {duration}",
+    "finished": "Aloitettu {from}, valmistui {to}",
+    "stopped_times": "Aloitettu {from}, pysähtyi {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "Varmuuskopio otetaan ennen kuin mitään muutetaan. Jos päivitys keskeytyy, tietokantasi on ennallaan ja päivitys alkaa alusta.",
+    "note_tab": "Voit sulkea tämän välilehden. Päivitys tehdään palvelimella, ja tämä sivu näyttää sen vaiheen aina kun palaat.",
+    "note_done": "Päivitystä edeltävä varmuuskopio säilyy datakansiossasi siltä varalta, että haluat joskus palata takaisin.",
+    "state": { "done": "Valmis", "running": "Käynnissä", "waiting": "Odottaa", "failed": "Pysähtyi" },
+    "steps": {
+      "copy": { "name": "Varmuuskopio", "detail": "Tietokanta kopioidaan kansioon pre-update-backups ennen kuin mitään muutetaan" },
+      "server": { "name": "Valmistelu", "detail": "Lisätään se, mitä uusi rakenne tarvitsee" },
+      "plays": { "name": "Toistot", "detail": "Jokainen toisto siirretään uuteen rakenteeseen" },
+      "library": { "name": "Nimikkeet ja kirjastot", "detail": "Elokuvat, jaksot ja kirjastot siirretään uuteen rakenteeseen" },
+      "accounts": { "name": "Tilit", "detail": "Tilit ja niihin kuuluvat tiedot siirretään uuteen rakenteeseen" },
+      "indexes": { "name": "Indeksit", "detail": "Rakennetaan uudelleen indeksit, jotka pitävät sivut nopeina" },
+      "check": { "name": "Tarkistus", "detail": "Jokainen toisto lasketaan uudelleen ja varmistetaan, ettei yhtään puutu" }
+    }
   }
 }

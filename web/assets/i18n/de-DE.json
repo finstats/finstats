@@ -5274,5 +5274,61 @@
     "done": "Fertig",
     "skip": "Überspringen",
     "skip_note": "Britisches Englisch, 31/01/2026, 13:05, die Farben des Geräts und FinStats."
+  },
+  "update": {
+    "page_title": "FinStats wird aktualisiert",
+    "bar_label": "Datenbankaktualisierung",
+    "title_running": "Deine Datenbank wird aktualisiert",
+    "lead_running": "FinStats {version} gibt deiner Datenbank eine neue, zukunftssichere Struktur. Das geschieht einmal, und FinStats öffnet sich von selbst, wenn es fertig ist.",
+    "time_left": "Verbleibende Zeit",
+    "eta": {
+      "working": "Wird berechnet",
+      "note_waiting": "Eine Schätzung kommt, sobald die ersten Wiedergaben übertragen sind",
+      "about_min": "Etwa {n} min",
+      "about_s": "Etwa {n} s",
+      "seconds": "Wenige Sekunden",
+      "note_rate": "{n} Wiedergaben pro Sekunde, beim Übertragen gemessen",
+      "note_measured": "Gemessen daran, wie schnell die Wiedergaben übertragen wurden"
+    },
+    "title_done": "Deine Datenbank ist bereit",
+    "lead_done": "Jede Wiedergabe, jeder Titel und jedes Konto liegt in der neuen Struktur. FinStats öffnet sich.",
+    "lead_done_counted": "Jede Wiedergabe, jeder Titel und jedes Konto liegt in der neuen Struktur. Nichts blieb zurück: {n} Wiedergaben vor der Aktualisierung, {n} danach. FinStats öffnet sich.",
+    "took": "Dauer",
+    "title_failed": "Die Aktualisierung wurde gestoppt. Nichts ging verloren.",
+    "lead_failed": "Deine Datenbank ist genau wie zuvor: Die Änderung wurde rückgängig gemacht, und die Sicherheitskopie wurde nie angerührt.",
+    "failed": {
+      "disk": {
+        "title": "Nicht genug Platz auf der Festplatte",
+        "body": "Während sie läuft, braucht die Aktualisierung freien Platz im Datenordner: ungefähr {size}. Schaffe Platz und versuche es erneut, oder kehre zu der Version zurück, die du hattest. In beiden Fällen ist dein Verlauf unversehrt.",
+        "body_free": "Während sie läuft, braucht die Aktualisierung freien Platz im Datenordner: ungefähr {size}, und frei sind {free}. Schaffe Platz und versuche es erneut, oder kehre zu der Version zurück, die du hattest. In beiden Fällen ist dein Verlauf unversehrt.",
+        "as_much": "etwas mehr als die Größe der Datenbank"
+      },
+      "other": { "title": "Etwas hat sie gestoppt", "body": "Das Protokoll von FinStats sagt, was. Versuche es erneut, oder kehre zu der Version zurück, die du hattest. In beiden Fällen ist dein Verlauf unversehrt." }
+    },
+    "of": "{done} von {total}",
+    "stopped_at": "gestoppt bei {where}",
+    "stopped": "gestoppt",
+    "not_run": "nicht ausgeführt",
+    "step_of": "Schritt {n} von {total}: {name}",
+    "all_done": "Alle {total} Schritte abgeschlossen",
+    "stopped_step": "Gestoppt bei Schritt {n} von {total}: {name}",
+    "started": "Gestartet um {time}, bisher {duration}",
+    "finished": "Gestartet um {from}, fertig um {to}",
+    "stopped_times": "Gestartet um {from}, gestoppt um {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "Die Sicherheitskopie wird angelegt, bevor sich etwas ändert. Wird die Aktualisierung unterbrochen, ist deine Datenbank wie zuvor, und die Aktualisierung beginnt von vorn.",
+    "note_tab": "Du kannst diesen Tab schließen. Die Aktualisierung läuft auf dem Server, und diese Seite zeigt, wie weit sie ist, wann immer du zurückkommst.",
+    "note_done": "Die Sicherheitskopie von vor der Aktualisierung bleibt in deinem Datenordner, falls du jemals zurückgehen möchtest.",
+    "state": { "done": "Fertig", "running": "Läuft", "waiting": "Wartet", "failed": "Gestoppt" },
+    "steps": {
+      "copy": { "name": "Sicherheitskopie", "detail": "Die Datenbank wird in den Ordner pre-update-backups kopiert, bevor etwas geändert wird" },
+      "server": { "name": "Vorbereitung", "detail": "Was die neue Struktur braucht, wird hinzugefügt" },
+      "plays": { "name": "Wiedergaben", "detail": "Jede Wiedergabe wird in die neue Struktur übertragen" },
+      "library": { "name": "Titel und Mediatheken", "detail": "Filme, Episoden und Mediatheken werden in die neue Struktur übertragen" },
+      "accounts": { "name": "Konten", "detail": "Konten und alles, was zu ihnen gehört, werden in die neue Struktur übertragen" },
+      "indexes": { "name": "Indizes", "detail": "Die Indizes, die die Seiten schnell halten, werden neu aufgebaut" },
+      "check": { "name": "Prüfung", "detail": "Jede Wiedergabe wird noch einmal gezählt, damit sicher keine fehlt" }
+    }
   }
 }

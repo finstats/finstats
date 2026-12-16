@@ -1,0 +1,69 @@
+/* The update screen: what every address answers with while a version brings the database up to date (`update.rs`,
+   `js/update.js`). FinUI's tokens and nothing of its own, so it wears whatever theme this browser chose. */
+.update { min-height: 100vh; box-sizing: border-box; padding: 40px 24px; display: grid; place-items: center; background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); }
+.update-boot .fui-spinner { width: 18px; height: 18px; }
+.update-page { width: 100%; max-width: 760px; }
+.update-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 40px; }
+.update-brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; color: var(--text-strong); letter-spacing: -0.01em; }
+/* The mark, one file per theme and the other hidden, as in the app. */
+.update-brand .brand-logo { display: block; flex: none; }
+.update-brand .brand-logo img { display: block; }
+.update-brand .brand-logo-dark { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .update-brand .brand-logo-light { display: none; }
+  :root:not([data-theme="light"]) .update-brand .brand-logo-dark { display: block; }
+}
+:root[data-theme="dark"] .update-brand .brand-logo-light { display: none; }
+:root[data-theme="dark"] .update-brand .brand-logo-dark { display: block; }
+.update-versions { font: 12.5px var(--mono); color: var(--text-muted); padding: 5px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); }
+.update-title { margin: 0 0 10px; font-size: 34px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; color: var(--text-hero); }
+.update-lead { margin: 0 0 32px; max-width: 640px; font-size: 15px; line-height: 1.55; color: var(--text-muted); }
+.update-now { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 32px; margin-bottom: 16px; }
+.update-percent { font-size: 64px; line-height: 1; font-weight: 600; letter-spacing: -0.03em; color: var(--text-hero); font-variant-numeric: tabular-nums; }
+.update-percent small { font-size: 28px; font-weight: 500; color: var(--text-muted); letter-spacing: 0; }
+.update-eta { margin-left: auto; text-align: right; }
+.update-eta__label, .update-took__label { font-size: 12.5px; color: var(--text-muted); }
+.update-eta__value { font-size: 22px; line-height: 1.3; font-weight: 600; color: var(--text-hero); font-variant-numeric: tabular-nums; }
+.update-eta__note { font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.update-took__label { margin-bottom: 6px; }
+.update-took__value { font-size: 44px; line-height: 1; font-weight: 600; letter-spacing: -0.025em; color: var(--text-hero); }
+.update-failure { margin-bottom: 24px; }
+/* One bar of seven parts, each as wide as its share of the work. */
+.update-bar { display: flex; gap: 3px; height: 10px; }
+.update-bar__part { flex: 1 1 0; min-width: 6px; height: 10px; background: var(--track); border-radius: var(--radius-sm); overflow: hidden; }
+.update-bar__fill { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s linear; }
+.update-bar__part.is-failed .update-bar__fill { background: var(--critical); }
+.update-caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; margin: 10px 0 24px; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.update-steps { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-2); overflow: hidden; }
+.update-step { padding: 11px 16px; border-top: 1px solid var(--border-soft); }
+.update-step:first-child { border-top: 0; }
+.update-step.is-running { background: var(--accent-wash); }
+.update-step.is-failed { background: var(--crit-wash); }
+.update-step__row { display: flex; align-items: center; gap: 14px; }
+.update-step__mark { width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: var(--text-faint); }
+.update-step.is-done .update-step__mark { color: var(--good); }
+.update-step.is-failed .update-step__mark { color: var(--critical); }
+.update-step__mark .fui-spinner { width: 16px; height: 16px; }
+.update-step__dot { width: 10px; height: 10px; border: 2px solid currentColor; border-radius: var(--radius-pill); }
+.update-step__name { flex: 1 1 auto; min-width: 0; font-size: 14.5px; font-weight: 500; color: var(--text-faint); }
+.update-step.is-done .update-step__name { color: var(--text-muted); }
+.update-step.is-running .update-step__name, .update-step.is-failed .update-step__name { font-weight: 600; color: var(--text-hero); }
+.update-step__meta { flex: none; font: 12.5px var(--mono); color: var(--text-faint); font-variant-numeric: tabular-nums; text-align: right; }
+.update-step.is-running .update-step__meta { color: var(--text); }
+.update-step.is-failed .update-step__meta { color: var(--critical-text); }
+.update-step__more { display: none; padding: 4px 0 5px 34px; }
+.update-step.is-running .update-step__more { display: block; }
+.update-step__detail { font-size: 13.5px; color: var(--text); margin-bottom: 10px; }
+.update-step__track { height: 4px; background: var(--track); border-radius: var(--radius-sm); overflow: hidden; }
+.update-step__fill { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s linear; }
+.update-notes { margin-top: 22px; display: grid; gap: 8px; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+.update-note { display: flex; gap: 10px; }
+.update-note .fui-icon, .update-note svg { flex: none; margin-top: 2px; }
+@media (max-width: 560px) {
+  .update { padding: 24px 16px; place-items: start center; }
+  .update-top { margin-bottom: 28px; }
+  .update-title { font-size: 27px; }
+  .update-percent { font-size: 48px; }
+  .update-eta { margin-left: 0; text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) { .update-bar__fill, .update-step__fill { transition: none; } }

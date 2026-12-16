@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="darkreader-lock">
+  <meta name="theme-color" content="#EFE9DC" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="same-origin">
+  <title>FinStats</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/finui.css">
+  <link rel="stylesheet" href="/assets/update.css">
+  <!-- After the stylesheets: it applies this browser's theme, as it does for the app's own pages. -->
+  <script src="/assets/js/theme.js"></script>
+  <script type="module" src="/assets/js/update.js"></script>
+</head>
+<body>
+  <!-- Shown in place of every page while a version brings the database up to date (`update.rs`). -->
+  <div id="update" class="update"><div class="update-boot" role="status" aria-label="FinStats is updating its database"><span class="fui-spinner"></span></div></div>
+  <noscript><p class="noscript">FinStats is updating its database and opens again by itself when it is done. This page needs JavaScript to show how far it is.</p></noscript>
+</body>
+</html>

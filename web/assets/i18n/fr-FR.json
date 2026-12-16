@@ -5274,5 +5274,61 @@
     "done": "Terminé",
     "skip": "Passer",
     "skip_note": "Anglais britannique, 31/01/2026, 13:05, les couleurs de l’appareil et FinStats."
+  },
+  "update": {
+    "page_title": "Mise à jour de FinStats",
+    "bar_label": "Mise à jour de la base de données",
+    "title_running": "Mise à jour de votre base de données",
+    "lead_running": "FinStats {version} donne à votre base de données une nouvelle structure pérenne. Cela se fait une seule fois, et FinStats s’ouvre tout seul quand c’est terminé.",
+    "time_left": "Temps restant",
+    "eta": {
+      "working": "Calcul en cours",
+      "note_waiting": "Une estimation arrive dès que les premières lectures ont été déplacées",
+      "about_min": "Environ {n} min",
+      "about_s": "Environ {n} s",
+      "seconds": "Quelques secondes",
+      "note_rate": "{n} lectures par seconde, mesurées pendant leur déplacement",
+      "note_measured": "Mesuré d’après la vitesse de déplacement des lectures"
+    },
+    "title_done": "Votre base de données est prête",
+    "lead_done": "Chaque lecture, chaque titre et chaque compte se trouve dans la nouvelle structure. FinStats s’ouvre.",
+    "lead_done_counted": "Chaque lecture, chaque titre et chaque compte se trouve dans la nouvelle structure. Rien n’a été oublié : {n} lectures avant la mise à jour, {n} après. FinStats s’ouvre.",
+    "took": "Durée",
+    "title_failed": "La mise à jour s’est arrêtée. Rien n’a été perdu.",
+    "lead_failed": "Votre base de données est exactement comme avant : la modification a été annulée, et la copie de sécurité n’a jamais été touchée.",
+    "failed": {
+      "disk": {
+        "title": "Pas assez de place sur le disque",
+        "body": "Pendant qu’elle s’exécute, la mise à jour a besoin d’espace libre dans le dossier de données : environ {size}. Libérez de l’espace et réessayez, ou revenez à la version que vous aviez. Dans les deux cas, votre historique est intact.",
+        "body_free": "Pendant qu’elle s’exécute, la mise à jour a besoin d’espace libre dans le dossier de données : environ {size}, et il en reste {free}. Libérez de l’espace et réessayez, ou revenez à la version que vous aviez. Dans les deux cas, votre historique est intact.",
+        "as_much": "un peu plus que la taille de la base de données"
+      },
+      "other": { "title": "Quelque chose l’a arrêtée", "body": "Le journal de FinStats dit quoi. Réessayez, ou revenez à la version que vous aviez. Dans les deux cas, votre historique est intact." }
+    },
+    "of": "{done} sur {total}",
+    "stopped_at": "arrêté à {where}",
+    "stopped": "arrêté",
+    "not_run": "non exécuté",
+    "step_of": "Étape {n} sur {total} : {name}",
+    "all_done": "Les {total} étapes sont terminées",
+    "stopped_step": "Arrêtée à l’étape {n} sur {total} : {name}",
+    "started": "Commencée à {time}, {duration} jusqu’ici",
+    "finished": "Commencée à {from}, terminée à {to}",
+    "stopped_times": "Commencée à {from}, arrêtée à {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "La copie de sécurité est faite avant tout changement. Si la mise à jour est interrompue, votre base de données reste telle qu’elle était et la mise à jour recommence.",
+    "note_tab": "Vous pouvez fermer cet onglet. La mise à jour s’exécute sur le serveur, et cette page indique où elle en est chaque fois que vous revenez.",
+    "note_done": "La copie de sécurité d’avant la mise à jour reste dans votre dossier de données, au cas où vous voudriez revenir en arrière.",
+    "state": { "done": "Terminé", "running": "En cours", "waiting": "En attente", "failed": "Arrêté" },
+    "steps": {
+      "copy": { "name": "Copie de sécurité", "detail": "Copie de la base de données dans le dossier pre-update-backups avant tout changement" },
+      "server": { "name": "Préparation", "detail": "Ajout de ce dont la nouvelle structure a besoin" },
+      "plays": { "name": "Lectures", "detail": "Déplacement de chaque lecture vers la nouvelle structure" },
+      "library": { "name": "Titres et médiathèques", "detail": "Déplacement des films, des épisodes et des médiathèques vers la nouvelle structure" },
+      "accounts": { "name": "Comptes", "detail": "Déplacement des comptes et de ce qui leur appartient vers la nouvelle structure" },
+      "indexes": { "name": "Index", "detail": "Reconstruction des index qui gardent les pages rapides" },
+      "check": { "name": "Vérification", "detail": "Nouveau décompte de chaque lecture, pour s’assurer qu’aucune ne manque" }
+    }
   }
 }

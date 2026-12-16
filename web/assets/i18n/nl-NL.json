@@ -5274,5 +5274,61 @@
     "done": "Klaar",
     "skip": "Overslaan",
     "skip_note": "Brits Engels, 31/01/2026, 13:05, de kleuren van het apparaat en FinStats."
+  },
+  "update": {
+    "page_title": "FinStats wordt bijgewerkt",
+    "bar_label": "Database-update",
+    "title_running": "Je database wordt bijgewerkt",
+    "lead_running": "FinStats {version} geeft je database een nieuwe, toekomstbestendige structuur. Dit gebeurt één keer, en FinStats opent vanzelf wanneer het klaar is.",
+    "time_left": "Resterende tijd",
+    "eta": {
+      "working": "Wordt berekend",
+      "note_waiting": "Een schatting volgt zodra de eerste weergaven zijn verplaatst",
+      "about_min": "Ongeveer {n} min",
+      "about_s": "Ongeveer {n} s",
+      "seconds": "Een paar seconden",
+      "note_rate": "{n} weergaven per seconde, gemeten tijdens het verplaatsen",
+      "note_measured": "Gemeten aan hoe snel de weergaven werden verplaatst"
+    },
+    "title_done": "Je database is klaar",
+    "lead_done": "Elke weergave, elke titel en elk account staat in de nieuwe structuur. FinStats wordt geopend.",
+    "lead_done_counted": "Elke weergave, elke titel en elk account staat in de nieuwe structuur. Er is niets achtergebleven: {n} weergaven vóór de update, {n} erna. FinStats wordt geopend.",
+    "took": "Het duurde",
+    "title_failed": "De update is gestopt. Er is niets verloren gegaan.",
+    "lead_failed": "Je database is precies zoals hij was: de wijziging is teruggedraaid en de veiligheidskopie is nooit aangeraakt.",
+    "failed": {
+      "disk": {
+        "title": "Niet genoeg ruimte op de schijf",
+        "body": "De update heeft tijdens het uitvoeren vrije ruimte nodig in de gegevensmap: ongeveer {size}. Maak ruimte vrij en probeer het opnieuw, of ga terug naar de versie die je had. In beide gevallen is je geschiedenis intact.",
+        "body_free": "De update heeft tijdens het uitvoeren vrije ruimte nodig in de gegevensmap: ongeveer {size}, en er is {free} vrij. Maak ruimte vrij en probeer het opnieuw, of ga terug naar de versie die je had. In beide gevallen is je geschiedenis intact.",
+        "as_much": "iets meer dan de grootte van de database"
+      },
+      "other": { "title": "Iets heeft de update gestopt", "body": "Het logboek van FinStats zegt wat. Probeer het opnieuw, of ga terug naar de versie die je had. In beide gevallen is je geschiedenis intact." }
+    },
+    "of": "{done} van {total}",
+    "stopped_at": "gestopt bij {where}",
+    "stopped": "gestopt",
+    "not_run": "niet uitgevoerd",
+    "step_of": "Stap {n} van {total}: {name}",
+    "all_done": "Alle {total} stappen zijn klaar",
+    "stopped_step": "Gestopt bij stap {n} van {total}: {name}",
+    "started": "Gestart om {time}, tot nu toe {duration}",
+    "finished": "Gestart om {from}, klaar om {to}",
+    "stopped_times": "Gestart om {from}, gestopt om {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "De veiligheidskopie wordt gemaakt voordat er iets verandert. Wordt de update onderbroken, dan is je database zoals hij was en begint de update opnieuw.",
+    "note_tab": "Je kunt dit tabblad sluiten. De update draait op de server, en deze pagina laat zien hoe ver hij is wanneer je terugkomt.",
+    "note_done": "De veiligheidskopie van vóór de update blijft in je gegevensmap staan, voor het geval je ooit terug wilt.",
+    "state": { "done": "Klaar", "running": "Bezig", "waiting": "Wacht", "failed": "Gestopt" },
+    "steps": {
+      "copy": { "name": "Veiligheidskopie", "detail": "De database wordt naar de map pre-update-backups gekopieerd voordat er iets verandert" },
+      "server": { "name": "Voorbereiden", "detail": "Toevoegen wat de nieuwe structuur nodig heeft" },
+      "plays": { "name": "Weergaven", "detail": "Elke weergave wordt naar de nieuwe structuur verplaatst" },
+      "library": { "name": "Titels en bibliotheken", "detail": "Films, afleveringen en bibliotheken worden naar de nieuwe structuur verplaatst" },
+      "accounts": { "name": "Accounts", "detail": "Accounts en wat erbij hoort worden naar de nieuwe structuur verplaatst" },
+      "indexes": { "name": "Indexen", "detail": "De indexen die de pagina’s snel houden, worden opnieuw opgebouwd" },
+      "check": { "name": "Controle", "detail": "Elke weergave wordt opnieuw geteld, om zeker te zijn dat er geen ontbreekt" }
+    }
   }
 }

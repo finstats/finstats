@@ -5274,5 +5274,61 @@
     "done": "Listo",
     "skip": "Omitir",
     "skip_note": "Inglés británico, 31/01/2026, 13:05, los colores del dispositivo y FinStats."
+  },
+  "update": {
+    "page_title": "Actualizando FinStats",
+    "bar_label": "Actualización de la base de datos",
+    "title_running": "Actualizando tu base de datos",
+    "lead_running": "FinStats {version} da a tu base de datos una estructura nueva, preparada para el futuro. Esto ocurre una sola vez, y FinStats se abre solo cuando termina.",
+    "time_left": "Tiempo restante",
+    "eta": {
+      "working": "Calculándolo",
+      "note_waiting": "Habrá una estimación cuando se hayan movido las primeras reproducciones",
+      "about_min": "Unos {n} min",
+      "about_s": "Unos {n} s",
+      "seconds": "Unos segundos",
+      "note_rate": "{n} reproducciones por segundo, medidas mientras se movían",
+      "note_measured": "Medido según la rapidez con que se movieron las reproducciones"
+    },
+    "title_done": "Tu base de datos está lista",
+    "lead_done": "Cada reproducción, título y cuenta está en la nueva estructura. FinStats se está abriendo.",
+    "lead_done_counted": "Cada reproducción, título y cuenta está en la nueva estructura. No se ha quedado nada atrás: {n} reproducciones antes de la actualización, {n} después. FinStats se está abriendo.",
+    "took": "Ha tardado",
+    "title_failed": "La actualización se ha detenido. No se ha perdido nada.",
+    "lead_failed": "Tu base de datos está exactamente como antes: el cambio se ha deshecho y la copia de seguridad no se ha tocado en ningún momento.",
+    "failed": {
+      "disk": {
+        "title": "No hay espacio suficiente en el disco",
+        "body": "Mientras se ejecuta, la actualización necesita espacio libre en la carpeta de datos: aproximadamente {size}. Libera espacio y vuelve a intentarlo, o vuelve a la versión que tenías. En cualquier caso, tu historial está intacto.",
+        "body_free": "Mientras se ejecuta, la actualización necesita espacio libre en la carpeta de datos: aproximadamente {size}, y hay {free} libres. Libera espacio y vuelve a intentarlo, o vuelve a la versión que tenías. En cualquier caso, tu historial está intacto.",
+        "as_much": "un poco más de lo que ocupa la base de datos"
+      },
+      "other": { "title": "Algo la ha detenido", "body": "El registro de FinStats dice qué. Vuelve a intentarlo, o vuelve a la versión que tenías. En cualquier caso, tu historial está intacto." }
+    },
+    "of": "{done} de {total}",
+    "stopped_at": "detenido en {where}",
+    "stopped": "detenido",
+    "not_run": "no ejecutado",
+    "step_of": "Paso {n} de {total}: {name}",
+    "all_done": "Los {total} pasos han terminado",
+    "stopped_step": "Detenida en el paso {n} de {total}: {name}",
+    "started": "Inicio: {time}, {duration} hasta ahora",
+    "finished": "Inicio: {from}, fin: {to}",
+    "stopped_times": "Inicio: {from}, detenida: {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "La copia de seguridad se hace antes de cambiar nada. Si la actualización se interrumpe, tu base de datos queda como estaba y la actualización empieza de nuevo.",
+    "note_tab": "Puedes cerrar esta pestaña. La actualización se ejecuta en el servidor, y esta página muestra por dónde va cada vez que vuelvas.",
+    "note_done": "La copia de seguridad anterior a la actualización se queda en tu carpeta de datos, por si alguna vez quieres volver atrás.",
+    "state": { "done": "Listo", "running": "En ejecución", "waiting": "En espera", "failed": "Detenido" },
+    "steps": {
+      "copy": { "name": "Copia de seguridad", "detail": "Copiando la base de datos a la carpeta pre-update-backups antes de cambiar nada" },
+      "server": { "name": "Preparación", "detail": "Añadiendo lo que necesita la nueva estructura" },
+      "plays": { "name": "Reproducciones", "detail": "Moviendo cada reproducción a la nueva estructura" },
+      "library": { "name": "Títulos y bibliotecas", "detail": "Moviendo películas, episodios y bibliotecas a la nueva estructura" },
+      "accounts": { "name": "Cuentas", "detail": "Moviendo las cuentas y lo que les pertenece a la nueva estructura" },
+      "indexes": { "name": "Índices", "detail": "Reconstruyendo los índices que mantienen rápidas las páginas" },
+      "check": { "name": "Comprobación", "detail": "Contando de nuevo cada reproducción para asegurarse de que no falta ninguna" }
+    }
   }
 }

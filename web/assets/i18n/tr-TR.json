@@ -5274,5 +5274,61 @@
     "done": "Bitti",
     "skip": "Atla",
     "skip_note": "İngiliz İngilizcesi, 31/01/2026, 13:05, cihazın renkleri ve FinStats."
+  },
+  "update": {
+    "page_title": "FinStats güncelleniyor",
+    "bar_label": "Veritabanı güncellemesi",
+    "title_running": "Veritabanınız güncelleniyor",
+    "lead_running": "FinStats {version}, veritabanınıza geleceğe hazır yeni bir yapı kazandırıyor. Bu işlem bir kez yapılır ve bittiğinde FinStats kendiliğinden açılır.",
+    "time_left": "Kalan süre",
+    "eta": {
+      "working": "Hesaplanıyor",
+      "note_waiting": "İlk oynatmalar taşındığında bir tahmin gösterilir",
+      "about_min": "Yaklaşık {n} dk",
+      "about_s": "Yaklaşık {n} sn",
+      "seconds": "Birkaç saniye",
+      "note_rate": "Saniyede {n} oynatma, taşınırken ölçüldü",
+      "note_measured": "Oynatmaların ne kadar hızlı taşındığına göre ölçüldü"
+    },
+    "title_done": "Veritabanınız hazır",
+    "lead_done": "Her oynatma, içerik ve hesap yeni yapıda. FinStats açılıyor.",
+    "lead_done_counted": "Her oynatma, içerik ve hesap yeni yapıda. Geride hiçbir şey kalmadı: güncellemeden önce {n} oynatma, sonra {n}. FinStats açılıyor.",
+    "took": "Geçen süre",
+    "title_failed": "Güncelleme durdu. Hiçbir şey kaybolmadı.",
+    "lead_failed": "Veritabanınız tam olarak eskisi gibi: değişiklik geri alındı ve güvenlik kopyasına hiç dokunulmadı.",
+    "failed": {
+      "disk": {
+        "title": "Diskte yeterli yer yok",
+        "body": "Güncelleme çalışırken veri klasöründe yaklaşık {size} boş alana ihtiyaç duyar. Yer açıp tekrar deneyin ya da önceki sürümünüze dönün. Her iki durumda da geçmişiniz olduğu gibi duruyor.",
+        "body_free": "Güncelleme çalışırken veri klasöründe yaklaşık {size} boş alana ihtiyaç duyar; şu anda boş alan {free}. Yer açıp tekrar deneyin ya da önceki sürümünüze dönün. Her iki durumda da geçmişiniz olduğu gibi duruyor.",
+        "as_much": "veritabanının boyutundan biraz fazla"
+      },
+      "other": { "title": "Bir şey onu durdurdu", "body": "Ne olduğu FinStats günlüğünde yazıyor. Tekrar deneyin ya da önceki sürümünüze dönün. Her iki durumda da geçmişiniz olduğu gibi duruyor." }
+    },
+    "of": "{done} / {total}",
+    "stopped_at": "{where} noktasında durdu",
+    "stopped": "durdu",
+    "not_run": "çalışmadı",
+    "step_of": "Adım {n} / {total}: {name}",
+    "all_done": "{total} adımın hepsi tamamlandı",
+    "stopped_step": "Adım {n} / {total} sırasında durdu: {name}",
+    "started": "Başladı: {time}, şu ana kadar {duration}",
+    "finished": "Başladı: {from}, bitti: {to}",
+    "stopped_times": "Başladı: {from}, durdu: {to}",
+    "min_s": "{min} dk {s} sn",
+    "s": "{s} sn",
+    "note_copy": "Güvenlik kopyası, herhangi bir şey değişmeden önce alınır. Güncelleme yarıda kesilirse veritabanınız olduğu gibi kalır ve güncelleme yeniden başlar.",
+    "note_tab": "Bu sekmeyi kapatabilirsiniz. Güncelleme sunucuda çalışır ve ne zaman geri dönerseniz bu sayfa nerede olduğunu gösterir.",
+    "note_done": "Güncellemeden önceki güvenlik kopyası, bir gün geri dönmek isterseniz diye veri klasörünüzde durur.",
+    "state": { "done": "Bitti", "running": "Çalışıyor", "waiting": "Bekliyor", "failed": "Durdu" },
+    "steps": {
+      "copy": { "name": "Güvenlik kopyası", "detail": "Herhangi bir şey değiştirilmeden önce veritabanı pre-update-backups klasörüne kopyalanıyor" },
+      "server": { "name": "Hazırlık", "detail": "Yeni yapının ihtiyaç duyduğu şeyler ekleniyor" },
+      "plays": { "name": "Oynatmalar", "detail": "Her oynatma yeni yapıya taşınıyor" },
+      "library": { "name": "İçerikler ve kütüphaneler", "detail": "Filmler, bölümler ve kütüphaneler yeni yapıya taşınıyor" },
+      "accounts": { "name": "Hesaplar", "detail": "Hesaplar ve onlara ait olanlar yeni yapıya taşınıyor" },
+      "indexes": { "name": "Dizinler", "detail": "Sayfaları hızlı tutan dizinler yeniden oluşturuluyor" },
+      "check": { "name": "Kontrol", "detail": "Her oynatma yeniden sayılıyor ve hiçbirinin eksik kalmadığından emin olunuyor" }
+    }
   }
 }

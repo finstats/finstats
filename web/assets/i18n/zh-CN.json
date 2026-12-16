@@ -5674,5 +5674,61 @@
     "done": "完成",
     "skip": "跳过",
     "skip_note": "英式英语、31/01/2026、13:05、设备的配色和 FinStats。"
+  },
+  "update": {
+    "page_title": "正在更新 FinStats",
+    "bar_label": "数据库更新",
+    "title_running": "正在更新你的数据库",
+    "lead_running": "FinStats {version} 为你的数据库换上面向未来的全新结构。这只会进行一次，完成后 FinStats 会自动打开。",
+    "time_left": "剩余时间",
+    "eta": {
+      "working": "正在计算",
+      "note_waiting": "首批播放迁移后会给出预计时间",
+      "about_min": "约 {n} 分钟",
+      "about_s": "约 {n} 秒",
+      "seconds": "几秒钟",
+      "note_rate": "每秒 {n} 次播放，在迁移过程中测得",
+      "note_measured": "根据播放的迁移速度测得"
+    },
+    "title_done": "你的数据库已就绪",
+    "lead_done": "每一次播放、每一部作品和每一个账户都已在新结构中。FinStats 正在打开。",
+    "lead_done_counted": "每一次播放、每一部作品和每一个账户都已在新结构中。没有任何遗漏：更新前 {n} 次播放，更新后 {n} 次。FinStats 正在打开。",
+    "took": "用时",
+    "title_failed": "更新已停止。没有丢失任何内容。",
+    "lead_failed": "你的数据库与之前完全一样：更改已撤销，安全副本始终未被改动。",
+    "failed": {
+      "disk": {
+        "title": "磁盘空间不足",
+        "body": "更新运行期间，数据文件夹中需要约 {size} 的可用空间。请释放一些空间后重试，或者退回你之前使用的版本。无论哪种情况，你的历史记录都完好无损。",
+        "body_free": "更新运行期间，数据文件夹中需要约 {size} 的可用空间，而目前可用 {free}。请释放一些空间后重试，或者退回你之前使用的版本。无论哪种情况，你的历史记录都完好无损。",
+        "as_much": "略大于数据库大小"
+      },
+      "other": { "title": "有问题让更新停了下来", "body": "FinStats 的日志里写明了原因。请重试，或者退回你之前使用的版本。无论哪种情况，你的历史记录都完好无损。" }
+    },
+    "of": "{done} / {total}",
+    "stopped_at": "停在 {where}",
+    "stopped": "已停止",
+    "not_run": "未运行",
+    "step_of": "第 {n} 步，共 {total} 步：{name}",
+    "all_done": "全部 {total} 步已完成",
+    "stopped_step": "停在第 {n} 步，共 {total} 步：{name}",
+    "started": "{time} 开始，已用时 {duration}",
+    "finished": "{from} 开始，{to} 完成",
+    "stopped_times": "{from} 开始，{to} 停止",
+    "min_s": "{min} 分 {s} 秒",
+    "s": "{s} 秒",
+    "note_copy": "安全副本会在任何更改之前创建。如果更新被中断，你的数据库会保持原样，更新会重新开始。",
+    "note_tab": "你可以关闭此标签页。更新在服务器上运行，你随时回来，本页面都会显示当前进度。",
+    "note_done": "更新前的安全副本会保留在你的数据文件夹中，以备你日后想要退回。",
+    "state": { "done": "完成", "running": "正在运行", "waiting": "等待中", "failed": "已停止" },
+    "steps": {
+      "copy": { "name": "安全副本", "detail": "在进行任何更改之前，将数据库复制到 pre-update-backups 文件夹" },
+      "server": { "name": "准备", "detail": "添加新结构所需的内容" },
+      "plays": { "name": "播放", "detail": "将每一次播放迁移到新结构" },
+      "library": { "name": "作品和媒体库", "detail": "将电影、单集和媒体库迁移到新结构" },
+      "accounts": { "name": "账户", "detail": "将账户及其所属内容迁移到新结构" },
+      "indexes": { "name": "索引", "detail": "重建让页面保持快速的索引" },
+      "check": { "name": "检查", "detail": "重新清点每一次播放，确保没有遗漏" }
+    }
   }
 }

@@ -5152,5 +5152,61 @@
     "done": "Done",
     "skip": "Skip",
     "skip_note": "British English, 31/01/2026, 13:05, the device's colors and FinStats."
+  },
+  "update": {
+    "page_title": "Updating FinStats",
+    "bar_label": "Database update",
+    "title_running": "Updating your database",
+    "lead_running": "FinStats {version} gives your database a new, future-proof structure. This happens once, and FinStats opens by itself when it is done.",
+    "time_left": "Time left",
+    "eta": {
+      "working": "Working it out",
+      "note_waiting": "An estimate comes once the first plays have moved",
+      "about_min": "About {n} min",
+      "about_s": "About {n} s",
+      "seconds": "A few seconds",
+      "note_rate": "{n} plays a second, measured as they moved",
+      "note_measured": "Measured from how fast the plays moved"
+    },
+    "title_done": "Your database is ready",
+    "lead_done": "Every play, title and account is in the new structure. FinStats is opening.",
+    "lead_done_counted": "Every play, title and account is in the new structure. Nothing was left behind: {n} plays before the update, {n} after. FinStats is opening.",
+    "took": "It took",
+    "title_failed": "The update stopped. Nothing was lost.",
+    "lead_failed": "Your database is exactly as it was before: the change was undone, and the safety copy was never touched.",
+    "failed": {
+      "disk": {
+        "title": "Not enough room on the disk",
+        "body": "The update needs about {size} free in the data folder while it runs. Free some space and try again, or go back to the version you had. Either way your history is intact.",
+        "body_free": "The update needs about {size} free in the data folder while it runs, and {free} is free. Free some space and try again, or go back to the version you had. Either way your history is intact.",
+        "as_much": "a little more than the size of the database"
+      },
+      "other": { "title": "Something stopped it", "body": "The log of FinStats says what. Try again, or go back to the version you had. Either way your history is intact." }
+    },
+    "of": "{done} of {total}",
+    "stopped_at": "stopped at {where}",
+    "stopped": "stopped",
+    "not_run": "not run",
+    "step_of": "Step {n} of {total}: {name}",
+    "all_done": "All {total} steps finished",
+    "stopped_step": "Stopped at step {n} of {total}: {name}",
+    "started": "Started {time}, {duration} so far",
+    "finished": "Started {from}, finished {to}",
+    "stopped_times": "Started {from}, stopped {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "The safety copy is taken before anything changes. If the update is interrupted, your database is as it was and the update starts again.",
+    "note_tab": "You can close this tab. The update runs on the server, and this page shows where it is whenever you come back.",
+    "note_done": "The safety copy from before the update stays in your data folder, in case you ever want to go back.",
+    "state": { "done": "Done", "running": "Running", "waiting": "Waiting", "failed": "Stopped" },
+    "steps": {
+      "copy": { "name": "Safety copy", "detail": "Copying the database to the pre-update-backups folder before anything is changed" },
+      "server": { "name": "Preparing", "detail": "Adding what the new structure needs" },
+      "plays": { "name": "Plays", "detail": "Moving every play to the new structure" },
+      "library": { "name": "Titles and libraries", "detail": "Moving movies, episodes and libraries to the new structure" },
+      "accounts": { "name": "Accounts", "detail": "Moving accounts and what belongs to them to the new structure" },
+      "indexes": { "name": "Indexes", "detail": "Rebuilding the indexes that keep the pages fast" },
+      "check": { "name": "Check", "detail": "Counting every play again and making sure none was missed" }
+    }
   }
 }
