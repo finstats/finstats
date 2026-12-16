@@ -725,14 +725,19 @@ pub fn spawn_within(app: &App, id: &str, limit: Option<std::time::Duration>) -> 
 
 /// With the other small, regular jobs: is every connection still answering? This is what keeps the status
 /// under Settings → Connections true for a service nothing else has asked lately.
+///
+/// Side by side: the scheduler starts nothing while this runs, and one after the other a connection that hangs held it
+/// for its whole timeout, twenty of them for twenty.
 pub async fn check_all(app: &App) {
-    for svc in enabled(app, |_| true) {
-        let outcome = test(app, &svc).await;
+    let list = enabled(app, |_| true);
+    futures_util::future::join_all(list.iter().map(|svc| async move {
+        let outcome = test(app, svc).await;
         if let Err(e) = &outcome {
             tracing::debug!("{} ({}) is not answering: {e}", svc.name, svc.kind.label());
         }
         record(app, svc.id, outcome.map(|(_, version)| Some(version)).map_err(|e| Said::of(&e))).await;
-    }
+    }))
+    .await;
 }
 
 /// What the UI may build on. Says nothing about which services, only which kinds of page have something behind them.
@@ -989,7 +994,8 @@ const CHILD_TABLES: [&str; 3] = ["upcoming", "requests", "grabs"];
 async fn changed(app: &App) -> Result<()> {
     reload(app).await?;
     app.wake.notify_waiters();
-    app.downloads_wake.notify_waiters();
+    // `notify_one` keeps the wake when the queue's loop is not waiting for one just now (it is reading the queues).
+    app.downloads_wake.notify_one();
     Ok(())
 }
 
@@ -1035,37 +1041,77 @@ pub(crate) mod tests {
         assert_eq!(all(&app).len(), 1);
     }
 
+    /// A connection saved while the queues are being read is not a wake the loop was waiting for, and it is news to it all
+    /// the same: the queue of a Sonarr just connected is read at once, not when the sleep ends.
+    #[tokio::test]
+    async fn a_saved_connection_wakes_the_queue_whenever_it_next_listens() {
+        let app = crate::state::test_app();
+        changed(&app).await.unwrap();
+        assert!(futures_util::FutureExt::now_or_never(app.downloads_wake.notified()).is_some(), "the wake was lost");
+    }
+
+    /// The connections are checked side by side: one that hangs costs its own time, and the scheduler, which starts
+    /// nothing meanwhile, is held for one timeout and not for one per connection. Here each of two answers only once
+    /// both have been asked, which one after the other never happens.
+    #[tokio::test]
+    async fn every_connection_is_checked_at_once() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let both = Arc::new(tokio::sync::Barrier::new(2));
+        let app = crate::state::test_app();
+        for id in [1, 2] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            app.db.call(move |c| Ok(c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (?1, 'sonarr', 'Sonarr ' || ?1, ?2, 'k', 1)", params![id, url])?)).await.unwrap();
+            let both = both.clone();
+            tokio::spawn(async move {
+                while let Ok((mut sock, _)) = listener.accept().await {
+                    let mut buf = [0u8; 2048];
+                    let _ = sock.read(&mut buf).await;
+                    both.wait().await;
+                    let body = r#"{"appName":"Sonarr","version":"4.0.0"}"#;
+                    let _ = sock.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+                }
+            });
+        }
+        reload(&app).await.unwrap();
+        check_all(&app).await;
+        let health = app.service_health.read().unwrap();
+        for id in [1, 2] {
+            assert_eq!((health[&id].version.as_deref(), health[&id].last_error.is_none()), (Some("4.0.0"), true), "connection {id} waited for the other's turn to end");
+        }
+    }
+
     /// A system with no certificate authorities at all (a minimal image, or `SSL_CERT_DIR` pointed at an empty folder)
     /// once stopped FinStats at start: building a client failed, and that was a panic. The built-in set is always there.
+    ///
+    /// The two variables are set for a process of this test's own, which is this binary again running the test below and
+    /// nothing else. Set here they would change under every other test's thread, and what reads the environment without
+    /// Rust's lock (SQLite's `localtime`, a name lookup) is then reading memory that is being written.
     #[test]
     fn a_system_without_certificate_authorities_still_builds_every_client() {
         let empty = std::env::temp_dir().join(format!("finstats-no-cas-{}", std::process::id()));
         std::fs::create_dir_all(&empty).unwrap();
         let file = empty.join("none.pem");
         std::fs::write(&file, b"").unwrap();
-        let before = (std::env::var_os("SSL_CERT_FILE"), std::env::var_os("SSL_CERT_DIR"));
-        // SAFETY: a test of its own; any client another test builds meanwhile only gains the built-in set as well.
-        unsafe {
-            std::env::set_var("SSL_CERT_FILE", &file);
-            std::env::set_var("SSL_CERT_DIR", &empty);
-        }
-        let built = std::panic::catch_unwind(|| {
-            let _ = Http::new();
-            let _ = crate::jellyfin::http_client();
-        });
-        // SAFETY: as above.
-        unsafe {
-            match before.0 {
-                Some(v) => std::env::set_var("SSL_CERT_FILE", v),
-                None => std::env::remove_var("SSL_CERT_FILE"),
-            }
-            match before.1 {
-                Some(v) => std::env::set_var("SSL_CERT_DIR", v),
-                None => std::env::remove_var("SSL_CERT_DIR"),
-            }
-        }
+        let ran = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "services::tests::every_client_is_built_in_the_environment_it_is_given", "--ignored"])
+            .env("SSL_CERT_FILE", &file)
+            .env("SSL_CERT_DIR", &empty)
+            .output()
+            .unwrap();
         let _ = std::fs::remove_dir_all(&empty);
-        assert!(built.is_ok(), "a client could not be built without the system's certificate authorities");
+        let said = format!("{}{}", String::from_utf8_lossy(&ran.stdout), String::from_utf8_lossy(&ran.stderr));
+        // "1 passed": a process that ran no test at all also ends well.
+        assert!(ran.status.success() && said.contains("1 passed"), "a client could not be built without the system's certificate authorities:\n{said}");
+    }
+
+    /// The half of the test above that runs in a process of its own. Run with the rest it would say nothing, since the
+    /// environment would be the ordinary one, so it is not.
+    #[test]
+    #[ignore = "run by a_system_without_certificate_authorities_still_builds_every_client, in an environment of its own"]
+    fn every_client_is_built_in_the_environment_it_is_given() {
+        let _ = Http::new();
+        let _ = crate::jellyfin::http_client();
     }
 
     /// What a service calls itself is quoted in its connection's last error, which is stored and shown: as much of it as

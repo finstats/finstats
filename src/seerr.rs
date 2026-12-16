@@ -76,6 +76,17 @@ macro_rules! gone_sql {
 }
 pub(crate) use gone_sql;
 
+/// Still on its way, about the row `$of` names: neither declined (3) nor failed (4), not here, and not gone, unless it has
+/// been asked for again and waits for an answer (1) or part of it is here (4). The one statement of it in Seerr's numbers:
+/// it is what `pipeline::STATE_SQL` calls by one of `pipeline::OPEN_STATES`, and a test holds the two together. Whether
+/// Seerr still has the request (`removed_at`) is the caller's to ask.
+macro_rules! open_sql {
+    ($of:literal) => {
+        concat!("(", $of, ".status NOT IN (3, 4) AND NOT ", $crate::seerr::arrived_sql!($of), " AND (", $of, ".media_status = 4 OR ", $of, ".status = 1 OR NOT ", $crate::seerr::gone_sql!($of), "))")
+    };
+}
+pub(crate) use open_sql;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub id: i64,
@@ -350,7 +361,7 @@ pub fn link(conn: &Connection) -> Result<()> {
 /// pass asks Seerr about open requests at all.
 fn open_requests(conn: &Connection, sid: i64) -> Result<Vec<i64>> {
     Ok(conn
-        .prepare("SELECT request_id FROM requests WHERE service_id = ?1 AND removed_at IS NULL AND status IN (1, 2) AND media_status < 5 ORDER BY updated_at DESC")?
+        .prepare(concat!("SELECT r.request_id FROM requests r WHERE r.service_id = ?1 AND r.removed_at IS NULL AND ", open_sql!("r"), " ORDER BY r.updated_at DESC"))?
         .query_map([sid], |r| r.get(0))?
         .collect::<Result<_, _>>()?)
 }
@@ -446,24 +457,31 @@ async fn name_the_unnamed(app: &App, seerr: &Service) -> Result<usize> {
     let todo: Vec<(i64, String, Option<i64>, Option<i64>)> = app
         .db
         .call(move |c| {
-            Ok(c.prepare(
-                "SELECT request_id, media_type, tmdb_id, tvdb_id FROM requests
-                 WHERE service_id = ?1 AND removed_at IS NULL AND item_id IS NULL AND (title IS NULL OR arr_media_id IS NULL)
-                   AND COALESCE(looked_up_at, 0) < (CASE WHEN status IN (3, 4, 5) OR media_status >= 5 THEN ?2 ELSE ?3 END)
-                 ORDER BY requested_at DESC LIMIT ?4",
-            )?
+            Ok(c.prepare(concat!(
+                "SELECT r.request_id, r.media_type, r.tmdb_id, r.tvdb_id FROM requests r
+                 WHERE r.service_id = ?1 AND r.removed_at IS NULL AND r.item_id IS NULL AND (r.title IS NULL OR r.arr_media_id IS NULL)
+                   AND COALESCE(r.looked_up_at, 0) < (CASE WHEN ", open_sql!("r"), " THEN ?3 ELSE ?2 END)
+                 ORDER BY r.requested_at DESC LIMIT ?4",
+            ))?
             .query_map(params![sid, now - LOOKUP_REST_SETTLED_S, now - LOOKUP_REST_S, LOOKUPS_PER_PASS as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
             .collect::<Result<_, _>>()?)
         })
         .await?;
     let mut named = 0;
+    // The kinds of title (film, show) nobody could be asked about in this pass.
+    let mut unasked: Vec<String> = vec![];
     for (request_id, media_type, tmdb, tvdb) in todo {
         // Could not ask: leave the row exactly as it was, so the next pass tries again in a few minutes
-        // instead of writing off the title until tomorrow.
+        // instead of writing off the title until tomorrow. And whoever could not be asked about one film is not
+        // asked about the next thirty, each waiting out the same timeout.
+        if unasked.contains(&media_type) {
+            continue;
+        }
         let found = match crate::arr::find(app, &media_type, tmdb, tvdb).await {
             Ok(found) => found,
             Err(e) => {
                 tracing::debug!("looking up a title: {e:#}");
+                unasked.push(media_type);
                 continue;
             }
         };
@@ -516,8 +534,8 @@ pub async fn sync_requests(app: &App) -> Result<String> {
             }
         }
     }
-    // Whose wish a download is may have changed.
-    app.downloads_wake.notify_waiters();
+    // Whose wish a download is may have changed. Kept until the queue's loop waits for it (`notify_one`).
+    app.downloads_wake.notify_one();
     check_available(app).await;
     if failed.len() == list.len() {
         bail!(t("server.seerr.no_answer", &[("names", failed.join(", ").into())]));
@@ -662,6 +680,26 @@ mod tests {
         assert_eq!((says(5, 5), says(5, 4)), (here, here), "every season asked for, of a show with more");
         assert_eq!((says(2, 4), says(1, 4), says(2, 3)), (neither, neither, neither), "some of it, or on its way");
         assert_eq!((says(5, 7), says(5, 6), says(5, 3)), (gone, gone, gone), "completed once, and not here now");
+
+        let open = |status: i64, media_status: i64| -> bool { c.query_row(concat!("SELECT ", open_sql!("r"), " FROM (SELECT ?1 AS status, ?2 AS media_status) r"), [status, media_status], |r| r.get(0)).unwrap() };
+        assert!(open(1, 1) && open(2, 2) && open(2, 3) && open(2, 4), "waiting for an answer, approved, on its way, partly here");
+        assert!(open(1, 7) && open(1, 6), "asked for again after it was deleted: waiting for an answer is open");
+        assert!(!open(5, 4) && !open(2, 5) && !open(5, 5), "here");
+        assert!(!open(3, 1) && !open(4, 3) && !open(2, 7) && !open(5, 3), "declined, failed, or gone");
+    }
+
+    /// "Still open" is said in Seerr's numbers where a query has only those (`open_sql`) and in a state's word where it has
+    /// that (`OPEN_STATES`). They are one rule: whatever the two numbers, both say the same.
+    #[test]
+    fn a_request_is_open_by_its_numbers_exactly_when_its_state_is_an_open_one() {
+        let c = Connection::open_in_memory().unwrap();
+        let sql = format!("SELECT {}, {} FROM (SELECT ?1 AS status, ?2 AS media_status, NULL AS removed_at) r", open_sql!("r"), crate::pipeline::STATE_SQL);
+        for status in 0..=6 {
+            for media_status in 0..=8 {
+                let (open, state): (bool, String) = c.query_row(&sql, [status, media_status], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+                assert_eq!(open, crate::pipeline::OPEN_STATES.contains(&state.as_str()), "request {status}, media {media_status}: {state}");
+            }
+        }
     }
 
     #[test]
@@ -884,10 +922,63 @@ mod tests {
         // Asked for again and waiting for an answer is open, whatever became of the copy that was here.
         store(&c, 1, &Request { status: 1, media_status: 7, ..film.clone() }, now).unwrap();
         assert_eq!(row().0, "pending");
+        assert_eq!(open_requests(&c, 1).unwrap(), [60], "and what is open is looked at again, or its answer is never read");
         // An older Seerr has no such numbers: approved and on its way is what it was.
         store(&c, 1, &Request { status: 2, media_status: 3, ..film }, now).unwrap();
         crate::pipeline::link(&c).unwrap();
         assert_eq!(row(), ("processing".into(), None, None));
+    }
+
+    /// Whose wish a download is may have changed with a read of Seerr, and the queue is told so, also when it is in the
+    /// middle of reading Sonarr and Radarr: that wake waits for it.
+    #[tokio::test]
+    async fn a_read_of_seerr_wakes_the_queue_whenever_it_next_listens() {
+        let app = crate::state::test_app();
+        app.db.call(|c| Ok(c.execute("INSERT INTO services(kind, name, url, secret, created_at) VALUES ('seerr', 'Seerr', 'http://127.0.0.1:9', 'k', 1)", [])?)).await.unwrap();
+        services::reload(&app).await.unwrap();
+        assert!(sync_requests(&app).await.is_err(), "nothing answers there");
+        assert!(futures_util::FutureExt::now_or_never(app.downloads_wake.notified()).is_some(), "the wake was lost");
+    }
+
+    /// A Radarr that cannot be asked about one title cannot be asked about the next either. Each of the thirty titles of a
+    /// pass was tried all the same, and each waited out the timeout: seven minutes of a five-minute job, with "ready to
+    /// watch" waiting behind it. Its other titles wait for the next pass, as the first one does.
+    #[tokio::test]
+    async fn a_service_that_cannot_be_asked_is_asked_once_a_pass() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let radarr = format!("http://{}", listener.local_addr().unwrap());
+        let asked = std::sync::Arc::new(AtomicUsize::new(0));
+        tokio::spawn({
+            let asked = asked.clone();
+            async move {
+                while let Ok((mut sock, _)) = listener.accept().await {
+                    asked.fetch_add(1, Ordering::SeqCst);
+                    let mut buf = [0u8; 2048];
+                    let _ = sock.read(&mut buf).await;
+                    let _ = sock.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                }
+            }
+        });
+        let app = crate::state::test_app();
+        app.db
+            .call(move |c| {
+                c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'seerr', 'Seerr', 'http://127.0.0.1:9', 'k', 1), (2, 'radarr', 'Radarr', ?1, 'k', 1)", [radarr])?;
+                Ok(c.execute_batch(
+                    "INSERT INTO requests(service_id, request_id, media_type, tmdb_id, tvdb_id, seasons, status, media_status, requested_at, updated_at) VALUES
+                        (1, 1, 'movie', 990001, NULL, '[]', 2, 3, 100, 100), (1, 2, 'movie', 990002, NULL, '[]', 2, 3, 200, 200), (1, 3, 'movie', 990003, NULL, '[]', 2, 3, 300, 300),
+                        (1, 4, 'tv', 880001, NULL, '[]', 2, 3, 400, 400);",
+                )?)
+            })
+            .await
+            .unwrap();
+        services::reload(&app).await.unwrap();
+        let seerr = services::enabled(&app, |k| k == Kind::Seerr).remove(0);
+        assert_eq!(name_the_unnamed(&app, &seerr).await.unwrap(), 0);
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "Radarr was asked about every film after it had not answered about the first");
+        let looked_up: Vec<i64> = app.db.call(|c| Ok(c.prepare("SELECT request_id FROM requests WHERE looked_up_at IS NOT NULL ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)).await.unwrap();
+        assert_eq!(looked_up, [4], "the films are tried again next pass; the show, which nobody had to be asked about, is done");
     }
 
     /// Two hundred pages are kept at once, and a page within its own limits can be fifty names of 150 kB: three megabytes

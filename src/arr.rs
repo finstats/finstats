@@ -282,7 +282,7 @@ pub fn grab_from(kind: Kind, h: &Value) -> Option<Grab> {
         season: tv.then(|| h["episode"]["seasonNumber"].as_i64()).flatten(),
         tvdb_id: tv.then(|| id(&series["tvdbId"])).flatten(),
         tmdb_id: if tv { id(&series["tmdbId"]) } else { id(&movie["tmdbId"]) },
-        size_bytes: data_str(data, "size").and_then(|s| s.parse().ok()).filter(|n: &i64| *n > 0),
+        size_bytes: data_str(data, "size").and_then(|s| s.parse().ok()).filter(|n: &i64| (1..=crate::media::SIZE_MAX).contains(n)),
         quality: text(&h["quality"]["quality"]["name"]),
         indexer: data_str(data, "indexer"),
         protocol: data_str(data, "protocol").map(|p| match p.as_str() {
@@ -295,46 +295,100 @@ pub fn grab_from(kind: Kind, h: &Value) -> Option<Grab> {
     })
 }
 
-async fn read_history(app: &App, svc: &Service, since: Option<i64>) -> Result<Vec<Grab>> {
-    let mut out = vec![];
-    match since {
-        // Afterwards: everything that happened since, in one answer.
-        Some(since) => {
-            let from = crate::dates::iso(since).unwrap_or_default();
-            let body = services::get_json(app, svc, "/api/v3/history/since", &[("date", from), (if svc.kind == Kind::Sonarr { "includeSeries" } else { "includeMovie" }, "true".into())]).await?;
-            out.extend(body.as_array().into_iter().flatten().filter_map(|h| grab_from(svc.kind, h)));
-        }
-        // The first read: newest first, and only as far back as is worth having.
-        None => {
-            let floor = db::now() - HISTORY_DAYS * 86_400;
-            for page in 1..=HISTORY_PAGES {
-                let query = [
-                    ("page", page.to_string()),
-                    ("pageSize", HISTORY_PAGE.to_string()),
-                    ("sortKey", "date".to_string()),
-                    ("sortDirection", "descending".to_string()),
-                    (if svc.kind == Kind::Sonarr { "includeSeries" } else { "includeMovie" }, "true".to_string()),
-                ];
-                let body = services::get_json_within(app, svc, "/api/v3/history", &query, PAGE_LIMITS).await?;
-                let Some(records) = body["records"].as_array() else { break };
-                let got = records.len();
-                let mut old = false;
-                for h in records.iter().take(HISTORY_PAGE) {
-                    let at = h["date"].as_str().and_then(db::parse_ts).unwrap_or(0);
-                    old |= at < floor;
-                    if at >= floor
-                        && let Some(g) = grab_from(svc.kind, h)
-                    {
-                        out.push(g);
-                    }
-                }
-                if old || got < HISTORY_PAGE {
-                    break;
-                }
+/// What a read of history went through: the events worth keeping, and the date of every record, kept or not. A rename or
+/// a deletion is not kept, and the next read begins after it all the same.
+#[derive(Default)]
+struct History {
+    grabs: Vec<Grab>,
+    dates: Vec<i64>,
+}
+
+impl History {
+    /// One record as it was read. Answers when it happened, if it says.
+    fn take(&mut self, kind: Kind, h: &Value) -> Option<i64> {
+        let at = h["date"].as_str().and_then(db::parse_ts);
+        self.dates.extend(at);
+        self.grabs.extend(grab_from(kind, h));
+        at
+    }
+}
+
+fn with_title(kind: Kind) -> &'static str {
+    if kind == Kind::Sonarr { "includeSeries" } else { "includeMovie" }
+}
+
+/// Everything that happened since, in one answer: what every read after the first asks for.
+async fn read_since(app: &App, svc: &Service, since: i64) -> Result<History> {
+    let from = crate::dates::iso(since).unwrap_or_default();
+    let body = services::get_json(app, svc, "/api/v3/history/since", &[("date", from), (with_title(svc.kind), "true".into())]).await?;
+    let mut out = History::default();
+    for h in body.as_array().into_iter().flatten() {
+        out.take(svc.kind, h);
+    }
+    Ok(out)
+}
+
+/// The history in pages, newest first, back to `floor` and no further than `HISTORY_PAGES`.
+async fn read_pages(app: &App, svc: &Service, floor: i64) -> Result<History> {
+    let mut out = History::default();
+    for page in 1..=HISTORY_PAGES {
+        let query = [
+            ("page", page.to_string()),
+            ("pageSize", HISTORY_PAGE.to_string()),
+            ("sortKey", "date".to_string()),
+            ("sortDirection", "descending".to_string()),
+            (with_title(svc.kind), "true".to_string()),
+        ];
+        let body = services::get_json_within(app, svc, "/api/v3/history", &query, PAGE_LIMITS).await?;
+        let Some(records) = body["records"].as_array() else { break };
+        let got = records.len();
+        let mut old = false;
+        for h in records.iter().take(HISTORY_PAGE) {
+            let before = out.grabs.len();
+            if out.take(svc.kind, h).unwrap_or(0) < floor {
+                old = true;
+                out.grabs.truncate(before);
             }
+        }
+        if old || got < HISTORY_PAGE {
+            break;
         }
     }
     Ok(out)
+}
+
+/// Was the answer more than is read of one, or longer in coming than is waited for? Asked for again it would be the same
+/// answer and more, so it is not asked for again.
+fn more_than_one_answer(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<services::Words>().is_some_and(|w| matches!(w.key(), "server.services.decode" | "server.services.timeout"))
+}
+
+/// What has happened since `since`; for a first read, the year before `now`. After a mass rename, or weeks with FinStats
+/// stopped, "everything since" is more than one answer holds: it is then read in pages back to where the last read ended,
+/// which gives the newest `HISTORY_PAGES` of it instead of a read that fails for good.
+async fn read_history(app: &App, svc: &Service, since: Option<i64>, now: i64) -> Result<History> {
+    let floor = match since {
+        Some(since) => match read_since(app, svc, since).await {
+            Err(e) if more_than_one_answer(&e) => {
+                tracing::info!("history of {} since the last read is more than one answer: reading it in pages", svc.name);
+                since
+            }
+            read => return read,
+        },
+        None => first_floor(now),
+    };
+    read_pages(app, svc, floor).await
+}
+
+/// How far back a first read goes.
+fn first_floor(now: i64) -> i64 {
+    now - HISTORY_DAYS * 86_400
+}
+
+/// Where the next read goes on from: the newest record this one went through. A first read that went through none begins
+/// again where it began, so that it is a first read done and not one made at every pass.
+fn read_to(history: &History, since: Option<i64>, now: i64) -> Option<i64> {
+    services::read_up_to(history.dates.iter().copied(), now).or(since.is_none().then(|| first_floor(now)))
 }
 
 /// Where the last read of this instance's history ended. One kept in the future (a row dated ahead, read before that was
@@ -384,10 +438,11 @@ pub async fn sync_grabs(app: &App) -> Result<String> {
         let (k, sid) = (key.clone(), svc.id);
         let now = db::now();
         let since: Option<i64> = app.db.call(move |c| grabs_since(c, sid, &k, now)).await?;
-        match read_history(app, svc, since).await {
-            Ok(rows) => {
+        match read_history(app, svc, since, now).await {
+            Ok(history) => {
+                let newest = read_to(&history, since, now);
+                let rows = history.grabs;
                 total += rows.len();
-                let newest = services::read_up_to(rows.iter().map(|g| g.at), now);
                 // In pieces: a year of history must not hold the write lock while a play is being recorded.
                 let mut moved = false;
                 for chunk in rows.chunks(HISTORY_CHUNK) {
@@ -487,6 +542,14 @@ mod tests {
         assert!(grab_from(Kind::Radarr, &json!({ "id": 1, "eventType": "grabbed", "date": "not a date" })).is_none());
     }
 
+    /// A size is read as `media::size` reads one: more than a pebibyte is no size, and never a number to add up.
+    #[test]
+    fn a_size_no_download_has_is_no_size() {
+        let sized = |size: &str| grab_from(Kind::Radarr, &json!({ "id": 1, "eventType": "grabbed", "date": "2026-09-19T21:04:11Z", "data": { "size": size } })).unwrap().size_bytes;
+        assert_eq!((sized("2147483648"), sized("1125899906842624")), (Some(2_147_483_648), Some(crate::media::SIZE_MAX)));
+        assert_eq!((sized("1125899906842625"), sized("9223372036854775807"), sized("0"), sized("-5"), sized("big")), (None, None, None, None, None));
+    }
+
     /// One event dated three years ahead was where every later read began: nothing that came in after it was ever read.
     #[test]
     fn an_event_from_the_future_does_not_stop_the_history() {
@@ -540,6 +603,104 @@ mod tests {
         for kept in [&g.title, &g.source, &g.quality, &g.indexer, &g.protocol, &g.client, &g.download_id] {
             assert_eq!(kept.as_deref().unwrap().len(), services::TEXT_MAX);
         }
+    }
+
+    /// A Sonarr that answers its history on a port of its own: everything since a date as `since`, and `pages` newest first.
+    async fn sonarr_with_history(since: String, pages: Vec<Value>) -> App {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let (since, pages) = (since.clone(), pages.clone());
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let asked = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let line = asked.lines().next().unwrap_or("");
+                    let body = match line.contains("/history/since") {
+                        true => since,
+                        false => {
+                            let page: usize = line.split("?page=").nth(1).and_then(|p| p.split('&').next()).and_then(|p| p.parse().ok()).unwrap_or(1);
+                            pages.get(page - 1).map_or_else(|| "{\"records\":[]}".to_string(), Value::to_string)
+                        }
+                    };
+                    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    let _ = sock.write_all(body.as_bytes()).await;
+                });
+            }
+        });
+        let app = crate::state::test_app();
+        app.db.call(move |c| Ok(c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'sonarr', 'Sonarr', ?1, 'k', 1)", [format!("http://127.0.0.1:{port}")])?)).await.unwrap();
+        services::reload(&app).await.unwrap();
+        app
+    }
+
+    const SINCE_KEY: &str = "service:1:grabs_since";
+
+    /// The events kept and where the next read goes on from, after one pass that began from `since`.
+    async fn after_a_pass(app: &App, since: Option<i64>) -> (Result<String>, Vec<i64>, Option<i64>) {
+        if let Some(since) = since {
+            app.db.call(move |c| db::set_setting(c, SINCE_KEY, &since.to_string())).await.unwrap();
+        }
+        let said = sync_grabs(app).await;
+        let (kept, next) = app
+            .db
+            .call(|c| {
+                let kept: Vec<i64> = c.prepare("SELECT history_id FROM grabs ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+                Ok((kept, db::get_setting(c, SINCE_KEY)?.and_then(|v| v.parse::<i64>().ok())))
+            })
+            .await
+            .unwrap();
+        (said, kept, next)
+    }
+
+    fn event(id: i64, kind: &str, at: i64) -> Value {
+        json!({ "id": id, "eventType": kind, "date": crate::dates::iso(at).unwrap(), "series": { "title": "Low Orbit", "tvdbId": 371002 } })
+    }
+
+    /// Everything since the last read comes as one answer. After a mass rename, or some weeks with FinStats stopped, that
+    /// answer held more than is read of one, the read failed, the cursor stayed, and every later read asked for the same
+    /// answer and more: the history was never read again. What one answer cannot hold is read in pages, newest first.
+    #[tokio::test]
+    async fn a_history_too_large_for_one_answer_is_read_in_pages() {
+        let now = db::now();
+        let record = format!("[{}0]", "0,".repeat(110));
+        let too_much = format!("[{}{record}]", format!("{record},").repeat(19_999));
+        assert!(services::parse_within(too_much.as_bytes(), services::Limits::READ).is_err(), "more values than one answer may hold");
+        let pages = vec![json!({ "records": [event(3, "grabbed", now - 60), event(2, "downloadFolderImported", now - 300), event(1, "grabbed", now - 9_000)] })];
+        let app = sonarr_with_history(too_much, pages).await;
+        let (said, kept, next) = after_a_pass(&app, Some(now - 600)).await;
+        assert!(said.is_ok(), "the read failed for good: {:?}", said.err().map(|e| e.to_string()));
+        assert_eq!(kept, [2, 3], "what happened since, and nothing from before it");
+        assert_eq!(next, Some(now - 61), "and the next read goes on from the newest of it");
+    }
+
+    /// A rename or a deletion is not kept, and it has happened all the same: the next read begins after it. The cursor moved
+    /// only on what was kept, so a mass rename was asked for again at every read, and more with it each time.
+    #[tokio::test]
+    async fn events_that_are_not_kept_still_move_the_cursor() {
+        let now = db::now();
+        let since = json!([event(8, "episodeFileRenamed", now - 60), event(7, "episodeFileDeleted", now - 90)]).to_string();
+        let app = sonarr_with_history(since, vec![]).await;
+        let (said, kept, next) = after_a_pass(&app, Some(now - 600)).await;
+        assert!(said.is_ok() && kept.is_empty());
+        assert_eq!(next, Some(now - 61));
+    }
+
+    /// A first read that finds nothing to keep is a first read done: the next one asks what has happened since, rather than
+    /// going through the pages again at every pass.
+    #[tokio::test]
+    async fn a_first_read_that_keeps_nothing_is_not_made_again() {
+        let now = db::now();
+        // Renames only, the newest a day old.
+        let app = sonarr_with_history("[]".into(), vec![json!({ "records": [event(8, "episodeFileRenamed", now - 86_400)] })]).await;
+        assert_eq!(after_a_pass(&app, None).await.2, Some(now - 86_401));
+        // Nothing at all: the next read begins where this one did, a year back, which is still nothing.
+        let app = sonarr_with_history("[]".into(), vec![]).await;
+        let next = after_a_pass(&app, None).await.2.expect("no cursor: the first read is made again");
+        assert!((first_floor(now) - 1..first_floor(db::now())).contains(&next), "{next}");
     }
 
     #[tokio::test]

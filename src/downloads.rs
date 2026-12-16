@@ -459,13 +459,13 @@ pub struct Wishes {
 impl Wishes {
     fn read(conn: &Connection) -> Result<Wishes> {
         let mut w = Wishes::default();
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(concat!(
             "SELECT r.media_type, r.tmdb_id, r.tvdb_id, r.user_id, COALESCE(u.name, r.seerr_user_name), r.item_id
              FROM requests r LEFT JOIN users u ON u.id = r.user_id WHERE r.removed_at IS NULL
              -- Something still being waited for wins, but a title that has arrived was still somebody's wish:
              -- what is in the queue then is an upgrade of it, and saying who asked for it is still true.
-             ORDER BY (r.status <> 5 AND r.media_status < 5) DESC, r.requested_at",
-        )?;
+             ORDER BY ", crate::seerr::open_sql!("r"), " DESC, r.requested_at",
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, Option<String>>(5)?))
         })?;
@@ -607,7 +607,11 @@ pub fn own_progress(app: &App, media_type: &str, tmdb: Option<i64>, tvdb: Option
 async fn tick(app: &App, before: &HashMap<String, (i64, i64)>) -> HashMap<String, (i64, i64)> {
     let arrs = services::enabled(app, Kind::is_arr);
     if arrs.is_empty() {
-        *app.downloads.write().unwrap() = Arc::new(Snapshot { at: crate::db::now(), ..Default::default() });
+        // The last connection went: what its queue held goes with it. Once, since a new snapshot is news to every page.
+        let mut snap = app.downloads.write().unwrap();
+        if !(snap.rows.is_empty() && snap.problems.is_empty() && snap.sources == 0) {
+            *snap = Arc::new(Snapshot { at: crate::db::now(), ..Default::default() });
+        }
         return HashMap::new();
     }
     let queues = futures_util::future::join_all(arrs.iter().map(|svc| async move {
@@ -650,26 +654,38 @@ pub fn wait_s(watching: bool, connected: bool, queued: bool) -> u64 {
     }
 }
 
+/// What the loop keeps from one pass to the next.
+#[derive(Default)]
+struct Kept {
+    /// When who asked for what was last read.
+    wishes_at: i64,
+    /// What was left of each download when it was last read, so a speed can be worked out.
+    seen: HashMap<String, (i64, i64)>,
+}
+
+/// One pass of the loop: who asked for what, when `woken` or due, and the queues. Answers whether anything is connected.
+async fn pass(app: &App, kept: &mut Kept, woken: bool) -> bool {
+    let anything = !services::enabled(app, Kind::is_arr).is_empty();
+    let now = crate::db::now();
+    // Who asked for what changes slowly, and reading it is the only database work here.
+    if anything && (woken || now - kept.wishes_at >= 60) {
+        kept.wishes_at = now;
+        if let Ok(w) = app.db.call(|c| Wishes::read(c)).await {
+            *app.wishes.write().unwrap() = Arc::new(w);
+        }
+    }
+    // With nothing connected too: that asks nobody anything, and it is what empties the queue.
+    kept.seen = tick(app, &kept.seen).await;
+    anything
+}
+
 /// Its own loop, like the collector: a queue that moves every second is no business of the 60-second scheduler.
 pub async fn run(app: App) {
-    let mut wishes_at = 0i64;
-    // What was left of each download when it was last read, so a speed can be worked out.
-    let mut seen: HashMap<String, (i64, i64)> = HashMap::new();
+    let mut kept = Kept::default();
     // Something changed (a connection, a read of Seerr): look again, and ask who wished for what.
     let mut woken = true;
     loop {
-        let anything = !services::enabled(&app, Kind::is_arr).is_empty();
-        let now = crate::db::now();
-        if anything {
-            // Who asked for what changes slowly, and reading it is the only database work here.
-            if woken || now - wishes_at >= 60 {
-                wishes_at = now;
-                if let Ok(w) = app.db.call(|c| Wishes::read(c)).await {
-                    *app.wishes.write().unwrap() = Arc::new(w);
-                }
-            }
-            seen = tick(&app, &seen).await;
-        }
+        let anything = pass(&app, &mut kept, woken).await;
         // Fast only while a page is actually showing this.
         let watching = crate::db::now() - *app.downloads_watched.lock().unwrap() <= WATCHING_FOR_S;
         let wait = wait_s(watching, anything, !app.downloads.read().unwrap().rows.is_empty());
@@ -702,7 +718,8 @@ pub fn watched(app: &App, now: i64) -> bool {
     let was = std::mem::replace(&mut *app.downloads_watched.lock().unwrap(), now);
     let wake = now - was > WATCHING_FOR_S;
     if wake {
-        app.downloads_wake.notify_waiters();
+        // Kept when the loop is in the middle of a pass and not waiting: `notify_waiters` would be lost on it.
+        app.downloads_wake.notify_one();
     }
     wake
 }
@@ -769,7 +786,11 @@ mod tests {
                 (1, 1, 'tv', 7, '[1]', 5, 4, 100, 100, 'alice'), (1, 2, 'tv', 7, '[2]', 2, 4, 200, 200, 'bob');",
         )
         .unwrap();
-        assert_eq!(Wishes::read(&c).unwrap().by_media[&("tv:tmdb".to_string(), 7)].1, "bob");
+        let whose = || Wishes::read(&c).unwrap().by_media[&("tv:tmdb".to_string(), 7)].1.clone();
+        assert_eq!(whose(), "bob");
+        // A request that was declined is nobody's to wait for either, however early it was made.
+        c.execute("INSERT INTO requests(service_id, request_id, media_type, tmdb_id, seasons, status, media_status, requested_at, updated_at, seerr_user_name) VALUES (1, 3, 'tv', 7, '[2]', 3, 1, 50, 50, 'carol')", []).unwrap();
+        assert_eq!(whose(), "bob");
     }
 
     /// Somebody looking at the queue, by a page's poll or by the live channel: the stamp that keeps it on its 5-s
@@ -782,6 +803,37 @@ mod tests {
         assert!(!watched(&app, 1_010), "still watched: the loop is already fast");
         assert_eq!(*app.downloads_watched.lock().unwrap(), 1_010, "but the stamp moves on");
         assert!(watched(&app, 1_011 + WATCHING_FOR_S), "a look after a quiet spell wakes it again");
+    }
+
+    /// The last Sonarr or Radarr was switched off or removed with something in its queue: nothing read the queues any more,
+    /// so nothing emptied what was last read either, and the page, the live channel and every request's "how far along"
+    /// showed those downloads until a restart.
+    #[tokio::test]
+    async fn the_queue_is_emptied_when_no_sonarr_or_radarr_is_connected() {
+        let app = crate::state::test_app();
+        let (rows, totals) = fold(vec![queued(371002, "Low Orbit", Some("aa"), Some(3), "downloading", 1000, 400)]);
+        *app.downloads.write().unwrap() = Arc::new(Snapshot { rows, totals, at: 42, problems: vec![("Radarr".into(), "timed out".into())], sources: 1 });
+        assert!(own_progress(&app, "tv", None, Some(371002), &[3]).is_some());
+        let mut kept = Kept { wishes_at: 0, seen: [("aa:1".to_string(), (400, 42))].into() };
+        assert!(!pass(&app, &mut kept, false).await, "nothing is connected");
+        let snap = app.downloads.read().unwrap().clone();
+        assert!(snap.rows.is_empty() && snap.problems.is_empty() && snap.sources == 0 && snap.totals == Totals::default());
+        assert_eq!(own_progress(&app, "tv", None, Some(371002), &[3]), None);
+        assert!(kept.seen.is_empty() && snap.at > 42, "and it is news to whoever is looking");
+        // An empty queue read again is the same empty queue: nothing to tell anybody.
+        pass(&app, &mut kept, false).await;
+        assert!(Arc::ptr_eq(&snap, &app.downloads.read().unwrap()));
+    }
+
+    /// The loop waits for a wake only between two passes. One sent while it is reading the queues (seconds, with a service
+    /// that does not answer) woke nobody and was gone: a page just opened then waited out the sleep, up to five minutes
+    /// on an empty queue. A wake is kept until the loop comes for it.
+    #[test]
+    fn a_wake_while_the_queue_is_being_read_is_kept() {
+        let app = crate::state::test_app();
+        assert!(watched(&app, 1_000), "a first look, with the loop not waiting");
+        assert!(futures_util::FutureExt::now_or_never(app.downloads_wake.notified()).is_some(), "the wake was lost");
+        assert!(futures_util::FutureExt::now_or_never(app.downloads_wake.notified()).is_none(), "and it is one wake, not one for ever");
     }
 
     #[test]

@@ -284,9 +284,10 @@ fn open_requests(conn: &Connection, user_id: &str, everyone: bool) -> Result<Vec
         "SELECT r.media_type, CAST(r.tmdb_id AS TEXT), CAST(r.tvdb_id AS TEXT), r.imdb_id, COALESCE(r.user_id = ?1, 0), COALESCE(u.name, r.seerr_user_name),
                 r.arr_service_id, r.arr_media_id
          FROM (SELECT r.*, {} AS state FROM requests r) r LEFT JOIN users u ON u.id = r.user_id
-         WHERE r.state IN ('pending', 'approved', 'processing', 'partial') AND (?2 OR r.user_id = ?1)
+         WHERE r.state IN ({}) AND (?2 OR r.user_id = ?1)
          ORDER BY COALESCE(r.user_id = ?1, 0) DESC, r.requested_at",
-        crate::pipeline::STATE_SQL
+        crate::pipeline::STATE_SQL,
+        crate::pipeline::open_states_sql()
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![user_id, everyone], |r| {

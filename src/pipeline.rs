@@ -255,6 +255,15 @@ pub(crate) const STATE_SQL: &str = concat!("CASE WHEN r.removed_at IS NOT NULL A
       WHEN ", crate::seerr::arrived_sql!("r"), " THEN 'available' WHEN r.media_status = 4 THEN 'partial'
       WHEN r.status = 1 THEN 'pending' WHEN ", crate::seerr::gone_sql!("r"), " THEN 'removed' WHEN r.media_status = 3 THEN 'processing' ELSE 'approved' END");
 
+/// The words of `STATE_SQL` for a request that is still on its way. Where a query has no state, only Seerr's two numbers,
+/// the same rule is `seerr::open_sql!`.
+pub(crate) const OPEN_STATES: [&str; 4] = ["pending", "approved", "processing", "partial"];
+
+/// `OPEN_STATES` as the inside of an SQL `IN (…)`.
+pub(crate) fn open_states_sql() -> String {
+    OPEN_STATES.map(|s| format!("'{s}'")).join(", ")
+}
+
 /// Every request with every copy of its title in the library (`ri`), and what was played of it *after* it was
 /// asked for (`w`): by the requester and by anyone. Each branch is driven through an index: a TMDB number means
 /// one thing for a film and another for a show, so the item's type is always part of the match, and a show
@@ -356,8 +365,9 @@ pub(crate) const REQUEST_STATUSES: [&str; 3] = ["open", "arrived", "declined"];
 fn requests_page(conn: &Connection, seen: &Seen, q: &RequestsQuery, min_play: i64) -> Result<Value> {
     let per_page = q.per_page.unwrap_or(25).clamp(1, 100);
     let page = crate::stats::page_number(q.page);
+    let open = format!("state IN ({})", open_states_sql());
     let states = match q.status.as_deref() {
-        Some("open") => "state IN ('pending', 'approved', 'processing', 'partial')",
+        Some("open") => open.as_str(),
         Some("arrived") => "state = 'available'",
         Some("declined") => "state IN ('declined', 'failed', 'removed')",
         _ => "1 = 1",
@@ -423,7 +433,7 @@ fn summary(conn: &Connection, seen: &Seen, days: i64, min_play: i64) -> Result<V
         // One deleted since arrived all the same: it keeps the day it did.
         t.0 |= state == "available" || (state == "removed" && !r["available_at"].is_null());
         t.1 |= r["watched"].as_bool().unwrap_or(false);
-        t.2 |= matches!(state, "pending" | "approved" | "processing" | "partial");
+        t.2 |= OPEN_STATES.contains(&state);
         t.3 |= r["watched_by_anyone"].as_bool().unwrap_or(false);
     }
     let count = |f: fn(&Wish) -> bool| titles.values().filter(|t| f(t)).count();
@@ -536,10 +546,11 @@ pub async fn download_history(State(app): State<App>, crate::auth::DownloadsView
 }
 
 fn history(c: &Connection, since: i64, days: i64) -> Result<Value> {
+    // Sizes are added with TOTAL, which saturates where SUM fails ("Stats layer" 8): they are somebody else's numbers.
     let totals = crate::stats::one_json(
         c,
         "SELECT COALESCE(SUM(event = 'imported'), 0) AS imported, COALESCE(SUM(event = 'grabbed'), 0) AS grabbed, COALESCE(SUM(event = 'failed'), 0) AS failed,
-                COALESCE(SUM(CASE WHEN event = 'imported' THEN size_bytes END), 0) AS size_bytes
+                CAST(TOTAL(CASE WHEN event = 'imported' THEN size_bytes END) AS INTEGER) AS size_bytes
          FROM grabs WHERE at >= ?1",
         &[since.into()],
     )?
@@ -548,7 +559,7 @@ fn history(c: &Connection, since: i64, days: i64) -> Result<Value> {
     let rows = crate::stats::rows_json(
         c,
         "SELECT date(at, 'unixepoch', 'localtime') AS day, COALESCE(SUM(event = 'imported'), 0) AS imported,
-                COALESCE(SUM(CASE WHEN event = 'imported' THEN size_bytes END), 0) AS size_bytes, COALESCE(SUM(event = 'failed'), 0) AS failed
+                CAST(TOTAL(CASE WHEN event = 'imported' THEN size_bytes END) AS INTEGER) AS size_bytes, COALESCE(SUM(event = 'failed'), 0) AS failed
          FROM grabs WHERE at >= ?1 GROUP BY day",
         &[since.into()],
     )?;
@@ -681,6 +692,20 @@ mod tests {
         assert_eq!(names("indexers"), [("A Tracker".to_string(), 3)], "{h}");
         assert_eq!(names("protocols"), [("torrent".to_string(), 3)]);
         assert_eq!(h["failures"].as_array().unwrap().len(), 1, "one pack, one failure: {}", h["failures"]);
+    }
+
+    /// A size is somebody else's number. Two that add past what an integer holds made SQLite's `SUM` fail, and the whole
+    /// history answered an error for as long as both were inside the window.
+    #[test]
+    fn a_history_of_impossible_sizes_still_adds_up() {
+        let c = conn();
+        let now = crate::db::now();
+        for id in [1, 2] {
+            c.execute("INSERT INTO grabs(service_id, history_id, event, at, media_type, size_bytes, indexer) VALUES (1, ?1, 'imported', ?2, 'tv', ?3, 'A Tracker')", params![id, now - 3600, i64::MAX]).unwrap();
+        }
+        let h = history(&c, now - 86_400, 1).unwrap_or_else(|e| panic!("the history could not be answered: {e:#}"));
+        assert_eq!((&h["totals"]["imported"], &h["totals"]["size_bytes"]), (&json!(2), &json!(i64::MAX)), "as much as there can be");
+        assert_eq!(h["daily"].as_array().unwrap().iter().filter_map(|d| d["size_bytes"].as_i64()).max(), Some(i64::MAX));
     }
 
     #[allow(clippy::too_many_arguments)]

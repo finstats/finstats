@@ -274,15 +274,53 @@ impl Run {
     }
 }
 
+/// What a read of the list came to when that was not an answer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Trouble {
+    NotConnected,
+    NoAnswer,
+}
+
 /// What FinStats remembers between two reads: the last answer, and how each running job has moved.
 #[derive(Default)]
 pub struct Watch {
-    pub fetched_at: i64,
-    pub answer: Option<Value>,
+    /// When a read of the list was last begun, whatever came of it.
+    asked_at: i64,
+    /// What Jellyfin last said, in no reader's words (`worded`).
+    answer: Option<Value>,
+    /// What the last read came to, if that was not an answer: said to every reader in their own language (`kept`).
+    trouble: Option<Trouble>,
+    /// Told whenever a read comes back.
+    back: tokio::sync::watch::Sender<()>,
     runs: HashMap<String, Run>,
 }
 
 impl Watch {
+    /// May a read of the list begin at `now`? One per `gap_s` at most, counted from when the last one *began* and whatever
+    /// came of it: a Jellyfin that is slow or down is then asked once per gap however many pages poll, not once per poll.
+    /// A stamp from a clock since put back holds nobody up.
+    fn claim(&mut self, now: i64, gap_s: i64) -> bool {
+        if (0..gap_s).contains(&(now - self.asked_at)) {
+            return false;
+        }
+        self.asked_at = now;
+        true
+    }
+
+    /// What somebody is told between two reads: the last answer, with what has gone wrong since if anything has. Nothing
+    /// until a first read has come back, because an empty list would say that Jellyfin has no jobs.
+    fn kept(&self, now: i64) -> Option<Value> {
+        let nothing = || json!({ "jobs": [], "running": 0, "fetched_at": now });
+        let (mut answer, key) = match (self.trouble, &self.answer) {
+            (None, answer) => return answer.clone(),
+            (Some(Trouble::NotConnected), _) => (nothing(), "server.jobs.not_connected"),
+            (Some(Trouble::NoAnswer), stale) => (stale.clone().unwrap_or_else(nothing), "server.jobs.no_answer"),
+        };
+        answer["error"] = json!(crate::i18n::t(key, &[]));
+        answer["fetched_at"] = json!(now);
+        Some(answer)
+    }
+
     /// Note where a running job is now, and hand back what has been seen of this run so far.
     fn note(&mut self, id: &str, progress: f64, now: i64) -> &Run {
         let run = self.runs.entry(id.to_string()).or_insert_with(|| Run::new(now, progress));
@@ -304,8 +342,22 @@ impl Watch {
         self.runs.retain(|id, _| running.iter().any(|r| r == id));
     }
 
+    /// The whole list as Jellyfin answered it at `now`: every run timed, and the answer kept for whoever asks next.
+    fn keep(&mut self, tasks: &[Value], now: i64) {
+        let mut jobs: Vec<Value> = tasks.iter().map(|t| job_json(t, self, now)).collect();
+        self.forget(&jobs.iter().filter(|j| j["running"] == true).filter_map(|j| j["id"].as_str().map(str::to_string)).collect::<Vec<_>>());
+        // Running first, then whatever ran most recently: the page is read from the top.
+        jobs.sort_by(|a, b| {
+            let key = |j: &Value| (!j["running"].as_bool().unwrap_or(false), -j["last_run_at"].as_i64().unwrap_or(0));
+            key(a).cmp(&key(b))
+        });
+        let running = jobs.iter().filter(|j| j["running"] == true).count();
+        self.answer = Some(json!({ "jobs": jobs, "running": running, "fetched_at": now }));
+        self.trouble = None;
+    }
+
     /// Note where every running job in a task list has got to. Unlike the endpoint's own path this
-    /// touches nothing else: not `answer`, not `fetched_at`, so what a page is served and how often
+    /// touches nothing else: not `answer`, not `asked_at`, so what a page is served and how often
     /// Jellyfin is read for it are exactly as they were.
     ///
     /// A job the list says is idle has finished, and its run is dropped. A job the list does not mention
@@ -379,16 +431,36 @@ fn job_json(t: &Value, watch: &mut Watch, now: i64) -> Value {
 /// `GET /api/jellyfin/jobs`: what Jellyfin is doing right now, and what it will do later. Read-only, and
 /// asked of Jellyfin at most every few seconds however many people are watching the page.
 pub async fn jobs(axum::extract::State(app): axum::extract::State<App>, _viewer: ServerViewer) -> ApiResult {
-    let now = db::now();
-    {
-        let watch = app.jf_jobs.lock().unwrap();
-        if let Some(answer) = &watch.answer
-            && now - watch.fetched_at < MIN_GAP_S
-        {
-            return Ok(axum::Json(worded(answer.clone())));
+    Ok(axum::Json(worded(read_or_kept(&app, db::now).await)))
+}
+
+/// The list for one reader: read now if a read is due, and otherwise what the last one came back with.
+async fn read_or_kept(app: &App, clock: impl Fn() -> i64) -> Value {
+    loop {
+        let now = clock();
+        let back = {
+            let mut watch = app.jf_jobs.lock().unwrap();
+            if watch.claim(now, MIN_GAP_S) {
+                None
+            } else if let Some(kept) = watch.kept(now) {
+                return kept;
+            } else {
+                Some(watch.back.subscribe())
+            }
+        };
+        match back {
+            None => {
+                refresh(app, now).await;
+                if let Some(kept) = app.jf_jobs.lock().unwrap().kept(now) {
+                    return kept;
+                }
+            }
+            // The first read there has been is still on its way: wait for it, or for this one's own turn to ask.
+            Some(mut back) => {
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(MIN_GAP_S as u64), back.changed()).await;
+            }
         }
     }
-    Ok(axum::Json(worded(refresh(&app, now).await)))
 }
 
 /// The answer in the words of whoever asked. What is kept between reads is shared by every reader (and the
@@ -409,35 +481,22 @@ fn worded(mut answer: Value) -> Value {
 }
 
 /// One read of Jellyfin's jobs, timed and kept as the answer the page is served. The endpoint and the backend's
-/// own watch (`run`) both go through here, so what a page is told was measured by the same clock either way.
-async fn refresh(app: &App, now: i64) -> Value {
-    let Some(jf) = app.jellyfin() else {
-        return json!({ "jobs": [], "running": 0, "fetched_at": now, "error": crate::i18n::t("server.jobs.not_connected", &[]) });
-    };
-    let tasks = match jf.scheduled_tasks_all().await {
-        Ok(tasks) => tasks,
-        Err(e) => {
+/// own watch (`run`) both go through here, so what a page is told was measured by the same clock either way. Whoever
+/// calls it has the claim on this read (`Watch::claim`).
+async fn refresh(app: &App, now: i64) {
+    let read = match app.jellyfin() {
+        Some(jf) => jf.scheduled_tasks_all().await.map_err(|e| {
             tracing::debug!("could not read Jellyfin's scheduled tasks: {e:#}");
-            let stale = app.jf_jobs.lock().unwrap().answer.clone();
-            let mut answer = stale.unwrap_or_else(|| json!({ "jobs": [], "running": 0 }));
-            answer["error"] = json!(crate::i18n::t("server.jobs.no_answer", &[]));
-            answer["fetched_at"] = json!(now);
-            return answer;
-        }
+            Trouble::NoAnswer
+        }),
+        None => Err(Trouble::NotConnected),
     };
     let mut watch = app.jf_jobs.lock().unwrap();
-    let mut jobs: Vec<Value> = tasks.iter().map(|t| job_json(t, &mut watch, now)).collect();
-    watch.forget(&jobs.iter().filter(|j| j["running"] == true).filter_map(|j| j["id"].as_str().map(str::to_string)).collect::<Vec<_>>());
-    // Running first, then whatever ran most recently: the page is read from the top.
-    jobs.sort_by(|a, b| {
-        let key = |j: &Value| (!j["running"].as_bool().unwrap_or(false), -j["last_run_at"].as_i64().unwrap_or(0));
-        key(a).cmp(&key(b))
-    });
-    let running = jobs.iter().filter(|j| j["running"] == true).count();
-    let answer = json!({ "jobs": jobs, "running": running, "fetched_at": now });
-    watch.fetched_at = now;
-    watch.answer = Some(answer.clone());
-    answer
+    match read {
+        Ok(tasks) => watch.keep(&tasks, now),
+        Err(trouble) => watch.trouble = Some(trouble),
+    }
+    watch.back.send_replace(());
 }
 
 /// The backend's own watch over Jellyfin's jobs: while one runs, read the list every `BUSY_EVERY_S` so its rate is
@@ -450,9 +509,9 @@ pub async fn run(app: App) {
         match next {
             Some(every) => {
                 let now = db::now();
-                let fresh = app.jf_jobs.lock().unwrap().fetched_at;
                 // A page asking every three seconds has just read it; there is no need to ask again.
-                if now - fresh >= every.as_secs() as i64 {
+                let due = app.jf_jobs.lock().unwrap().claim(now, every.as_secs() as i64);
+                if due {
                     refresh(&app, now).await;
                 }
                 tokio::time::sleep(every).await;
@@ -595,6 +654,90 @@ mod tests {
         assert_eq!(w.next_look(), Some(std::time::Duration::from_secs(BUSY_EVERY_S)));
         w.observe(&[json!({ "Id": "scan", "State": "Idle" })], 60);
         assert_eq!(w.next_look(), None, "the run ended");
+    }
+
+    /// A Jellyfin that counts how often it is asked for its tasks, and answers none of them before it is told to.
+    async fn slow_jellyfin() -> (App, std::sync::Arc<std::sync::atomic::AtomicUsize>, tokio::sync::mpsc::UnboundedReceiver<()>, tokio::sync::watch::Sender<bool>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (heard, hears) = tokio::sync::mpsc::unbounded_channel();
+        let (answer, _) = tokio::sync::watch::channel(false);
+        tokio::spawn({
+            let (asked, answer) = (asked.clone(), answer.clone());
+            async move {
+                while let Ok((mut sock, _)) = listener.accept().await {
+                    let (asked, heard, mut go) = (asked.clone(), heard.clone(), answer.subscribe());
+                    tokio::spawn(async move {
+                        let mut buf = [0u8; 2048];
+                        let _ = sock.read(&mut buf).await;
+                        asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let _ = heard.send(());
+                        let _ = go.wait_for(|go| *go).await;
+                        let body = r#"[{"Id":"scan","Key":"RefreshLibrary","Name":"Scan Media Library","State":"Idle"}]"#;
+                        let _ = sock.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+                    });
+                }
+            }
+        });
+        let app = crate::state::test_app();
+        *app.config.write().unwrap() = Some(crate::state::JfConfig { url, api_key: "k".into(), server_name: "Jellyfin".into(), server_version: String::new(), from_env: false });
+        (app, asked, hears, answer)
+    }
+
+    /// Jellyfin is slow to answer (its client waits a minute). Every page showing the jobs asks every three seconds, and
+    /// each poll began a read of its own, which piled up on a server that was already struggling. One read is begun per
+    /// gap; whoever else asks meanwhile is told what that one comes back with.
+    #[tokio::test]
+    async fn a_slow_jellyfin_is_asked_once_however_many_pages_are_open() {
+        let (app, asked, mut hears, answer) = slow_jellyfin().await;
+        // All within one gap, whatever the machine is busy with: the clock is the test's.
+        let poll = || {
+            let app = app.clone();
+            tokio::spawn(async move { read_or_kept(&app, || 1_000).await })
+        };
+        let first = poll();
+        hears.recv().await.unwrap();
+        let others: Vec<_> = (0..4).map(|_| poll()).collect();
+        answer.send_replace(true);
+        for page in others.into_iter().chain([first]) {
+            let said = page.await.unwrap();
+            assert_eq!((said["jobs"][0]["id"].as_str(), said.get("error")), (Some("scan"), None), "every page is told what Jellyfin said: {said}");
+        }
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1, "each page's poll was a read of its own");
+    }
+
+    /// "At most one read per gap" counts from when a read began. It counted from the last answer, so a read still on its
+    /// way, and one that failed, were each a reason for the next poll to ask again.
+    #[test]
+    fn a_read_in_flight_or_failed_is_not_asked_for_again_within_the_gap() {
+        let mut w = Watch::default();
+        assert!(w.claim(100, MIN_GAP_S), "nobody has asked yet");
+        assert!(!w.claim(100, MIN_GAP_S) && !w.claim(100 + MIN_GAP_S - 1, MIN_GAP_S), "one is on its way");
+        w.trouble = Some(Trouble::NoAnswer);
+        assert!(!w.claim(100 + MIN_GAP_S - 1, MIN_GAP_S), "it failed, and the gap is the same");
+        assert!(w.claim(100 + MIN_GAP_S, MIN_GAP_S) && !w.claim(100 + MIN_GAP_S + 1, MIN_GAP_S), "one per gap");
+        assert!(!w.claim(100 + MIN_GAP_S + 9, BUSY_EVERY_S as i64) && w.claim(100 + MIN_GAP_S + 10, BUSY_EVERY_S as i64), "the backend's own gap is longer");
+        assert!(w.claim(50, MIN_GAP_S), "a clock put back holds nobody up");
+    }
+
+    /// Whoever asks between two reads is told what the last one came to: the list, and what has gone wrong since. Until a
+    /// first read is back there is nothing to say, least of all that Jellyfin has no jobs.
+    #[test]
+    fn what_is_kept_between_reads_says_what_went_wrong_since() {
+        let mut w = Watch::default();
+        assert_eq!(w.kept(5), None, "nothing has come back yet");
+        w.trouble = Some(Trouble::NoAnswer);
+        assert_eq!(w.kept(5), Some(json!({ "jobs": [], "running": 0, "fetched_at": 5, "error": "Jellyfin did not answer" })));
+        w.keep(&[json!({ "Id": "scan", "Key": "RefreshLibrary", "State": "Running", "CurrentProgressPercentage": 3.0 })], 10);
+        let good = w.kept(12).unwrap();
+        assert_eq!((&good["running"], &good["fetched_at"], good.get("error")), (&json!(1), &json!(10), None));
+        w.trouble = Some(Trouble::NoAnswer);
+        let stale = w.kept(20).unwrap();
+        assert_eq!((&stale["jobs"], &stale["fetched_at"], &stale["error"]), (&good["jobs"], &json!(20), &json!("Jellyfin did not answer")), "the last thing it said, and that it is not new");
+        w.trouble = Some(Trouble::NotConnected);
+        assert_eq!(w.kept(30), Some(json!({ "jobs": [], "running": 0, "fetched_at": 30, "error": "Not connected to Jellyfin" })), "another server's jobs are nobody's");
     }
 
     #[test]
