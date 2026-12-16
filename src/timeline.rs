@@ -11,8 +11,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::auth::AuthUser;
-use crate::db::rusqlite::{Connection, OptionalExtension, params};
-use crate::db::{self};
+use crate::db::rusqlite::{Connection, OptionalExtension, params, params_from_iter};
+use crate::db::{self, SqlValue};
 use crate::state::{ApiError, ApiResult, App};
 
 const DEFAULT_LIMIT: usize = 24;
@@ -116,7 +116,8 @@ impl Stop {
     }
 }
 
-/// "Season 2", "Specials": what a season stop says under its show, in the language of the request.
+/// "Season 2", "Specials": what a season stop says under its show, in the language of the request, which the database's
+/// thread the stops are folded on is handed (`Db::call`).
 fn season_label(n: Option<i64>) -> Option<String> {
     match n? {
         0 => Some(crate::i18n::t("server.timeline.specials", &[])),
@@ -148,8 +149,11 @@ fn fold(plays: impl Iterator<Item = Play>, limit: usize) -> (Vec<Value>, Option<
 }
 
 fn page(conn: &Connection, user_id: &str, min_play_s: i64, before: (i64, i64), libraries: &[String], limit: usize) -> Result<(Vec<Value>, Option<String>)> {
-    // The ids were checked to be plain hex, so they can go into the statement as they are.
-    let libs = if libraries.is_empty() { String::new() } else { format!("AND p.library_id IN ('{}')", libraries.join("','")) };
+    // The libraries are values of the statement like the rest (`?5` onwards), whatever the caller has checked them to be.
+    let holes = (0..libraries.len()).map(|n| format!("?{}", n + 5)).collect::<Vec<_>>().join(", ");
+    let libs = if libraries.is_empty() { String::new() } else { format!("AND p.library_id IN ({holes})") };
+    let mut args: Vec<SqlValue> = vec![user_id.to_string().into(), min_play_s.into(), before.0.into(), before.1.into()];
+    args.extend(libraries.iter().map(|l| l.clone().into()));
     let mut stmt = conn.prepare(&format!(
         "SELECT p.id, p.started_at, p.ended_at, p.duration_s, p.active, p.item_id, p.item_type, COALESCE(i.name, p.item_name),
                 p.series_id, COALESCE(s.name, p.series_name), COALESCE(p.season_number, i.parent_index_number),
@@ -162,7 +166,7 @@ fn page(conn: &Connection, user_id: &str, min_play_s: i64, before: (i64, i64), l
          WHERE p.user_id = ?1 AND p.duration_s >= ?2 AND (p.started_at, p.id) < (?3, ?4) {libs}
          ORDER BY p.started_at DESC, p.id DESC"
     ))?;
-    let rows = stmt.query_map(params![user_id, min_play_s, before.0, before.1], |r| {
+    let rows = stmt.query_map(params_from_iter(args.iter()), |r| {
         Ok(Play {
             id: r.get(0)?, started_at: r.get(1)?, ended_at: r.get(2)?, duration_s: r.get(3)?, active: r.get(4)?, item_id: r.get(5)?, item_type: r.get(6)?,
             item_name: r.get(7)?, series_id: r.get(8)?, series_name: r.get(9)?, season_number: r.get(10)?, episode_number: r.get(11)?,
@@ -214,12 +218,7 @@ pub async fn timeline(State(app): State<App>, user: AuthUser, Path(id): Path<Str
             Ok(Some(json!({ "user": who, "stops": stops, "next": next, "libraries": libraries_of(c, &id, min_play_s)? })))
         })
         .await?;
-    let mut out = out.ok_or_else(|| ApiError::not_found("User"))?;
-    // The stops were folded on a thread of the database's, where no request's language is; a season says its own here.
-    for stop in out["stops"].as_array_mut().into_iter().flatten().filter(|s| s["kind"] == "season") {
-        stop["sub"] = json!(season_label(stop["season"].as_i64()));
-    }
-    Ok(Json(out))
+    Ok(Json(out.ok_or_else(|| ApiError::not_found("User"))?))
 }
 
 #[cfg(test)]
@@ -247,6 +246,16 @@ mod tests {
         let first = &stops[0];
         assert_eq!((first["kind"].as_str(), first["id"].as_str(), first["from"].as_i64(), first["to"].as_i64()), (Some("season"), Some("rookery"), Some(7000), Some(10400)));
         assert_eq!((first["titles"].as_i64(), first["episode_from"].as_i64(), first["episode_to"].as_i64(), first["watch_s"].as_i64()), (Some(3), Some(1), Some(3), Some(4200)));
+    }
+
+    /// The database's thread is handed the language of the request it works for (`Db::call`), so a season says its
+    /// own where the stops are folded, and nothing has to say it again afterwards.
+    #[test]
+    fn a_season_is_named_in_the_requests_language_where_it_is_folded() {
+        let plays = || vec![episode(3, 3000, "rookery", 2, 1), episode(2, 2000, "rookery", 0, 1), movie(1, 1000, "Big Buck Bunny")];
+        let subs = |stops: Vec<Value>| stops.iter().map(|s| s["sub"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(subs(crate::i18n::within("nb-NO", || fold(plays().into_iter(), 10)).0), ["Sesong 2", "Spesialepisoder", "2008"]);
+        assert_eq!(subs(crate::i18n::within("en-GB", || fold(plays().into_iter(), 10)).0), ["Season 2", "Specials", "2008"]);
     }
 
     #[test]
@@ -288,6 +297,33 @@ mod tests {
             before = (at.parse().unwrap(), id.parse().unwrap());
         }
         assert_eq!(paged, all);
+    }
+
+    /// The libraries a page is kept to are values of the statement, not words of it: the page read whatever its caller
+    /// had checked them to be, and an id that is not one changed the question.
+    #[test]
+    fn a_page_is_kept_to_the_libraries_asked_for_whatever_they_are_called() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, library_id, started_at, ended_at, duration_s) VALUES
+               (1, 'live', 'alice', 'alice', 'm1', 'Big Buck Bunny', 'Movie', 'films', 1000, 1600, 600),
+               (2, 'live', 'alice', 'alice', 'm2', 'Sintel', 'Movie', 'shorts', 2000, 2600, 600),
+               (3, 'live', 'alice', 'alice', 'm3', 'Elephants Dream', 'Movie', 'it''s', 3000, 3600, 600),
+               (4, 'live', 'bob', 'bob', 'm1', 'Big Buck Bunny', 'Movie', 'films', 4000, 4600, 600);",
+        )
+        .unwrap();
+        let names = |libraries: &[&str]| -> Vec<String> {
+            let libraries: Vec<String> = libraries.iter().map(|l| l.to_string()).collect();
+            page(&c, "alice", 0, (i64::MAX, i64::MAX), &libraries, 10).unwrap().0.iter().map(|s| s["name"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(names(&[]), ["Elephants Dream", "Sintel", "Big Buck Bunny"], "no library named is every library");
+        assert_eq!(names(&["films"]), ["Big Buck Bunny"]);
+        assert_eq!(names(&["shorts", "films"]), ["Sintel", "Big Buck Bunny"]);
+        assert_eq!(names(&["it's"]), ["Elephants Dream"], "a name is a name");
+        assert_eq!(names(&["nowhere') OR ('1' = '1"]), Vec::<String>::new(), "and never a part of the question");
     }
 
     #[test]

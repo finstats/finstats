@@ -202,13 +202,13 @@ fn link(rows: &[Row], window_s: i64, left_out: &[bool]) -> (Vec<usize>, Vec<bool
     (of, grouped)
 }
 
+/// How many companions a live stream names; its group's size says how many there are in all.
+pub const COMPANIONS_NAMED: usize = 6;
+
 /// The same idea for streams that are running right now: same title, different people, and either
 /// started within the window or sitting at nearly the same position. While something is playing,
 /// position is the stronger signal; start times are only as exact as the moment FinStats first
 /// noticed each stream. Adds `"group": {"size", "with": [{user_id, user_name}]}` to each member.
-/// How many companions a live stream names; its group's size says how many there are in all.
-pub const COMPANIONS_NAMED: usize = 6;
-
 #[cfg(test)]
 pub fn mark_live(sessions: &mut [Value], window_s: i64) {
     mark_live_with(sessions, window_s, &HashSet::new());
@@ -497,7 +497,6 @@ impl Session {
         d.get(1).copied().unwrap_or(0)
     }
 
-    /// Everything its members watched, added up.
     /// Time together as the people in `scoped` had it: for each, the shorter of their stay and the longest
     /// other one (the recap's rule), the longest of those; everybody (`[]`) is `together_s`.
     pub fn together_for(&self, scoped: &[String]) -> i64 {
@@ -515,6 +514,7 @@ impl Session {
             .unwrap_or(0)
     }
 
+    /// Everything its members watched, added up.
     pub fn person_s(&self) -> i64 {
         self.per_user.values().map(|m| m.duration_s).sum()
     }
@@ -833,8 +833,8 @@ pub(crate) fn answer(c: &Connection, scope: &Scope) -> Result<Value> {
 
     // The series: `daily` gives the grid and everything watched per bucket; the sessions give the time together.
     let (template, bucket) = crate::stats::daily(c, scope, &cond)?;
-    let mut date_stmt = c.prepare_cached(if bucket == "week" { "SELECT date(?1, 'unixepoch', 'localtime', 'weekday 0', '-6 days')" } else { "SELECT date(?1, 'unixepoch', 'localtime')" })?;
-    let buckets = per_bucket(&sessions, &scope.user_ids, |t| Ok(date_stmt.query_row([t], |r| r.get::<_, String>(0))?))?;
+    let mut days = crate::stats::LocalDays::for_bucket(c, bucket)?;
+    let buckets = per_bucket(&sessions, &scope.user_ids, |t| Ok(days.of(t)?.to_string()))?;
     let series: Vec<Value> = template
         .iter()
         .map(|d| {
@@ -1108,6 +1108,29 @@ mod tests {
         let all = answer(&c, &Scope { days: 0, since: None, ..scope }).unwrap();
         assert!(all["previous"].is_null());
         assert_eq!(all["totals"]["sessions"], 2);
+    }
+
+    /// The series asked SQLite for the local day of every evening together, one statement a session. It asks as the
+    /// streams at once do ("Stats layer" 4): once for each quarter hour the evenings began in.
+    #[test]
+    fn the_together_series_asks_for_a_local_day_once_a_quarter_hour() {
+        let c = conn();
+        let since: i64 = c.query_row("SELECT CAST(strftime('%s', date('now', 'localtime', '-6 days'), 'utc') AS INTEGER)", [], |r| r.get(0)).unwrap();
+        // Sixty evenings of two, twenty seconds apart from an hour into the window: two quarter hours of them.
+        for k in 0..60 {
+            let at = since + 3600 + k * 20;
+            c.execute(
+                "INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s, group_id) VALUES
+                   (?1, 'live', 'a', 'A', ?3, 'X', 'Movie', ?4, ?4 + 600, 600, ?1), (?2, 'live', 'b', 'B', ?3, 'X', 'Movie', ?4, ?4 + 600, 600, ?1)",
+                params![2 * k + 1, 2 * k + 2, format!("film{k}"), at],
+            )
+            .unwrap();
+        }
+        let scope = Scope { days: 7, since: Some(since), before: Some(since - 7 * 86_400), user_ids: vec![], library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None };
+        crate::stats::DAYS_ASKED.with(|n| n.set(0));
+        let a = answer(&c, &scope).unwrap();
+        assert_eq!((a["totals"]["sessions"].as_i64(), a["series"][0]["together_s"].as_i64()), (Some(60), Some(60 * 600)));
+        assert_eq!(crate::stats::DAYS_ASKED.with(std::cell::Cell::get), 2, "local days asked for sixty evenings in two quarter hours");
     }
 
     /// One person keeping a title playing in rotation (a new four-minute play every minute) started with everyone who

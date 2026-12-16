@@ -206,14 +206,24 @@ impl Scope {
         Ok(self)
     }
 
-    fn base(&self) -> Cond {
-        let mut c = Cond::default();
-        c.add_in("p.user_id", &self.user_ids);
+    /// What every view of this scope filters by, whatever its window: whose rows ([`Scope::whose`]), the library, and the
+    /// minimum play length unless plays of any length are asked for. A new filter is added here, and reaches them all.
+    fn base_with(&self, min_len: bool) -> Cond {
+        let mut c = self.whose();
         if let Some(l) = &self.library_id {
             c.add("p.library_id = ?", l.clone());
         }
-        if self.min_play_s > 0 {
+        if min_len && self.min_play_s > 0 {
             c.add("p.duration_s >= ?", self.min_play_s);
+        }
+        c
+    }
+
+    /// The window on top of [`Scope::base_with`]: from its start on.
+    fn cond_with(&self, min_len: bool) -> Cond {
+        let mut c = self.base_with(min_len);
+        if let Some(s) = self.since {
+            c.add("p.started_at >= ?", s);
         }
         c
     }
@@ -227,31 +237,19 @@ impl Scope {
     }
 
     pub fn cond(&self) -> Cond {
-        let mut c = self.base();
-        if let Some(s) = self.since {
-            c.add("p.started_at >= ?", s);
-        }
-        c
+        self.cond_with(true)
     }
 
     /// The same window and pin, but plays of any length: for the one question where the minimum play
     /// length would hide the answer: a file nobody ever gets thirty seconds into.
     pub fn cond_any_length(&self) -> Cond {
-        let mut c = Cond::default();
-        c.add_in("p.user_id", &self.user_ids);
-        if let Some(l) = &self.library_id {
-            c.add("p.library_id = ?", l.clone());
-        }
-        if let Some(s) = self.since {
-            c.add("p.started_at >= ?", s);
-        }
-        c
+        self.cond_with(false)
     }
 
     /// The window of equal length right before the current one.
     pub(crate) fn previous_cond(&self) -> Option<Cond> {
         let (since, before) = (self.since?, self.before?);
-        let mut c = self.base();
+        let mut c = self.base_with(true);
         c.add("p.started_at >= ?", before);
         c.add("p.started_at < ?", since);
         Some(c)
@@ -285,13 +283,121 @@ pub(crate) fn totals(conn: &Connection, cond: &Cond) -> Result<Value> {
     Ok(Value::Object(one_json(conn, &sql, &cond.args)?.unwrap_or_default()))
 }
 
-pub(crate) const TYPE_GROUPS: [&str; 4] = ["Movie", "Episode", "Audio", "Other"];
+/// How many plays were of a film, of an episode and of a track: `movies`, `episodes` and `tracks`, beside [`totals`] on
+/// a person's page and their public profile.
+pub(crate) fn kinds(conn: &Connection, cond: &Cond) -> Result<Map<String, Value>> {
+    let sql = format!(
+        "SELECT COALESCE(SUM(p.item_type = 'Movie'), 0) AS movies, COALESCE(SUM(p.item_type = 'Episode'), 0) AS episodes,
+                COALESCE(SUM(p.item_type = 'Audio'), 0) AS tracks FROM visible_playbacks p {}",
+        cond.sql()
+    );
+    Ok(one_json(conn, &sql, &cond.args)?.unwrap_or_default())
+}
+
+/// Who played what `cond` holds (a title's plays, the plays of a person's titles), the fifty who watched longest: each
+/// with their plays, their time and when they last did.
+fn watchers(conn: &Connection, cond: &Cond) -> Result<Vec<Map<String, Value>>> {
+    let sql = format!(
+        "SELECT p.user_id, COALESCE(u.name, MAX(p.user_name)) AS user_name, (u.image_tag IS NOT NULL) AS has_image, COUNT(*) AS plays,
+                COALESCE(SUM(p.duration_s), 0) AS watch_s, MAX(p.ended_at) AS last_played_at
+         FROM visible_playbacks p LEFT JOIN users u ON u.id = p.user_id {} GROUP BY p.user_id ORDER BY watch_s DESC LIMIT 50",
+        cond.sql()
+    );
+    rows_json(conn, &sql, &cond.args)
+}
+
+/// The three kinds FinStats charts by name; anything else is "Other". Every chart by kind of media, the Activity filter
+/// and the SQL that says which a play is read this one list.
+const CHARTED_TYPES: [&str; 3] = ["Movie", "Episode", "Audio"];
+/// What the kinds not charted by name are called, together.
+const OTHER_TYPES: &str = "Other";
+/// The parts of a chart by kind of media, in the order it draws them: the charted kinds, then the rest.
+pub(crate) const TYPE_GROUPS: [&str; 4] = [CHARTED_TYPES[0], CHARTED_TYPES[1], CHARTED_TYPES[2], OTHER_TYPES];
+
+/// The charted kinds as SQL: `'Movie', 'Episode', 'Audio'`.
+fn charted_types_sql() -> String {
+    CHARTED_TYPES.map(|t| format!("'{t}'")).join(", ")
+}
+
+/// Which of `TYPE_GROUPS` a play is, as SQL over `visible_playbacks p`.
+fn type_group_sql() -> String {
+    format!("CASE WHEN p.item_type IN ({}) THEN p.item_type ELSE '{OTHER_TYPES}' END", charted_types_sql())
+}
 
 /// What one row or bucket holds of each part it is split into: (plays, watch_s).
 type Parts = std::collections::HashMap<String, (i64, i64)>;
 
+/// What one step of a series is: a local day, a week (called by its Monday) or a calendar month (`YYYY-MM`). Each one's
+/// rule is written here only: the SQL that says which a moment falls in, where a series begins, and the step to the next.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Bucket {
+    Day,
+    Week,
+    Month,
+}
+
+impl Bucket {
+    /// As the answers say it (`bucket`).
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Bucket::Day => "day",
+            Bucket::Week => "week",
+            Bucket::Month => "month",
+        }
+    }
+
+    /// Which bucket `moment` (unix seconds, as SQL) falls in by local time, as SQL.
+    fn of_sql(self, moment: &str) -> String {
+        match self {
+            Bucket::Day => format!("date({moment}, 'unixepoch', 'localtime')"),
+            // The Monday of its week: on to the Sunday (a Sunday stays where it is), then six days back.
+            Bucket::Week => format!("date({moment}, 'unixepoch', 'localtime', 'weekday 0', '-6 days')"),
+            Bucket::Month => format!("strftime('%Y-%m', {moment}, 'unixepoch', 'localtime')"),
+        }
+    }
+
+    /// The bucket a play began in, over `visible_playbacks p`.
+    fn column_sql(self) -> String {
+        self.of_sql("p.started_at")
+    }
+
+    /// A statement that says the bucket of one moment, `?1`.
+    fn moment_sql(self) -> String {
+        format!("SELECT {}", self.of_sql("?1"))
+    }
+
+    /// The first day of the bucket a day is in: where a series begins.
+    fn first_day(self, day: dates::Date) -> dates::Date {
+        match self {
+            Bucket::Day => day,
+            Bucket::Week => dates::monday(day),
+            Bucket::Month => day.first_of_month(),
+        }
+    }
+
+    /// From one bucket's first day to the next one's.
+    fn step(self) -> jiff::Span {
+        match self {
+            Bucket::Day => 1.day(),
+            Bucket::Week => 7.days(),
+            Bucket::Month => 1.month(),
+        }
+    }
+
+    /// What the bucket beginning on `first` is called, as `of_sql` calls it.
+    fn key(self, first: dates::Date) -> String {
+        if self == Bucket::Month { dates::month_key(first) } else { first.to_string() }
+    }
+}
+
+impl serde::Serialize for Bucket {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name())
+    }
+}
+
 /// Gap-free time series. Day buckets, or ISO weeks once the span passes 120 days.
-pub(crate) fn daily(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<(Vec<Value>, &'static str)> {
+pub(crate) fn daily(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<(Vec<Value>, Bucket)> {
     let (rows, bucket) = periods(conn, scope, cond, SplitBy::Type, false)?;
     let rows = rows
         .into_iter()
@@ -309,7 +415,7 @@ pub(crate) fn daily(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<(Ve
 
 /// A gap-free series of `{date, plays, watch_s, by}`, each part of `by` as `[plays, watch_s]`. Day buckets, or ISO weeks
 /// once the span passes 120 days; or calendar months (`date` is then `YYYY-MM`) from the first month to this one.
-fn periods(conn: &Connection, scope: &Scope, cond: &Cond, by: SplitBy, monthly: bool) -> Result<(Vec<Value>, &'static str)> {
+fn periods(conn: &Connection, scope: &Scope, cond: &Cond, by: SplitBy, monthly: bool) -> Result<(Vec<Value>, Bucket)> {
     let today: String = conn.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?;
     let today = dates::day(&today).context("today")?;
     let first: Option<String> = match scope.since {
@@ -321,17 +427,16 @@ fn periods(conn: &Connection, scope: &Scope, cond: &Cond, by: SplitBy, monthly: 
         )?,
     };
     let Some(first) = first.and_then(|f| dates::day(&f)) else {
-        return Ok((vec![], if monthly { "month" } else { "day" }));
+        return Ok((vec![], if monthly { Bucket::Month } else { Bucket::Day }));
     };
-    let weekly = !monthly && dates::days_between(first, today) > 120;
-    let (bucket_sql, name) = if monthly {
-        ("strftime('%Y-%m', p.started_at, 'unixepoch', 'localtime')", "month")
-    } else if weekly {
-        ("date(p.started_at, 'unixepoch', 'localtime', 'weekday 0', '-6 days')", "week")
+    let bucket = if monthly {
+        Bucket::Month
+    } else if dates::days_between(first, today) > 120 {
+        Bucket::Week
     } else {
-        ("date(p.started_at, 'unixepoch', 'localtime')", "day")
+        Bucket::Day
     };
-    let sql = format!("SELECT {bucket_sql} AS d, {} AS g, COUNT(*), COALESCE(SUM(p.duration_s), 0) FROM visible_playbacks p {} GROUP BY d, g", by.sql(), cond.sql());
+    let sql = format!("SELECT {} AS d, {} AS g, COUNT(*), COALESCE(SUM(p.duration_s), 0) FROM visible_playbacks p {} GROUP BY d, g", bucket.column_sql(), by.sql(), cond.sql());
     // date → (its total, its parts). A play whose part is unknown counts in the total only.
     let mut found: std::collections::HashMap<String, ((i64, i64), Parts)> = Default::default();
     let mut stmt = conn.prepare(&sql)?;
@@ -346,30 +451,25 @@ fn periods(conn: &Connection, scope: &Scope, cond: &Cond, by: SplitBy, monthly: 
         }
     }
 
-    let mut cursor = if monthly {
-        first.first_of_month()
-    } else if weekly {
-        dates::monday(first)
-    } else {
-        first
-    };
+    let mut cursor = bucket.first_day(first);
     let mut out = vec![];
     while cursor <= today {
-        let date = if monthly { dates::month_key(cursor) } else { cursor.to_string() };
+        let date = bucket.key(cursor);
         let ((plays, watch), parts) = found.remove(&date).unwrap_or_default();
         out.push(json!({ "date": date, "plays": plays, "watch_s": watch, "by": by.parts(&parts) }));
-        cursor = cursor.saturating_add(if monthly { 1.month() } else if weekly { 7.days() } else { 1.day() });
+        cursor = cursor.saturating_add(bucket.step());
     }
-    Ok((out, name))
+    Ok((out, bucket))
 }
 
 pub(crate) fn heatmap(conn: &Connection, cond: &Cond) -> Result<Value> {
     let sql = format!(
         "SELECT CAST(strftime('%w', p.started_at, 'unixepoch', 'localtime') AS INTEGER),
                 CAST(strftime('%H', p.started_at, 'unixepoch', 'localtime') AS INTEGER),
-                CASE WHEN p.item_type IN ('Movie', 'Episode', 'Audio') THEN p.item_type ELSE 'Other' END,
+                {},
                 COUNT(*), COALESCE(SUM(p.duration_s), 0)
          FROM visible_playbacks p {} GROUP BY 1, 2, 3",
+        type_group_sql(),
         cond.sql()
     );
     let mut plays = vec![vec![0i64; 24]; 7];
@@ -377,8 +477,7 @@ pub(crate) fn heatmap(conn: &Connection, cond: &Cond) -> Result<Value> {
     // Per kind of media, [plays, watch_s] by weekday (0 = Monday) and by hour: what the Graphs page stacks.
     let mut by_type: Map<String, Value> = Map::new();
     type ByDayAndHour = (Vec<[i64; 2]>, Vec<[i64; 2]>);
-    let mut kinds: std::collections::HashMap<String, ByDayAndHour> =
-        ["Movie", "Episode", "Audio", "Other"].into_iter().map(|k| (k.to_string(), (vec![[0; 2]; 7], vec![[0; 2]; 24]))).collect();
+    let mut kinds: std::collections::HashMap<String, ByDayAndHour> = TYPE_GROUPS.into_iter().map(|k| (k.to_string(), (vec![[0; 2]; 7], vec![[0; 2]; 24]))).collect();
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_from_iter(cond.args.iter()))?;
     while let Some(r) = rows.next()? {
@@ -590,10 +689,17 @@ const DETAIL_ONLY: [&str; 12] = [
     "audio_language", "subtitle_codec", "subtitle_language",
 ];
 
-fn decorate_play(mut m: Map<String, Value>, see_network: bool, detail: bool) -> Value {
-    let text = |m: &Map<String, Value>, k: &str| m.get(k).and_then(Value::as_str).map(str::to_string);
-    let num = |m: &Map<String, Value>, k: &str| m.get(k).and_then(Value::as_i64);
+/// A text column of a row read by `row_json`, if it holds one.
+pub(crate) fn text(m: &Map<String, Value>, k: &str) -> Option<String> {
+    m.get(k).and_then(Value::as_str).map(str::to_string)
+}
 
+/// A whole-number column of a row read by `row_json`, if it holds one.
+pub(crate) fn num(m: &Map<String, Value>, k: &str) -> Option<i64> {
+    m.get(k).and_then(Value::as_i64)
+}
+
+fn decorate_play(mut m: Map<String, Value>, see_network: bool, detail: bool) -> Value {
     let video = media::video_label(text(&m, "video_codec").as_deref(), num(&m, "width"), num(&m, "height"), text(&m, "video_range").as_deref());
     let audio = media::audio_label(text(&m, "audio_codec").as_deref(), num(&m, "audio_channels"), text(&m, "audio_language").as_deref());
     let subtitle = media::subtitle_label(if detail { text(&m, "subtitle_codec") } else { None }.as_deref(), text(&m, "subtitle_language").as_deref());
@@ -647,8 +753,6 @@ pub struct ActivityQuery {
     watched: Option<i64>,
 }
 
-/// `ORDER BY` for a paginated list: a whitelisted column, empty values last whichever way it runs,
-/// and a fixed tiebreaker so pages never shuffle. Unknown keys fall back to the default order.
 /// The words of a `q` filter, each one ready for LIKE: cut to a length a word can plausibly be, then
 /// escaped. The cut is part of building the pattern rather than a check somewhere above it, because
 /// SQLite refuses a LIKE pattern longer than `SQLITE_MAX_LIKE_PATTERN_LENGTH` (50 000) with an error,
@@ -670,6 +774,8 @@ pub(crate) fn like_words(q: Option<&str>) -> Vec<String> {
 /// The words a sorted list's `dir` may be, as `order_by` reads them, for whatever offers them to a client.
 pub(crate) const DIRS: [&str; 2] = ["asc", "desc"];
 
+/// `ORDER BY` for a paginated list: a whitelisted column, empty values last whichever way it runs,
+/// and a fixed tiebreaker so pages never shuffle. Unknown keys fall back to the default order.
 pub(crate) fn order_by(columns: &[(&str, &str)], sort: Option<&str>, dir: Option<&str>, default: &str) -> String {
     let Some((_, expr)) = sort.and_then(|k| columns.iter().find(|(key, _)| *key == k)) else { return default.to_string() };
     let dir = if dir == Some("asc") { "ASC" } else { "DESC" };
@@ -708,9 +814,6 @@ pub(crate) fn sources_present(conn: &Connection, whose: &Cond) -> Result<Vec<&'s
     Ok(out)
 }
 
-/// The three kinds FinStats charts by name; anything else is "Other".
-const CHARTED_TYPES: [&str; 3] = ["Movie", "Episode", "Audio"];
-
 /// The media-type filter as a clause and the values to bind, or `None` when it asks for everything
 /// (nothing named, or all four), both of which are "no filter".
 ///
@@ -720,7 +823,7 @@ fn type_clause(types: &[String]) -> Option<(String, Vec<String>)> {
     if types.is_empty() {
         return None;
     }
-    let other = types.iter().any(|t| t == "Other");
+    let other = types.iter().any(|t| t == OTHER_TYPES);
     let named: Vec<String> = types.iter().filter(|t| CHARTED_TYPES.contains(&t.as_str())).cloned().collect();
     if other && named.len() == CHARTED_TYPES.len() {
         return None;
@@ -731,8 +834,7 @@ fn type_clause(types: &[String]) -> Option<(String, Vec<String>)> {
         ors.push(format!("p.item_type IN ({holes})"));
     }
     if other {
-        let names = CHARTED_TYPES.map(|t| format!("'{t}'")).join(", ");
-        ors.push(format!("p.item_type NOT IN ({names})"));
+        ors.push(format!("p.item_type NOT IN ({})", charted_types_sql()));
     }
     // Only names FinStats does not chart: an IN of exactly those, nothing clever.
     if ors.is_empty() {
@@ -759,7 +861,6 @@ pub async fn activity(State(app): State<App>, user: AuthUser, Query(q): Query<Ac
     Ok(Json(scoped(&app, &user, &filter, move |c, scope| activity_page(c, scope, q)).await?))
 }
 
-/// One page of history (or of the trash) for `scope`, narrowed by the rest of `q`.
 /// How many plays a page of Activity has. Titles are joined only when a condition reads them (`watched` reads a title's
 /// runtime): SQLite keeps a LEFT JOIN nobody reads, one lookup per counted play.
 fn activity_count_sql(from: &str, cond: &str, reads_titles: bool) -> String {
@@ -767,6 +868,7 @@ fn activity_count_sql(from: &str, cond: &str, reads_titles: bool) -> String {
     format!("SELECT COUNT(*) FROM {from} p {titles} {cond}")
 }
 
+/// One page of history (or of the trash) for `scope`, narrowed by the rest of `q`.
 fn activity_page(c: &Connection, scope: &Scope, q: ActivityQuery) -> Result<Value> {
     let page = page_number(q.page);
     let per_page = q.per_page.unwrap_or(50).clamp(1, 200);
@@ -1111,16 +1213,7 @@ pub async fn user_detail(State(app): State<App>, user: AuthUser, Path(id): Path<
         let Some(u) = user_rows(c, &list_scope, Some(&id))?.into_iter().next() else { return Ok(None) };
         let cond = scope.cond();
         let mut t = totals(c, &cond)?;
-        let kinds = one_json(
-            c,
-            &format!(
-                "SELECT COALESCE(SUM(p.item_type = 'Movie'), 0) AS movies, COALESCE(SUM(p.item_type = 'Episode'), 0) AS episodes,
-                        COALESCE(SUM(p.item_type = 'Audio'), 0) AS tracks FROM visible_playbacks p {}",
-                cond.sql()
-            ),
-            &cond.args,
-        )?
-        .unwrap_or_default();
+        let kinds = kinds(c, &cond)?;
         if let Some(obj) = t.as_object_mut() {
             obj.extend(kinds);
             obj.remove("active_users");
@@ -1341,8 +1434,6 @@ pub async fn item_detail(State(app): State<App>, user: AuthUser, Path(id): Path<
             None => removed_title(c, &id, (!scope.perms.see_everyone).then_some(caller.as_str()))?,
         };
         let Some(mut item) = item else { return Ok(None) };
-        let text = |m: &Map<String, Value>, k: &str| m.get(k).and_then(Value::as_str).map(str::to_string);
-        let num = |m: &Map<String, Value>, k: &str| m.get(k).and_then(Value::as_i64);
         let video = media::video_label(text(&item, "video_codec").as_deref(), num(&item, "width"), num(&item, "height"), text(&item, "video_range").as_deref());
         let audio = media::audio_label(text(&item, "audio_codec").as_deref(), num(&item, "audio_channels"), None);
         item.insert("video".into(), json!(video));
@@ -1374,16 +1465,7 @@ pub async fn item_detail(State(app): State<App>, user: AuthUser, Path(id): Path<
             ),
             &cond.args,
         )?;
-        let watchers = rows_json(
-            c,
-            &format!(
-                "SELECT p.user_id, COALESCE(u.name, MAX(p.user_name)) AS user_name, (u.image_tag IS NOT NULL) AS has_image, COUNT(*) AS plays,
-                        COALESCE(SUM(p.duration_s), 0) AS watch_s, MAX(p.ended_at) AS last_played_at
-                 FROM visible_playbacks p LEFT JOIN users u ON u.id = p.user_id {} GROUP BY p.user_id ORDER BY watch_s DESC LIMIT 50",
-                cond.sql()
-            ),
-            &cond.args,
-        )?;
+        let watchers = watchers(c, &cond)?;
 
         // Where plays of a film or an episode stopped; a show's episodes each have their own page for it.
         let insights = if matches!(item.get("type").and_then(Value::as_str), Some("Movie") | Some("Episode")) {
@@ -1703,16 +1785,7 @@ pub async fn person_detail(State(app): State<App>, user: AuthUser, Path(id): Pat
             ),
             &args,
         )?;
-        let watchers = rows_json(
-            c,
-            &format!(
-                "SELECT p.user_id, COALESCE(u.name, MAX(p.user_name)) AS user_name, (u.image_tag IS NOT NULL) AS has_image, COUNT(*) AS plays,
-                        COALESCE(SUM(p.duration_s), 0) AS watch_s, MAX(p.ended_at) AS last_played_at
-                 FROM visible_playbacks p LEFT JOIN users u ON u.id = p.user_id {} GROUP BY p.user_id ORDER BY watch_s DESC LIMIT 50",
-                cond.sql()
-            ),
-            &cond.args,
-        )?;
+        let watchers = watchers(c, &cond)?;
         Ok(Some(json!({ "person": person, "totals": totals, "titles": titles, "watchers": watchers })))
     })
     .await?;
@@ -1905,10 +1978,12 @@ pub async fn events(State(app): State<App>, ServerViewer(user): ServerViewer, Qu
     Ok(Json(out))
 }
 
-/// Jellyfin's activity log names who did what and from which address. Somebody else's lines are see_everyone's and an
-/// address is see_network's, here as on every other page; see_server opens the log itself.
+/// The lines of the log about signing in: an authentication or a session starting. `events_page` takes their text to
+/// name a person and an address, whatever their columns hold.
 const SIGN_IN_EVENTS: &str = "e.type LIKE '%Authentication%' OR e.type = 'SessionStarted'";
 
+/// Jellyfin's activity log names who did what and from which address. Somebody else's lines are see_everyone's and an
+/// address is see_network's, here as on every other page; see_server opens the log itself.
 fn events_page(c: &Connection, q: &EventsQuery, viewer: &str, perms: crate::auth::Perms) -> Result<Value> {
     let page = page_number(q.page);
     let per_page = q.per_page.unwrap_or(50).clamp(1, 200);
@@ -2013,23 +2088,38 @@ fn jellyfin_flags(conn: &Connection, user_id: &str) -> Result<Value> {
 /// The local day of a moment, looked up once per quarter hour of UTC rather than once per moment: every UTC offset and
 /// every daylight-saving change in use falls on a whole quarter hour, so a local date cannot change inside one. Asked
 /// in order, as [`concurrency`] asks, a history needs as many lookups as quarter hours it spans, not as plays it holds.
-struct LocalDays<F> {
-    lookup: F,
+pub(crate) struct LocalDays<'a> {
+    lookup: Box<dyn FnMut(i64) -> Result<String> + 'a>,
     last: Option<(i64, String)>,
 }
 
-impl<F: FnMut(i64) -> Result<String>> LocalDays<F> {
-    fn new(lookup: F) -> Self {
-        Self { lookup, last: None }
+impl<'a> LocalDays<'a> {
+    fn new(lookup: impl FnMut(i64) -> Result<String> + 'a) -> Self {
+        Self { lookup: Box::new(lookup), last: None }
     }
 
-    fn of(&mut self, at: i64) -> Result<&str> {
+    /// The buckets of moments as SQLite says them: a day's own, or for weeks the Monday of its week. (A month is asked
+    /// for by nobody yet, and would be answered `YYYY-MM`.)
+    pub(crate) fn for_bucket(conn: &'a Connection, bucket: Bucket) -> Result<Self> {
+        let mut stmt = conn.prepare_cached(&bucket.moment_sql())?;
+        Ok(Self::new(move |at| Ok(stmt.query_row([at], |r| r.get(0))?)))
+    }
+
+    pub(crate) fn of(&mut self, at: i64) -> Result<&str> {
         let quarter = at.div_euclid(900);
         if self.last.as_ref().map(|(q, _)| *q) != Some(quarter) {
+            #[cfg(test)]
+            DAYS_ASKED.with(|n| n.set(n.get() + 1));
             self.last = Some((quarter, (self.lookup)(quarter * 900)?));
         }
         Ok(self.last.as_ref().map(|(_, day)| day.as_str()).unwrap_or_default())
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many local days were looked up on this thread, for the tests that hold a series to one a quarter hour.
+    pub(crate) static DAYS_ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The ways of playing the peak is split by, as `play_method` spells them.
@@ -2062,17 +2152,11 @@ fn concurrency(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<Value> {
     points.sort_unstable();
 
     let (series_template, bucket) = daily(conn, scope, cond)?;
-    let weekly = bucket == "week";
     // The bucket's peak, and the most of each of `METHODS` at once in it.
     let mut per_bucket: std::collections::HashMap<String, (i32, [i32; METHODS.len()])> = Default::default();
     let (mut live, mut peak, mut peak_at) = (0, 0, None);
     let (mut live_by, mut peak_by) = ([0; METHODS.len()], [0; METHODS.len()]);
-    let mut date_stmt = conn.prepare_cached(if weekly {
-        "SELECT date(?1, 'unixepoch', 'localtime', 'weekday 0', '-6 days')"
-    } else {
-        "SELECT date(?1, 'unixepoch', 'localtime')"
-    })?;
-    let mut days = LocalDays::new(|at| Ok(date_stmt.query_row([at], |r| r.get(0))?));
+    let mut days = LocalDays::for_bucket(conn, bucket)?;
     let mut note = |date: &str, live: i32, live_by: [i32; METHODS.len()]| {
         if !per_bucket.contains_key(date) {
             per_bucket.insert(date.to_string(), Default::default());
@@ -2084,7 +2168,7 @@ fn concurrency(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<Value> {
         }
     };
     let first_day = series_template.first().and_then(|d| d["date"].as_str()).and_then(dates::day);
-    let (step, now) = (if weekly { 7.days() } else { 1.day() }, db::now());
+    let (step, now) = (bucket.step(), db::now());
     for (i, &point) in points.iter().enumerate() {
         let (at, delta, method) = sweep::read(point);
         live += delta;
@@ -2179,8 +2263,9 @@ fn insight_client_methods(c: &Connection, scope: &Scope) -> Result<Vec<Map<Strin
     )
 }
 
-/// `lang`: the bands are named in the caller's language, and this runs on a thread of the database's.
-fn insight_completion(c: &Connection, scope: &Scope, lang: &str) -> Result<Vec<Value>> {
+/// How far plays of films and episodes got, in four bands named in the caller's language, which the database's thread
+/// this runs on is handed (`Db::call`).
+fn insight_completion(c: &Connection, scope: &Scope) -> Result<Vec<Value>> {
     let video = scope.cond().with_raw("p.item_type IN ('Movie', 'Episode') AND COALESCE(p.runtime_s, 0) > 0");
     let comp = one_json(
         c,
@@ -2195,7 +2280,7 @@ fn insight_completion(c: &Connection, scope: &Scope, lang: &str) -> Result<Vec<V
     .unwrap_or_default();
     Ok([("under_10", "a"), ("from_10_to_50", "b"), ("from_50_to_90", "c"), ("finished", "d")]
         .iter()
-        .map(|(band, k)| json!({ "name": crate::i18n::say(lang, &format!("server.stats.completion.{band}"), &[]), "plays": comp.get(*k).cloned().unwrap_or(json!(0)) }))
+        .map(|(band, k)| json!({ "name": crate::i18n::t(&format!("server.stats.completion.{band}"), &[]), "plays": comp.get(*k).cloned().unwrap_or(json!(0)) }))
         .collect())
 }
 
@@ -2252,11 +2337,11 @@ impl SplitBy {
     fn asked(v: Option<&str>) -> SplitBy {
         if v == Some("method") { SplitBy::Method } else { SplitBy::Type }
     }
-    fn sql(self) -> &'static str {
+    fn sql(self) -> String {
         match self {
-            SplitBy::Type => "CASE WHEN p.item_type IN ('Movie', 'Episode', 'Audio') THEN p.item_type ELSE 'Other' END",
+            SplitBy::Type => type_group_sql(),
             // A play that never said how it played (restored from before the column) counts in its row and in no part.
-            SplitBy::Method => "p.play_method",
+            SplitBy::Method => "p.play_method".to_string(),
         }
     }
     fn keys(self) -> &'static [&'static str] {
@@ -2301,8 +2386,8 @@ impl Group {
     }
 }
 
-/// The resolution that was sent: a video transcode's own, else the file's.
-/// The size a play was sent at: a transcode that changed the picture says its own, anything else sends the file's.
+/// The size (`width` or `height`) a play was sent at: a transcode that changed the picture says its own, anything else
+/// sends the file's.
 fn sent_size(d: &str) -> String {
     format!(
         "(CASE WHEN p.play_method = 'Transcode' AND json_extract(p.transcode, '$.is_video_direct') = 0 AND json_extract(p.transcode, '$.{d}') IS NOT NULL
@@ -2497,12 +2582,11 @@ pub async fn insights(State(app): State<App>, user: AuthUser, Query(q): Query<In
     let wants = |names: &[&str]| names.iter().any(|n| parts.contains(n));
     let filter = FilterQuery { days: q.days, user_id: q.user_id, library_id: q.library_id };
     let scope = resolved(&app, &user, &filter).await?;
-    let lang = crate::i18n::current();
     let (concurrency, genres, client_methods, people, sent) = tokio::try_join!(
         when(wants(&["concurrency"]), apart(app.clone(), scope.clone(), |c, s| concurrency(c, s, &s.cond()))),
         when(wants(&["genres"]), apart(app.clone(), scope.clone(), |c, s| genre_buckets(c, &s.cond()))),
         when(wants(&["client_methods"]), apart(app.clone(), scope.clone(), insight_client_methods)),
-        when(wants(&["network", "completion", "behaviour"]), apart(app.clone(), scope.clone(), |c, s| Ok((insight_network(c, s)?, insight_completion(c, s, lang)?, insight_behaviour(c, s)?)))),
+        when(wants(&["network", "completion", "behaviour"]), apart(app.clone(), scope.clone(), |c, s| Ok((insight_network(c, s)?, insight_completion(c, s)?, insight_behaviour(c, s)?)))),
         when(wants(&["data_bytes", "failed_logins"]), apart(app.clone(), scope.clone(), |c, s| Ok((insight_data_bytes(c, s)?, insight_failed_logins(c, s)?)))),
     )?;
     let (network, completion, behaviour) = people.map_or((None, None, None), |(n, c, b)| (Some(n), Some(c), Some(b)));
@@ -3084,6 +3168,38 @@ mod tests {
         Scope { days: 0, since: None, before: None, user_ids: vec![], library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None }
     }
 
+    /// The view itself, the window before it and the plays of any length are one scope: the same people, the same
+    /// library. Each typed the filters out, and one added to the first would not have reached the broken-file list.
+    #[test]
+    fn every_view_of_a_scope_carries_the_same_people_and_library() {
+        let scope = Scope { user_ids: vec!["u1".into(), "u2".into()], library_id: Some("films".into()), min_play_s: 30, since: Some(2000), before: Some(1000), ..everyone() };
+        let said = |c: Cond| (c.sql(), c.args);
+        let (u1, u2, films): (SqlValue, SqlValue, SqlValue) = ("u1".to_string().into(), "u2".to_string().into(), "films".to_string().into());
+        assert_eq!(said(scope.cond()), ("WHERE p.user_id IN (?, ?) AND p.library_id = ? AND p.duration_s >= ? AND p.started_at >= ?".to_string(), vec![u1.clone(), u2.clone(), films.clone(), 30.into(), 2000.into()]));
+        assert_eq!(said(scope.cond_any_length()), ("WHERE p.user_id IN (?, ?) AND p.library_id = ? AND p.started_at >= ?".to_string(), vec![u1.clone(), u2.clone(), films.clone(), 2000.into()]));
+        assert_eq!(
+            said(scope.previous_cond().unwrap()),
+            ("WHERE p.user_id IN (?, ?) AND p.library_id = ? AND p.duration_s >= ? AND p.started_at >= ? AND p.started_at < ?".to_string(), vec![u1.clone(), u2.clone(), films, 30.into(), 1000.into(), 2000.into()])
+        );
+        assert_eq!(said(scope.whose()), ("WHERE p.user_id IN (?, ?)".to_string(), vec![u1, u2]));
+        // Nothing asked is no filter at all, and all time has no window before it.
+        let all = everyone();
+        assert_eq!((said(all.cond()), said(all.cond_any_length()), said(all.whose())), ((String::new(), vec![]), (String::new(), vec![]), (String::new(), vec![])));
+        assert!(all.previous_cond().is_none());
+    }
+
+    /// How far plays got is said in bands, named where they are counted: on the database's thread, which is handed the
+    /// language of the request it works for (`Db::call`).
+    #[test]
+    fn how_far_plays_got_is_named_in_the_requests_language() {
+        let c = conn();
+        let names = |lang: &'static str| -> Vec<String> {
+            crate::i18n::within(lang, || insight_completion(&c, &everyone())).unwrap().iter().map(|b| b["name"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(names("nb-NO"), ["Under 10 %", "10–50 %", "50–90 %", "Fullført (90 %+)"]);
+        assert_eq!(names("en-GB")[3], "Finished (90%+)");
+    }
+
     /// A Tautulli viewing runs from its first start to its last stop, however many days it waited in between, and says
     /// nothing of when it stood still: three films finished twenty days later were three streams at once for weeks.
     #[test]
@@ -3629,6 +3745,24 @@ mod tests {
         assert_eq!(got[2], json!({ "name": "Genre 0000", "plays": 1, "watch_s": 10 }));
     }
 
+    /// A bucket is called twice: by SQLite, for the plays in it, and in Rust, for the gap-free series they are laid on.
+    /// Where the two differ, a week's plays land beside their week.
+    #[test]
+    fn a_bucket_is_called_the_same_by_the_query_and_by_the_series() {
+        let c = Connection::open_in_memory().unwrap();
+        for bucket in [Bucket::Day, Bucket::Week, Bucket::Month] {
+            // Four months of moments, three days and an hour apart: every weekday, and the turn of a month and of a year.
+            for at in (0..40).map(|k| 1_790_000_000 + k * (3 * 86_400 + 3_601)) {
+                let said: String = c.query_row(&bucket.moment_sql(), [at], |r| r.get(0)).unwrap();
+                let day: String = c.query_row("SELECT date(?1, 'unixepoch', 'localtime')", [at], |r| r.get(0)).unwrap();
+                assert_eq!(said, bucket.key(bucket.first_day(dates::day(&day).unwrap())), "{bucket:?} of {at}");
+            }
+            assert!(bucket.column_sql().contains("p.started_at") && bucket.moment_sql().contains("?1"));
+        }
+        assert_eq!(json!([Bucket::Day, Bucket::Week, Bucket::Month]), json!(["day", "week", "month"]));
+        assert_eq!(dates::day("2026-12-16").map(|d| Bucket::Week.first_day(d).to_string()).as_deref(), Some("2026-12-14"), "a Wednesday's week is its Monday's");
+    }
+
     #[test]
     fn a_local_day_is_looked_up_once_a_quarter_hour_at_most() {
         // concurrency() asked SQLite for the local day of every play's start: a million lookups on a million plays.
@@ -4136,6 +4270,52 @@ mod tests {
 
     fn split_of(c: &Connection, group: Group, by: SplitBy, rank: Rank, limit: usize) -> Value {
         breakdown(c, &everyone().resolve(c).unwrap(), group, by, rank, limit).unwrap()
+    }
+
+    /// A title's page and a person's page each list who watched, and each typed the query out. It is one now, asked of
+    /// the plays either page is about: the same columns, the longest watch first.
+    #[test]
+    fn a_title_and_a_person_list_their_watchers_alike() {
+        let c = graphs_conn();
+        c.execute_batch(
+            "UPDATE users SET image_tag = 'tag' WHERE id = 'u2';
+             INSERT INTO item_people(item_id, person_id, name, kind, role, sort, has_image) VALUES ('i1', 'p1', 'Ada Reyes', 'Actor', 'Bunny', 0, 0), ('e1', 'p1', 'Ada Reyes', 'Director', NULL, 0, 0);
+             INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, client, play_method, started_at, ended_at, duration_s) VALUES
+               ('live', 'u2', 'bob', 'i1', 'Big Buck Bunny', 'Movie', 'Jellyfin Web', 'DirectPlay', 2000, 2901, 901),
+               ('import', 'gone', 'carol', 'i1', 'Big Buck Bunny', 'Movie', 'Jellyfin Web', 'DirectPlay', 3000, 3100, 100);",
+        )
+        .unwrap();
+        let brief = |cond: &Cond| -> Vec<Value> {
+            watchers(&c, cond).unwrap().into_iter().map(|w| json!([w["user_id"], w["user_name"], w["has_image"], w["plays"], w["watch_s"], w["last_played_at"]])).collect()
+        };
+        let title = everyone().cond().with("p.item_id = ?", "i1".to_string());
+        assert_eq!(brief(&title), [json!(["u2", "bob", true, 1, 901, 2901]), json!(["u1", "alice", false, 1, 600, 700]), json!(["gone", "carol", false, 1, 100, 3100])]);
+        let person = everyone().cond().with("COALESCE(p.series_id, p.item_id) IN (SELECT item_id FROM item_people WHERE person_id = ?)", "p1".to_string());
+        assert_eq!(brief(&person), [json!(["u2", "bob", true, 1, 901, 2901]), json!(["u1", "alice", false, 2, 900, 1100]), json!(["gone", "carol", false, 1, 100, 3100])]);
+        let keys: Vec<String> = watchers(&c, &title).unwrap()[0].keys().cloned().collect();
+        assert_eq!(keys, ["has_image", "last_played_at", "plays", "user_id", "user_name", "watch_s"]);
+        // And what a person's page counts beside its totals.
+        assert_eq!(Value::Object(kinds(&c, &everyone().cond().with("p.user_id = ?", "u1".to_string())).unwrap()), json!({ "movies": 1, "episodes": 1, "tracks": 0 }));
+        assert_eq!(Value::Object(kinds(&c, &everyone().cond().with("p.user_id = ?", "nobody".to_string())).unwrap()), json!({ "movies": 0, "episodes": 0, "tracks": 0 }));
+    }
+
+    /// Three kinds are charted by name and the rest as one: in the split's parts, the heatmap's, the Activity filter, and
+    /// the SQL that says which a play is. They are one list, so a kind added to it reaches all four.
+    #[test]
+    fn the_kinds_charted_are_one_list() {
+        let c = graphs_conn();
+        c.execute_batch("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, client, play_method, started_at, ended_at, duration_s) VALUES ('live', 'u1', 'alice', 'v1', 'A clip', 'MusicVideo', 'Jellyfin Web', 'DirectPlay', 2000, 2100, 100)").unwrap();
+        assert_eq!(SplitBy::Type.sql(), "CASE WHEN p.item_type IN ('Movie', 'Episode', 'Audio') THEN p.item_type ELSE 'Other' END");
+        assert_eq!(SplitBy::Type.keys(), TYPE_GROUPS);
+        assert_eq!(TYPE_GROUPS[..CHARTED_TYPES.len()], CHARTED_TYPES);
+        let heat = heatmap(&c, &everyone().cond()).unwrap();
+        let by_type = heat["by_type"].as_object().unwrap();
+        assert_eq!(by_type.keys().map(String::as_str).collect::<std::collections::BTreeSet<_>>(), TYPE_GROUPS.into_iter().collect());
+        let plays = |kind: &str| by_type[kind]["hour"].as_array().unwrap().iter().map(|h| h[0].as_i64().unwrap()).sum::<i64>();
+        assert_eq!(TYPE_GROUPS.map(plays), [1, 2, 1, 1], "a film, two episodes, a song, and the clip as the rest");
+        let split = split_of(&c, Group::Client, SplitBy::Type, Rank::Plays, 1);
+        assert_eq!(split["rows"][0]["by"], json!({ "Movie": [1, 600], "Episode": [1, 300], "Audio": [1, 200], "Other": [1, 100] }));
+        assert_eq!(type_clause(&["Other".to_string()]), Some(("(p.item_type NOT IN ('Movie', 'Episode', 'Audio'))".to_string(), vec![])));
     }
 
     /// Top platforms, each split by the kind of media played on it: ranked by plays, each kind as [plays, seconds].
