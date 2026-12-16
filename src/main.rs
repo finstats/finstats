@@ -46,6 +46,7 @@ mod playback;
 mod portraits;
 mod profile;
 mod public;
+mod quick_connect;
 mod recap;
 mod recap_play;
 mod recent;
@@ -347,6 +348,7 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
         live: RwLock::new(vec![]),
         collector: RwLock::new(CollectorStatus::default()),
         login_attempts: Mutex::new(Default::default()),
+        quick_connect: Default::default(),
         setup_code: setup_code.clone(),
         geo: Default::default(),
         services: Default::default(),

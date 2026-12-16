@@ -1005,7 +1005,7 @@ Learned from real exports; also documented at the top of `import.rs`.
    own is somebody else's evening, which the stats pages keep from them.
 9. Otherwise it is the whole library for `see_server`, not narrowed by library access.
 
-## Auth (`auth.rs`, `keys.rs`)
+## Auth (`auth.rs`, `keys.rs`, `quick_connect.rs`)
 
 1. Login forwards credentials to Jellyfin's `AuthenticateByName`, immediately logs that Jellyfin session out, and mints an
    own opaque session token (stored hashed, HttpOnly SameSite=Lax cookie). **The sign-in is a device of its own there**
@@ -1116,6 +1116,41 @@ Learned from real exports; also documented at the top of `import.rs`.
     `check_rate_limit` does not look at it: only real names fill it, so refusing everybody said that the names tried
     were real. The price is that somebody with the right password can be refused in that minute, so the words always say
     to wait a minute and try again.
+34. **Every way in ends in `auth::let_in`** (2.5.0): a password and an approved Quick Connect code differ only in how
+    Jellyfin is asked. The Jellyfin session ended at once, the home-only rule, `effective`, the audit row and
+    `start_session` are that one function, so a rule added for one way holds for the other. An answer that names no user
+    signs nobody in (`jellyfin::signed_in_as`).
+35. **Jellyfin's Quick Connect secret never leaves the process** (2.5.0): whoever holds it is signed in as the person who
+    approves the code. The browser gets an id of FinStats' own, kept in memory, good once and for Jellyfin's ten minutes,
+    and the secret goes only to the Jellyfin that gave it. It stands in the address of one of Jellyfin's endpoints and an
+    HTTP error names its address, so `Jellyfin::quick` takes the address out of every error.
+36. **An attempt belongs to the browser that began it** (2.5.0), by a cookie no page can read (`finstats_quick`,
+    `SameSite=Strict`, `__Host-` on https, only its hash kept); without it an id is answered like one that never was (404).
+    That is against somebody finishing another's sign-in with an id they saw, and against login CSRF: somebody approves a
+    code as themselves and has a stranger's browser finish it, which leaves the stranger signed in as them, and what they
+    then do is done in that account. The `Origin` check already stops another site sending the request; the cookie holds
+    also where that check has nothing to go by. A browser has one attempt: a new code ends its last one.
+37. **What Quick Connect cannot hold off is a code passed on** (2.5.0): somebody who gets a person to type *their* code
+    into Jellyfin is signed in as that person, as with every client Jellyfin has, and Jellyfin does not say who asked. The
+    cookie is no help, since the browser that began is the attacker's. So the page speaks only of the code on it and offers
+    no link that carries one; what is won is a FinStats session and never a Jellyfin one; the audit row says
+    `via: quick_connect` with the address that was let in; and the docs say to type in only a code on one's own screen. An
+    administrator who wants none of it switches Quick Connect off in Jellyfin, and FinStats then offers none.
+38. **Anybody may ask for a code, so nothing about one is unbounded** (2.5.0). Ten codes in five minutes per address and
+    fifty per /48: the password limiter's windows (`Attempts::take`) in a book of their own, since a code is no guess at a
+    password, and neither kind may lock out the other or fill the server's failed minute. Five waiting at once per
+    address, fifteen per /48, sixty in all, and past them a new one is refused rather than an old one dropped. One
+    question to Jellyfin at a time and a second about each, whoever asks; whether it is offered is one remembered answer
+    (a minute, ten seconds for silence). Guessing an id costs what a code does. A sign-in that worked gives its own back.
+39. **What Jellyfin says of the person is as old as the approval** (2.5.0): it makes the session when the code is typed in
+    and hands that answer out for ten minutes. `let_in` is told the last moment the code was still unapproved, so a
+    users read since then wins (31): told the moment of the question, it put back somebody approved and then disabled.
+40. **Quick Connect has one device id of its own, the same for every attempt** (`<id>-quick-connect`, 2.5.0). Jellyfin ends
+    every session of a device when one of them is signed out, and FinStats' live connection is under the plain id. One
+    id, not one an attempt: Jellyfin keeps a device per id, so each approval nobody came back for would stay in its list
+    for good, where now the person's next one ends it; and an administrator who lets somebody use only some devices can
+    allow this one. Two attempts do not disturb each other: the second approval ends the first's Jellyfin session, which
+    FinStats ends itself anyway, and not what its secret answers.
 
 ## API permissions (`grants.rs`, 2.5.0)
 

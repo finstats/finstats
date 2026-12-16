@@ -192,7 +192,7 @@ pub(crate) fn effective(is_admin: bool, grants: &[String], settings: &crate::sta
     Some(Perms::from_keys(grants.iter().chain(settings.default_permissions.iter()).map(String::as_str)))
 }
 
-fn hash_token(token: &str) -> String {
+pub(crate) fn hash_token(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
@@ -201,7 +201,7 @@ const BEGUN_ON_HTTPS: &str = "h";
 const BEGUN_ON_HTTP: &str = "p";
 
 /// Every value a cookie of this name was sent with.
-fn cookies_named(headers: &HeaderMap, name: &str) -> Vec<String> {
+pub(crate) fn cookies_named(headers: &HeaderMap, name: &str) -> Vec<String> {
     headers
         .get_all(COOKIE)
         .iter()
@@ -722,7 +722,7 @@ fn set_session(resp: &mut Response, token: &str, max_age: i64, secure: bool) {
 /// carries. Either can only ever make a cookie stricter, so neither needs a trusted proxy.
 /// Whether a session begun by this request is an https one (a Secure `__Host-` cookie, a token marked `h`): its page
 /// is on https, a proxy says so, or it was asked for at FinStats' public address and that is https.
-fn is_https(app: &App, headers: &HeaderMap) -> bool {
+pub(crate) fn is_https(app: &App, headers: &HeaderMap) -> bool {
     let origin = headers.get("origin").and_then(|v| v.to_str().ok()).map(str::to_ascii_lowercase);
     proxy_says_https(headers) || origin.is_some_and(|v| v.starts_with("https://")) || at_public_https(app, headers)
 }
@@ -914,6 +914,27 @@ impl Attempts {
             self.failures.pop_front();
         }
     }
+
+    /// One try of this address's and its /48's window taken, or the refusal when either is spent.
+    pub(crate) fn take(&mut self, ip: IpAddr, now: i64) -> Result<(), ApiError> {
+        self.forget_old(now);
+        let key = attempt_bucket(ip);
+        room(&self.buckets, key, MAX_ATTEMPTS, now)?;
+        if let Some(w) = wide_bucket(ip) {
+            room(&self.wide, w, WIDE_ATTEMPTS, now)?;
+            self.wide.entry(w).or_insert(Bucket { tries: 0, since: now, audited: false }).tries += 1;
+        }
+        self.buckets.entry(key).or_insert(Bucket { tries: 0, since: now, audited: false }).tries += 1;
+        Ok(())
+    }
+
+    /// The one try [`Attempts::take`] counted, given back, and nothing more.
+    pub(crate) fn give_back(&mut self, ip: IpAddr) {
+        let wide = wide_bucket(ip).and_then(|w| self.wide.get_mut(&w));
+        for b in self.buckets.get_mut(&attempt_bucket(ip)).into_iter().chain(wide) {
+            b.tries = b.tries.saturating_sub(1);
+        }
+    }
 }
 
 /// Whose attempts an address counts as: an IPv4 address, or a whole IPv6 /64, which one machine holds and may
@@ -929,7 +950,7 @@ pub(crate) fn attempt_bucket(ip: IpAddr) -> IpAddr {
 }
 
 /// The IPv6 /48 an address is in, if it is IPv6.
-fn wide_bucket(ip: IpAddr) -> Option<IpAddr> {
+pub(crate) fn wide_bucket(ip: IpAddr) -> Option<IpAddr> {
     match attempt_bucket(ip) {
         IpAddr::V6(v6) => Some(IpAddr::V6(std::net::Ipv6Addr::from(u128::from(v6) & !((1u128 << 80) - 1)))),
         IpAddr::V4(_) => None,
@@ -955,30 +976,13 @@ fn room(map: &HashMap<IpAddr, Bucket>, key: IpAddr, max: u32, now: i64) -> Resul
 /// server's minute is looked at where a name is put to Jellyfin (`forward`), never here: only real names fill it, so a
 /// refusal of everybody once it is full said that the names tried were real.
 fn check_rate_limit(app: &App, ip: IpAddr) -> Result<(), ApiError> {
-    let now = db::now();
-    let mut a = app.login_attempts.lock().unwrap();
-    a.forget_old(now);
-    let key = attempt_bucket(ip);
-    room(&a.buckets, key, MAX_ATTEMPTS, now)?;
-    let wide = wide_bucket(ip);
-    if let Some(w) = wide {
-        room(&a.wide, w, WIDE_ATTEMPTS, now)?;
-        a.wide.entry(w).or_insert(Bucket { tries: 0, since: now, audited: false }).tries += 1;
-    }
-    a.buckets.entry(key).or_insert(Bucket { tries: 0, since: now, audited: false }).tries += 1;
-    Ok(())
+    app.login_attempts.lock().unwrap().take(ip, db::now())
 }
 
 /// A sign-in that worked is not a guess: it gives back its own attempt and nothing more. Clearing the address's count
 /// here let anybody allowed in guess at any account without a limit, a sign-in of their own between every nine.
 fn signed_in(app: &App, ip: IpAddr) {
-    let mut a = app.login_attempts.lock().unwrap();
-    if let Some(b) = a.buckets.get_mut(&attempt_bucket(ip)) {
-        b.tries = b.tries.saturating_sub(1);
-    }
-    if let Some(b) = wide_bucket(ip).and_then(|w| a.wide.get_mut(&w)) {
-        b.tries = b.tries.saturating_sub(1);
-    }
+    app.login_attempts.lock().unwrap().give_back(ip);
 }
 
 /// A place in the server's minute for one attempt put to Jellyfin, taken in the same step as the look at whether there is
@@ -1137,7 +1141,7 @@ fn saw_jellyfin(base: &str, could_not_answer: Option<std::time::Duration>) {
 }
 
 /// What a sign-in is told while Jellyfin cannot answer.
-fn jellyfin_unreachable() -> ApiError {
+pub(crate) fn jellyfin_unreachable() -> ApiError {
     ApiError::new(StatusCode::BAD_GATEWAY, crate::i18n::t("server.auth.unreachable", &[]))
 }
 
@@ -1221,34 +1225,44 @@ pub async fn login(
         }
     };
     drop(place);
+    let resp = let_in(&app, &headers, peer, jf, auth, asked_at, json!({})).await?;
+    signed_in(&app, ip);
+    Ok(resp)
+}
+
+/// What every sign-in ends in, whichever way Jellyfin was asked (a password, or a Quick Connect code it approved): the
+/// Jellyfin session it made is ended at once, somebody Jellyfin keeps at home or who may not use FinStats is refused and
+/// anybody else gets a session. One place, so that no way in forgets a rule another has.
+///
+/// `asked` is a moment Jellyfin's word on this person is no older than ([`remember_sign_in`]); `detail` goes into the audit
+/// log. The limits are the caller's: what a sign-in that worked gives back is not the same for each ([`signed_in`]).
+pub(crate) async fn let_in(app: &App, headers: &HeaderMap, peer: SocketAddr, jf: jellyfin::Jellyfin, auth: jellyfin::AuthResult, asked: i64, detail: Value) -> ApiResult<Response> {
+    let ip = client_ip(app, headers, peer);
     // Not waited for: what Jellyfin said a moment ago is written down before it can grow old.
     let token = auth.access_token.clone();
     tokio::spawn(async move { jf.logout(&token).await });
 
+    let actor = Actor { user_id: Some(auth.user_id.clone()), user_name: Some(auth.user_name.clone()), ip: Some(ip), key_id: None };
+    let refused = |text: &str| {
+        audit::record(app, audit::Entry::new("sign_in_refused", actor.clone()).outcome("refused").detail(detail.clone()));
+        ApiError::new(StatusCode::FORBIDDEN, crate::i18n::t(text, &[]))
+    };
     if !auth.remote_access {
-        let judged = judged_ip(&app, &headers, peer);
+        let judged = judged_ip(app, headers, peer);
         let local = app.db.call(move |c| judged.map(|ip| crate::network::home_for_who_is_kept_home(c, ip)).transpose()).await?;
         if kept_home(false, local) {
-            let actor = Actor { user_id: Some(auth.user_id.clone()), user_name: Some(auth.user_name.clone()), ip: Some(ip), key_id: None };
-            audit::record(&app, audit::Entry::new("sign_in_refused", actor).outcome("refused"));
-            return Err(ApiError::new(StatusCode::FORBIDDEN, crate::i18n::t("server.auth.home_only", &[])));
+            return Err(refused("server.auth.home_only"));
         }
     }
 
     let uid = auth.user_id.clone();
     let grants = if auth.is_admin { vec![] } else { app.db.call(move |c| stored_grants(c, &uid)).await? };
-    let actor = Actor { user_id: Some(auth.user_id.clone()), user_name: Some(auth.user_name.clone()), ip: Some(ip), key_id: None };
     let Some(perms) = effective(auth.is_admin, &grants, &app.settings()) else {
-        audit::record(&app, audit::Entry::new("sign_in_refused", actor).outcome("refused"));
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            crate::i18n::t("server.auth.no_access", &[]),
-        ));
+        return Err(refused("server.auth.no_access"));
     };
-    signed_in(&app, ip);
     tracing::info!("{} signed in from {ip}", crate::collector::for_log(&auth.user_name));
-    audit::record(&app, audit::Entry::new("sign_in", actor));
-    start_session(&app, &headers, ip, &auth.user_id, &auth.user_name, auth.is_admin, auth.policy, auth.remote_access, perms, asked_at).await
+    audit::record(app, audit::Entry::new("sign_in", actor).detail(detail));
+    start_session(app, headers, ip, &auth.user_id, &auth.user_name, auth.is_admin, auth.policy, auth.remote_access, perms, asked).await
 }
 
 /// `POST /api/auth/logout`: ends every session the browser sent, the `__Host-` cookie and each plain one. With two plain

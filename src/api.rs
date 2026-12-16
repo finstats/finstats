@@ -32,6 +32,8 @@ pub fn router(app: App) -> Router {
         .route("/setup/test", post(auth::setup_test))
         .route("/setup", post(auth::setup))
         .route("/auth/login", post(auth::login))
+        .route("/auth/quick-connect", get(crate::quick_connect::offered).post(crate::quick_connect::start))
+        .route("/auth/quick-connect/{id}", post(crate::quick_connect::ask).delete(crate::quick_connect::give_up))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
         .route("/summary", get(stats::summary))

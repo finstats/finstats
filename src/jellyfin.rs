@@ -45,11 +45,46 @@ pub fn remote_access(user: &Value) -> bool {
     user["Policy"]["EnableRemoteAccess"].as_bool().unwrap_or(true)
 }
 
+/// Who an answer to a sign-in says has signed in; nobody when it names no user. `typed` is the name to go by when it has none.
+fn signed_in_as(v: &Value, typed: &str) -> Option<AuthResult> {
+    let user = &v["User"];
+    Some(AuthResult {
+        user_id: user["Id"].as_str().map(crate::db::norm_id).filter(|id| !id.is_empty())?,
+        user_name: user["Name"].as_str().unwrap_or(typed).to_string(),
+        is_admin: user["Policy"]["IsAdministrator"].as_bool().unwrap_or(false),
+        policy: crate::access::policy(user),
+        remote_access: remote_access(user),
+        access_token: v["AccessToken"].as_str().unwrap_or_default().to_string(),
+    })
+}
+
 #[derive(Debug)]
 pub enum AuthError {
     InvalidCredentials,
     Other(anyhow::Error),
 }
+
+/// A Quick Connect code, and the secret that is asked about and traded for a sign-in. No `Debug`: the secret is as good
+/// as the password of whoever approves the code.
+pub struct QuickCode {
+    pub secret: String,
+    pub code: String,
+}
+
+/// Why Jellyfin did not answer a Quick Connect question with what was asked. `Other` never holds the secret.
+#[derive(Debug)]
+pub enum QuickError {
+    /// Switched off in Jellyfin.
+    Off,
+    /// Jellyfin no longer knows the code: ten minutes have passed, or it was started again.
+    Gone,
+    Other(String),
+}
+
+/// Quick Connect is asked while somebody waits at the sign-in page.
+const QUICK_WITHIN: Duration = Duration::from_secs(10);
+/// Its small answers: whether it is on, a code, whether it is approved.
+const QUICK: Limits = Limits { bytes: 64 << 10, items: usize::MAX, nodes: 1_000 };
 
 /// Jellyfin 10.x answers in PascalCase by default, newer servers in camelCase.
 /// Asking for the profile explicitly gets the same shape from both.
@@ -266,15 +301,54 @@ impl Jellyfin {
             _ => {}
         }
         let v: Value = json_of(resp, READ).await.map_err(AuthError::Other)?;
-        let user = &v["User"];
-        Ok(AuthResult {
-            user_id: crate::db::norm_id(user["Id"].as_str().unwrap_or_default()),
-            user_name: user["Name"].as_str().unwrap_or(username).to_string(),
-            is_admin: user["Policy"]["IsAdministrator"].as_bool().unwrap_or(false),
-            policy: crate::access::policy(user),
-            remote_access: remote_access(user),
-            access_token: v["AccessToken"].as_str().unwrap_or_default().to_string(),
-        })
+        signed_in_as(&v, username).ok_or_else(|| AuthError::Other(anyhow!("the answer names nobody")))
+    }
+
+    /// Whether this server offers Quick Connect.
+    pub async fn quick_connect_enabled(&self) -> Result<bool, String> {
+        match self.quick(self.http.get(format!("{}/QuickConnect/Enabled", self.base)), QUICK).await {
+            Ok(v) => v.as_bool().ok_or_else(|| "the answer is neither yes nor no".into()),
+            Err(QuickError::Other(e)) => Err(e),
+            Err(QuickError::Off | QuickError::Gone) => Err("Jellyfin refused the question".into()),
+        }
+    }
+
+    /// A new code for somebody to approve. Jellyfin signs in the device this client names itself as.
+    pub async fn quick_connect_begin(&self) -> Result<QuickCode, QuickError> {
+        let v = self.quick(self.http.post(format!("{}/QuickConnect/Initiate", self.base)), QUICK).await?;
+        // What goes into an address and what a person reads: letters and digits, as every Jellyfin makes them.
+        let plain = |key: &str, most: usize| v[key].as_str().filter(|s| (1..=most).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())).map(str::to_string);
+        match (plain("Secret", 256), plain("Code", 16)) {
+            (Some(secret), Some(code)) => Ok(QuickCode { secret, code }),
+            _ => Err(QuickError::Other("the answer holds no code".into())),
+        }
+    }
+
+    /// Whether somebody has approved the code this secret came with.
+    pub async fn quick_connect_approved(&self, secret: &str) -> Result<bool, QuickError> {
+        let v = self.quick(self.http.get(format!("{}/QuickConnect/Connect", self.base)).query(&[("secret", secret)]), QUICK).await?;
+        Ok(v["Authenticated"].as_bool().unwrap_or(false))
+    }
+
+    /// Who approved it, as `authenticate` answers for a password.
+    pub async fn authenticate_with_quick_connect(&self, secret: &str) -> Result<AuthResult, QuickError> {
+        let v = self.quick(self.http.post(format!("{}/Users/AuthenticateWithQuickConnect", self.base)).json(&json!({ "Secret": secret })), READ).await?;
+        signed_in_as(&v, "").ok_or_else(|| QuickError::Other("the answer names nobody".into()))
+    }
+
+    /// One Quick Connect question. An error says what went wrong and never where: the address of one holds the secret.
+    async fn quick(&self, question: reqwest::RequestBuilder, limits: Limits) -> Result<Value, QuickError> {
+        let other = |e: reqwest::Error| QuickError::Other(format!("{:#}", anyhow!(e.without_url())));
+        let resp = question.header("Authorization", self.auth_header(None)).timeout(QUICK_WITHIN).send().await.map_err(other)?;
+        match resp.status() {
+            StatusCode::UNAUTHORIZED => Err(QuickError::Off),
+            StatusCode::NOT_FOUND => Err(QuickError::Gone),
+            s if !s.is_success() => Err(QuickError::Other(format!("Jellyfin answered {s}"))),
+            _ => json_of(resp, limits).await.map_err(|e| match e.downcast::<reqwest::Error>() {
+                Ok(e) => other(e),
+                Err(e) => QuickError::Other(format!("{e:#}")),
+            }),
+        }
     }
 
     /// End the Jellyfin session created by `authenticate` so logins don't pile up as devices.
@@ -857,6 +931,55 @@ mod tests {
         });
         tokio::spawn(async move { axum::serve(listener, app).await });
         Jellyfin::new(http_client(), &format!("http://{addr}"), Some("key".into()), "test")
+    }
+
+    /// The secret is in the address of one question, and an HTTP error names its address: what is said of it goes into the
+    /// log. One that cannot be reached, and one that breaks off in the middle of its answer.
+    #[tokio::test]
+    async fn what_is_said_of_a_quick_connect_question_never_holds_its_secret() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let jf = Jellyfin::new(http_client(), &format!("http://{addr}"), None, "test");
+        let said = |r: Result<bool, QuickError>| match r { Err(QuickError::Other(e)) => e, _ => panic!("that was an answer") };
+        let cut = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = s.read(&mut [0; 4096]).await;
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{").await.unwrap();
+        });
+        let broken_off = said(jf.quick_connect_approved("5ECRE7").await);
+        cut.await.unwrap();
+        let unreachable = said(jf.quick_connect_approved("5ECRE7").await);
+        for e in [broken_off, unreachable] {
+            assert!(!e.is_empty() && !e.contains("5ECRE7") && !e.contains("QuickConnect"), "{e}");
+        }
+    }
+
+    /// What a code is made of goes into an address and onto a page; an answer with anything else in it is no code.
+    #[tokio::test]
+    async fn a_quick_connect_code_is_letters_and_digits() {
+        for (answer, good) in [
+            (r#"{"Secret":"AB12","Code":"123456"}"#, true),
+            (r#"{"Secret":"AB12","Code":"<b>1</b>"}"#, false),
+            (r#"{"Secret":"a&ApiKey=x","Code":"123456"}"#, false),
+            (r#"{"Secret":"AB12","Code":""}"#, false),
+            (r#"{"Code":"123456"}"#, false),
+        ] {
+            assert_eq!(answering(answer.into()).await.quick_connect_begin().await.is_ok(), good, "{answer}");
+        }
+        assert!(answering(b"true".to_vec()).await.quick_connect_enabled().await.unwrap());
+        assert!(!answering(b"false".to_vec()).await.quick_connect_enabled().await.unwrap());
+        assert!(answering(b"\"yes\"".to_vec()).await.quick_connect_enabled().await.is_err());
+    }
+
+    /// An answer that names no user signed nobody in, whichever question it answers.
+    #[tokio::test]
+    async fn an_answer_that_names_nobody_is_not_a_sign_in() {
+        for nobody in [r#"{"AccessToken":"t"}"#, r#"{"User":{"Name":"alice","Id":""},"AccessToken":"t"}"#] {
+            let jf = answering(nobody.into()).await;
+            assert!(matches!(jf.authenticate("alice", "x").await, Err(AuthError::Other(_))));
+            assert!(matches!(jf.authenticate_with_quick_connect("AB12").await, Err(QuickError::Other(_))));
+        }
     }
 
     /// `n` empty objects in a list, the cheapest values JSON can hold: a few kilobytes of gzip become millions of them.

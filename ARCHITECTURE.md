@@ -226,6 +226,12 @@ dismissed in `health_dismissed`. Contracts: "Library health", "Capacity".
 opaque session (stored hashed, HttpOnly SameSite=Lax cookie). Until FinStats is set up, the wizard needs a one-time code
 from the log. A limiter guards sign-ins; a name that may not use FinStats is never put to Jellyfin.
 
+`quick_connect.rs` is the other way in, Jellyfin's Quick Connect: the sign-in page asks for a six-digit code
+(`POST /auth/quick-connect`), the person types it where they are signed in to Jellyfin, and the page's question every two
+seconds (`POST /auth/quick-connect/{id}`) finds it approved. `QuickConnect` (in `AppState`, memory only) holds an
+`Attempt` per code: Jellyfin's secret, the hash of the cookie of the browser that began it, when Jellyfin was last asked.
+`Held` puts its place right when a request is dropped half-way. Both ways end in `auth::let_in`. Contracts: "Auth" 34 to 40.
+
 ### 8.2 Keys
 
 `keys.rs`: `Authorization: Bearer fs_…` keys, stored as sha256, shown once. `auth::resolve` reads the header first, else

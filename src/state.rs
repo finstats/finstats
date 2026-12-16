@@ -30,6 +30,8 @@ pub struct AppState {
     pub live: RwLock<Vec<Value>>,
     pub collector: RwLock<CollectorStatus>,
     pub login_attempts: Mutex<crate::auth::Attempts>,
+    /// The Quick Connect codes being waited on, in memory only.
+    pub quick_connect: crate::quick_connect::QuickConnect,
     /// A fresh install's one-time setup code (`auth::new_setup_code`): written to the log at start, asked for by the
     /// wizard. `None` once FinStats knows its Jellyfin.
     pub setup_code: Option<String>,
@@ -440,6 +442,7 @@ pub fn test_app() -> App {
         live: RwLock::new(vec![]),
         collector: RwLock::new(CollectorStatus::default()),
         login_attempts: Mutex::new(Default::default()),
+        quick_connect: Default::default(),
         setup_code: None,
         geo: Default::default(),
         services: Default::default(),

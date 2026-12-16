@@ -330,6 +330,7 @@ in `openapi.rs`, and its permission in the docs' table.
 | `/status` | GET | **anyone** (shape only, from memory) | auth |
 | `/setup/test`, `/setup` | POST | anyone, only while unconfigured, with the one-time code from the log (428 without it), rate-limited; needs a Jellyfin admin | auth |
 | `/auth/login`, `/auth/logout`, `/auth/me` | POST, POST, GET | anyone / session (logout ends every session the browser sent) | auth |
+| `/auth/quick-connect`, `/auth/quick-connect/{id}` | GET, POST; POST, DELETE | **anyone**, counted per address; an id answers only the browser that began it (a cookie) | quick_connect |
 | `/summary`, `/now-playing`, `/stats/*`, `/library/{insights,recent}`, `/libraries*`, `/items/{id}`, `/people`, `/people/{id}`, `/search`, `/users*`, `/users/{id}/{shows,timeline}`, `/activity`, `/stats/groups` | GET | AuthUser, narrowed by `Scope` (library, title, person pages and search also by library access: hidden = 404) | stats, groups, browse, recent, profile, timeline |
 | `/activity/{id}` | PUT `{deleted}` | Manager | stats + trash |
 | `/live` | GET (WebSocket) | cookie or Bearer (each topic its own permission), Origin-checked | live |
@@ -386,6 +387,11 @@ in `openapi.rs`, and its permission in the docs' table.
   Jellyfin would; with Jellyfin's `EnableRemoteAccess` off, a sign-in from outside the home network is refused (403).
   `FINSTATS_TRUST_PROXY` names the proxies whose `X-Forwarded-*` is believed (`auth::Proxies`), the header walked from the
   right past them. Every sign-in rewrites the user row from Jellyfin's answer, its library policy included.
+- **Sign-in with Quick Connect** (`quick_connect.rs`, 2.5.0): the page shows a code from Jellyfin, the person approves it
+  there, and the next question about it is answered as `/auth/login` answers. Both end in `auth::let_in`, the one place for
+  what follows Jellyfin's word about somebody. Jellyfin's secret stays in memory; the browser holds an id and an
+  HttpOnly SameSite=Strict cookie (`finstats_quick`, `__Host-` on https). Limits: 10 codes / 5 min and 5 waiting per address,
+  60 waiting in all, one question a second to Jellyfin about each. Not offered when it is off in Jellyfin.
 - **Setup:** until configured, `main.rs` writes a one-time code to the log (`auth::new_setup_code`, kept in
   `AppState.setup_code`); `/setup/test` and `/setup` refuse without it (428) and count against the sign-in limit, and
   `SETUP_FINISHING` holds the last check and the write together.
@@ -557,7 +563,7 @@ API's JSON trimmed by one rule (`plain`), in hours, minutes, GB and ISO times. E
 (Patch notes, per language), `licenses.rs` (shipped licence notice), `finui.rs` / `finmotion.rs` / `appearance.rs`
 (assembled stylesheets, per-person preset), `browse.rs` (a library's titles grid, and `/people`: everybody credited), `access.rs` (library access from Jellyfin's
 policy, `Access`, `visible_items`), `artwork.rs` (image cache names and ETags by image tag, `known`, `may_show`; one fetch per
-missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 feed), `welcome.rs` (who has had the welcome), `keys.rs`, `grants.rs` (what an API key may open), `openapi.rs` (the API's description), `addresses.rs` (addresses and ranges as people write them), `audit.rs`, `i18n.rs`.
+missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 feed), `welcome.rs` (who has had the welcome), `quick_connect.rs` (signing in with a code), `keys.rs`, `grants.rs` (what an API key may open), `openapi.rs` (the API's description), `addresses.rs` (addresses and ranges as people write them), `audit.rs`, `i18n.rs`.
 
 ---
 
