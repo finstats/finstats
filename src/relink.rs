@@ -97,7 +97,11 @@ fn pick(mut hits: Vec<(String, Option<i64>)>, year: Option<i64>) -> Option<Strin
 /// orphan is a few look-ups in memory and never a search of the library: by provider id, by name or original title as
 /// written, and by `title_key`.
 #[derive(Default)]
-struct Keys(HashMap<String, Titles>);
+struct Keys {
+    by_type: HashMap<String, Titles>,
+    /// How many times a type's titles were read from the library: once for each type looked in, whatever was looked for.
+    reads: usize,
+}
 
 /// Titles (id, year) by `title_key`.
 type ByKey = HashMap<String, Vec<(String, Option<i64>)>>;
@@ -115,7 +119,8 @@ struct Titles {
 
 impl Keys {
     fn of(&mut self, conn: &Connection, item_type: &str) -> Result<&Titles> {
-        if !self.0.contains_key(item_type) {
+        if !self.by_type.contains_key(item_type) {
+            self.reads += 1;
             let mut titles = Titles::default();
             let mut stmt = conn.prepare_cached("SELECT id, name, original_title, production_year, provider_ids FROM items WHERE removed = 0 AND type = ?1")?;
             let mut rows = stmt.query([item_type])?;
@@ -137,9 +142,9 @@ impl Keys {
                     }
                 }
             }
-            self.0.insert(item_type.to_string(), titles);
+            self.by_type.insert(item_type.to_string(), titles);
         }
-        Ok(&self.0[item_type])
+        Ok(&self.by_type[item_type])
     }
 }
 
@@ -176,6 +181,9 @@ pub struct Relinked {
     pub titles: usize,
     pub episodes: usize,
     pub names_cleaned: usize,
+    /// How many times the library's titles of one type were read to look orphans up in: once for each type with an
+    /// orphan to look for, however many orphans there are ("Relink" 12).
+    pub library_reads: usize,
     /// Plays that re-linking turned into duplicates of plays already here, and so were taken out.
     pub duplicates_removed: usize,
     /// The titles plays were moved onto, each once. Moved plays keep their times, so nothing that looks for recent
@@ -494,6 +502,7 @@ pub fn relink_orphans(conn: &Connection, merge_window_s: i64) -> Result<Relinked
 
     done.moved_to.sort();
     done.moved_to.dedup();
+    done.library_reads = keys.reads;
     if done.titles + done.episodes + done.names_cleaned > 0 {
         tracing::info!("re-linked {} title plays and {} episode plays to renamed items; cleaned {} names", done.titles, done.episodes, done.names_cleaned);
     }
@@ -699,13 +708,12 @@ mod tests {
         orphan_film(&c, "Something [tmdbid-17]");
         orphan_film(&c, "ORIGINALFILM 18 (2000)");
         orphan_film(&c, "film 19");
-        let started = std::time::Instant::now();
         let r = relink_orphans(&c, 600).unwrap();
-        let took = started.elapsed();
         assert_eq!((now_at(&c, "Film 17"), now_at(&c, "Film 18"), now_at(&c, "Film 19")), ("film17".into(), "film18".into(), "film19".into()));
         assert_eq!((r.titles, r.names_cleaned), (3, 3000));
-        // A second here, and two minutes as it was: the bound leaves room for a busy machine.
-        assert!(took < std::time::Duration::from_secs(20), "{took:?} for 3,000 orphans among 3,000 titles");
+        // Held by the reads of the library, not by the clock: one for 3,003 orphans among 3,000 films, where it was
+        // one search for each of them.
+        assert_eq!(r.library_reads, 1);
     }
 
     /// A year is the server's or an import's to say: one no film could have is compared without a wrap or a panic, and

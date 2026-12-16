@@ -7,8 +7,8 @@
 //!   * **Casing.** Every HTTP read asks for `profile="PascalCase"` (see `jellyfin.rs`), and a
 //!     WebSocket handshake cannot: it is one GET whose `Accept` the server ignores. A server that
 //!     answers camelCase would make `record_from_session` return `None` for every session: no plays
-//!     at all, silently. So keys are put back into PascalCase here, and the first snapshot is held
-//!     against one real `/Sessions` read before a single row is written from it.
+//!     at all, silently. So keys are put back into PascalCase here, and the first snapshot that holds
+//!     a play is held against one real `/Sessions` read before a single row is written from it.
 //!   * **No `ActiveWithinSeconds`.** The push is the server's whole session list, so a client that
 //!     vanished without saying stop lingers with something "playing". Nothing that is playing is ever
 //!     judged by the push alone: the collector asks for the list itself for as long as anything is,
@@ -60,6 +60,10 @@ const PROBE_EVERY: Duration = Duration::from_secs(300);
 /// `KeepAlive` of ours, nothing) is not healthy, whatever it may be subscribed to.
 const NOT_ANSWERING: Duration = Duration::from_secs(10);
 const HANDSHAKE_MAX: Duration = Duration::from_secs(10);
+/// A pushed list held against `/Sessions` with no play in both to compare is held against it again, with a later
+/// list, no sooner than this. The attempt starts the wait, not its answer: a session the pushed list keeps and the
+/// read never answers with (a paused one left alone) would otherwise ask at every push.
+const CHECK_GAP: Duration = Duration::from_secs(60);
 /// A snapshot is a whole picture, so an old one is worthless; a few in hand is plenty.
 const QUEUE: usize = 8;
 /// One snapshot of 50 sessions is a few hundred kB, and what their players have queued comes with it. The same as an
@@ -283,26 +287,39 @@ fn pascal_keys(v: Value) -> Value {
 /// One thing a session is checked for: what to call it in the log, and how to see whether it is there.
 type Field = (&'static str, fn(&Value) -> bool);
 
-/// `None` when the pushed list is the same shape as the polled one, else what differed, for the log.
+/// What holding a pushed list against an answer of `/Sessions` came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Check {
+    /// A play both lists hold is the same shape in both.
+    Same,
+    /// What differed, for the log.
+    Differs(String),
+    /// No play that both lists hold: nothing was compared, so nothing is known, either way.
+    NoEvidence,
+}
+
+/// The sessions of a list that have something loaded, by id: what a comparison can be made of.
+fn loaded_ids(list: &[Value]) -> Vec<String> {
+    let mut ids: Vec<String> = list
+        .iter()
+        .filter(|s| !s["NowPlayingItem"]["Id"].is_null())
+        .filter_map(|s| s["Id"].as_str().map(str::to_string))
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// Whether the pushed list is the same shape as the polled one.
 /// Only sessions with something loaded are compared, and only those both lists saw: an app that is
 /// open with nothing playing is in one list and not the other for reasons that say nothing about the
 /// socket, and a play can start or stop between the two reads.
-pub fn looks_like_sessions(pushed: &[Value], polled: &[Value]) -> Option<String> {
-    let playing = |list: &[Value]| -> Vec<String> {
-        let mut ids: Vec<String> = list
-            .iter()
-            .filter(|s| !s["NowPlayingItem"]["Id"].is_null())
-            .filter_map(|s| s["Id"].as_str().map(str::to_string))
-            .collect();
-        ids.sort();
-        ids
-    };
-    let (a, b) = (playing(pushed), playing(polled));
+pub fn looks_like_sessions(pushed: &[Value], polled: &[Value]) -> Check {
+    let (a, b) = (loaded_ids(pushed), loaded_ids(polled));
     // A play can start or stop between the two reads; only what both saw is evidence.
     let shared: Vec<&String> = a.iter().filter(|id| b.contains(id)).collect();
     if shared.is_empty() {
-        // Nothing loaded in one of them: no evidence either way, which is not evidence against.
-        return None;
+        // Nothing loaded in one of them: no evidence either way, which is not evidence against, and not a check made.
+        return Check::NoEvidence;
     }
     let by_id = |list: &[Value], id: &str| list.iter().find(|s| s["Id"].as_str() == Some(id)).cloned().unwrap_or(Value::Null);
     // What is compared is whether a field is *there*, not what is in it.
@@ -317,11 +334,39 @@ pub fn looks_like_sessions(pushed: &[Value], polled: &[Value]) -> Option<String>
         let (p, q) = (by_id(pushed, id), by_id(polled, id));
         for (name, has) in &fields {
             if has(&p) != has(&q) {
-                return Some(format!("session {id}: the push {} {name}, /Sessions {}", if has(&p) { "has" } else { "has no" }, if has(&q) { "has" } else { "has none" }));
+                return Check::Differs(format!("session {id}: the push {} {name}, /Sessions {}", if has(&p) { "has" } else { "has no" }, if has(&q) { "has" } else { "has none" }));
             }
         }
     }
-    None
+    Check::Same
+}
+
+/// Whether a connection's pushed lists have been held against `/Sessions` yet. **The check is spent on evidence
+/// only**: a connection is nearly always made while nothing plays, and held against that, nothing was compared, so
+/// the first row written from a push was never held against anything.
+#[derive(Default)]
+struct Checking {
+    done: bool,
+    /// When `/Sessions` was last asked for it.
+    tried: Option<Instant>,
+}
+
+impl Checking {
+    /// Whether this pushed list is to be held against a read of `/Sessions` now: not once a play was compared, not
+    /// while the list holds none (there is nothing to compare, and no row to write), and not within `CHECK_GAP` of
+    /// the last attempt. Saying yes is the attempt, and starts that wait whatever the read then answers.
+    fn due(&mut self, list: &[Value], now: Instant) -> bool {
+        if self.done || loaded_ids(list).is_empty() || self.tried.is_some_and(|at| now.saturating_duration_since(at) < CHECK_GAP) {
+            return false;
+        }
+        self.tried = Some(now);
+        true
+    }
+
+    /// What that read came to. Only a play both lists hold settles it.
+    fn found(&mut self, check: &Check) {
+        self.done = *check != Check::NoEvidence;
+    }
 }
 
 /// Half of what the server asked for, and never so rare that it closes on us or so often that it
@@ -431,7 +476,7 @@ async fn serve(jf: &Jellyfin, tx: &mpsc::Sender<Event>, want: &mut watch::Receiv
     let mut unproven = false;
     let mut asked_at = Instant::now();
     let mut heard: Option<Instant> = None;
-    let mut checked = false;
+    let mut checking = Checking::default();
 
     loop {
         tokio::select! {
@@ -447,13 +492,15 @@ async fn serve(jf: &Jellyfin, tx: &mpsc::Sender<Event>, want: &mut watch::Receiv
                     match said {
                     Msg::Sessions(list) => {
                         // Before a single row comes from the socket: does it say what /Sessions says?
-                        if !checked {
-                            checked = true;
+                        // Asked of the first list that holds a play, since no other could become a row.
+                        if checking.due(&list, Instant::now()) {
                             // Through the same gate every other `/Sessions` read goes through, and
                             // the one read that waits for its turn rather than being dropped: nothing
                             // else stands between a pushed list and the first row written from it.
                             let polled = crate::collector::sessions_waiting(jf, "socket_check", "socket_check").await.context("comparing the first pushed sessions with /Sessions")?;
-                            if let Some(how) = looks_like_sessions(&list, &polled) {
+                            let check = looks_like_sessions(&list, &polled);
+                            checking.found(&check);
+                            if let Check::Differs(how) = check {
                                 tracing::info!("socket: consistency check mismatch: {how}");
                                 return Ok(End::Unsupported(Why::Mismatch(how)));
                             }
@@ -623,19 +670,46 @@ mod tests {
         let full = json!([{ "Id": "s1", "UserId": "u1", "NowPlayingItem": {"Id": "i1", "Name": "Big Buck Bunny", "Type": "Movie", "MediaStreams": []}, "PlayState": {"PositionTicks": 10} }]);
         let thin = json!([{ "Id": "s1", "UserId": "u1", "NowPlayingItem": {"Id": "i1", "Name": "Big Buck Bunny", "Type": "Movie"}, "PlayState": {"PositionTicks": 10} }]);
         let (full, thin) = (full.as_array().unwrap().clone(), thin.as_array().unwrap().clone());
-        assert_eq!(looks_like_sessions(&full, &full), None);
-        assert!(looks_like_sessions(&thin, &full).is_some_and(|w| w.contains("MediaStreams")), "a snapshot without the streams would invent track changes every minute, and the log must say which field");
-        assert_eq!(looks_like_sessions(&[], &[]), None, "nothing playing anywhere is no evidence against the socket");
-        assert_eq!(looks_like_sessions(&full, &[]), None, "a play that started between the two reads is not a mismatch");
+        let differs = |check: Check| matches!(check, Check::Differs(_));
+        assert_eq!(looks_like_sessions(&full, &full), Check::Same);
+        assert!(matches!(looks_like_sessions(&thin, &full), Check::Differs(w) if w.contains("MediaStreams")), "a snapshot without the streams would invent track changes every minute, and the log must say which field");
+        assert!(!differs(looks_like_sessions(&[], &[])), "nothing playing anywhere is no evidence against the socket");
+        assert!(!differs(looks_like_sessions(&full, &[])), "a play that started between the two reads is not a mismatch");
 
         // An app open with nothing playing is in one list and not the other for reasons that have
         // nothing to do with the socket: `ActiveWithinSeconds` on the poll, no filter on the push.
         let idle_apps = json!([{ "Id": "s9", "UserId": "u9" }, { "Id": "s8", "UserId": "u8", "NowPlayingItem": Value::Null }]);
         let idle_apps = idle_apps.as_array().unwrap().clone();
-        assert_eq!(looks_like_sessions(&idle_apps, &[]), None, "idle apps are not a mismatch");
+        assert!(!differs(looks_like_sessions(&idle_apps, &[])), "idle apps are not a mismatch");
         let mut pushed = full.clone();
         pushed.extend(idle_apps);
-        assert_eq!(looks_like_sessions(&pushed, &full), None, "nor are they when something is also playing");
+        assert_eq!(looks_like_sessions(&pushed, &full), Check::Same, "nor are they when something is also playing");
+    }
+
+    /// The check is what stands between a pushed list and the first row written from it, and a connection is nearly
+    /// always made while nothing plays: held against that, nothing was compared, and the check was spent. It is kept
+    /// until a play both lists hold has been compared, asks for nothing while the pushed list holds no play, and
+    /// asks again no sooner than `CHECK_GAP` after a read that had nothing to compare.
+    #[test]
+    fn a_check_with_nothing_playing_is_not_a_check() {
+        let play = json!([{ "Id": "s1", "UserId": "u1", "NowPlayingItem": {"Id": "i1", "Name": "Big Buck Bunny", "Type": "Movie", "MediaStreams": []}, "PlayState": {"PositionTicks": 10} }]);
+        let idle = json!([{ "Id": "s9", "UserId": "u9" }]);
+        let (play, idle) = (play.as_array().unwrap().clone(), idle.as_array().unwrap().clone());
+        assert_eq!(looks_like_sessions(&[], &[]), Check::NoEvidence);
+        assert_eq!(looks_like_sessions(&idle, &idle), Check::NoEvidence, "an app with nothing loaded is nothing to compare");
+        assert_eq!(looks_like_sessions(&play, &[]), Check::NoEvidence, "nor is a play only one of the lists holds");
+        assert_eq!(looks_like_sessions(&play, &play), Check::Same);
+
+        let at = Instant::now();
+        let mut checking = Checking::default();
+        assert!(!checking.due(&[], at) && !checking.due(&idle, at), "nothing to compare: nothing is asked");
+        assert!(checking.due(&play, at), "the first pushed list holding a play is held against /Sessions");
+        checking.found(&Check::NoEvidence);
+        // The play was not in the answer. The next pushed list is a second and a half away and holds it still.
+        assert!(!checking.due(&play, at + Duration::from_millis(1500)), "the attempt itself is what the next one waits on");
+        assert!(checking.due(&play, at + CHECK_GAP), "and the check is not spent");
+        checking.found(&Check::Same);
+        assert!(!checking.due(&play, at + CHECK_GAP * 10), "once something was compared, it is done");
     }
 
     #[test]

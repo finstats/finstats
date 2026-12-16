@@ -638,19 +638,29 @@ pub fn store_people(conn: &Connection, it: &Value) -> Result<()> {
 /// library read as well as after an import, because history is often imported first: a tracker that
 /// records no item type (neither Jellystat nor Streamystats does) leaves rows guessed or unknown,
 /// and an episode has no season or episode number until something knows the library.
+///
+/// **Every statement names what it can fill** (its `EXISTS`): this runs at every library read, hourly look, import and
+/// restore, and a play whose title the library does not hold (an orphan, a stand-in for a Plex title) stays unfilled
+/// for good, so without it every such play is written again each time, under the write lock. And a number the library
+/// does not have never replaces one the play came with.
 pub fn backfill_playbacks(conn: &Connection) -> Result<Vec<String>> {
     conn.execute_batch(
         "UPDATE playbacks SET library_id = COALESCE(
                 (SELECT library_id FROM items WHERE items.id = playbacks.item_id),
                 (SELECT library_id FROM items WHERE items.id = playbacks.series_id))
-         WHERE library_id IS NULL;
+         WHERE library_id IS NULL
+           AND EXISTS (SELECT 1 FROM items WHERE items.id IN (playbacks.item_id, playbacks.series_id) AND items.library_id IS NOT NULL);
          UPDATE playbacks SET runtime_s = (SELECT runtime_s FROM items WHERE items.id = playbacks.item_id)
-         WHERE runtime_s IS NULL;
+         WHERE runtime_s IS NULL
+           AND EXISTS (SELECT 1 FROM items WHERE items.id = playbacks.item_id AND items.runtime_s IS NOT NULL);
 
          UPDATE playbacks SET
-            season_number  = (SELECT parent_index_number FROM items WHERE items.id = playbacks.item_id),
+            season_number  = COALESCE((SELECT parent_index_number FROM items WHERE items.id = playbacks.item_id), season_number),
             episode_number = (SELECT index_number FROM items WHERE items.id = playbacks.item_id)
-         WHERE item_type = 'Episode' AND episode_number IS NULL;
+         WHERE item_type = 'Episode' AND episode_number IS NULL
+           AND EXISTS (SELECT 1 FROM items WHERE items.id = playbacks.item_id
+                        AND (items.index_number IS NOT NULL
+                             OR (items.parent_index_number IS NOT NULL AND items.parent_index_number IS NOT playbacks.season_number)));
 
          -- Only for history that was imported: a play FinStats watched itself was typed by the
          -- session as it happened, and that is the better answer if the two ever disagree.
@@ -1995,6 +2005,62 @@ mod tests {
         // And the episode now knows which one it is.
         let se: (i64, i64) = c.query_row("SELECT season_number, episode_number FROM playbacks WHERE item_id = 'e1'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!(se, (2, 5));
+    }
+
+    /// The backfill runs at every library read, hourly look, import and restore, and nearly always finds nothing to say:
+    /// a play whose title the library does not hold (an orphan, a stand-in for a Plex title) is then not written again
+    /// each time, only looked at.
+    #[test]
+    fn backfill_writes_nothing_when_nothing_can_be_filled() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO items(id, type, name, library_id, runtime_s, parent_index_number, index_number, updated_at) VALUES
+                ('known', 'Movie', 'Big Buck Bunny', NULL, NULL, NULL, NULL, 1),
+                ('e-known', 'Episode', 'The Big Meadow', NULL, NULL, NULL, NULL, 1);
+             INSERT INTO playbacks(source, source_id, user_id, user_name, item_id, item_name, item_type, series_id, season_number, started_at, ended_at, duration_s) VALUES
+                ('jellystat', 'js:1', 'u1', 'alice', 'gone', 'Sintel', 'Movie', NULL, NULL, 100, 400, 300),
+                ('tautulli', 't:1', 'u1', 'alice', 'plex:41', 'Elephants Dream', 'Movie', NULL, NULL, 100000, 100300, 300),
+                ('jellystat', 'js:2', 'u1', 'alice', 'e-gone', 'The Orchard', 'Episode', 's-gone', 3, 200000, 200300, 300),
+                ('jellystat', 'js:3', 'u1', 'alice', 'known', 'Big Buck Bunny', 'Movie', NULL, NULL, 300000, 300300, 300),
+                ('jellystat', 'js:4', 'u1', 'alice', 'e-known', 'The Big Meadow', 'Episode', NULL, 2, 400000, 400300, 300);",
+        )
+        .unwrap();
+        backfill_playbacks(&c).unwrap();
+        let before = c.total_changes();
+        backfill_playbacks(&c).unwrap();
+        assert_eq!(c.total_changes() - before, 0, "plays the library can tell nothing were written again");
+    }
+
+    /// An episode play that knows its season and not its episode keeps the season when the library has no number for
+    /// it (the title is not there, or is there without one): the season was set to nothing, and with it the mark a
+    /// stand-in is told apart by.
+    #[test]
+    fn an_episode_play_keeps_its_season_when_the_library_cannot_say() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO items(id, type, name, parent_index_number, index_number, updated_at) VALUES
+                ('e-half', 'Episode', 'The Big Meadow', NULL, 4, 1),
+                ('e-season', 'Episode', 'The Orchard', 6, NULL, 1);
+             INSERT INTO playbacks(source, source_id, user_id, user_name, item_id, item_name, item_type, season_number, started_at, ended_at, duration_s) VALUES
+                ('jellystat', 'js:1', 'u1', 'alice', 'e-gone', 'The Pond', 'Episode', 3, 100, 400, 300),
+                ('jellystat', 'js:2', 'u1', 'alice', 'e-half', 'The Big Meadow', 'Episode', 3, 100000, 100300, 300),
+                ('jellystat', 'js:3', 'u1', 'alice', 'e-season', 'The Orchard', 'Episode', NULL, 200000, 200300, 300);",
+        )
+        .unwrap();
+        backfill_playbacks(&c).unwrap();
+        let se = |source_id: &str| -> (Option<i64>, Option<i64>) {
+            c.query_row("SELECT season_number, episode_number FROM playbacks WHERE source_id = ?1", [source_id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        };
+        assert_eq!(se("js:1"), (Some(3), None), "a title the library does not hold");
+        assert_eq!(se("js:2"), (Some(3), Some(4)), "a title with an episode number and no season");
+        // What the library does know is still filled in, as before.
+        assert_eq!(se("js:3"), (Some(6), None));
     }
 
     #[test]

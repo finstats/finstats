@@ -77,6 +77,55 @@ pub fn spawn(app: &App) -> bool {
 /// People asked for their provider ids at a time.
 const IDS_AT_ONCE: usize = 50;
 
+/// Where a picture of somebody `RemoteImages` offers nothing for is looked for.
+#[derive(Debug, PartialEq)]
+enum Look<'a> {
+    /// By name, held against these provider ids of their own.
+    By(&'a Value),
+    /// Nowhere: Jellyfin has no ids for them, so no result of a search could be told from a namesake.
+    Nowhere,
+    /// Not known: their ids could not be read.
+    Unknown,
+}
+
+/// `own` is what Jellyfin answered for the people asked about together, `None` when it did not answer.
+fn look_for<'a>(own: Option<&'a std::collections::HashMap<String, Value>>, id: &str) -> Look<'a> {
+    match own.map(|own| own.get(id)) {
+        Some(Some(ids)) => Look::By(ids),
+        Some(None) => Look::Nowhere,
+        None => Look::Unknown,
+    }
+}
+
+/// What asking for one person came to.
+#[derive(Debug, PartialEq)]
+enum Asked {
+    Downloaded,
+    NoneToFind,
+    Unanswered,
+}
+
+/// The job's count of them.
+#[derive(Default, Debug, PartialEq)]
+struct Tally {
+    downloaded: usize,
+    none: usize,
+    failed: usize,
+    in_a_row: usize,
+}
+
+impl Tally {
+    /// Counts one person. `true` when the job gives up: `GIVE_UP_AFTER` in a row unanswered before any was answered.
+    fn count(&mut self, asked: &Asked) -> bool {
+        match asked {
+            Asked::Downloaded => (self.downloaded, self.in_a_row) = (self.downloaded + 1, 0),
+            Asked::NoneToFind => (self.none, self.in_a_row) = (self.none + 1, 0),
+            Asked::Unanswered => (self.failed, self.in_a_row) = (self.failed + 1, self.in_a_row + 1),
+        }
+        self.in_a_row >= GIVE_UP_AFTER && self.downloaded + self.none == 0
+    }
+}
+
 /// One pass over everybody without a portrait: `(what it did, how many portraits Jellyfin downloaded)`.
 async fn run(app: &App, jf: &Jellyfin) -> Result<(String, usize)> {
     let people = app.db.call(|c| missing(c)).await?;
@@ -84,42 +133,49 @@ async fn run(app: &App, jf: &Jellyfin) -> Result<(String, usize)> {
         return Ok((i18n::t("server.portraits.none_missing", &[]), 0));
     }
     let total = people.len();
-    let (mut downloaded, mut none, mut failed, mut in_a_row) = (0usize, 0usize, 0usize, 0usize);
+    let mut tally = Tally::default();
     for (chunk_at, chunk) in people.chunks(IDS_AT_ONCE).enumerate() {
         let ids: Vec<String> = chunk.iter().map(|(id, _)| id.clone()).collect();
-        let own = jf.provider_ids(&ids).await.unwrap_or_default();
+        // A read that failed is said once, and leaves those of them `RemoteImages` offers nothing for unanswered: not
+        // knowing somebody's ids is not having looked and found no picture.
+        let (own, unread) = match jf.provider_ids(&ids).await {
+            Ok(own) => (Some(own), None),
+            Err(e) => {
+                tracing::warn!("portraits: the provider ids of {} people could not be read: {e:#}", ids.len());
+                (None, Some(format!("{e:#}")))
+            }
+        };
+        let own = own.as_ref();
         for (n, (id, name)) in chunk.iter().enumerate() {
             let done = chunk_at * IDS_AT_ONCE + n;
             app.tasks.update(TASK, i18n::t("server.portraits.progress", &[("done", done.into()), ("total", total.into())]), Some(done as f64 / total as f64));
             let asked = async {
                 let url = match jf.remote_portrait(id).await? {
                     Some(url) => Some(url),
-                    None => match own.get(id) {
-                        Some(ids) => picture_of(&jf.search_person(id, name).await?, ids),
-                        None => None,
+                    None => match look_for(own, id) {
+                        Look::By(ids) => picture_of(&jf.search_person(id, name).await?, ids),
+                        Look::Nowhere => None,
+                        Look::Unknown => return Ok(Asked::Unanswered),
                     },
                 };
                 match url {
-                    Some(url) => jf.download_portrait(id, &url).await.map(|()| true),
-                    None => Ok(false),
+                    Some(url) => jf.download_portrait(id, &url).await.map(|()| Asked::Downloaded),
+                    None => Ok(Asked::NoneToFind),
                 }
             };
-            match asked.await {
-                Ok(true) => downloaded += 1,
-                Ok(false) => none += 1,
+            let (asked, why) = match asked.await {
+                Ok(asked) => (asked, None),
                 Err(e) => {
                     tracing::warn!("no portrait for {name} ({id}): {e:#}");
-                    failed += 1;
-                    in_a_row += 1;
-                    if in_a_row >= GIVE_UP_AFTER && downloaded + none == 0 {
-                        bail!(i18n::t("server.portraits.gave_up", &[("count", in_a_row.into()), ("error", format!("{e:#}").into())]));
-                    }
-                    continue;
+                    (Asked::Unanswered, Some(format!("{e:#}")))
                 }
+            };
+            if tally.count(&asked) {
+                bail!(i18n::t("server.portraits.gave_up", &[("count", tally.in_a_row.into()), ("error", why.or(unread).unwrap_or_default().into())]));
             }
-            in_a_row = 0;
         }
     }
+    let Tally { downloaded, none, failed, .. } = tally;
     tracing::info!("portraits: {downloaded} downloaded, {none} with none to find, {failed} not answered, of {total}");
     let said = i18n::t("server.portraits.done", &[("downloaded", downloaded.into()), ("none", none.into()), ("failed", failed.into())]);
     Ok((said, downloaded))
@@ -180,6 +236,28 @@ mod tests {
         assert_eq!(picture_of(&results, &json!({})), None, "a person with no ids is never matched");
         assert_eq!(picture_of(&json!([{ "ProviderIds": { "Tvdb": "22" }, "ImageUrl": "/etc/passwd" }]), &own), None, "a web address only");
         assert_eq!(picture_of(&json!([{ "ProviderIds": { "Tvdb": "" }, "ImageUrl": "https://a/x.jpg" }]), &json!({ "Tvdb": "" })), None, "an empty id matches nothing");
+    }
+
+    /// The ids of fifty people are read together. When that read fails, nothing is known of any of them: each one
+    /// `RemoteImages` offers nothing for was counted as "none to find", with no line in the log, and since that count
+    /// is an answer, a Jellyfin answering nothing at all never made the job give up.
+    #[test]
+    fn a_person_whose_ids_could_not_be_read_is_not_answered_rather_than_without_a_picture() {
+        let own: std::collections::HashMap<String, Value> = [("ada".to_string(), json!({ "Tvdb": "22" }))].into();
+        assert_eq!(look_for(Some(&own), "ada"), Look::By(&json!({ "Tvdb": "22" })));
+        assert_eq!(look_for(Some(&own), "bob"), Look::Nowhere, "Jellyfin answered, and has no ids for them");
+        assert_eq!(look_for(None, "ada"), Look::Unknown, "Jellyfin did not answer");
+
+        let mut tally = Tally::default();
+        for n in 1..=GIVE_UP_AFTER {
+            assert_eq!(tally.count(&Asked::Unanswered), n == GIVE_UP_AFTER, "{n} in a row");
+        }
+        assert_eq!(tally, Tally { failed: GIVE_UP_AFTER, in_a_row: GIVE_UP_AFTER, ..Default::default() });
+        // Once anybody was answered, the key works: a run of failures later is those people's own.
+        let mut tally = Tally::default();
+        assert!(!tally.count(&Asked::NoneToFind) && !tally.count(&Asked::Downloaded));
+        assert!((0..GIVE_UP_AFTER * 2).all(|_| !tally.count(&Asked::Unanswered)));
+        assert_eq!((tally.downloaded, tally.none, tally.failed), (1, 1, GIVE_UP_AFTER * 2));
     }
 
     #[test]

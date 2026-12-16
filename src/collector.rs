@@ -70,7 +70,7 @@ const DEVICE_REFRESH: Duration = Duration::from_secs(300);
 
 /// The plays being tracked that this pass did not see: the ones that ended. `seen` is a set, because searching a list
 /// once per tracked play is 100 million comparisons a second at 10,000 streams.
-fn ended_keys<'a>(tracked: impl Iterator<Item = &'a String>, seen: &std::collections::HashSet<String>) -> Vec<String> {
+fn ended_keys<'a, K: std::hash::Hash + Eq + Clone + 'a>(tracked: impl Iterator<Item = &'a K>, seen: &std::collections::HashSet<K>) -> Vec<K> {
     tracked.filter(|k| !seen.contains(*k)).cloned().collect()
 }
 
@@ -501,6 +501,42 @@ pub fn activity(sessions: &[Value]) -> (usize, usize) {
     (active.count(), playing.count())
 }
 
+/// What a play is known by from one list to the next: its session and its title. `None` for a session no row could be
+/// made of (`record_from_session`: nothing loaded, or nobody it belongs to).
+fn session_key(s: &Value) -> Option<String> {
+    let item_id = norm_id(s["NowPlayingItem"]["Id"].as_str()?);
+    s["UserId"].as_str()?;
+    let device_id = opt_str(&s["DeviceId"]);
+    Some(format!("{}:{}", s["Id"].as_str().unwrap_or(device_id.as_deref().unwrap_or("?")), item_id))
+}
+
+/// A paused play that ended and has not stirred since: an older list still holds it, and it is not begun again. One
+/// that is running, or being followed, never is.
+fn abandoned(key: &str, is_paused: bool, activity: Option<&String>, tracked: &HashMap<String, Tracked>, gone: &Gone) -> bool {
+    is_paused && !tracked.contains_key(key) && activity.is_some() && gone.get(key).map(|(a, _)| a) == activity
+}
+
+/// What a session list says is happening **as `tick` took it**: `activity`, less the plays it left out (`abandoned`).
+/// This is what the transport is decided from. Counted from the list as it came, a pushed list still holding a play
+/// the read had dropped said "one loaded, paused" where the read said "nothing loaded": the push took the asking back
+/// and the read gave it to the socket again, whose fresh subscription brought the same pushed list at once.
+fn loaded(sessions: &[Value], tracked: &HashMap<String, Tracked>, gone: &Gone) -> (usize, usize) {
+    let (active, playing) = activity(sessions);
+    // Nothing ended while paused lately, which is nearly always: the list is counted as it stands.
+    if gone.is_empty() {
+        return (active, playing);
+    }
+    let left_out = sessions
+        .iter()
+        .filter(|s| {
+            let is_paused = s["PlayState"]["IsPaused"].as_bool().unwrap_or(false);
+            is_paused && session_key(s).is_some_and(|key| abandoned(&key, is_paused, opt_str(&s["LastActivityDate"]).as_ref(), tracked, gone))
+        })
+        .count();
+    // Each of them is paused, so it was counted as loaded and never as running.
+    (active.saturating_sub(left_out), playing)
+}
+
 /// Whether Jellyfin should be pushing session lists right now: not while a poll timer is running for
 /// a reason, which means while something is playing *and* through the pause debounce that follows it.
 /// Subscribing at the start of the debounce is what once had FinStats subscribed and polling at the same
@@ -640,7 +676,13 @@ fn listening_mode(mode: &str) -> bool {
 /// through here; a refusal is a bug somewhere above, so it is counted and said out loud, once a
 /// minute, because the one thing a limiter must not do is make its own noise.
 pub fn sessions_slot(now: Instant, caller: &'static str, mode: &'static str) -> Result<(), Duration> {
-    let mut reads = READS.lock().unwrap();
+    slot(&READS, now, caller, mode)
+}
+
+/// [`sessions_slot`] of the gate it is handed: the process's own everywhere but in a test, which owns one, so that a
+/// clock it makes up (minutes ahead of the real one) fills no window any other reader of the real gate would meet.
+fn slot(gate: &Mutex<Reads>, now: Instant, caller: &'static str, mode: &'static str) -> Result<(), Duration> {
+    let mut reads = gate.lock().unwrap();
     let out = reads.take(now, listening_mode(mode));
     if let Some(n) = reads.report(now) {
         tracing::warn!("rate limit hit: {n} /Sessions requests suppressed in {mode} (caller: {caller})");
@@ -726,9 +768,9 @@ impl Net {
     /// seconds. Fusing them makes that unrepresentable rather than merely tested: there is no way to
     /// read without re-arming. The *attempt* re-arms, not its answer, so even a refusal waits its turn
     /// instead of coming straight back round.
-    pub fn take_read(&mut self, now: Instant, caller: &'static str, mode: &'static str) -> Result<(), Duration> {
+    fn take_read(&mut self, gate: &Mutex<Reads>, now: Instant, caller: &'static str, mode: &'static str) -> Result<(), Duration> {
         self.read(now);
-        sessions_slot(now, caller, mode)
+        slot(gate, now, caller, mode)
     }
 
     pub fn silence(&self, now: Instant) -> Duration {
@@ -758,17 +800,27 @@ pub fn safety_due(active: usize, since_activity: Duration, since_read: Duration)
 /// and what the clock says. `run()` owns one and every read, push and subscription goes through it,
 /// so the same object can be driven through three minutes of playing in a microsecond, which is
 /// what the storm needed, and what no test of the arithmetic on its own could have caught.
-pub struct Pass {
+pub struct Pass<'g> {
     decide: Decide,
     net: Net,
     /// The subscription as the *wire* last had it, because that is the only thing a silence window
     /// may be measured from: asking for one and it reaching Jellyfin are two moments.
     subscribed: bool,
+    /// The gate its reads take their slots from.
+    gate: &'g Mutex<Reads>,
 }
 
-impl Pass {
+impl Pass<'static> {
+    /// On the process's one gate, which is the only way to make one outside this file.
     pub fn new(now: Instant) -> Self {
-        Self { decide: Decide::default(), net: Net::new(now), subscribed: false }
+        Self::on(now, &READS)
+    }
+}
+
+impl<'g> Pass<'g> {
+    /// On a gate of the caller's own: a test's, whose clock is made up.
+    fn on(now: Instant, gate: &'g Mutex<Reads>) -> Self {
+        Self { decide: Decide::default(), net: Net::new(now), subscribed: false, gate }
     }
 
     /// One session list, pushed or asked for. `tick()` cannot tell which and neither can this.
@@ -807,7 +859,7 @@ impl Pass {
 
     /// The only way to read `/Sessions` from the loop: see `Net::take_read`.
     pub fn take_read(&mut self, now: Instant, caller: &'static str, mode: &'static str) -> Result<(), Duration> {
-        self.net.take_read(now, caller, mode)
+        self.net.take_read(self.gate, now, caller, mode)
     }
 }
 
@@ -939,6 +991,28 @@ fn resumed_by(sessions: &[Value]) -> String {
         .find(|s| !s["NowPlayingItem"].is_null() && !s["PlayState"]["IsPaused"].as_bool().unwrap_or(false))
         .map(|s| format!("{}/{}", for_log(s["UserName"].as_str().unwrap_or("somebody")), for_log(s["NowPlayingItem"]["Name"].as_str().unwrap_or("something"))))
         .unwrap_or_else(|| "somebody".into())
+}
+
+/// The socket stopped carrying: it said why, or (`None`) its task ended and there is nothing left to hear it from.
+/// Either way it is not live, in whichever half of the loop the word arrives: heard while polling, a socket whose
+/// task had ended was still called live, and the one opened in its place was listened to before it had proved
+/// anything.
+///
+/// Said once per spell, at the level of a thing that fixed itself, and only about a socket that *was* carrying: one
+/// that has not proved itself yet has already said so in its own words. Worth saying even while a play is being
+/// asked for anyway: once the play ends there is nothing left to hear it from, and a socket that dies quietly is how
+/// 1.4.0 hid for a day.
+fn socket_down(why: Option<crate::socket::Why>, socket_live: &mut bool, socket_error: &mut Option<crate::socket::Why>, active: usize, playing: usize) {
+    if let Some(why) = why {
+        if socket_error.as_ref() != Some(&why) && *socket_live {
+            match active > 0 && playing == 0 {
+                true => tracing::info!("socket lost while paused ({why}) → catch-up poll, then every {PAUSED_POLL_S}s"),
+                false => tracing::info!("Jellyfin is no longer pushing what is playing ({why}); checking on a timer again"),
+            }
+        }
+        *socket_error = Some(why);
+    }
+    *socket_live = false;
 }
 
 /// Where one pass got its session list.
@@ -1102,21 +1176,12 @@ pub async fn run(app: App) {
                             None
                         }
                         Some(crate::socket::Event::Down(why)) => {
-                            // Say it once per spell, at the level of a thing that fixed itself, and
-                            // only about a socket that *was* carrying. One that has not proved itself
-                            // yet has already said so in its own words.
-                            if socket_error.as_ref() != Some(&why) && socket_live {
-                                match active > 0 && playing == 0 {
-                                    true => tracing::info!("socket lost while paused ({why}) → catch-up poll, then every {PAUSED_POLL_S}s"),
-                                    false => tracing::info!("Jellyfin is no longer pushing what is playing ({why}); checking on a timer again"),
-                                }
-                            }
-                            (socket_live, socket_error) = (false, Some(why));
+                            socket_down(Some(why), &mut socket_live, &mut socket_error, active, playing);
                             None
                         }
                         None => {
                             forget_socket = true;
-                            socket_live = false;
+                            socket_down(None, &mut socket_live, &mut socket_error, active, playing);
                             None
                         }
                     },
@@ -1158,7 +1223,7 @@ pub async fn run(app: App) {
                 }
                 // What this list means for the transport. Every reading decides, pushed or asked for.
                 let was = session_mode(socket_live, mode, active);
-                (active, playing) = activity(&sessions);
+                (active, playing) = loaded(&sessions, &tracked, &gone);
                 mode = pass.saw(active, playing, socket_live);
                 let now_mode = session_mode(socket_live, mode, active);
                 // The change of transport happens here, in order, before it is published: the asking
@@ -1282,19 +1347,11 @@ pub async fn run(app: App) {
                                 (st.socket_live, st.socket_error) = (true, None);
                             }
                             Some(crate::socket::Event::Alive) => {}
-                            Some(crate::socket::Event::Down(why)) => {
-                                // Worth saying even though this pass was asking anyway: once the play
-                                // ends there is nothing left to hear it from, and a socket that dies
-                                // quietly is how 1.4.0 hid for a day.
-                                if socket_error.as_ref() != Some(&why) && socket_live {
-                                    match active > 0 && playing == 0 {
-                                        true => tracing::info!("socket lost while paused ({why}) → catch-up poll, then every {PAUSED_POLL_S}s"),
-                                        false => tracing::info!("Jellyfin is no longer pushing what is playing ({why}); checking on a timer again"),
-                                    }
-                                }
-                                (socket_live, socket_error) = (false, Some(why));
+                            Some(crate::socket::Event::Down(why)) => socket_down(Some(why), &mut socket_live, &mut socket_error, active, playing),
+                            None => {
+                                forget_socket = true;
+                                socket_down(None, &mut socket_live, &mut socket_error, active, playing);
                             }
-                            None => forget_socket = true,
                         },
                     }
                 }
@@ -1306,7 +1363,29 @@ pub async fn run(app: App) {
     }
 }
 
+/// One session list, pushed or asked for: what it changes is written (`record`), and Now playing is then what is
+/// tracked, **in every outcome**. The snapshot is made of what the pass saw, none of it read back from the database,
+/// so a write that failed (an import holding the database past its wait) must not keep it from the page: positions
+/// and pauses stood still there for as long as the writes failed, though every list was read.
 async fn tick(
+    app: &App,
+    tracked: &mut HashMap<String, Tracked>,
+    devices_seen: &mut HashMap<(String, String), Instant>,
+    gone: &mut Gone,
+    sessions: &[Value],
+    merge_window_s: i64,
+    group_window_s: i64,
+) -> Result<()> {
+    let written = record(app, tracked, devices_seen, gone, sessions, merge_window_s, group_window_s).await;
+    let mut live: Vec<Value> = tracked.iter().map(|(k, t)| live_json(k, t)).collect();
+    live.sort_by_key(|v| v["started_at"].as_i64().unwrap_or(0));
+    *app.live.write().unwrap() = live;
+    written
+}
+
+/// What one session list changes, written: progress due, plays that began, plays that ended, devices seen. The first
+/// write that fails ends it, and what it had not written yet is kept for the next pass.
+async fn record(
     app: &App,
     tracked: &mut HashMap<String, Tracked>,
     devices_seen: &mut HashMap<(String, String), Instant>,
@@ -1321,6 +1400,9 @@ async fn tick(
     gone.retain(|_, (_, ended)| tick_at.saturating_duration_since(*ended) <= GONE_FOR);
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut device_rows: Vec<DeviceRow> = vec![];
+    // The devices those rows are of. Marked as written (`devices_seen`) only once they are: marked when seen, one
+    // whose write failed was not tried again for `DEVICE_REFRESH`, and never if it had left by then.
+    let mut devices_due: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     // What this pass has to write, written once after the list is read: one transaction each, not one call per play.
     let mut due: Vec<(i64, PlayRecord, Vec<PlayEvent>)> = vec![];
     let mut due_keys: Vec<String> = vec![];
@@ -1330,19 +1412,18 @@ async fn tick(
         // Remember every device that talks to the server, playing or not.
         if let (Some(dev), Some(uid)) = (s["DeviceId"].as_str(), s["UserId"].as_str()) {
             let k = (dev.to_string(), norm_id(uid));
-            if devices_seen.get(&k).is_none_or(|t| t.elapsed() > DEVICE_REFRESH) {
-                devices_seen.insert(k.clone(), tick_at);
+            if devices_seen.get(&k).is_none_or(|t| t.elapsed() > DEVICE_REFRESH) && devices_due.insert(k.clone()) {
                 device_rows.push((k.0, k.1, opt_str(&s["DeviceName"]), opt_str(&s["Client"]), opt_str(&s["ApplicationVersion"]), opt_str(&s["RemoteEndPoint"])));
             }
         }
 
         let Some(mut rec) = record_from_session(s, now) else { continue };
-        let key = format!("{}:{}", s["Id"].as_str().unwrap_or(rec.device_id.as_deref().unwrap_or("?")), rec.item_id);
+        let Some(key) = session_key(s) else { continue };
         let is_paused = s["PlayState"]["IsPaused"].as_bool().unwrap_or(false);
         let transcode_progress = s["TranscodingInfo"]["CompletionPercentage"].as_f64().map(|p| (p / 100.0).clamp(0.0, 1.0));
         let (check_in, activity) = (opt_str(&s["LastPlaybackCheckIn"]).filter(|c| !c.starts_with("0001-")), opt_str(&s["LastActivityDate"]));
-        // A paused play that ended and has not stirred since: an older list still holds it, and it is not begun again.
-        if is_paused && !tracked.contains_key(&key) && activity.is_some() && gone.get(&key).map(|(a, _)| a) == activity.as_ref() {
+        // A paused play that ended and has not stirred since. The transport is not told of it either (`loaded`).
+        if abandoned(&key, is_paused, activity.as_ref(), tracked, gone) {
             continue;
         }
         seen.insert(key.clone());
@@ -1451,11 +1532,8 @@ async fn tick(
 
     if !device_rows.is_empty() {
         app.db.call(move |c| remember_devices(c, device_rows, now)).await?;
+        devices_seen.extend(devices_due.into_iter().map(|k| (k, tick_at)));
     }
-
-    let mut live: Vec<Value> = tracked.iter().map(|(k, t)| live_json(k, t)).collect();
-    live.sort_by_key(|v| v["started_at"].as_i64().unwrap_or(0));
-    *app.live.write().unwrap() = live;
     Ok(())
 }
 
@@ -1517,11 +1595,34 @@ mod tests {
 
         app.db.call(|c| Ok(c.execute_batch("ALTER TABLE playback_events RENAME TO playback_events_away")?)).await.unwrap();
         assert!(tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &[session(true)], 0, 60).await.is_err(), "the pause could not be written");
+        // Now playing is what the pass saw, not what it could write: a database held by an import froze the page.
+        let paused: Vec<Value> = app.live.read().unwrap().iter().map(|play| play["is_paused"].clone()).collect();
+        assert_eq!(paused, [json!(true)], "Now playing still says it is running");
 
         app.db.call(|c| Ok(c.execute_batch("ALTER TABLE playback_events_away RENAME TO playback_events")?)).await.unwrap();
         tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &[session(true)], 0, 60).await.unwrap();
         let kinds: Vec<String> = app.db.call(|c| Ok(c.prepare("SELECT kind FROM playback_events ORDER BY id")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)).await.unwrap();
         assert_eq!(kinds, ["start", "pause"], "the pause written once, by the pass after");
+    }
+
+    /// A device is marked written once it is: marked before, one first seen on a pass whose write failed was not tried
+    /// again for five minutes, and never if it had left by then.
+    #[tokio::test]
+    async fn a_device_whose_write_failed_is_written_by_the_next_pass() {
+        let app = crate::state::test_app();
+        let (mut tracked, mut devices) = (HashMap::new(), HashMap::new());
+        // The same app twice in one list is still one row to write.
+        let idle = json!({ "Id": "s1", "UserId": "ua", "UserName": "alice", "DeviceId": "d1", "DeviceName": "Living room TV", "Client": "Jellyfin Web" });
+        let list = [idle.clone(), idle];
+        app.db.call(|c| Ok(c.execute_batch("ALTER TABLE devices RENAME TO devices_away")?)).await.unwrap();
+        assert!(tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &list, 0, 60).await.is_err(), "the device could not be written");
+        assert!(devices.is_empty(), "and is not marked as written");
+
+        app.db.call(|c| Ok(c.execute_batch("ALTER TABLE devices_away RENAME TO devices")?)).await.unwrap();
+        tick(&app, &mut tracked, &mut devices, &mut Gone::new(), &list, 0, 60).await.unwrap();
+        let names: Vec<String> = app.db.call(|c| Ok(c.prepare("SELECT device_name FROM devices")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)).await.unwrap();
+        assert_eq!(names, ["Living room TV"]);
+        assert_eq!(devices.len(), 1);
     }
 
     /// …and when the play ends before another save comes round, its end writes it.
@@ -1577,6 +1678,64 @@ mod tests {
         assert_eq!(tracked.len(), 1, "one that is running is never left out");
     }
 
+    /// The transport is decided from the plays `tick` takes, not from the list as it came. A paused play left alone is
+    /// ended by the read that no longer holds it, and the pushed list holds it for minutes more: counted there, every
+    /// push said "one loaded, paused" and took the asking back, every read said "nothing loaded" and gave it to the
+    /// socket again, and the subscription that followed brought the same pushed list at once. Reads went out at the
+    /// gate's limit, on a server where nothing played.
+    #[tokio::test]
+    async fn an_abandoned_paused_play_a_push_still_holds_does_not_take_the_transport_back() {
+        let app = crate::state::test_app();
+        let (mut tracked, mut devices, mut gone) = (HashMap::new(), HashMap::new(), Gone::new());
+        tick(&app, &mut tracked, &mut devices, &mut gone, &[film(true, "12:00", "a")], 600, 60).await.unwrap();
+        assert_eq!(loaded(&[film(true, "12:00", "a")], &tracked, &gone), (1, 0), "a paused play being followed is loaded");
+        // The read drops it: it has ended.
+        tick(&app, &mut tracked, &mut devices, &mut gone, &[], 600, 60).await.unwrap();
+        let held = [film(true, "12:00", "a")];
+        assert_eq!(loaded(&held, &tracked, &gone), (0, 0), "what `tick` leaves out is not loaded");
+        assert_eq!(loaded(&[film(true, "12:09", "b")], &tracked, &gone), (1, 0), "its session moved: somebody came back to it");
+        assert_eq!(loaded(&[film(false, "12:00", "a")], &tracked, &gone), (1, 1), "one that is running is never left out");
+        // A push that still holds it, then a read that does not, and so on: the socket keeps carrying throughout.
+        let mut decide = Decide::default();
+        for _ in 0..PAUSE_DEBOUNCE * 2 {
+            for list in [&held[..], &[]] {
+                tick(&app, &mut tracked, &mut devices, &mut gone, list, 600, 60).await.unwrap();
+                let (active, playing) = loaded(list, &tracked, &gone);
+                assert_eq!(decide.see(active, playing, true), Mode::Listen);
+                assert_eq!(session_mode(true, Mode::Listen, active), "idle_socket");
+            }
+        }
+    }
+
+    /// A play has a key exactly when a row can be made of it, and the key is its session's id, or its device's without one.
+    #[test]
+    fn a_session_has_a_key_when_a_row_can_be_made_of_it() {
+        let mut s = film(false, "12:00", "a");
+        assert_eq!(session_key(&s).as_deref(), Some("s1:m1"));
+        s["Id"] = Value::Null;
+        assert_eq!(session_key(&s).as_deref(), Some("d1:m1"));
+        for missing in ["UserId", "NowPlayingItem"] {
+            let mut s = film(false, "12:00", "a");
+            s[missing] = Value::Null;
+            assert_eq!((session_key(&s).is_some(), record_from_session(&s, 0).is_some()), (false, false), "{missing}");
+        }
+    }
+
+    /// A socket whose task ended carries nothing, whichever half of the loop heard of it. Heard while polling, it was
+    /// still called live: the socket opened in its place was listened to on the old one's word, before it had proved
+    /// anything.
+    #[test]
+    fn a_socket_whose_task_ended_is_not_live() {
+        use crate::socket::Why;
+        let (mut live, mut error) = (true, None);
+        socket_down(None, &mut live, &mut error, 0, 0);
+        assert_eq!((live, &error), (false, &None), "nothing said why, and nothing is made up");
+        // One that says why is not live either, and the reason is kept for the status.
+        let (mut live, mut error) = (true, None);
+        socket_down(Some(Why::Closed), &mut live, &mut error, 1, 0);
+        assert_eq!((live, error), (false, Some(Why::Closed)));
+    }
+
     #[tokio::test]
     async fn what_a_failed_save_held_is_written_when_the_play_ends() {
         let app = crate::state::test_app();
@@ -1614,15 +1773,41 @@ mod tests {
         assert_eq!(h.answered(), Recovery::default(), "an answer after an answer is not news");
     }
 
+    thread_local! {
+        /// How many times two [`Counted`] keys were compared, on this test's thread.
+        static COMPARED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+
+    /// A key that counts how often it is compared with another.
+    #[derive(Clone)]
+    struct Counted(String);
+
+    impl PartialEq for Counted {
+        fn eq(&self, other: &Self) -> bool {
+            COMPARED.with(|n| n.set(n.get() + 1));
+            self.0 == other.0
+        }
+    }
+
+    impl Eq for Counted {}
+
+    impl std::hash::Hash for Counted {
+        fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+            self.0.hash(state);
+        }
+    }
+
     #[test]
     fn which_plays_ended_is_found_in_one_pass_over_them() {
         // The keys seen in a pass were a list, searched once for every play being tracked: 10,000 streams meant 100
         // million string comparisons every second, and at 25,000 a pass no longer fitted in the second it had.
-        let tracked: Vec<String> = (0..200_000).map(|i| format!("session-{i}:item")).collect();
-        let seen: std::collections::HashSet<String> = tracked.iter().step_by(2).cloned().collect();
-        let started = Instant::now();
+        // Held by the comparisons made, not by the clock: a list searched for each of these is ten thousand million.
+        let tracked: Vec<Counted> = (0..200_000).map(|i| Counted(format!("session-{i}:item"))).collect();
+        let seen: std::collections::HashSet<Counted> = tracked.iter().step_by(2).cloned().collect();
+        COMPARED.with(|n| n.set(0));
         let gone = ended_keys(tracked.iter(), &seen);
-        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+        let compared = COMPARED.with(|n| n.get());
+        assert!(compared <= 2 * tracked.len() as u64, "{compared} comparisons to find which of {} plays ended", tracked.len());
         assert_eq!(gone.len(), 100_000);
         assert!(gone.iter().all(|k| !seen.contains(k)));
     }
@@ -2037,7 +2222,10 @@ mod tests {
     fn three_minutes_of_playing_then_a_pause_is_almost_no_reads_at_all() {
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
-        let mut pass = Pass::new(t0);
+        // A gate of its own: the clock here runs seven minutes ahead of the real one, and a read dated then stays in
+        // the process's gate, filling its minute for whatever reads through it next, for that long.
+        let gate = Mutex::new(Reads::new());
+        let mut pass = Pass::on(t0, &gate);
         let mut mode = Mode::Poll;
         let mut reads: Vec<u64> = vec![];
         let mut refused_while_listening = 0;
@@ -2073,6 +2261,8 @@ mod tests {
         for w in net_reads.windows(2) {
             assert!(w[1] - w[0] >= 60, "two safety reads {}s apart", w[1] - w[0]);
         }
+        // And every one of them went through the gate handed in: it counted the last minute's.
+        assert_eq!(gate.lock().unwrap().last_min(at(419)), between(360, 420));
     }
 
     #[test]

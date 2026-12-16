@@ -1807,8 +1807,9 @@ mod tests {
         assert_eq!(restore(&target, &file, false, None).unwrap().plays_imported, 6);
         let c = target.conn().unwrap();
         let got: Vec<(Option<i64>, Option<i64>)> = c.prepare("SELECT season_number, episode_number FROM playbacks ORDER BY started_at").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
-        // An episode left without its number is given both by the library, as after any import, and this one has neither.
-        assert_eq!(got, [(Some(1), Some(0)), (None, None), (None, None), (Some(2024), Some(20_240_315)), (None, None), (None, Some(i32::MAX as i64))]);
+        // An episode left without its number keeps the season it came with: the library has no numbers for it, and what
+        // the library cannot give never replaces what a play has (`sync::backfill_playbacks`).
+        assert_eq!(got, [(Some(1), Some(0)), (Some(1), None), (None, None), (Some(2024), Some(20_240_315)), (None, None), (None, Some(i32::MAX as i64))]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

@@ -103,17 +103,27 @@ const LANGUAGES_MAX: usize = 64;
 /// order: `["jpn","eng"]`, at most [`LANGUAGES_MAX`]. A track without a language counts as "und", because "there is a second audio
 /// track, nobody knows in what" still answers "is there a dub?". `None` when there is no such track.
 pub fn track_languages(media_streams: &Value, kind: &str) -> Option<String> {
+    let codes = media_streams.as_array()?.iter().filter(|t| t["Type"].as_str() == Some(kind)).map(|t| {
+        t["Language"].as_str().map(|l| l.trim().to_ascii_lowercase()).filter(|l| !l.is_empty() && l.len() <= 12 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).unwrap_or_else(|| "und".into())
+    });
+    let out = first_distinct(codes, LANGUAGES_MAX);
+    (!out.is_empty()).then(|| serde_json::json!(out).to_string())
+}
+
+/// The first `most` different ones, in the order they come, **reading no further than the last one kept**: each is
+/// compared with those kept so far, so the work is the list's length times `most` at the very worst, and what comes
+/// after the last one kept costs nothing.
+fn first_distinct(codes: impl Iterator<Item = String>, most: usize) -> Vec<String> {
     let mut out: Vec<String> = vec![];
-    for t in media_streams.as_array()?.iter().filter(|t| t["Type"].as_str() == Some(kind)) {
-        let code = t["Language"].as_str().map(|l| l.trim().to_ascii_lowercase()).filter(|l| !l.is_empty() && l.len() <= 12 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).unwrap_or_else(|| "und".into());
+    for code in codes {
         if !out.contains(&code) {
             out.push(code);
-            if out.len() == LANGUAGES_MAX {
+            if out.len() >= most {
                 break;
             }
         }
     }
-    (!out.is_empty()).then(|| serde_json::json!(out).to_string())
+    out
 }
 
 /// Languages as they arrive, each under the one code it is compared by: ISO 639-2/T, then every other spelling of it
@@ -460,10 +470,16 @@ mod tests {
     #[test]
     fn a_title_keeps_no_more_languages_than_any_disc_has() {
         let many: Vec<Value> = (0..100_000).map(|n| serde_json::json!({ "Type": "Audio", "Language": format!("{n:05}") })).collect();
-        let began = std::time::Instant::now();
         let kept: Vec<String> = serde_json::from_str(&track_languages(&Value::Array(many), "Audio").unwrap()).unwrap();
         assert_eq!((kept.len(), kept[0].as_str()), (64, "00000"), "the first ones, in track order");
-        assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
+        // Held by the tracks read, not by the clock: none after the last language kept, however many there are.
+        let mut read = 0usize;
+        let kept = first_distinct((0..100_000).map(|n| { read += 1; format!("{n:05}") }), LANGUAGES_MAX);
+        assert_eq!((kept.len(), read), (LANGUAGES_MAX, LANGUAGES_MAX));
+        // The same language a hundred thousand times is one, and each of them compared with that one only.
+        let mut read = 0usize;
+        assert_eq!(first_distinct((0..100_000).map(|_| { read += 1; "und".to_string() }), LANGUAGES_MAX), ["und"]);
+        assert_eq!(read, 100_000);
     }
 
     /// Every page about genres unpacks every title's, so a title with two hundred thousand of them made one page take
