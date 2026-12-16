@@ -16,17 +16,60 @@ const CONFIRM_BY: usize = 100;
 /// Library kinds that only reference items living in other libraries.
 const SKIPPED_COLLECTIONS: [&str; 2] = ["boxsets", "playlists"];
 
-/// Every page must bring an id not seen in this read, even if Jellyfin ignores the offset.
-/// Visit every id: short-circuiting at the first new one would miss repeats on the next page.
-#[allow(clippy::unnecessary_fold)]
-fn page_adds_ids(seen: &mut std::collections::HashSet<String>, ids: impl Iterator<Item = String>) -> bool {
-    ids.fold(false, |added, id| seen.insert(id) || added)
+/// Flags of one person asked for at a time (`user_items_page`).
+const USER_ITEMS_PAGE: usize = 1000;
+
+/// One paged read of Jellyfin: every id it has brought, and where its next page starts. **Every paged read goes
+/// through one** ("Library reads" 14), so the rule for when a read is over is written once: each loop keeps its own
+/// question and what it does with a page, and says for itself what a page that brought nothing new means to it.
+struct Pages {
+    seen: std::collections::HashSet<String>,
+    at: usize,
+    size: usize,
 }
 
-/// Whether a page of `got` entries is the same page again (or a full one of nothing readable): for a read whose pages are
-/// kept as the whole, a broken read, never the end. An empty page is the end.
-fn repeated_page(seen: &mut std::collections::HashSet<String>, ids: Vec<String>, got: usize) -> bool {
-    got > 0 && !page_adds_ids(seen, ids.into_iter())
+/// What one page was, for the read it is a page of.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Page {
+    /// A full page that brought something new: there may be another.
+    More,
+    /// A page shorter than was asked for that brought something new: the last one.
+    Last,
+    /// No entries at all: the end, with nothing to keep.
+    Empty,
+    /// Entries, and not one id this read had not seen: the same page again from a server or proxy ignoring
+    /// `StartIndex`, or a page of nothing readable. A read whose pages are kept as the whole (what somebody may see,
+    /// their played and favourite flags) is broken by it, and keeps what it had rather than store part as all; one
+    /// that only adds to what is stored may stop there.
+    Repeated,
+}
+
+impl Pages {
+    fn new(size: usize) -> Self {
+        Self { seen: Default::default(), at: 0, size }
+    }
+
+    /// Where the next page starts: how many entries the pages taken so far held. A repeated page is not taken.
+    fn at(&self) -> usize {
+        self.at
+    }
+
+    /// One page of `got` entries, with the ids that could be read from them. Every id is visited: stopping at the
+    /// first new one would miss a repeat on the page after.
+    fn took(&mut self, ids: impl Iterator<Item = String>, got: usize) -> Page {
+        let mut added = false;
+        for id in ids {
+            added |= self.seen.insert(id);
+        }
+        if got == 0 {
+            return Page::Empty;
+        }
+        if !added {
+            return Page::Repeated;
+        }
+        self.at += got;
+        if got < self.size { Page::Last } else { Page::More }
+    }
 }
 
 /// Whether a read is a trustworthy basis for removing what it did not return. `items_page` turns
@@ -79,10 +122,10 @@ fn opt_str(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// Runs a task unless it is already running. Returns false in that case.
 /// The tasks that read from Jellyfin. (`services::TASKS` are the ones that read from Sonarr and friends.)
 pub const TASKS: [&str; 6] = ["sync_users", "sync_libraries", "sync_events", "sync_server", "sync_userdata", "sync_changes"];
 
+/// Runs a task unless it is already running. Returns false in that case.
 pub fn spawn(app: &App, id: &'static str) -> bool {
     spawn_within(app, id, None)
 }
@@ -485,22 +528,24 @@ async fn read_visible(app: &App, jf: &Jellyfin, stale_only: bool) {
         let mut ids: Vec<String> = vec![];
         let mut failed = false;
         'libraries: for lib in &libraries {
-            let mut page_ids = std::collections::HashSet::new();
-            let mut at = 0usize;
+            let mut pages = Pages::new(PAGE);
             loop {
-                match jf.visible_page(lib, &user_id, at, PAGE).await {
+                match jf.visible_page(lib, &user_id, pages.at(), PAGE).await {
                     Ok(page) => {
                         let got = page.len();
-                        // The same page again is a broken read: what they may see is kept as it was, not cut short.
-                        if repeated_page(&mut page_ids, page.clone(), got) {
-                            tracing::warn!("reading what Jellyfin lets one person see failed: the same page came back again");
-                            failed = true;
-                            break 'libraries;
-                        }
-                        ids.extend(page);
-                        at += got;
-                        if got < PAGE {
-                            break;
+                        match pages.took(page.iter().cloned(), got) {
+                            // The same page again is a broken read: what they may see is kept as it was, not cut short.
+                            Page::Repeated => {
+                                tracing::warn!("reading what Jellyfin lets one person see failed: the same page came back again");
+                                failed = true;
+                                break 'libraries;
+                            }
+                            Page::Empty => break,
+                            Page::Last => {
+                                ids.extend(page);
+                                break;
+                            }
+                            Page::More => ids.extend(page),
                         }
                     }
                     Err(e) => {
@@ -713,6 +758,19 @@ fn stamp(started: i64, passed: i64) -> i64 {
     started.saturating_add(passed.max(0))
 }
 
+/// One page of a library's titles, stored in one transaction under the stamp of the read begun at `started`: how
+/// many of them could be stored (an entry without an `Id` is none).
+fn store_page(c: &mut Connection, library_id: &str, items: &[Value], started: i64) -> Result<usize> {
+    let now = stamp(started, db::now() - started);
+    let tx = c.transaction()?;
+    let mut stored = 0usize;
+    for it in items {
+        stored += usize::from(upsert_item(&tx, library_id, it, now)?);
+    }
+    tx.commit()?;
+    Ok(stored)
+}
+
 /// What reading one library came to: how many titles it has, or why nothing of it could be believed.
 enum Read {
     Whole(usize),
@@ -727,65 +785,50 @@ async fn read_library(app: &App, jf: &Jellyfin, (lib_id, lib_name): (String, Str
     // cast-and-crew pass used to shadow it, and the guard then compared a library's *shows*
     // against its *items*: on a television library, a handful against thousands, so every read
     // looked like a gutted library and halted the install.
-    let mut seen = 0usize;
+    let mut seen = Pages::new(PAGE);
     // What of it could be stored: the guard's count. `seen` is the page cursor, and an answer whose
     // items FinStats cannot read (no `Id`) is a full page that stored nothing.
     let mut stored = 0usize;
-    let mut page_ids = std::collections::HashSet::new();
     let mut total = 0usize;
     loop {
-        let (items, reported) = jf.items_page(&lib_id, seen, PAGE).await?;
-        if seen == 0 {
+        let (items, reported) = jf.items_page(&lib_id, seen.at(), PAGE).await?;
+        if seen.at() == 0 {
             total = reported;
         }
-        let got = items.len();
-        if !page_adds_ids(&mut page_ids, items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id)) {
-            break;
-        }
-        if got == 0 {
+        // The library read may stop at a page that brings nothing new: it asks by id, below, after any title its
+        // pages did not bring.
+        let page = seen.took(items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id), items.len());
+        if matches!(page, Page::Empty | Page::Repeated) {
             break;
         }
         let lib = lib_id.clone();
         stored += app
             .db
-            .call(move |c| {
-                let now = stamp(started, db::now() - started);
-                let tx = c.transaction()?;
-                let mut stored = 0usize;
-                for it in &items {
-                    stored += usize::from(upsert_item(&tx, &lib, it, now)?);
-                }
-                tx.commit()?;
-                Ok(stored)
-            })
+            .call(move |c| store_page(c, &lib, &items, started))
             .await?;
-        seen += got;
-        let within = if total > 0 { seen as f64 / total as f64 } else { 1.0 };
+        let read = seen.at();
+        let within = if total > 0 { read as f64 / total as f64 } else { 1.0 };
         app.tasks.update(
             ID,
-            crate::i18n::t("server.sync.items_read", &[("library", (&lib_name).into()), ("done", seen.into()), ("total", total.max(seen).into())]),
+            crate::i18n::t("server.sync.items_read", &[("library", (&lib_name).into()), ("done", read.into()), ("total", total.max(read).into())]),
             Some((n as f64 + within.min(1.0)) / lib_count.max(1) as f64),
         );
-        if got < PAGE {
+        if page == Page::Last {
             break;
         }
     }
     // Cast and crew, for films and shows only. A failure here never fails the library read.
-    let mut page_ids = std::collections::HashSet::new();
-    let mut people_at = 0usize;
+    let mut people_at = Pages::new(PAGE);
     loop {
-        let items = match jf.people_page(&lib_id, people_at, PAGE).await {
+        let items = match jf.people_page(&lib_id, people_at.at(), PAGE).await {
             Ok(items) => items,
             Err(e) => {
                 tracing::warn!("reading cast and crew of {} failed: {e:#}", crate::collector::for_log(&lib_name));
                 break;
             }
         };
-        let got = items.len();
-        if !page_adds_ids(&mut page_ids, items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id)) {
-            break;
-        }
-        if got == 0 {
+        let page = people_at.took(items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id), items.len());
+        if matches!(page, Page::Empty | Page::Repeated) {
             break;
         }
         app.tasks.update(ID, crate::i18n::t("server.sync.cast_and_crew", &[("library", (&lib_name).into())]), None);
@@ -799,8 +842,7 @@ async fn read_library(app: &App, jf: &Jellyfin, (lib_id, lib_name): (String, Str
                 Ok(())
             })
             .await?;
-        people_at += got;
-        if got < PAGE {
+        if page == Page::Last {
             break;
         }
     }
@@ -822,23 +864,15 @@ async fn read_library(app: &App, jf: &Jellyfin, (lib_id, lib_name): (String, Str
         let lib = lib_id.clone();
         stored += app
             .db
-            .call(move |c| {
-                let now = stamp(started, db::now() - started);
-                let tx = c.transaction()?;
-                let mut stored = 0usize;
-                for it in &items {
-                    stored += usize::from(upsert_item(&tx, &lib, it, now)?);
-                }
-                tx.commit()?;
-                Ok(stored)
-            })
+            .call(move |c| store_page(c, &lib, &items, started))
             .await?;
     }
 
     // Only after a library was read completely is "not seen" proof of removal, and only if the
-    // read is trustworthy. `seen` is how many of this library's items the read above actually
-    // saw; if that is a fraction of what FinStats holds, the read is broken, not the library
-    // empty. Refuse, keep the data, and halt so the operator can look (`trustworthy_removal`).
+    // read is trustworthy. `stored` is how many of this library's items the read above could
+    // store, the titles asked after by id included; if that is a fraction of what FinStats holds,
+    // the read is broken, not the library empty. Refuse, keep the data, and halt so the operator
+    // can look (`trustworthy_removal`).
     let lib = lib_id.clone();
     let shrink_ok = allow_shrink();
     let refused = app
@@ -856,7 +890,7 @@ async fn read_library(app: &App, jf: &Jellyfin, (lib_id, lib_name): (String, Str
         let msg = crate::i18n::t("server.sync.items_refused", &[("count", stored.into()), ("library", (&lib_name).into()), ("current", current.into()), ("missing", (current - stored as i64).into())]);
         return Ok(Read::Refused(msg));
     }
-    Ok(Read::Whole(seen))
+    Ok(Read::Whole(seen.at()))
 }
 
 async fn sync_libraries(app: &App, jf: &Jellyfin) -> Result<String> {
@@ -1005,12 +1039,11 @@ async fn sync_changes(app: &App, jf: &Jellyfin) -> Result<String> {
     let Some(from) = from else { return Ok(crate::i18n::t("server.sync.waiting_for_library_read", &[])) };
     let mut changed = 0usize;
     for (lib_id, lib_name) in libraries {
-        let mut page_ids = std::collections::HashSet::new();
-        let mut looked = 0usize;
+        let mut looked = Pages::new(PAGE);
         loop {
-            let items = jf.changed_page(&lib_id, from, looked, PAGE).await?;
-            let got = items.len();
-            if !page_adds_ids(&mut page_ids, items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id)) {
+            let items = jf.changed_page(&lib_id, from, looked.at(), PAGE).await?;
+            let page = looked.took(items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id), items.len());
+            if matches!(page, Page::Empty | Page::Repeated) {
                 break;
             }
             let lib = lib_id.clone();
@@ -1023,11 +1056,10 @@ async fn sync_changes(app: &App, jf: &Jellyfin) -> Result<String> {
                     Ok(n)
                 })
                 .await?;
-            looked += got;
-            if got < PAGE {
+            if page == Page::Last {
                 break;
             }
-            app.tasks.update(ID, crate::i18n::t("server.sync.changed_items", &[("library", (&lib_name).into()), ("count", looked.into())]), None);
+            app.tasks.update(ID, crate::i18n::t("server.sync.changed_items", &[("library", (&lib_name).into()), ("count", looked.at().into())]), None);
         }
     }
     // People are in no library, and a replaced portrait re-saves the person and nothing else. After a scan Jellyfin
@@ -1035,12 +1067,11 @@ async fn sync_changes(app: &App, jf: &Jellyfin) -> Result<String> {
     let known = app.db.call(|c| Ok(db::get_setting(c, "portraits_read")?.is_some())).await?;
     let since = people_from(from, known);
     let mut portraits = 0usize;
-    let mut page_ids = std::collections::HashSet::new();
-    let mut looked = 0usize;
+    let mut looked = Pages::new(PEOPLE_PAGE);
     loop {
-        let people = jf.changed_people_page(since, looked, PEOPLE_PAGE).await?;
-        let got = people.len();
-        if !page_adds_ids(&mut page_ids, people.iter().filter_map(|it| it["Id"].as_str()).map(norm_id)) {
+        let people = jf.changed_people_page(since, looked.at(), PEOPLE_PAGE).await?;
+        let page = looked.took(people.iter().filter_map(|it| it["Id"].as_str()).map(norm_id), people.len());
+        if matches!(page, Page::Empty | Page::Repeated) {
             break;
         }
         portraits += app.db.call(move |c| {
@@ -1049,11 +1080,10 @@ async fn sync_changes(app: &App, jf: &Jellyfin) -> Result<String> {
             tx.commit()?;
             Ok(n)
         }).await?;
-        looked += got;
-        if got < PEOPLE_PAGE {
+        if page == Page::Last {
             break;
         }
-        app.tasks.update(ID, crate::i18n::t("server.sync.people_looked_at", &[("count", looked.into())]), None);
+        app.tasks.update(ID, crate::i18n::t("server.sync.people_looked_at", &[("count", looked.at().into())]), None);
     }
     let window = app.settings().group_window_s;
     app.db
@@ -1134,16 +1164,12 @@ async fn sync_events(app: &App, jf: &Jellyfin) -> Result<String> {
     let min_date = newest
         .and_then(|t| crate::dates::iso(t - 60));
 
-    let mut page_ids = std::collections::HashSet::new();
-    let mut start = 0usize;
+    let mut pages = Pages::new(PAGE);
     let mut added = 0usize;
     loop {
-        let (entries, total) = jf.activity_log(start, PAGE, min_date.as_deref()).await?;
+        let (entries, total) = jf.activity_log(pages.at(), PAGE, min_date.as_deref()).await?;
         let got = entries.len();
-        if !page_adds_ids(&mut page_ids, entries.iter().filter_map(|it| it["Id"].as_i64()).map(|id| id.to_string())) {
-            break;
-        }
-        if got == 0 {
+        if matches!(pages.took(entries.iter().filter_map(|it| it["Id"].as_i64()).map(|id| id.to_string()), got), Page::Empty | Page::Repeated) {
             break;
         }
         added += app
@@ -1179,8 +1205,9 @@ async fn sync_events(app: &App, jf: &Jellyfin) -> Result<String> {
                 Ok(n)
             })
             .await?;
-        start += got;
+        let start = pages.at();
         app.tasks.update(ID, crate::i18n::t("server.sync.entries_read", &[("done", start.into()), ("total", total.max(start).into())]), Some(start as f64 / total.max(start) as f64));
+        // Its own rule for going on, not the page's: only the very first read is capped.
         if !read_more_events(newest.is_none(), got, start) {
             break;
         }
@@ -1371,10 +1398,9 @@ async fn sync_userdata(app: &App, jf: &Jellyfin) -> Result<String> {
         let mut rows: Vec<Value> = vec![];
         let mut repeated = false;
         'filters: for (filter, types) in [("IsPlayed", "Movie,Episode"), ("IsFavorite", "Movie,Series,Episode")] {
-            let mut page_ids = std::collections::HashSet::new();
-            let mut start = 0;
+            let mut pages = Pages::new(USER_ITEMS_PAGE);
             loop {
-                let page = match jf.user_items_page(&user_id, filter, types, start, 1000).await {
+                let page = match jf.user_items_page(&user_id, filter, types, pages.at(), USER_ITEMS_PAGE).await {
                     Ok(page) => page,
                     // One person Jellyfin cannot answer for (deleted a moment ago) is nobody else's: theirs are kept as they were.
                     Err(e) => {
@@ -1382,16 +1408,18 @@ async fn sync_userdata(app: &App, jf: &Jellyfin) -> Result<String> {
                         continue 'people;
                     }
                 };
-                let got = page.len();
-                // The same page again is a broken read: their flags are kept as they were, not replaced by part of them.
-                if repeated_page(&mut page_ids, page.iter().filter_map(|it| it["Id"].as_str()).map(norm_id).collect(), got) {
-                    repeated = true;
-                    break 'filters;
-                }
-                rows.extend(page);
-                start += got;
-                if got < 1000 {
-                    break;
+                match pages.took(page.iter().filter_map(|it| it["Id"].as_str()).map(norm_id), page.len()) {
+                    // The same page again is a broken read: their flags are kept as they were, not replaced by part of them.
+                    Page::Repeated => {
+                        repeated = true;
+                        break 'filters;
+                    }
+                    Page::Empty => break,
+                    Page::Last => {
+                        rows.extend(page);
+                        break;
+                    }
+                    Page::More => rows.extend(page),
                 }
             }
         }
@@ -1421,13 +1449,21 @@ async fn sync_userdata(app: &App, jf: &Jellyfin) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
+    fn ids(v: &[&str]) -> impl Iterator<Item = String> {
+        v.iter().map(|s| s.to_string()).collect::<Vec<_>>().into_iter()
+    }
+
     #[test]
     fn paging_tracks_all_ids_and_allows_partial_overlap() {
-        let mut seen = std::collections::HashSet::new();
-        assert!(page_adds_ids(&mut seen, ["a", "b"].into_iter().map(str::to_string)));
-        assert!(page_adds_ids(&mut seen, ["b", "c"].into_iter().map(str::to_string)));
-        assert!(!page_adds_ids(&mut seen, ["c", "a", "b"].into_iter().map(str::to_string)));
-        assert!(!page_adds_ids(&mut seen, std::iter::empty()));
+        let mut pages = Pages::new(2);
+        assert_eq!(pages.took(ids(&["a", "b"]), 2), Page::More);
+        assert_eq!(pages.took(ids(&["b", "c"]), 2), Page::More, "one new id is enough to go on");
+        assert_eq!(pages.at(), 4);
+        assert_eq!(pages.took(ids(&["c", "a", "b"]), 3), Page::Repeated);
+        assert_eq!(pages.took(ids(&[]), 0), Page::Empty);
+        assert_eq!(pages.at(), 4, "a page that is not taken moves nothing");
+        assert_eq!(pages.took(ids(&["d"]), 1), Page::Last, "a short page that brought something is the last one");
+        assert_eq!(pages.at(), 5);
     }
 
     /// A read whose every page is kept as the whole (the titles Jellyfin lets somebody see, their played and favourite
@@ -1435,25 +1471,24 @@ mod tests {
     /// empty page is the end.
     #[test]
     fn a_page_that_brings_nothing_new_is_a_broken_read_and_an_empty_one_the_end() {
-        let mut seen = std::collections::HashSet::new();
-        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(!repeated_page(&mut seen, ids(&["a", "b"]), 2));
-        assert!(repeated_page(&mut seen, ids(&["a", "b"]), 2), "the same page again");
-        assert!(!repeated_page(&mut seen, vec![], 0), "an empty page is the end, not a broken read");
-        assert!(repeated_page(&mut seen, vec![], 3), "a full page of nothing readable");
+        let mut pages = Pages::new(2);
+        assert_eq!(pages.took(ids(&["a", "b"]), 2), Page::More);
+        assert_eq!(pages.took(ids(&["a", "b"]), 2), Page::Repeated, "the same page again");
+        assert_eq!(pages.took(ids(&[]), 0), Page::Empty, "an empty page is the end, not a broken read");
+        assert_eq!(pages.took(ids(&[]), 3), Page::Repeated, "a full page of nothing readable");
     }
 
     #[test]
     fn paging_ignoring_start_index_stops_after_second_full_page() {
-        let mut seen = std::collections::HashSet::new();
+        let mut pages = Pages::new(PAGE);
         let mut calls = 0;
         // Stub ignores the requested offset and always returns a full page.
         let mut page = |_start| { calls += 1; vec!["a".to_string(); PAGE] };
-        for start in (0..PAGE * 3).step_by(PAGE) {
-            let ids = page(start);
-            if !page_adds_ids(&mut seen, ids.into_iter()) { break; }
+        loop {
+            let ids = page(pages.at());
+            if pages.took(ids.into_iter(), PAGE) != Page::More { break; }
         }
-        assert_eq!(calls, 2);
+        assert_eq!((calls, pages.at()), (2, PAGE));
     }
 
     /// A read of the activity log goes on to the end of what is new. The cap was meant for the very first backfill but held
@@ -1574,10 +1609,19 @@ mod tests {
     fn what_a_read_stores_is_never_older_than_the_read() {
         assert_eq!(stamp(1000, 5), 1005);
         assert_eq!(stamp(1000, -3600), 1000);
+        // And a page is stored so: a read begun an hour ahead of the clock, which is the clock set back an hour since.
+        let mut c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        let started = db::now() + 3600;
+        let page = [json!({ "Id": "m1", "Name": "Big Buck Bunny", "Type": "Movie" }), json!({ "Name": "no id" }), json!({ "Id": "m2", "Name": "Sintel", "Type": "Movie" })];
+        assert_eq!(store_page(&mut c, "films", &page, started).unwrap(), 2, "what could be stored is what is counted");
+        let unseen: i64 = c.query_row("SELECT COUNT(*) FROM items WHERE library_id = 'films' AND updated_at < ?1", [started], |r| r.get(0)).unwrap();
+        let held: i64 = c.query_row("SELECT COUNT(*) FROM items WHERE library_id = 'films'", [], |r| r.get(0)).unwrap();
+        assert_eq!((held, unseen), (2, 0));
     }
 
-    /// The activity log is read from its newest row on. One row dated in years to come (a restored backup, or a server
-    /// whose clock ran ahead) stopped every read after it: no sign-in, failed or foreign, was ever seen again.
     /// A disk Jellyfin says is fuller than any number holds is no disk: added unchecked, `FreeSpace = i64::MAX` panicked
     /// in a release build, and the server read failed at every run.
     #[test]
@@ -1586,6 +1630,8 @@ mod tests {
         assert!(folder("Films", "library", &json!({ "FreeSpace": 5, "UsedSpace": 10 })).is_some());
     }
 
+    /// The activity log is read from its newest row on. One row dated in years to come (a restored backup, or a server
+    /// whose clock ran ahead) stopped every read after it: no sign-in, failed or foreign, was ever seen again.
     #[test]
     fn a_row_from_the_future_does_not_stop_the_activity_log() {
         let db = crate::db::Db::open_in_memory().unwrap();
@@ -1815,8 +1861,6 @@ mod tests {
         assert_eq!(store_user_items(&mut c, "a1", &all[1500..], false).unwrap(), Some(1550));
     }
 
-    /// The library guard counts what a read stored, and an item without an id stores nothing: a page of
-    /// items in keys FinStats cannot read must count as an empty read, not a full one.
     /// A title's original-language name is kept beside Jellyfin's, so a history that knew it only by that name finds it.
     #[test]
     fn a_title_keeps_its_original_name() {
@@ -1893,6 +1937,8 @@ mod tests {
         assert_eq!(numbers, (Some(0), Some(2024), Some(20240315)), "a season by year and an episode by date are real numbers");
     }
 
+    /// The library guard counts what a read stored, and an item without an id stores nothing: a page of
+    /// items in keys FinStats cannot read must count as an empty read, not a full one.
     #[test]
     fn an_item_finstats_cannot_read_is_not_counted_as_read() {
         let c = Connection::open_in_memory().unwrap();

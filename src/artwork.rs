@@ -61,15 +61,16 @@ pub fn tag_of(c: &Connection, pic: Picture, id: &str) -> Result<Option<String>> 
 /// whatever the file said, and counts once a library read has seen it. A restored one is imported too, whatever it says
 /// (`playback::restored_id`).
 pub fn known(c: &Connection, pic: Picture, id: &str) -> Result<bool> {
+    let seen_live = crate::playback::SEEN_LIVE;
     let sql = match pic {
-        Picture::Primary | Picture::Backdrop => {
+        Picture::Primary | Picture::Backdrop => format!(
             "SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1) OR EXISTS(SELECT 1 FROM item_people WHERE person_id = ?1)
-                 OR EXISTS(SELECT 1 FROM libraries WHERE id = ?1) OR EXISTS(SELECT 1 FROM visible_playbacks WHERE item_id = ?1 AND source = 'live' AND source_id IS NULL)
-                 OR EXISTS(SELECT 1 FROM visible_playbacks WHERE series_id = ?1 AND source = 'live' AND source_id IS NULL)"
-        }
-        Picture::User => "SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1)",
+                 OR EXISTS(SELECT 1 FROM libraries WHERE id = ?1) OR EXISTS(SELECT 1 FROM visible_playbacks WHERE item_id = ?1 AND {seen_live})
+                 OR EXISTS(SELECT 1 FROM visible_playbacks WHERE series_id = ?1 AND {seen_live})"
+        ),
+        Picture::User => "SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1)".to_string(),
     };
-    Ok(c.prepare_cached(sql)?.query_row([id], |r| r.get(0))?)
+    Ok(c.prepare_cached(&sql)?.query_row([id], |r| r.get(0))?)
 }
 
 /// Whether the picture of `id` (one `known` admits) may be shown to somebody with `access` (`access.rs`): a library they
@@ -186,6 +187,13 @@ mod tests {
         )
         .unwrap();
         assert!(!known(&c, Picture::Primary, "hidden").unwrap() && !known(&c, Picture::Primary, "hidden-show").unwrap());
+        // A restored play says FinStats saw it, and the file could say anything: it is imported too.
+        c.execute_batch(
+            "INSERT INTO playbacks(source, source_id, user_id, user_name, item_id, item_name, item_type, series_id, started_at, ended_at, duration_s)
+               VALUES ('live', 'restored:alice:1:2', 'alice', 'alice', 'restored', 'Private', 'Episode', 'restored-show', 1, 2, 1);",
+        )
+        .unwrap();
+        assert!(!known(&c, Picture::Primary, "restored").unwrap() && !known(&c, Picture::Primary, "restored-show").unwrap());
     }
 
     #[test]

@@ -17,7 +17,7 @@
 //!     also the *normal* state here: Jellyfin pushes a session list when something changes and sends
 //!     nothing at all while nobody is watching, for hours. So what is watched is the server answering,
 //!     not sessions arriving: FinStats sends `KeepAlive` and Jellyfin answers, and nothing heard for
-//!     `LOST_AFTER` is death. Judging a quiet socket by its sessions is what made 1.4.0 and 1.4.1 drop
+//!     `lost_after(period)` (two keepalives of ours unanswered) is death. Judging a quiet socket by its sessions is what made 1.4.0 and 1.4.1 drop
 //!     the connection every fifteen seconds on an idle server and never stop polling.
 //!
 //! A play that is never seen cannot be reconstructed, so every doubt here resolves towards polling.
@@ -497,7 +497,7 @@ async fn serve(jf: &Jellyfin, tx: &mpsc::Sender<Event>, want: &mut watch::Receiv
                             // Through the same gate every other `/Sessions` read goes through, and
                             // the one read that waits for its turn rather than being dropped: nothing
                             // else stands between a pushed list and the first row written from it.
-                            let polled = crate::collector::sessions_waiting(jf, "socket_check", "socket_check").await.context("comparing the first pushed sessions with /Sessions")?;
+                            let polled = crate::collector::sessions_waiting(jf, "socket_check", None).await.context("comparing the first pushed sessions with /Sessions")?;
                             let check = looks_like_sessions(&list, &polled);
                             checking.found(&check);
                             if let Check::Differs(how) = check {

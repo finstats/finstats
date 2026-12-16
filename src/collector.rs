@@ -28,14 +28,13 @@ use serde_json::{Value, json};
 use crate::db::{self, norm_id, rusqlite::OptionalExtension, rusqlite::params};
 use crate::jellyfin::Jellyfin;
 use crate::media::{self, Streams, ticks_to_s};
-use crate::playback::{PlayEvent, PlayRecord, insert_events};
+use crate::playback::{PlayEvent, PlayRecord, SEEN_LIVE, insert_events};
 use crate::state::App;
 
 /// What a play FinStats recorded itself says it came from.
 pub const SOURCE: &str = "live";
 
 const PERSIST_EVERY: Duration = Duration::from_secs(30);
-/// How often to check the socket's word against `/Sessions`, while there is something to check.
 /// While the socket carries and nothing is playing there is nothing to do and nothing to ask for, so
 /// the loop only comes round this often to re-read its settings. It costs no request.
 const SOCKET_IDLE_WAKE: Duration = Duration::from_secs(60);
@@ -128,7 +127,7 @@ fn start_plays(c: &mut crate::db::rusqlite::Connection, plays: Vec<PlayRecord>, 
     let mut out = Vec::with_capacity(plays.len());
     for probe in plays {
         let start = |detail: Option<&str>| PlayEvent { at: now, kind: "start", position_s: probe.position_s, from_s: None, detail: detail.map(str::to_string) };
-        let is_local = match probe.remote_ip.as_deref() { Some(ip) => crate::network::classify(&tx, ip)?, None => None };
+        let is_local = probe.is_local(&tx)?;
         let user_has_image: bool = tx
             .prepare_cached("SELECT image_tag IS NOT NULL FROM users WHERE id = ?1")?
             .query_row([&probe.user_id], |r| r.get(0))
@@ -137,12 +136,12 @@ fn start_plays(c: &mut crate::db::rusqlite::Connection, plays: Vec<PlayRecord>, 
         // Same person, same item, same device, moments later: that's one viewing. Only a play FinStats saw (a restored
         // one carries a `restored:` id).
         let resumed = tx
-            .prepare_cached(
+            .prepare_cached(&format!(
                 "SELECT id, started_at, duration_s, paused_s, pause_count, seek_count, start_position_s, play_method FROM visible_playbacks
-                 WHERE source = 'live' AND source_id IS NULL AND active = 0 AND user_id = ?1 AND item_id = ?2
+                 WHERE {SEEN_LIVE} AND active = 0 AND user_id = ?1 AND item_id = ?2
                    AND device_id IS ?3 AND ended_at >= ?4
-                 ORDER BY ended_at DESC LIMIT 1",
-            )?
+                 ORDER BY ended_at DESC LIMIT 1"
+            ))?
             .query_row(params![probe.user_id, probe.item_id, probe.device_id, now - merge_window_s], |r| {
                 Ok(Started {
                     was_transcode: r.get::<_, Option<String>>(7)?.as_deref() == Some("Transcode"),
@@ -548,19 +547,59 @@ pub fn should_subscribe(playing: usize, settling: bool) -> bool {
     playing == 0 && !settling
 }
 
+/// What the collector is doing: one of four things, each with the one word the status and the logs say for it
+/// (`as_str`). A type and not the word itself, because rules are decided from it (which reads count as made while
+/// listening, what `disagrees` holds each mode to): a word misspelt in one of them compiled, and silently stopped the
+/// count or the rule.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SessionMode {
+    /// Listening, nothing loaded anywhere.
+    IdleSocket,
+    /// Listening, everything loaded paused for long enough to believe.
+    PausedSocket,
+    /// Asking, with a usable socket: something is running, or has only just stopped and the debounce is watching.
+    PlayingPoll,
+    /// Asking, because the socket cannot be used.
+    Fallback,
+}
+
+impl SessionMode {
+    /// The word for it in `/api/status` (`session_mode`) and in the log.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SessionMode::IdleSocket => "idle_socket",
+            SessionMode::PausedSocket => "paused_socket",
+            SessionMode::PlayingPoll => "playing_poll",
+            SessionMode::Fallback => "fallback",
+        }
+    }
+
+    /// Is the collector meant to be listening in this mode? The two modes where a read is an exception
+    /// rather than the way of working.
+    pub fn listening(self) -> bool {
+        matches!(self, SessionMode::IdleSocket | SessionMode::PausedSocket)
+    }
+}
+
+impl std::fmt::Display for SessionMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// What the collector is doing, in one word, for the status and the logs. `Mode` is the decision;
 /// this is that decision plus why, which is what somebody checking wants to see.
-pub fn session_mode(socket_live: bool, mode: Mode, active: usize) -> &'static str {
+pub fn session_mode(socket_live: bool, mode: Mode, active: usize) -> SessionMode {
     match (socket_live, mode == Mode::Listen, active > 0) {
         // Only a socket that cannot be used is a fallback. Never a step along the way of an ordinary
         // change of transport: an early attempt called the three seconds of pause debounce
         // "fallback", which read as a fault every time anybody paused anything.
-        (false, ..) => "fallback",
-        (true, true, true) => "paused_socket",
-        (true, true, false) => "idle_socket",
+        (false, ..) => SessionMode::Fallback,
+        (true, true, true) => SessionMode::PausedSocket,
+        (true, true, false) => SessionMode::IdleSocket,
         // Asking, with a usable socket: something is running, or has only just stopped running and
         // the debounce is seeing whether it stays that way.
-        (true, false, _) => "playing_poll",
+        (true, false, _) => SessionMode::PlayingPoll,
     }
 }
 
@@ -666,26 +705,26 @@ impl Reads {
     }
 }
 
-/// Is the collector meant to be listening in this mode? The two modes where a read is an exception
-/// rather than the way of working.
-fn listening_mode(mode: &str) -> bool {
-    matches!(mode, "idle_socket" | "paused_socket")
-}
-
 /// Take a slot for one `/Sessions` read, or be told how long until there is one. Every caller goes
 /// through here; a refusal is a bug somewhere above, so it is counted and said out loud, once a
 /// minute, because the one thing a limiter must not do is make its own noise.
-pub fn sessions_slot(now: Instant, caller: &'static str, mode: &'static str) -> Result<(), Duration> {
+///
+/// `mode` is the collector's when the read is its own, and `None` for one made outside its modes (the socket's
+/// consistency check), which is never a read made while listening.
+pub fn sessions_slot(now: Instant, caller: &'static str, mode: Option<SessionMode>) -> Result<(), Duration> {
     slot(&READS, now, caller, mode)
 }
 
 /// [`sessions_slot`] of the gate it is handed: the process's own everywhere but in a test, which owns one, so that a
 /// clock it makes up (minutes ahead of the real one) fills no window any other reader of the real gate would meet.
-fn slot(gate: &Mutex<Reads>, now: Instant, caller: &'static str, mode: &'static str) -> Result<(), Duration> {
+fn slot(gate: &Mutex<Reads>, now: Instant, caller: &'static str, mode: Option<SessionMode>) -> Result<(), Duration> {
     let mut reads = gate.lock().unwrap();
-    let out = reads.take(now, listening_mode(mode));
+    let out = reads.take(now, mode.is_some_and(SessionMode::listening));
     if let Some(n) = reads.report(now) {
-        tracing::warn!("rate limit hit: {n} /Sessions requests suppressed in {mode} (caller: {caller})");
+        match mode {
+            Some(mode) => tracing::warn!("rate limit hit: {n} /Sessions requests suppressed in {mode} (caller: {caller})"),
+            None => tracing::warn!("rate limit hit: {n} /Sessions requests suppressed (caller: {caller})"),
+        }
     }
     out
 }
@@ -693,7 +732,7 @@ fn slot(gate: &Mutex<Reads>, now: Instant, caller: &'static str, mode: &'static 
 /// Read `/Sessions`, waiting for a slot rather than giving one up. For the read that cannot simply be
 /// skipped: the socket's consistency check, which is the only thing standing between a pushed list
 /// and the first row written from it.
-pub async fn sessions_waiting(jf: &Jellyfin, caller: &'static str, mode: &'static str) -> Result<Vec<Value>> {
+pub async fn sessions_waiting(jf: &Jellyfin, caller: &'static str, mode: Option<SessionMode>) -> Result<Vec<Value>> {
     for _ in 0..4 {
         match sessions_slot(Instant::now(), caller, mode) {
             Ok(()) => return jf.sessions().await,
@@ -768,9 +807,9 @@ impl Net {
     /// seconds. Fusing them makes that unrepresentable rather than merely tested: there is no way to
     /// read without re-arming. The *attempt* re-arms, not its answer, so even a refusal waits its turn
     /// instead of coming straight back round.
-    fn take_read(&mut self, gate: &Mutex<Reads>, now: Instant, caller: &'static str, mode: &'static str) -> Result<(), Duration> {
+    fn take_read(&mut self, gate: &Mutex<Reads>, now: Instant, caller: &'static str, mode: SessionMode) -> Result<(), Duration> {
         self.read(now);
-        slot(gate, now, caller, mode)
+        slot(gate, now, caller, Some(mode))
     }
 
     pub fn silence(&self, now: Instant) -> Duration {
@@ -858,7 +897,7 @@ impl<'g> Pass<'g> {
     }
 
     /// The only way to read `/Sessions` from the loop: see `Net::take_read`.
-    pub fn take_read(&mut self, now: Instant, caller: &'static str, mode: &'static str) -> Result<(), Duration> {
+    pub fn take_read(&mut self, now: Instant, caller: &'static str, mode: SessionMode) -> Result<(), Duration> {
         self.net.take_read(self.gate, now, caller, mode)
     }
 }
@@ -873,13 +912,13 @@ const SETTLE_WIRE: Duration = Duration::from_millis(500);
 fn publish(app: &App, mut now: Published, mode_since: &mut i64, mode_at: &mut Instant, bad_since: &mut Option<Instant>) {
     {
         let mut st = app.collector.write().unwrap();
-        if st.session_mode != now.session_mode {
+        if st.session_mode != now.session_mode.as_str() {
             (*mode_since, *mode_at) = (db::now(), Instant::now());
             // A mode answers for what it asks for itself. The minute of one-a-second reads behind a
             // pause belongs to the play that has just ended, not to the listening that follows it.
             now.reads_in_mode = 0;
         }
-        (st.session_mode, st.socket_connected, st.socket_subscribed) = (now.session_mode, now.socket_connected, now.socket_subscribed);
+        (st.session_mode, st.socket_connected, st.socket_subscribed) = (now.session_mode.as_str(), now.socket_connected, now.socket_subscribed);
         (st.poll_interval_s, st.mode_since) = (now.poll_interval_s, *mode_since);
     }
     match disagrees(&now) {
@@ -899,7 +938,7 @@ fn publish(app: &App, mut now: Published, mode_since: &mut i64, mode_at: &mut In
 /// be a lie for however many microseconds it lasted.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Published {
-    pub session_mode: &'static str,
+    pub session_mode: SessionMode,
     pub socket_connected: bool,
     pub socket_subscribed: bool,
     /// The beat actually running, in seconds; `None` while nothing is being asked for. A safety read
@@ -915,19 +954,21 @@ pub struct Published {
 /// own work: each rule is a thing that would show up on the wire if it were wrong.
 pub fn disagrees(p: &Published) -> Option<String> {
     let says = |what: &str| Some(format!("{what} (mode {}, connected {}, subscribed {}, poll {:?})", p.session_mode, p.socket_connected, p.socket_subscribed, p.poll_interval_s));
+    use SessionMode::{Fallback, PlayingPoll};
+    let listening = p.session_mode.listening();
     match p.session_mode {
-        "idle_socket" | "paused_socket" if !p.socket_connected => says("listening without a connection"),
-        "idle_socket" | "paused_socket" if !p.socket_subscribed => says("listening without a subscription"),
-        "idle_socket" | "paused_socket" if p.poll_interval_s.is_some() => says("listening and polling at once"),
+        _ if listening && !p.socket_connected => says("listening without a connection"),
+        _ if listening && !p.socket_subscribed => says("listening without a subscription"),
+        _ if listening && p.poll_interval_s.is_some() => says("listening and polling at once"),
         // Listening means the net and the catch-up, and nothing else. The storm made 2,625 reads in the
         // eight seconds after a pause and said `paused_socket, poll null` throughout, every word of
         // it true and the whole of it wrong: nothing published counted what was actually going out.
-        "idle_socket" | "paused_socket" if p.reads_in_mode > READS_WHILE_LISTENING => says(&format!("listening, and asking anyway ({} reads of /Sessions)", p.reads_in_mode)),
-        "playing_poll" if p.socket_subscribed => says("polling a play while still subscribed: the same list would arrive twice"),
+        _ if listening && p.reads_in_mode > READS_WHILE_LISTENING => says(&format!("listening, and asking anyway ({} reads of /Sessions)", p.reads_in_mode)),
+        PlayingPoll if p.socket_subscribed => says("polling a play while still subscribed: the same list would arrive twice"),
         // The general form of it. A safety read is one request and not a beat, so it never shows here.
-        _ if p.socket_subscribed && p.poll_interval_s.is_some() && p.session_mode != "fallback" => says("subscribed and polling at the same time"),
-        "playing_poll" if p.poll_interval_s.is_none() => says("playing, and asking for nothing"),
-        "fallback" if p.poll_interval_s.is_none() => says("fallen back to polling, and not polling"),
+        _ if p.socket_subscribed && p.poll_interval_s.is_some() && p.session_mode != Fallback => says("subscribed and polling at the same time"),
+        PlayingPoll if p.poll_interval_s.is_none() => says("playing, and asking for nothing"),
+        Fallback if p.poll_interval_s.is_none() => says("fallen back to polling, and not polling"),
         _ => None,
     }
 }
@@ -978,13 +1019,13 @@ impl Decide {
     }
 }
 
-/// Who started watching again, for the line in the log.
 /// A name somebody chose, as it may go into the log: a control character is written as its escape, so a line break in a
 /// device's name cannot start a line of its own.
 pub(crate) fn for_log(s: &str) -> String {
     s.chars().map(|c| if c.is_control() { c.escape_default().to_string() } else { c.to_string() }).collect()
 }
 
+/// Who started watching again, for the line in the log.
 fn resumed_by(sessions: &[Value]) -> String {
     sessions
         .iter()
@@ -1251,11 +1292,10 @@ pub async fn run(app: App) {
                     tracing::info!("safety poll: {active} loaded, {playing} running → {now_mode}");
                 }
                 match (was == now_mode, now_mode) {
-                    (true, _) | (_, "fallback") => {}
-                    (_, "playing_poll") => tracing::info!("session {} resumed → polling again", resumed_by(&sessions)),
-                    (_, "paused_socket") => tracing::info!("all sessions paused ({active}) for {PAUSE_DEBOUNCE} readings → listening on the socket"),
-                    (_, "idle_socket") => tracing::info!("no active sessions → idle on the socket"),
-                    _ => {}
+                    (true, _) | (_, SessionMode::Fallback) => {}
+                    (_, SessionMode::PlayingPoll) => tracing::info!("session {} resumed → polling again", resumed_by(&sessions)),
+                    (_, SessionMode::PausedSocket) => tracing::info!("all sessions paused ({active}) for {PAUSE_DEBOUNCE} readings → listening on the socket"),
+                    (_, SessionMode::IdleSocket) => tracing::info!("no active sessions → idle on the socket"),
                 }
                 let beat = poll_interval_s(settings.active_interval_s, settings.idle_interval_s, playing, active, !socket_live);
                 publish(&app, seen(&sock, socket_live, mode, active, beat, reads_in_mode(mode_at)), &mut mode_since, &mut mode_at, &mut bad_since);
@@ -1625,7 +1665,7 @@ mod tests {
         assert_eq!(devices.len(), 1);
     }
 
-    /// …and when the play ends before another save comes round, its end writes it.
+    /// One session with a film loaded, as Jellyfin lists it: what its player last said, and when it last did anything.
     fn film(paused: bool, check_in: &str, activity: &str) -> Value {
         json!({ "Id": "s1", "UserId": "ua", "UserName": "alice", "DeviceId": "d1", "Client": "Jellyfin Web", "LastPlaybackCheckIn": check_in, "LastActivityDate": activity,
             "NowPlayingItem": { "Id": "m1", "Name": "Big Buck Bunny", "Type": "Movie", "RunTimeTicks": 60_000_000_000i64 },
@@ -1702,7 +1742,7 @@ mod tests {
                 tick(&app, &mut tracked, &mut devices, &mut gone, list, 600, 60).await.unwrap();
                 let (active, playing) = loaded(list, &tracked, &gone);
                 assert_eq!(decide.see(active, playing, true), Mode::Listen);
-                assert_eq!(session_mode(true, Mode::Listen, active), "idle_socket");
+                assert_eq!(session_mode(true, Mode::Listen, active), SessionMode::IdleSocket);
             }
         }
     }
@@ -1736,6 +1776,7 @@ mod tests {
         assert_eq!((live, error), (false, Some(Why::Closed)));
     }
 
+    /// What a pass saw and could not save is written by the play's end, when that comes before another save does.
     #[tokio::test]
     async fn what_a_failed_save_held_is_written_when_the_play_ends() {
         let app = crate::state::test_app();
@@ -2089,35 +2130,35 @@ mod tests {
         assert_eq!(modes, [Mode::Poll, Mode::Poll, Mode::Listen, Mode::Listen], "still listening, now with nothing loaded at all");
     }
 
-    fn shown(session_mode: &'static str, socket_connected: bool, socket_subscribed: bool, poll_interval_s: Option<i64>) -> Published {
+    fn shown(session_mode: SessionMode, socket_connected: bool, socket_subscribed: bool, poll_interval_s: Option<i64>) -> Published {
         Published { session_mode, socket_connected, socket_subscribed, poll_interval_s, reads_in_mode: 0 }
     }
 
     #[test]
     fn the_state_machine_marks_its_own_work() {
         // The four states as they are meant to look, each matching what a packet capture would show.
-        assert_eq!(disagrees(&shown("idle_socket", true, true, None)), None);
-        assert_eq!(disagrees(&shown("paused_socket", true, true, None)), None);
-        assert_eq!(disagrees(&shown("playing_poll", true, false, Some(1))), None);
-        assert_eq!(disagrees(&shown("fallback", false, false, Some(30))), None);
+        assert_eq!(disagrees(&shown(SessionMode::IdleSocket, true, true, None)), None);
+        assert_eq!(disagrees(&shown(SessionMode::PausedSocket, true, true, None)), None);
+        assert_eq!(disagrees(&shown(SessionMode::PlayingPoll, true, false, Some(1))), None);
+        assert_eq!(disagrees(&shown(SessionMode::Fallback, false, false, Some(30))), None);
 
         // And every way of being wrong that would show up on the wire.
-        assert!(disagrees(&shown("idle_socket", false, true, None)).is_some_and(|w| w.contains("without a connection")));
-        assert!(disagrees(&shown("paused_socket", true, false, None)).is_some_and(|w| w.contains("without a subscription")));
-        assert!(disagrees(&shown("idle_socket", true, true, Some(30))).is_some_and(|w| w.contains("listening and polling at once")));
-        assert!(disagrees(&shown("playing_poll", true, true, Some(1))).is_some_and(|w| w.contains("the same list would arrive twice")));
-        assert!(disagrees(&shown("playing_poll", true, false, None)).is_some_and(|w| w.contains("asking for nothing")));
-        assert!(disagrees(&shown("fallback", false, false, None)).is_some_and(|w| w.contains("not polling")));
+        assert!(disagrees(&shown(SessionMode::IdleSocket, false, true, None)).is_some_and(|w| w.contains("without a connection")));
+        assert!(disagrees(&shown(SessionMode::PausedSocket, true, false, None)).is_some_and(|w| w.contains("without a subscription")));
+        assert!(disagrees(&shown(SessionMode::IdleSocket, true, true, Some(30))).is_some_and(|w| w.contains("listening and polling at once")));
+        assert!(disagrees(&shown(SessionMode::PlayingPoll, true, true, Some(1))).is_some_and(|w| w.contains("the same list would arrive twice")));
+        assert!(disagrees(&shown(SessionMode::PlayingPoll, true, false, None)).is_some_and(|w| w.contains("asking for nothing")));
+        assert!(disagrees(&shown(SessionMode::Fallback, false, false, None)).is_some_and(|w| w.contains("not polling")));
         // The words of the complaint carry the values, so a line in the log is enough to see it.
-        assert!(disagrees(&shown("idle_socket", true, true, Some(30))).unwrap().contains("poll Some(30)"));
+        assert!(disagrees(&shown(SessionMode::IdleSocket, true, true, Some(30))).unwrap().contains("poll Some(30)"));
 
         // And the one that went unnoticed through a whole storm: every word of the status was true
         // while it made 2,625 reads in eight seconds, because nothing published counted the reads.
         let asking = |mode, n| Published { reads_in_mode: n, ..shown(mode, true, true, None) };
-        assert_eq!(disagrees(&asking("paused_socket", READS_WHILE_LISTENING)), None, "the catch-up and the net are allowed");
-        assert!(disagrees(&asking("paused_socket", 3)).is_some_and(|w| w.contains("asking anyway")));
-        assert!(disagrees(&asking("idle_socket", 400)).unwrap().contains("400 reads"));
-        assert_eq!(disagrees(&Published { reads_in_mode: 60, ..shown("playing_poll", true, false, Some(1)) }), None, "a play is one read a second, and that is the point of it");
+        assert_eq!(disagrees(&asking(SessionMode::PausedSocket, READS_WHILE_LISTENING)), None, "the catch-up and the net are allowed");
+        assert!(disagrees(&asking(SessionMode::PausedSocket, 3)).is_some_and(|w| w.contains("asking anyway")));
+        assert!(disagrees(&asking(SessionMode::IdleSocket, 400)).unwrap().contains("400 reads"));
+        assert_eq!(disagrees(&Published { reads_in_mode: 60, ..shown(SessionMode::PlayingPoll, true, false, Some(1)) }), None, "a play is one read a second, and that is the point of it");
     }
 
     #[test]
@@ -2132,18 +2173,23 @@ mod tests {
 
     #[test]
     fn the_mode_says_which_of_the_four_things_is_happening() {
+        use SessionMode::{Fallback, IdleSocket, PausedSocket, PlayingPoll};
+        // The four words `/api/status` says, which pages and people's own checks read.
+        assert_eq!([IdleSocket, PausedSocket, PlayingPoll, Fallback].map(SessionMode::as_str), ["idle_socket", "paused_socket", "playing_poll", "fallback"]);
+        assert_eq!(PausedSocket.to_string(), "paused_socket", "and the log says the same word");
+        assert_eq!([IdleSocket, PausedSocket, PlayingPoll, Fallback].map(SessionMode::listening), [true, true, false, false]);
         // Somebody watching is polling.
-        assert_eq!(session_mode(true, Mode::Poll, 1), "playing_poll");
+        assert_eq!(session_mode(true, Mode::Poll, 1), PlayingPoll);
         // Nothing running, and the socket carrying: idle or paused, by whether anything is loaded.
-        assert_eq!(session_mode(true, Mode::Listen, 0), "idle_socket");
-        assert_eq!(session_mode(true, Mode::Listen, 2), "paused_socket");
+        assert_eq!(session_mode(true, Mode::Listen, 0), IdleSocket);
+        assert_eq!(session_mode(true, Mode::Listen, 2), PausedSocket);
         // The pause debounce is still `playing_poll`: it is the same polling, seeing whether the
         // pause lasts. An early attempt called it "fallback", so every pause read as a fault for
         // three seconds.
-        assert_eq!(session_mode(true, Mode::Poll, 2), "playing_poll", "paused, but not for long enough yet");
+        assert_eq!(session_mode(true, Mode::Poll, 2), PlayingPoll, "paused, but not for long enough yet");
         // Only a socket that cannot be used is a fallback, whatever else is going on.
-        assert_eq!(session_mode(false, Mode::Listen, 0), "fallback");
-        assert_eq!(session_mode(false, Mode::Poll, 1), "fallback");
+        assert_eq!(session_mode(false, Mode::Listen, 0), Fallback);
+        assert_eq!(session_mode(false, Mode::Poll, 1), Fallback);
     }
 
     #[test]
@@ -2381,7 +2427,7 @@ mod tests {
         // listening mode needs the socket to have proved itself, the proof is the list a
         // subscription brings, and unsubscribing first meant it never came. So with nothing running
         // it is subscribed even from the fallback.
-        assert_eq!(session_mode(false, Mode::Poll, 0), "fallback");
+        assert_eq!(session_mode(false, Mode::Poll, 0), SessionMode::Fallback);
         assert!(should_subscribe(0, false), "and it is still subscribed, which is the only way out of the fallback");
     }
 

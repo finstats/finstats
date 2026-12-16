@@ -1,4 +1,4 @@
-//! The playback row, as written by both the live collector and the importer.
+//! The playback row, as written by the live collector and by every importer (Jellystat, Streamystats, Tautulli).
 
 use anyhow::Result;
 use serde_json::Value;
@@ -16,6 +16,12 @@ pub const STOP_MEASURED: &str = "(p.position_s IS NOT NULL)";
 
 /// How far play `p` got through its title `i`, from 0 to 1, by `STOP_S` and the runtime the play or the title has.
 pub const PLAY_FRAC: &str = "MIN(1.0, COALESCE(p.position_s, p.duration_s) * 1.0 / NULLIF(COALESCE(p.runtime_s, i.runtime_s), 0))";
+
+/// A play FinStats saw itself, as a condition on its row: the collector's source with no import id ("Play rows" 5). A
+/// restored play of the collector's carries one ([`restored_id`]) and counts as imported, whatever source it claims.
+/// Only such a play is continued by a restart or opens its item's picture. (The duplicate sweep says the same of the
+/// row it keeps, in a macro whose text a released migration holds, so it is spelled out there.)
+pub const SEEN_LIVE: &str = "source = 'live' AND source_id IS NULL";
 
 /// Watched this much of an episode and it counts as seen. Lenient on purpose: skipped credits
 /// and imported plays (which only know time watched) should not leave holes in a season.
@@ -125,9 +131,18 @@ impl PlayRecord {
             ":pause_count": self.pause_count,
             ":seek_count": self.seek_count,
             ":start_position_s": self.start_position_s,
-            ":is_local": match self.remote_ip.as_deref() { Some(ip) => crate::network::classify(conn, ip)?, None => None },
+            ":is_local": self.is_local(conn)?,
         })?;
         Ok((n > 0).then(|| conn.last_insert_rowid()))
+    }
+
+    /// Whether it plays from home (`network::classify`): `None` without an address, or with something that is none.
+    /// Written with the row, and again with its progress, since a player may change networks mid-play.
+    pub fn is_local(&self, conn: &Connection) -> Result<Option<bool>> {
+        match self.remote_ip.as_deref() {
+            Some(ip) => crate::network::classify(conn, ip),
+            None => Ok(None),
+        }
     }
 
     /// Whether it ran when some server did. A moment no server of anybody's ran at is no play: year 1 made every all-time
@@ -182,7 +197,7 @@ impl PlayRecord {
             ":position_s": self.position_s,
             ":play_method": self.play_method,
             ":remote_ip": self.remote_ip,
-            ":is_local": match self.remote_ip.as_deref() { Some(ip) => crate::network::classify(conn, ip)?, None => None },
+            ":is_local": self.is_local(conn)?,
             ":pause_count": self.pause_count,
             ":seek_count": self.seek_count,
             ":audio_codec": self.streams.audio_codec,
@@ -471,6 +486,25 @@ mod tests {
         )
         .unwrap();
         c
+    }
+
+    /// A play says whether it is at home when it is written, and again each time its progress is: a player that moves to
+    /// another network mid-play moves with it. Without an address, or with something that is none, it says nothing.
+    #[test]
+    fn a_play_says_whether_it_is_at_home_when_written_and_as_it_goes() {
+        let c = conn();
+        c.execute("INSERT INTO home_addresses(ip, source, first_seen, last_seen) VALUES ('198.51.100.9', 'manual', 0, 0)", []).unwrap();
+        let from = |ip: Option<&str>| PlayRecord { source: "live", user_id: "u9".into(), item_id: "i9".into(), remote_ip: ip.map(str::to_string), play_method: "DirectPlay".into(), ..Default::default() };
+        let stored = |id: i64| -> Option<bool> { c.query_row("SELECT is_local FROM playbacks WHERE id = ?1", [id], |r| r.get(0)).unwrap() };
+        for (ip, local) in [(Some("192.168.1.10"), Some(true)), (Some("203.0.113.7"), Some(false)), (Some("198.51.100.9"), Some(true)), (Some("not an address"), None), (None, None)] {
+            let rec = from(ip);
+            assert_eq!(rec.is_local(&c).unwrap(), local, "{ip:?}");
+            let id = rec.insert(&c).unwrap().unwrap();
+            assert_eq!(stored(id), local, "{ip:?} as written");
+        }
+        let id = from(Some("192.168.1.10")).insert(&c).unwrap().unwrap();
+        from(Some("203.0.113.7")).update_progress(&c, id).unwrap();
+        assert_eq!(stored(id), Some(false), "it left the house");
     }
 
     #[test]

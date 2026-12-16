@@ -607,8 +607,6 @@ mod tests {
             params![format!("gone-{show}-{season}-{episode}"), format!("gone-{show}"), show, season, episode]).unwrap();
     }
 
-    /// The same title written another way: other punctuation ("-" for "–"), other case, accents, or a year Jellyfin put
-    /// into the name itself, as in "JoJo's Bizarre Adventure (2012)".
     /// Plays in the trash move with their title, so an undo puts them back on the item that is really there: a title
     /// whose only play is in the trash is orphaned all the same, and moved like any other.
     #[test]
@@ -653,6 +651,8 @@ mod tests {
         assert_eq!(at(2), "again", "the same album, added again");
     }
 
+    /// The same title written another way: other punctuation ("-" for "–"), other case, accents, or a year Jellyfin put
+    /// into the name itself, as in "JoJo's Bizarre Adventure (2012)".
     #[test]
     fn a_title_is_found_however_its_name_is_punctuated_or_dated() {
         let c = migrated();

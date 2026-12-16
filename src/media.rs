@@ -1,5 +1,6 @@
 //! Turning Jellyfin's session / media-stream JSON into the flat columns FinStats stores.
-//! Shared by the live collector and the Jellystat importer so both produce identical rows.
+//! Shared by the live collector and the three importers (Jellystat, Streamystats, Tautulli) so all four produce
+//! identical rows.
 
 use serde_json::{Value, json};
 
