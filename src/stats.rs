@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::auth::{AuthUser, Manager, ServerViewer};
+use crate::capacity::sweep;
 use crate::db::rusqlite::types::ValueRef;
 use crate::db::rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use crate::db::{self, SqlValue};
@@ -2043,19 +2044,22 @@ fn concurrency(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<Value> {
     // whole page a 500 for everybody until that one row was found. Such a play counts in the peak and in no split.
     // Tautulli's are left out, as Capacity leaves them out: a viewing resumed weeks later is one row from its first start to
     // its last stop, and would be a stream for all of them.
-    let sql = format!("SELECT p.started_at, p.ended_at, p.play_method FROM visible_playbacks p {}", cond.with_raw("p.ended_at > p.started_at AND p.source <> 'tautulli'").sql());
-    // (when, +1 or -1, which of `METHODS` it played as, if it said)
-    let mut points: Vec<(i64, i32, Option<usize>)> = vec![];
+    let sql = format!("SELECT p.started_at, p.ended_at, p.play_method FROM visible_playbacks p {}", cond.with_raw(sweep::STREAM_SQL).sql());
+    // Capacity's points, eight bytes each and sorted where they lie: all time is everybody's whole history on a request,
+    // and wider points sorted through a copy were a gigabyte for ten million plays. The tag is which of `METHODS` it
+    // played as, or `UNSAID`.
+    const UNSAID: u8 = METHODS.len() as u8;
+    const _: () = assert!(METHODS.len() < 4, "a point's tag is two bits");
+    let mut points: Vec<u64> = vec![];
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_from_iter(cond.args.iter()))?;
     while let Some(r) = rows.next()? {
         let (start, end, method): (i64, i64, Option<String>) = (r.get(0)?, r.get(1)?, r.get(2)?);
-        let method = method.and_then(|m| METHODS.iter().position(|x| *x == m));
-        points.push((start, 1, method));
-        points.push((end, -1, method));
+        let method = method.and_then(|m| METHODS.iter().position(|x| *x == m)).map_or(UNSAID, |m| m as u8);
+        points.extend([sweep::point(start, true, method), sweep::point(end, false, method)]);
     }
     // Ends sort before starts at the same instant, so back-to-back episodes are not "two streams".
-    points.sort_by_key(|p| (p.0, p.1));
+    points.sort_unstable();
 
     let (series_template, bucket) = daily(conn, scope, cond)?;
     let weekly = bucket == "week";
@@ -2081,9 +2085,11 @@ fn concurrency(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<Value> {
     };
     let first_day = series_template.first().and_then(|d| d["date"].as_str()).and_then(dates::day);
     let (step, now) = (if weekly { 7.days() } else { 1.day() }, db::now());
-    for (i, &(at, delta, method)) in points.iter().enumerate() {
+    for (i, &point) in points.iter().enumerate() {
+        let (at, delta, method) = sweep::read(point);
         live += delta;
-        if let Some(m) = method {
+        if method != UNSAID {
+            let m = usize::from(method);
             live_by[m] += delta;
             peak_by[m] = peak_by[m].max(live_by[m]);
         }
@@ -2093,7 +2099,7 @@ fn concurrency(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<Value> {
         }
         // What is live now stays so until the next point: in this bucket, and in every one that begins before then. A
         // play that says it ends after today ends today here, where the series does.
-        let until = points.get(i + 1).map_or(at, |next| next.0);
+        let until = points.get(i + 1).map_or(at, |next| sweep::read(*next).0);
         if live == 0 || until == at {
             continue;
         }
@@ -2326,6 +2332,35 @@ fn split_sql(group: Group, by: SplitBy, cond: &str) -> String {
     format!("SELECT {key} AS key, {name} AS name, {} AS g, COUNT(*), COALESCE(SUM(p.duration_s), 0) FROM visible_playbacks p {join} {cond} GROUP BY key, g", by.sql())
 }
 
+/// Rows gathered by key, in the order the keys were first met. A key's row is found with one look-up, never by
+/// searching everything gathered so far: by person, a server of tens of thousands of accounts made that quadratic,
+/// seconds of a pooled connection held for one chart.
+struct Gathered<K, R> {
+    rows: Vec<(K, R)>,
+    at: std::collections::HashMap<K, usize>,
+}
+
+impl<K, R> Default for Gathered<K, R> {
+    fn default() -> Self {
+        Gathered { rows: vec![], at: Default::default() }
+    }
+}
+
+impl<K: Clone + Eq + std::hash::Hash, R> Gathered<K, R> {
+    /// The key's row, which `new` makes when this is the first of it.
+    fn row(&mut self, key: &K, new: impl FnOnce() -> R) -> &mut R {
+        let i = match self.at.get(key) {
+            Some(&i) => i,
+            None => {
+                self.at.insert(key.clone(), self.rows.len());
+                self.rows.push((key.clone(), new()));
+                self.rows.len() - 1
+            }
+        };
+        &mut self.rows[i].1
+    }
+}
+
 /// Plays grouped by one thing and split by another: ranked rows (`rank`, at most `limit`) of `{id, name, plays, watch_s,
 /// by}`, or a gap-free series of `{date, …}`. Each part of `by` is `[plays, watch_s]`.
 pub(crate) fn breakdown(conn: &Connection, scope: &Scope, group: Group, by: SplitBy, rank: Rank, limit: usize) -> Result<Value> {
@@ -2341,28 +2376,23 @@ pub(crate) fn breakdown(conn: &Connection, scope: &Scope, group: Group, by: Spli
         watch: i64,
         parts: Parts,
     }
-    let mut found: Vec<(String, Row)> = vec![];
-    let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut gathered: Gathered<String, Row> = Gathered::default();
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt.query(params_from_iter(cond.args.iter()))?;
     while let Some(r) = rows.next()? {
         let (key, name, part, n, w): (Option<String>, Option<String>, Option<String>, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
         let Some(key) = key else { continue };
-        let i = *at.entry(key.clone()).or_insert_with(|| {
-            found.push((key.clone(), Row { name: name.unwrap_or_else(|| key.clone()), plays: 0, watch: 0, parts: Default::default() }));
-            found.len() - 1
-        });
-        let row = &mut found[i].1;
+        let row = gathered.row(&key, || Row { name: name.unwrap_or_else(|| key.clone()), plays: 0, watch: 0, parts: Default::default() });
         (row.plays, row.watch) = (row.plays + n, row.watch + w);
         if let Some(part) = part {
             let e = row.parts.entry(part).or_default();
             *e = (e.0 + n, e.1 + w);
         }
     }
-    found.sort_by(|(_, a), (_, b)| {
-        let (x, y) = if rank == Rank::Watch { ((b.watch, b.plays), (a.watch, a.plays)) } else { ((b.plays, b.watch), (a.plays, a.watch)) };
-        x.cmp(&y).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
+    let mut found = gathered.rows;
+    // Most first, and rows that tie by name whatever its case: lowered once a row, where lowering both names at every
+    // comparison of a tie was two allocations each, on a server where every person ties.
+    found.sort_by_cached_key(|(_, r)| (std::cmp::Reverse(if rank == Rank::Watch { (r.watch, r.plays) } else { (r.plays, r.watch) }), r.name.to_lowercase()));
     let rows: Vec<Value> = found
         .into_iter()
         .take(limit)
@@ -4134,6 +4164,25 @@ mod tests {
         assert_eq!(rows[1]["by"]["DirectStream"], json!([1, 300]));
     }
 
+    /// Rows that tie are in the order of their names, whatever case they are written in.
+    #[test]
+    fn rows_of_a_split_that_tie_are_in_the_order_of_their_names_whatever_their_case() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, play_method, started_at, ended_at, duration_s) VALUES
+               ('live', 'u1', 'carol', 'i1', 'Big Buck Bunny', 'Movie', 'DirectPlay', 100, 160, 60), ('live', 'u2', 'Bob', 'i1', 'Big Buck Bunny', 'Movie', 'DirectPlay', 200, 260, 60),
+               ('live', 'u3', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 'DirectPlay', 300, 360, 60), ('live', 'u4', 'Dana', 'i1', 'Big Buck Bunny', 'Movie', 'DirectPlay', 400, 520, 120),
+               ('live', 'u5', 'erin', 'i1', 'Big Buck Bunny', 'Movie', 'DirectPlay', 500, 530, 30), ('live', 'u5', 'erin', 'i1', 'Big Buck Bunny', 'Movie', 'DirectPlay', 600, 630, 30)",
+        )
+        .unwrap();
+        let names = |rank| split_of(&c, Group::User, SplitBy::Type, rank, 10)["rows"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(names(Rank::Plays), ["erin", "Dana", "alice", "Bob", "carol"], "most plays, then the longest watch, then by name");
+        assert_eq!(names(Rank::Watch), ["Dana", "erin", "alice", "Bob", "carol"], "the longest watch, then most plays, then by name");
+    }
+
     /// The source is the file's resolution; the stream is what was sent, which a video transcode changes. Music has none.
     #[test]
     fn stream_resolution_is_what_a_transcode_sent_and_source_resolution_is_the_file() {
@@ -4154,7 +4203,42 @@ mod tests {
     }
 
     /// Rows are gathered by key with a look-up, not by searching everything gathered so far: by person, a server of tens
-    /// of thousands of accounts made that quadratic, seconds of a pooled connection held for one chart.
+    /// of thousands of accounts made that quadratic, seconds of a pooled connection held for one chart. Held by how often
+    /// two keys are compared, which a clock only hinted at: 40,000 people in two parts each are 80,000 rows and a
+    /// comparison or so a row, where the search made 800 million.
+    #[test]
+    fn rows_are_gathered_by_key_with_a_look_up_and_not_a_search() {
+        thread_local! {
+            static COMPARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        }
+        #[derive(Clone)]
+        struct Person(u32);
+        impl PartialEq for Person {
+            fn eq(&self, other: &Person) -> bool {
+                COMPARED.with(|c| c.set(c.get() + 1));
+                self.0 == other.0
+            }
+        }
+        impl Eq for Person {}
+        impl std::hash::Hash for Person {
+            fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+                self.0.hash(state);
+            }
+        }
+        let (people, rows) = (40_000u32, 80_000usize);
+        let mut gathered: Gathered<Person, u32> = Gathered::default();
+        for _part in 0..2 {
+            for who in (0..people).rev() {
+                *gathered.row(&Person(who), || 0) += 1;
+            }
+        }
+        assert_eq!(gathered.rows.len(), people as usize);
+        assert!(gathered.rows.iter().zip((0..people).rev()).all(|((who, parts), met)| who.0 == met && *parts == 2), "one row a person, in the order first met");
+        let compared = COMPARED.with(std::cell::Cell::get);
+        assert!(compared <= 4 * rows, "{compared} comparisons of two keys for {rows} rows");
+    }
+
+    /// The same through the query, at the size that hurt: every person is one row, and ten are answered.
     #[test]
     fn a_split_of_many_people_is_gathered_in_one_pass() {
         let c = Connection::open_in_memory().unwrap();
@@ -4167,10 +4251,11 @@ mod tests {
              SELECT 'live', 'u' || i, 'person ' || i, 'i1', 'Big Buck Bunny', CASE WHEN i % 2 THEN 'Movie' ELSE 'Episode' END, 'DirectPlay', i, i + 60, 60 FROM k",
         )
         .unwrap();
-        let started = std::time::Instant::now();
         let v = split_of(&c, Group::User, SplitBy::Type, Rank::Plays, 10);
-        assert_eq!(v["rows"].as_array().unwrap().len(), 10);
-        assert!(started.elapsed() < std::time::Duration::from_secs(3), "{:?} for 40,000 people", started.elapsed());
+        let rows = v["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 10);
+        assert!(rows.iter().all(|r| r["plays"] == 1 && r["watch_s"] == 60), "a person's one play is one row: {rows:?}");
+        assert_eq!(split_of(&c, Group::User, SplitBy::Type, Rank::Plays, 50_000)["rows"].as_array().unwrap().len(), 40_000, "nobody twice, nobody missing");
     }
 
     /// Day by day the series has no gaps; month by month it runs from the first month to this one.

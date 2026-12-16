@@ -159,13 +159,15 @@ fn recent(conn: &Connection, limit: usize, kind: Kind, access: &crate::access::A
     let (sql, args) = sql(kind, access);
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(crate::db::rusqlite::params_from_iter(args.iter()), |r| {
-        Ok(Added {
-            id: r.get(0)?, item_type: r.get(1)?, name: r.get(2)?, at: r.get(3)?, day: r.get(4)?, series_id: r.get(5)?, series_name: r.get(6)?,
+        // A moment past the last date SQLite can write has no local day, and is no arrival.
+        let Some(day) = r.get::<_, Option<String>>(4)? else { return Ok(None) };
+        Ok(Some(Added {
+            id: r.get(0)?, item_type: r.get(1)?, name: r.get(2)?, at: r.get(3)?, day, series_id: r.get(5)?, series_name: r.get(6)?,
             season_number: r.get(7)?, episode_number: r.get(8)?, season_image_id: r.get(9)?, year: r.get(10)?, album_artist: r.get(11)?,
-        })
+        }))
     })?;
     let mut failed = None;
-    let out = fold(rows.map_while(|r| r.map_err(|e| failed = Some(e)).ok()), limit);
+    let out = fold(rows.map_while(|r| r.map_err(|e| failed = Some(e)).ok()).flatten(), limit);
     match failed {
         Some(e) => Err(e.into()),
         None => Ok(out),
@@ -298,6 +300,24 @@ mod tests {
         assert_eq!([Kind::asked(Some("music")), Kind::asked(Some("shows")), Kind::asked(Some("movies")), Kind::asked(Some("films")), Kind::asked(None)],
                    [Kind::Music, Kind::Shows, Kind::Movies, Kind::All, Kind::All]);
         assert_eq!(KINDS.map(|k| Kind::asked(Some(k))), [Kind::Movies, Kind::Shows, Kind::Music], "the words offered are the words read");
+    }
+
+    /// A file dated in the last hours of the year 9999 is past the last local date SQLite can write east of Greenwich,
+    /// and a date further off still is past it anywhere: the day was read as text, there was none, and one such title,
+    /// which sorts first, made the shelf an error for everybody and stopped the announcing after every library read.
+    #[test]
+    fn an_arrival_dated_past_any_calendar_is_left_off_the_shelf() {
+        let c = Connection::open_in_memory().unwrap();
+        for m in crate::db::MIGRATIONS {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO items(id, type, name, date_created, removed, updated_at) VALUES
+               ('m1', 'Movie', 'Big Buck Bunny', 1790000200, 0, 0), ('m2', 'Movie', 'Sintel', 253402300799 + 86400, 0, 0), ('m3', 'Movie', 'Elephants Dream', 9000000000000000, 0, 0);",
+        )
+        .unwrap();
+        let shelf = recent(&c, 30, Kind::All, &all()).expect("a date no calendar has stopped the shelf");
+        assert_eq!(shelf.iter().map(|e| e["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Big Buck Bunny"]);
     }
 
     fn all() -> crate::access::Access {

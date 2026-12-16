@@ -76,9 +76,29 @@ pub fn busiest(plays: &[Play], n: usize) -> Vec<Moment> {
     busiest_of(&mut points, n)
 }
 
-/// A play's start and end as two points of eight bytes each: the instant, then end before start at the same instant (so
-/// back-to-back plays are not two at once), then how it played. Sorting the numbers sorts the points. A long history is
-/// read straight into these, never into a list of plays first: ten million plays were the better part of a gigabyte.
+/// The sweep over streams, as Capacity's busiest moments and the Playback page's streams at once both make it: which
+/// plays are streams, and a stream as two points of eight bytes each. A long history is read straight into these, never
+/// into a list of plays or of wider points first: ten million plays were the better part of a gigabyte.
+pub(crate) mod sweep {
+    /// The plays that are streams of this server, over `visible_playbacks p`: one that ran for some time, and not one
+    /// imported from Tautulli, which is Plex's (another server) and one row from a viewing's first start to its last
+    /// stop, however long it stood still in between.
+    pub(crate) const STREAM_SQL: &str = "p.ended_at > p.started_at AND p.source <> 'tautulli'";
+
+    /// One end of a stream: the instant, then whether it starts there (an end sorts before a start at the same instant,
+    /// so plays back to back are not two at once), then two bits of the sweeper's own, how it played. Sorting the
+    /// numbers sorts the points.
+    pub(crate) fn point(at: i64, starts: bool, tag: u8) -> u64 {
+        ((at.max(0) as u64) << 3) | (u64::from(starts) << 2) | u64::from(tag & 0b11)
+    }
+
+    /// A [`point`] read back: the instant, one stream more or one fewer, and the tag.
+    pub(crate) fn read(point: u64) -> (i64, i32, u8) {
+        ((point >> 3) as i64, if point & 0b100 != 0 { 1 } else { -1 }, (point & 0b11) as u8)
+    }
+}
+
+/// A play's start and end as two [`sweep::point`]s, tagged with how it played.
 pub fn points_of(start: i64, end: i64, way: Way) -> [u64; 2] {
     let way = match way {
         Way::Direct => 0,
@@ -86,7 +106,7 @@ pub fn points_of(start: i64, end: i64, way: Way) -> [u64; 2] {
         Way::Software => 2,
         Way::Unsaid => 3,
     };
-    [((start.max(0) as u64) << 3) | 0b100 | way, ((end.max(0) as u64) << 3) | way]
+    [sweep::point(start, true, way), sweep::point(end, false, way)]
 }
 
 /// [`busiest`] over points from [`points_of`], in any order (they are sorted here).
@@ -97,12 +117,13 @@ pub fn busiest_of(points: &mut [u64], n: usize) -> Vec<Moment> {
     let mut best: Option<Moment> = None;
     let rank = |a: &Moment, b: &Moment| (b.streams, b.transcodes).cmp(&(a.streams, a.transcodes)).then(a.at.cmp(&b.at));
     for (i, &point) in points.iter().enumerate() {
-        let (at, delta) = ((point >> 3) as i64, if point & 0b100 != 0 { 1 } else { -1 });
+        let (at, delta, way) = sweep::read(point);
+        let delta = i64::from(delta);
         if at - now.at > LULL_S {
             spells.extend(best.take());
         }
         now.streams += delta;
-        match point & 0b11 {
+        match way {
             1 => now.hardware += delta,
             2 => now.software += delta,
             3 => now.unsaid += delta,
@@ -111,7 +132,7 @@ pub fn busiest_of(points: &mut [u64], n: usize) -> Vec<Moment> {
         now.transcodes = now.hardware + now.software + now.unsaid;
         now.at = at;
         // A spell only ends when an instant leaves nothing playing: an evening of episodes back to back is one spell.
-        let instant_done = points.get(i + 1).is_none_or(|next| (next >> 3) as i64 != at);
+        let instant_done = points.get(i + 1).is_none_or(|next| sweep::read(*next).0 != at);
         if !instant_done {
             continue;
         }
@@ -465,16 +486,19 @@ fn moment_json(m: &Moment) -> Value {
 pub fn recompute(conn: &mut Connection, now: i64) -> Result<usize> {
     // How a play went is read from its transcode only where there is one, so the history is not parsed play by play.
     // A history imported from Tautulli is Plex's, another server, which says nothing about how this one copes.
-    const PLAY: &str = "SELECT started_at, ended_at, play_method,
-                               CASE WHEN play_method = 'Transcode' THEN json_extract(transcode, '$.hw_accel') END,
-                               CASE WHEN play_method = 'Transcode' THEN json_extract(transcode, '$.is_video_direct') END
-                        FROM visible_playbacks WHERE ended_at > started_at AND source <> 'tautulli'";
+    let play = format!(
+        "SELECT p.started_at, p.ended_at, p.play_method,
+                CASE WHEN p.play_method = 'Transcode' THEN json_extract(p.transcode, '$.hw_accel') END,
+                CASE WHEN p.play_method = 'Transcode' THEN json_extract(p.transcode, '$.is_video_direct') END
+         FROM visible_playbacks p WHERE {}",
+        sweep::STREAM_SQL
+    );
     let way = |r: &crate::db::rusqlite::Row| -> crate::db::rusqlite::Result<Way> {
         Ok(Way::of(r.get::<_, Option<String>>(2)?.as_deref(), r.get::<_, Option<String>>(3)?.as_deref(), r.get::<_, Option<bool>>(4)?))
     };
     let mut points: Vec<u64> = vec![];
     {
-        let mut stmt = conn.prepare(PLAY)?;
+        let mut stmt = conn.prepare(&play)?;
         let mut rows = stmt.query([])?;
         while let Some(r) = rows.next()? {
             points.extend(points_of(r.get(0)?, r.get(1)?, way(r)?));
@@ -485,7 +509,7 @@ pub fn recompute(conn: &mut Connection, now: i64) -> Result<usize> {
     // The last 90 days, through the index on when plays ended: a play that began in them ended in them.
     let recent_since = now - RECENT_DAYS * 86_400;
     let recent: Vec<Play> = conn
-        .prepare(&format!("{PLAY} AND ended_at >= ?1 AND started_at >= ?1"))?
+        .prepare(&format!("{play} AND p.ended_at >= ?1 AND p.started_at >= ?1"))?
         .query_map([recent_since], |r| Ok(Play { start: r.get(0)?, end: r.get(1)?, way: way(r)? }))?
         .collect::<Result<_, _>>()?;
     let mut files: Vec<File> = conn
@@ -631,6 +655,21 @@ mod tests {
         assert_eq!(Way::of(Some("Transcode"), Some("none"), Some(true)), Way::Direct);
         assert_eq!(Way::of(Some("Transcode"), None, Some(true)), Way::Direct);
         assert_eq!(Way::of(Some("Transcode"), Some("none"), None), Way::Software, "a transcode that did not say keeps what it said of hardware");
+    }
+
+    /// What the sweep sorts, here and in the Playback page's streams at once: a stream as two numbers of eight bytes, which
+    /// sort by instant, an end before a start at the same instant, and read back as they were written.
+    #[test]
+    fn a_stream_is_two_points_of_eight_bytes() {
+        let stream = points_of(1_000, 4_000, Way::Software);
+        assert_eq!(std::mem::size_of_val(&stream), 16);
+        assert_eq!(stream.map(sweep::read), [(1_000, 1, 2), (4_000, -1, 2)]);
+        assert_eq!(stream, [sweep::point(1_000, true, 2), sweep::point(4_000, false, 2)]);
+        let mut points = [sweep::point(4_000, true, 0), sweep::point(4_000, false, 3), sweep::point(3_999, true, 3), sweep::point(4_001, false, 0)];
+        points.sort_unstable();
+        assert_eq!(points.map(sweep::read), [(3_999, 1, 3), (4_000, -1, 3), (4_000, 1, 0), (4_001, -1, 0)], "by instant, and the end first where two meet");
+        assert_eq!(sweep::read(sweep::point(-5, true, 1)), (0, 1, 1), "a moment before 1970 is 1970, never the end of time");
+        assert!(sweep::STREAM_SQL.contains("p.ended_at > p.started_at") && sweep::STREAM_SQL.contains(crate::tautulli::SOURCE));
     }
 
     #[test]

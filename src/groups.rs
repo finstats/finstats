@@ -36,6 +36,21 @@ struct Row {
 /// without a bound, plays starting in one crowded minute were each compared with every other.
 const PEERS: usize = 256;
 
+#[cfg(test)]
+thread_local! {
+    /// How many pairs the grouping has looked at on this thread. Its tests hold it to a count of work, never to a
+    /// clock: a clock says how fast the machine is, and a slow one failed them.
+    static COMPARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Notes `n` pairs looked at, for the tests; outside them it is nothing.
+#[cfg(test)]
+fn compared(n: usize) {
+    COMPARED.with(|c| c.set(c.get() + n));
+}
+#[cfg(not(test))]
+fn compared(_: usize) {}
+
 /// A play shorter than `MIN_OVERLAP_S` cannot have overlapped anybody's for that long, so it is in no group.
 fn long_enough(r: &Row) -> bool {
     r.end - r.start >= MIN_OVERLAP_S
@@ -66,8 +81,9 @@ fn cluster(rows: &[Row], window_s: i64) -> Vec<(i64, i64)> {
             }
             return (0..rows.len()).filter(|&k| grouped[k]).map(|k| (rows[k].id, lowest[&root(&mut of, k)])).collect();
         }
+        let looking = Lookers::new(&looking);
         for (k, row) in rows.iter().enumerate() {
-            if looking.iter().any(|&(who, from, to)| row.user == who && row.start < to && row.end > from) {
+            if looking.has(row) {
                 left_out[k] = true;
             }
         }
@@ -86,25 +102,61 @@ fn root(of: &mut [usize], i: usize) -> usize {
 /// Who, in any of these groups, has more than one play overlapping the group's span (its first start to its last end),
 /// with that span. Each person's plays are looked up by start, and at most `PEERS` of those that began before the end
 /// of the span are looked at.
-fn looking<'a>(rows: &'a [Row], groups: impl Iterator<Item = &'a Vec<usize>>) -> Vec<(&'a str, i64, i64)> {
+fn looking<'a, 'g>(rows: &'a [Row], groups: impl Iterator<Item = &'g Vec<usize>>) -> Vec<(&'a str, i64, i64)> {
     let mut of_user: HashMap<&str, Vec<usize>> = HashMap::new();
     for (k, row) in rows.iter().enumerate() {
         of_user.entry(row.user.as_str()).or_default().push(k);
     }
     let mut out = vec![];
+    let mut pairs = 0usize;
     for ks in groups {
         let (from, to) = (ks.iter().map(|&k| rows[k].start).min().unwrap_or(0), ks.iter().map(|&k| rows[k].end).max().unwrap_or(0));
         let people: BTreeSet<&str> = ks.iter().map(|&k| rows[k].user.as_str()).collect();
         for who in people {
             let mine = &of_user[who];
             let before_end = mine.partition_point(|&k| rows[k].start < to);
-            let overlapping = mine[..before_end].iter().rev().take(PEERS).filter(|&&k| rows[k].end > from).take(2).count();
+            let overlapping = mine[..before_end].iter().rev().take(PEERS).inspect(|_| pairs += 1).filter(|&&k| rows[k].end > from).take(2).count();
             if overlapping > 1 {
                 out.push((who, from, to));
             }
         }
     }
+    compared(pairs);
     out
+}
+
+/// The spans [`looking`] found, by person: each person's in the order they begin, each with the latest end of those up
+/// to it. Whether a play overlaps one of its person's spans is then one binary search. Comparing every play with every
+/// span was not bounded by `PEERS`: two people keeping a title in rotation made a span for every play.
+struct Lookers<'a>(HashMap<&'a str, Vec<(i64, i64)>>);
+
+impl<'a> Lookers<'a> {
+    fn new(spans: &[(&'a str, i64, i64)]) -> Self {
+        let mut of: HashMap<&str, Vec<(i64, i64)>> = HashMap::new();
+        for &(who, from, to) in spans {
+            of.entry(who).or_default().push((from, to));
+        }
+        for spans in of.values_mut() {
+            spans.sort_unstable();
+            let mut latest = i64::MIN;
+            for (_, to) in spans.iter_mut() {
+                latest = latest.max(*to);
+                *to = latest;
+            }
+        }
+        Lookers(of)
+    }
+
+    /// Whether the play overlaps one of its person's spans: of those that begin before it ends, one ends after it began.
+    fn has(&self, row: &Row) -> bool {
+        self.0.get(row.user.as_str()).is_some_and(|spans| {
+            let before_end = spans.partition_point(|&(from, _)| {
+                compared(1);
+                from < row.end
+            });
+            before_end > 0 && spans[before_end - 1].1 > row.start
+        })
+    }
 }
 
 /// The joining itself, over the plays not left out: the union-find of every pair that is together, and which plays are.
@@ -117,11 +169,13 @@ fn link(rows: &[Row], window_s: i64, left_out: &[bool]) -> (Vec<usize>, Vec<bool
         of[ra.max(rb)] = ra.min(rb);
     };
     let counts = |k: usize| !left_out[k] && long_enough(&rows[k]);
+    let mut pairs = 0usize;
     // Starts: a play joins another person's that began within the window of its own start, never one that began
     // within the window of a third play's. Chaining start to start let anyone keep a title playing back to back all
     // evening and so put everyone who played it that evening into one group with each other.
     for a in (0..rows.len()).filter(|&a| counts(a)) {
         for b in (a + 1..rows.len()).take_while(|&b| rows[b].start - rows[a].start <= window_s).take(PEERS) {
+            pairs += 1;
             if !left_out[b] && rows[b].user != rows[a].user && overlap(&rows[a], &rows[b]) {
                 grouped[a] = true;
                 grouped[b] = true;
@@ -135,6 +189,7 @@ fn link(rows: &[Row], window_s: i64, left_out: &[bool]) -> (Vec<usize>, Vec<bool
     by_end.sort_by_key(|&k| rows[k].end);
     for (x, &a) in by_end.iter().enumerate() {
         for &b in by_end[x + 1..].iter().take_while(|&&b| rows[b].end - rows[a].end <= window_s).take(PEERS) {
+            pairs += 1;
             let (ra, rb) = (&rows[a], &rows[b]);
             if ra.user != rb.user && (ra.stop.unwrap_or(0) - rb.stop.unwrap_or(0)).abs() <= near && overlap(ra, rb) {
                 grouped[a] = true;
@@ -143,6 +198,7 @@ fn link(rows: &[Row], window_s: i64, left_out: &[bool]) -> (Vec<usize>, Vec<bool
             }
         }
     }
+    compared(pairs);
     (of, grouped)
 }
 
@@ -168,7 +224,8 @@ pub fn replayed(conn: &Connection, sessions: &[Value], window_s: i64) -> Result<
             people_on.entry(item).or_default().insert(user);
         }
     }
-    let shared: Vec<&Value> = sessions.iter().filter(|s| s["item_id"].as_str().is_some_and(|i| people_on[i].len() > 1)).collect();
+    // A title is in the map only where a stream of it named its person, so it is looked up, never indexed.
+    let shared: Vec<&Value> = sessions.iter().filter(|s| s["item_id"].as_str().is_some_and(|i| people_on.get(i).is_some_and(|people| people.len() > 1))).collect();
     let Some(earliest) = shared.iter().filter_map(|s| s["started_at"].as_i64()).min() else { return Ok(HashSet::new()) };
     let ended: HashMap<(String, String), i64> = conn
         .prepare("SELECT user_id, item_id, MAX(ended_at) FROM visible_playbacks WHERE active = 0 AND ended_at >= ?1 GROUP BY user_id, item_id")?
@@ -240,6 +297,7 @@ fn live_groups(facts: &[Fact], looking: &[bool], people: usize, titles: &HashMap
     let (mut counted, mut counted_alone) = (vec![usize::MAX; people], vec![usize::MAX; people]);
     let mut streams_of = vec![0usize; people];
     let (mut all, mut alone): (Live, Live) = (vec![None; facts.len()], vec![None; facts.len()]);
+    let mut pairs = 0usize;
     for streams in titles.values() {
         for &a in streams {
             streams_of[facts[a].0] = 0;
@@ -254,6 +312,7 @@ fn live_groups(facts: &[Fact], looking: &[bool], people: usize, titles: &HashMap
             counted_alone[me] = a;
             let (mut size, mut named, mut size_alone, mut named_alone) = (0usize, Vec::new(), 0usize, Vec::new());
             for &b in streams {
+                pairs += 1;
                 let (who, p, s) = facts[b];
                 let started_with = close(started, s, window_s);
                 if counted[who] != a && (started_with || close(pos, p, near)) {
@@ -279,6 +338,7 @@ fn live_groups(facts: &[Fact], looking: &[bool], people: usize, titles: &HashMap
             }
         }
     }
+    compared(pairs);
     (all, alone)
 }
 
@@ -833,6 +893,13 @@ mod tests {
         Row { id, user: user.into(), start, end: start + len, stop: None }
     }
 
+    /// What `work` answered, and how many pairs the grouping looked at for it.
+    fn pairs_looked_at<T>(work: impl FnOnce() -> T) -> (T, usize) {
+        COMPARED.with(|c| c.set(0));
+        let out = work();
+        (out, COMPARED.with(std::cell::Cell::get))
+    }
+
     // ---- the fold and what is read off it (2.0)
 
     fn play(gid: i64, user: &str, dur: i64, started: i64, title: &str) -> PlayRow {
@@ -1065,6 +1132,68 @@ mod tests {
         assert_eq!(cluster(&rows, 60), vec![(2, 2), (3, 2)]);
     }
 
+    /// The spans the first round of `cluster` finds somebody looking in.
+    fn spans_of(rows: &[Row]) -> Vec<(&str, i64, i64)> {
+        let (mut of, grouped) = link(rows, 60, &vec![false; rows.len()]);
+        let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
+        for k in (0..rows.len()).filter(|&k| grouped[k]) {
+            members.entry(root(&mut of, k)).or_default().push(k);
+        }
+        looking(rows, members.values())
+    }
+
+    /// Who is left out of a group was found by comparing every play with every span somebody was looking in; it is
+    /// looked up by person now, and the answer is the same: over the plays in rotation, and over a few thousand invented
+    /// plays and spans on a small clock, where starts and ends meet exactly as often as they miss.
+    #[test]
+    fn who_is_left_out_is_the_same_by_lookup_as_by_comparing_every_span() {
+        let by_every_span = |row: &Row, spans: &[(&str, i64, i64)]| spans.iter().any(|&(who, from, to)| row.user == who && row.start < to && row.end > from);
+        let same = |rows: &[Row], spans: &[(&str, i64, i64)]| {
+            let lookers = Lookers::new(spans);
+            for row in rows {
+                assert_eq!(lookers.has(row), by_every_span(row, spans), "{} from {} to {} among {spans:?}", row.user, row.start, row.end);
+            }
+        };
+        let rotation = |every: i64, len: i64, n: i64| {
+            let mut rows: Vec<Row> = (0..n).map(|k| r(k + 1, "sam", k * every, len)).collect();
+            rows.push(r(100, "priya", 1234, 5400));
+            rows.sort_by_key(|x| (x.start, x.id));
+            rows
+        };
+        let mut left_out = 0;
+        for mut rows in [rotation(60, 240, 60), rotation(150, 300, 30)] {
+            rows.extend([r(200, "sam", 604_800, 5400), r(201, "priya", 604_810, 5400)]);
+            let spans = spans_of(&rows);
+            left_out += rows.iter().filter(|row| by_every_span(row, &spans)).count();
+            same(&rows, &spans);
+        }
+        assert!(left_out > 60, "the plays in rotation were to be left out: {left_out}");
+        // Invented: three people, spans and plays of up to 40 seconds on a clock of 200.
+        let mut seed = 20_261_216u64;
+        let mut next = |below: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            ((seed >> 33) % below) as i64
+        };
+        let people = ["alice", "bob", "carol"];
+        for spans_made in [0, 1, 2, 7, 60, 400] {
+            let spans: Vec<(&str, i64, i64)> = (0..spans_made).map(|_| (people[next(2) as usize], next(200), next(40))).map(|(who, from, len)| (who, from, from + len)).collect();
+            let rows: Vec<Row> = (0..1_000).map(|id| (id, people[next(3) as usize], next(200), next(40))).map(|(id, who, start, len)| r(id, who, start, len)).collect();
+            same(&rows, &spans);
+        }
+    }
+
+    /// Two people each keeping a title in rotation, a new play every 70 seconds: every pair of plays is a group of its
+    /// own, and both are looking in every one. Each play was then compared with every such span, of anybody: 4,000 plays
+    /// against 4,000 spans, at every end of a play of that title. A play is looked up among its own person's spans.
+    #[test]
+    fn who_is_looking_is_looked_up_by_person_not_compared_with_every_span() {
+        let mut rows: Vec<Row> = (0..2_000).flat_map(|i| [r(2 * i, "sam", 70 * i, 200), r(2 * i + 1, "priya", 70 * i + 1, 200)]).collect();
+        rows.sort_by_key(|x| (x.start, x.id));
+        let (groups, pairs) = pairs_looked_at(|| cluster(&rows, 60));
+        assert_eq!(groups, vec![], "nobody was watching with anybody");
+        assert!(pairs <= 100 * rows.len(), "{pairs} pairs looked at for {} plays", rows.len());
+    }
+
     #[test]
     fn people_starting_together_form_a_group() {
         // a and b press play 4 s apart, c joins 40 s later; d watches the same thing an hour on.
@@ -1122,6 +1251,21 @@ mod tests {
         assert!(replayed(&c, &[s("mallory", 9000)], 60).unwrap().is_empty(), "nobody to be told of: nothing is read");
     }
 
+    /// The collector writes every stream's person, and the list is JSON all the same: a stream with a title and no
+    /// person in it was looked up among the people on that title, where its title had nobody, and that was a panic.
+    #[test]
+    fn a_stream_without_a_person_is_no_replay_and_no_panic() {
+        let c = conn();
+        let nobody = json!({ "item_id": "ep", "started_at": 9000 });
+        assert!(replayed(&c, std::slice::from_ref(&nobody), 60).unwrap().is_empty());
+        let s = |user: &str, started: i64| json!({ "user_id": user, "item_id": "ep", "started_at": started });
+        assert!(replayed(&c, &[nobody.clone(), json!({ "user_id": 7, "item_id": "other", "started_at": 9000 }), s("mallory", 9000)], 60).unwrap().is_empty());
+        // Beside two people on the title it is still nobody's, and they are still read.
+        c.execute_batch("INSERT INTO playbacks(id, source, active, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES (1, 'live', 0, 'mallory', 'mallory', 'ep', 'Pilot', 'Episode', 8700, 8990, 290)").unwrap();
+        let got = replayed(&c, &[nobody, s("mallory", 9000), s("carol", 9010)], 60).unwrap();
+        assert_eq!(got, [("mallory".to_string(), "ep".to_string())].into());
+    }
+
     #[test]
     fn live_streams_at_the_same_spot_are_a_group() {
         let s = |user: &str, item: &str, pos: i64, started: i64| json!({ "user_id": user, "user_name": user, "item_id": item, "position_s": pos, "started_at": started });
@@ -1136,16 +1280,16 @@ mod tests {
     }
 
     #[test]
-    fn a_crowd_on_one_title_is_grouped_quickly_and_named_briefly() {
+    fn a_crowd_is_paired_within_each_title_only_and_named_briefly() {
         // 10,000 streams of four titles, all started in the same minute. The now-playing list compared every stream
         // with every other and gave each one every companion by name: 40 s at 10,000 streams, and at 25,000 no answer
-        // after five minutes and 23.7 GB of memory. The size says how many; a few names say who.
+        // after five minutes and 23.7 GB of memory. The size says how many; a few names say who. Held by the pairs
+        // looked at (how long they take is measured on a real build, by the capacity stage of the QA suite).
         let mut live: Vec<Value> = (0..10_000)
             .map(|i| json!({ "user_id": format!("u{i}"), "user_name": format!("viewer{i}"), "item_id": format!("t{}", i % 4), "position_s": i % 3000, "started_at": 1000 + i % 30 }))
             .collect();
-        let started = std::time::Instant::now();
-        mark_live(&mut live, 60);
-        assert!(started.elapsed() < std::time::Duration::from_secs(3), "grouping 10,000 streams took {:?} (unoptimised build)", started.elapsed());
+        let ((), pairs) = pairs_looked_at(|| mark_live(&mut live, 60));
+        assert_eq!(pairs, 4 * 2_500 * 2_500, "a stream is compared with the streams of its own title, not with all 10,000");
         assert_eq!(live[0]["group"]["size"], 2500, "everybody on that title, and nobody on the others");
         let named = live[0]["group"]["with"].as_array().unwrap();
         assert_eq!(named.len(), COMPANIONS_NAMED);
@@ -1257,11 +1401,40 @@ mod tests {
     fn one_person_starting_plays_back_to_back_all_night_costs_next_to_nothing() {
         // Any Jellyfin user can report plays of one title a second apart from fresh device ids, every one of them long
         // enough to keep: one unbroken chain of starts. Comparing each play with every other in it took 5.9 s for 40,000
-        // plays, and detection runs at every play's end, so the collector stopped recording for everyone.
+        // plays, and detection runs at every play's end, so the collector stopped recording for everyone. A play is
+        // compared with those that start within the window after it and those that end within it, a second apart each.
         let rows: Vec<Row> = (0..50_000).map(|i| ends(i, "mallory", i, i + 180, Some(180))).collect();
-        let began = std::time::Instant::now();
-        assert!(cluster(&rows, 60).is_empty());
-        assert!(began.elapsed() < std::time::Duration::from_millis(500), "took {:?}", began.elapsed());
+        let (groups, pairs) = pairs_looked_at(|| cluster(&rows, 60));
+        assert!(groups.is_empty());
+        assert!(pairs <= 2 * 60 * rows.len(), "{pairs} pairs looked at for {} plays", rows.len());
+    }
+
+    /// The bound itself: a crowded minute. Four thousand plays of one title by two people, all starting and all ending
+    /// within the window of one another, are each compared with at most `PEERS` that start after them and `PEERS` that
+    /// end after them, where each was compared with every other.
+    #[test]
+    fn plays_starting_in_one_minute_are_each_compared_with_at_most_peers() {
+        let n = 4_000;
+        let rows: Vec<Row> = (0..n).map(|i| ends(i, if i % 2 == 0 { "alice" } else { "bob" }, i * 60 / n, i * 60 / n + 600, Some(600))).collect();
+        let n = rows.len();
+        let ((_, grouped), pairs) = pairs_looked_at(|| link(&rows, 60, &vec![false; n]));
+        assert!(grouped.iter().all(|&g| g), "they are together all the same");
+        assert!(pairs <= 2 * n * PEERS, "{pairs} pairs looked at for {n} plays");
+        assert!(pairs > n * PEERS, "the minute was not crowded enough to reach the bound: {pairs} pairs");
+    }
+
+    /// And where a group's people are looked up: somebody with a long history of the title has at most `PEERS` of
+    /// their plays read to see whether more than one overlaps the group.
+    #[test]
+    fn a_long_history_of_a_title_is_read_back_at_most_peers_plays_for_a_group() {
+        let mut rows: Vec<Row> = (0..10_000).map(|i| r(i, "alice", i, 150)).collect();
+        rows.extend([r(20_000, "alice", 50_000, 5400), r(20_001, "bob", 50_005, 5400)]);
+        let evening = [vec![10_000, 10_001]];
+        let (found, pairs) = pairs_looked_at(|| looking(&rows, evening.iter()));
+        assert!(found.is_empty(), "alice played it once that evening");
+        assert!(pairs <= 2 * PEERS, "{pairs} plays read");
+        assert!(pairs > PEERS, "the history was not long enough to reach the bound: {pairs} plays");
+        assert_eq!(cluster(&rows, 60), vec![(20_000, 20_000), (20_001, 20_000)]);
     }
 
     #[test]

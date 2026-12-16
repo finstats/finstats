@@ -103,9 +103,10 @@ impl Stop {
         } else {
             ("item", p.item_id.clone(), p.item_name.clone(), p.year.map(|y| y.to_string()), p.item_id.clone())
         };
-        // "Episodes 3–6" only when that is the whole truth: every number known, none skipped.
+        // "Episodes 3–6" only when that is the whole truth: every number known, none skipped. The numbers are whatever
+        // the play rows hold, so the difference is checked: two that no show has are no run, and no overflow.
         let run = (self.episodes.len() == self.titles.len()).then(|| (self.episodes.first().copied(), self.episodes.last().copied()));
-        let contiguous = matches!(run, Some((Some(a), Some(b))) if (b - a + 1) as usize == self.episodes.len());
+        let contiguous = matches!(run, Some((Some(a), Some(b))) if b.checked_sub(a).and_then(|d| usize::try_from(d).ok()) == Some(self.episodes.len() - 1));
         json!({
             "kind": kind, "type": p.item_type, "id": id, "name": name, "sub": sub, "image_item_id": image, "season": p.season_number,
             "from": self.from, "to": self.to, "plays": self.plays, "titles": self.titles.len(), "watch_s": self.watch_s, "active": self.active,
@@ -256,6 +257,18 @@ mod tests {
         let skipped = vec![episode(2, 2000, "rookery", 1, 5), episode(1, 1000, "rookery", 1, 2)];
         let (stops, _) = fold(skipped.into_iter(), 10);
         assert_eq!((stops[0]["titles"].as_i64(), stops[0]["episode_from"].as_i64()), (Some(2), None));
+    }
+
+    /// A restored backup may number episodes as no show does. The length of the run was worked out by subtracting, which
+    /// overflowed, and that page of the person's timeline was an error.
+    #[test]
+    fn episode_numbers_no_show_has_are_no_run_and_no_panic() {
+        for (first, last) in [(0, i64::MAX), (i64::MIN, i64::MAX), (i64::MIN, 0), (i64::MAX - 1, i64::MAX)] {
+            let (stops, _) = fold(vec![episode(2, 2000, "rookery", 1, last), episode(1, 1000, "rookery", 1, first)].into_iter(), 10);
+            let run = (stops[0]["titles"].as_i64(), stops[0]["episode_from"].as_i64(), stops[0]["episode_to"].as_i64());
+            let expected = if last - 1 == first { (Some(2), Some(first), Some(last)) } else { (Some(2), None, None) };
+            assert_eq!(run, expected, "episodes {first} and {last}");
+        }
     }
 
     #[test]
