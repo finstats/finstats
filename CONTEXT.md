@@ -156,9 +156,9 @@ Shutdown is graceful on Ctrl-C / SIGTERM, or on `AppState::request_halt` (data-i
   `anyhow::Result`). `db.conn()` only when already on a blocking thread (imports, restore). Never block the 2 tokio workers.
 - **Shared state:** `state.rs` `AppState` (shared as `App = Arc<AppState>`): DB handle, Jellyfin config, `Settings`, the
   in-memory task registry (`Tasks`), the live now-playing snapshot, collector status, downloads snapshot, notify fan-out,
-  the live `Feed`, `card_permits` (`Semaphore(2)`), and `wake: Notify` that background loops `select!` on.
+  the live `Feed`, the card lanes (`cards`: two drawn at once, one for published links), and `wake: Notify` that background loops `select!` on.
 - **Settings:** one JSON blob (`settings` row `settings`), `#[serde(default)]`. **Every change goes through
-  `AppState::update_settings`** (one lock: read, change, validate, store, publish, then `live_feed.recheck()`). An
+  `AppState::update_settings`** (one lock: read, change, validate, then store and publish in a task the caller cannot stop half way, then `live_feed.recheck()`; `update_settings_then` runs what the change brings with it). An
   unreadable blob is an error naming the bad key, never a silent reset.
 - **Background tasks** register in `Tasks` (`try_start`, `try_start_alone`, `update`, `finish`) with ids from `TASK_IDS`;
   `try_start` panics on an unknown id, and tests hold `RUNNABLE`, `HISTORY_WRITERS` and `schedule::SCHEDULED` to it.

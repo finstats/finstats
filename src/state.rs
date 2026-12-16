@@ -60,10 +60,10 @@ pub struct AppState {
     pub downloads_wake: Notify,
     /// The live channel: what changed, by topic, and who is listening.
     pub live_feed: crate::live::Feed,
-    /// Published profiles drawn as pictures (2.0), and the two drawing at most at once: a card is the one
-    /// thing a reader without an account can make FinStats work for.
-    pub public_cards: crate::card::Cache,
-    pub card_permits: Arc<tokio::sync::Semaphore>,
+    /// The cards drawn as pictures (a published profile, a chapter of the recap's story), those kept and those being
+    /// drawn: people's own in one lane and published links' in another, so that a reader without an account, who can
+    /// make FinStats draw, cannot keep anybody's own cards waiting.
+    pub cards: crate::api::CardLanes,
     /// The theme songs held at once (`api::item_theme`): a place is taken before one is fetched and given back when its reader has it.
     pub theme_permits: Arc<tokio::sync::Semaphore>,
     /// A Tautulli backup is arriving or being unpacked (`api::TautulliArriving`): one at a time, each may be 4 GB.
@@ -243,6 +243,46 @@ impl Default for CollectorStatus {
 }
 
 impl AppState {
+    /// FinStats as it starts: what it was told and what it read from its database, and everything else empty. The one
+    /// place the state is put together, for the server and for the tests' app alike.
+    pub fn new(db: Db, data_dir: PathBuf, device_id: String, trust_proxy: crate::auth::Proxies, config: Option<JfConfig>, settings: Settings, setup_code: Option<String>) -> AppState {
+        AppState {
+            db,
+            data_dir,
+            http: crate::jellyfin::http_client(),
+            device_id,
+            trust_proxy,
+            config: RwLock::new(config),
+            settings: RwLock::new(settings),
+            settings_write: Default::default(),
+            tasks: Tasks::new(),
+            live: RwLock::new(vec![]),
+            collector: RwLock::new(CollectorStatus::default()),
+            login_attempts: Mutex::new(Default::default()),
+            quick_connect: Default::default(),
+            setup_code,
+            geo: Default::default(),
+            services: Default::default(),
+            service_health: Default::default(),
+            services_http: crate::services::Http::new(),
+            downloads: Default::default(),
+            wishes: Default::default(),
+            downloads_watched: Mutex::new(0),
+            downloads_wake: Notify::new(),
+            live_feed: Default::default(),
+            cards: Default::default(),
+            theme_permits: Arc::new(tokio::sync::Semaphore::new(crate::api::THEMES_AT_ONCE)),
+            tautulli_arriving: Default::default(),
+            jf_jobs: Mutex::new(Default::default()),
+            notify_targets: Default::default(),
+            notify_wake: Notify::new(),
+            outages: Default::default(),
+            wake: Notify::new(),
+            halt: Notify::new(),
+            halt_reason: Mutex::new(None),
+        }
+    }
+
     pub fn jellyfin(&self) -> Option<Jellyfin> {
         let cfg = self.config.read().unwrap();
         cfg.as_ref().map(|c| Jellyfin::new(self.http.clone(), &c.url, Some(c.api_key.clone()), &self.device_id))
@@ -453,42 +493,7 @@ pub async fn finstats_knock(listener: &tokio::net::TcpListener, within: std::tim
 /// An app with an empty database and no connections, for tests that need one.
 #[cfg(test)]
 pub fn test_app() -> App {
-    Arc::new(AppState {
-        db: db::Db::open_in_memory().expect("in-memory database"),
-        data_dir: std::env::temp_dir(),
-        http: crate::jellyfin::http_client(),
-        device_id: "test".into(),
-        trust_proxy: Default::default(),
-        config: RwLock::new(None),
-        settings: RwLock::new(Settings::default()),
-        settings_write: Default::default(),
-        tasks: Tasks::new(),
-        live: RwLock::new(vec![]),
-        collector: RwLock::new(CollectorStatus::default()),
-        login_attempts: Mutex::new(Default::default()),
-        quick_connect: Default::default(),
-        setup_code: None,
-        geo: Default::default(),
-        services: Default::default(),
-        service_health: Default::default(),
-        services_http: crate::services::Http::new(),
-        downloads: Default::default(),
-        wishes: Default::default(),
-        downloads_watched: Mutex::new(0),
-        downloads_wake: Notify::new(),
-        live_feed: Default::default(),
-        public_cards: Default::default(),
-        card_permits: Arc::new(tokio::sync::Semaphore::new(2)),
-        theme_permits: Arc::new(tokio::sync::Semaphore::new(crate::api::THEMES_AT_ONCE)),
-        tautulli_arriving: Default::default(),
-        jf_jobs: Mutex::new(Default::default()),
-        notify_targets: Default::default(),
-        notify_wake: Notify::new(),
-        outages: Default::default(),
-        wake: Notify::new(),
-        halt: Notify::new(),
-        halt_reason: Mutex::new(None),
-    })
+    Arc::new(AppState::new(db::Db::open_in_memory().expect("in-memory database"), std::env::temp_dir(), "test".into(), Default::default(), None, Settings::default(), None))
 }
 
 // ---------------------------------------------------------------- errors

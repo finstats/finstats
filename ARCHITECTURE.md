@@ -23,7 +23,8 @@ welcome) · §16 Shipping · §17 Idle comparison tooling
 
 One binary, `finstats`, serving by default and taking subcommands that run once and exit (`import-jellystat`,
 `import-streamystats`, `relink`, `restore`, `backup`). `main.rs` checks the data folder (`ensure_writable`,
-`as_root_over`), opens the database (§3), builds `AppState` and starts the loops:
+`as_root_over`), opens the database (§3), builds `AppState` (`AppState::new`) and starts the loops, each through `main::keep`, which logs a
+loop that panicked and starts it again after five seconds:
 
 | Loop | Module | Wakes on |
 |---|---|---|

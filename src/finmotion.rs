@@ -29,41 +29,22 @@ pub struct Part {
     pub files: Vec<String>,
 }
 
-fn file(path: &str) -> anyhow::Result<String> {
-    crate::web::text(&format!("assets/finmotion/{path}"))
-}
-
 /// The registry, read through the embed.
 pub fn registry() -> anyhow::Result<Registry> {
-    Ok(serde_json::from_str(&file("registry.json")?)?)
+    Ok(serde_json::from_str(&crate::web::text("assets/finmotion/registry.json")?)?)
 }
 
 /// Every CSS file the registry lists (foundation, parts, components), each once, in order.
 pub fn stylesheet() -> anyhow::Result<String> {
     let r = registry()?;
-    let mut out = String::from("/* FinMotion: how FinUI moves, in registry.json's order. */\n");
-    for path in r.foundation.iter().chain(r.parts.iter().chain(r.components.iter()).flat_map(|p| p.files.iter())).filter(|p| p.ends_with(".css")) {
-        out.push('\n');
-        out.push_str(file(path)?.trim());
-        out.push('\n');
-    }
-    Ok(out)
+    crate::web::bundle("finmotion", "/* FinMotion: how FinUI moves, in registry.json's order. */", r.foundation.iter().chain(r.parts.iter().chain(r.components.iter()).flat_map(|p| p.files.iter())))
 }
 
-/// `/assets/finmotion.css`, with its ETag: read once in a release build, again on every request in a debug build (an edit
-/// shows on the next refresh, as for every other file). The same for everybody: a person's look is FinUI's preset, and
-/// FinMotion reads its pace from that.
-pub fn served() -> anyhow::Result<(std::sync::Arc<String>, String)> {
-    let tag = |css: String| {
-        use sha2::Digest;
-        let etag = format!("\"{}\"", hex::encode(&sha2::Sha256::digest(css.as_bytes())[..8]));
-        (std::sync::Arc::new(css), etag)
-    };
-    if cfg!(debug_assertions) {
-        return Ok(tag(stylesheet()?));
-    }
-    static ONCE: std::sync::OnceLock<(std::sync::Arc<String>, String)> = std::sync::OnceLock::new();
-    Ok(ONCE.get_or_init(|| tag(stylesheet().unwrap_or_default())).clone())
+/// `/assets/finmotion.css`, with its ETag (`web::served`: put together once in a release build). The same for
+/// everybody: a person's look is FinUI's preset, and FinMotion reads its pace from that.
+pub fn served() -> anyhow::Result<crate::web::Styles> {
+    static ONCE: std::sync::OnceLock<Result<crate::web::Styles, String>> = std::sync::OnceLock::new();
+    crate::web::served(&ONCE, stylesheet)
 }
 
 #[cfg(test)]

@@ -32,55 +32,46 @@ pub struct Component {
     pub requires: Vec<String>,
 }
 
-fn file(path: &str) -> anyhow::Result<String> {
-    crate::web::text(&format!("assets/finui/{path}"))
-}
-
 /// The registry, read through the embed.
 pub fn registry() -> anyhow::Result<Registry> {
-    Ok(serde_json::from_str(&file("registry.json")?)?)
+    Ok(serde_json::from_str(&crate::web::text("assets/finui/registry.json")?)?)
 }
 
 /// Every CSS file the registry lists, foundation first, each once, in order.
 pub fn stylesheet() -> anyhow::Result<String> {
     let r = registry()?;
-    let mut out = String::from("/* FinUI: the components of FinStats, in registry.json's order. */\n");
-    for path in r.foundation.iter().chain(r.components.iter().flat_map(|c| c.files.iter())).filter(|p| p.ends_with(".css")) {
-        out.push('\n');
-        out.push_str(file(path)?.trim());
-        out.push('\n');
-    }
-    Ok(out)
+    crate::web::bundle("finui", "/* FinUI: the components of FinStats, in registry.json's order. */", r.foundation.iter().chain(r.components.iter().flat_map(|c| c.files.iter())))
 }
 
-fn tagged(css: String) -> (std::sync::Arc<String>, String) {
-    use sha2::Digest;
-    let etag = format!("\"{}\"", hex::encode(&sha2::Sha256::digest(css.as_bytes())[..8]));
-    (std::sync::Arc::new(css), etag)
+/// `/assets/finui.css`, with its ETag (`web::served`: put together once in a release build).
+pub fn served() -> anyhow::Result<crate::web::Styles> {
+    static ONCE: std::sync::OnceLock<Result<crate::web::Styles, String>> = std::sync::OnceLock::new();
+    crate::web::served(&ONCE, stylesheet)
 }
 
-/// `/assets/finui.css`, with its ETag. A release build reads the embed once; a debug build reads the files again
-/// on every request, so an edit shows on the next refresh as it does for every other file.
-pub fn served() -> anyhow::Result<(std::sync::Arc<String>, String)> {
-    if cfg!(debug_assertions) {
-        return Ok(tagged(stylesheet()?));
-    }
-    static ONCE: std::sync::OnceLock<(std::sync::Arc<String>, String)> = std::sync::OnceLock::new();
-    if let Some(v) = ONCE.get() {
-        return Ok(v.clone());
-    }
-    Ok(ONCE.get_or_init(|| tagged(stylesheet().unwrap_or_default())).clone())
+/// `/assets/finui.css` as one person is sent it: the stylesheet as it ships, then what their preset sets, under an ETag
+/// of the two together. The two are put together only when they are sent (`body`): a browser that already holds them
+/// is answered from the tag alone, and the whole stylesheet was written out again for every such answer.
+pub struct Worn {
+    css: std::sync::Arc<String>,
+    overlay: String,
+    pub etag: String,
 }
 
-/// `/assets/finui.css` wearing the preset set in Settings → Appearance: the stylesheet as it ships, then the preset's
-/// tokens, with an ETag of its own. A code that names nothing (one stored before an option was removed) is ignored
-/// rather than breaking every page.
-pub fn served_with(preset: &str) -> anyhow::Result<(std::sync::Arc<String>, String)> {
+impl Worn {
+    pub fn body(&self) -> String {
+        [self.css.as_str(), self.overlay.as_str()].concat()
+    }
+}
+
+/// `/assets/finui.css` wearing the preset set in Settings → Appearance. A code that names nothing (one stored before
+/// an option was removed) is ignored rather than breaking every page.
+pub fn served_with(preset: &str) -> anyhow::Result<Worn> {
     let (css, etag) = served()?;
-    match preset::overlay(preset).filter(|o| !o.is_empty()) {
-        Some(overlay) => Ok((std::sync::Arc::new(format!("{css}{overlay}")), format!("{}-{preset}\"", etag.trim_end_matches('"')))),
-        None => Ok((css, etag)),
-    }
+    Ok(match preset::overlay(preset).filter(|o| !o.is_empty()) {
+        Some(overlay) => Worn { css, overlay, etag: format!("{}-{preset}\"", etag.trim_end_matches('"')) },
+        None => Worn { css, overlay: String::new(), etag },
+    })
 }
 
 #[cfg(test)]
@@ -163,6 +154,22 @@ mod tests {
         let unlisted: Vec<_> = on_disk.difference(&listed).collect();
         assert!(missing.is_empty(), "listed in registry.json but not there: {missing:?}");
         assert!(unlisted.is_empty(), "in finui/ but not in registry.json: {unlisted:?}");
+    }
+
+    /// What one person is sent: the stylesheet as it ships under its own tag, or with their preset's tokens after it
+    /// under a tag that names the preset too. A code that names nothing wears nothing.
+    #[test]
+    fn a_preset_is_worn_after_the_stylesheet_under_a_tag_of_its_own() {
+        let (css, etag) = served().unwrap();
+        for plain in ["", "0000", "zz"] {
+            let worn = served_with(plain).unwrap();
+            assert_eq!((worn.body().as_str(), &worn.etag), (css.as_str(), &etag), "{plain:?}");
+        }
+        let worn = served_with("0101").unwrap();
+        assert_eq!(worn.body(), format!("{css}{}", preset::overlay("0101").unwrap()));
+        let tag = worn.etag;
+        assert_eq!(tag, format!("{}-0101\"", etag.trim_end_matches('"')));
+        assert!(tag.starts_with('"') && tag.ends_with('"') && tag.matches('"').count() == 2, "{tag}");
     }
 
     #[test]

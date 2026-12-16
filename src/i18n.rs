@@ -366,7 +366,7 @@ mod pages_tests {
     /// What may stay English in the code, each with why: names, and words the code reads rather than shows.
     const ENGLISH_ON_PURPOSE: &[&str] = &[
         // Each language by its own name, in i18n.js's list.
-        "js/i18n.js:Norsk Bokmål", "js/i18n.js:Norsk Nynorsk", "js/i18n.js:Synnmørsk", "js/i18n.js:Dansk", "js/i18n.js:Deutsch", "js/i18n.js:Español",
+        "js/i18n.js:Norsk Bokmål", "js/i18n.js:Norsk Nynorsk", "js/i18n.js:Dansk", "js/i18n.js:Deutsch", "js/i18n.js:Español",
         "js/i18n.js:Suomi", "js/i18n.js:Français", "js/i18n.js:Íslenska", "js/i18n.js:Italiano", "js/i18n.js:Nederlands",
         "js/i18n.js:Polski", "js/i18n.js:Русский", "js/i18n.js:Svenska", "js/i18n.js:Türkçe", "js/i18n.js:Українська",
         "js/i18n.js:Português (Brasil)",
@@ -439,7 +439,8 @@ mod say_tests {
         assert_eq!(say("en-GB", "nav.dashboard", &[]), "Dashboard");
         assert_eq!(say("nb-NO", "nav.dashboard", &[]), "Oversikt");
         assert_eq!(say("nn-NO", "nav.my_profile", &[]), "Profilen min");
-        assert_eq!(say("de-DE", "nav.dashboard", &[]), "Dashboard", "a language FinStats does not speak is the source");
+        assert_eq!(say("xx-YY", "nav.dashboard", &[]), "Dashboard", "a language FinStats does not speak is the source");
+        assert_ne!(say("xx-YY", "nav.my_profile", &[]), say("nn-NO", "nav.my_profile", &[]), "and no other language's");
     }
 
     #[test]

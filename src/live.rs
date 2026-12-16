@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
-use axum::http::header::{HOST, ORIGIN};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -476,10 +475,9 @@ pub async fn connect(
     headers: HeaderMap,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
-    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-    if crate::api::cross_site(header(ORIGIN.as_str()), header(HOST.as_str()), header("x-forwarded-host"), header("x-forwarded-proto"), app.trust_proxy.trusts(peer.ip()), &app.settings().public_url) {
+    if crate::api::another_site(&app, &headers, Some(peer.ip())) {
         app.live_feed.refused("another site's page");
-        return ApiError::new(StatusCode::FORBIDDEN, "Cross-site request refused").into_response();
+        return ApiError::new(StatusCode::FORBIDDEN, crate::i18n::t("server.api.cross_site", &[])).into_response();
     }
     let ip = crate::auth::client_ip(&app, &headers, peer);
     let judged = crate::auth::judged_ip(&app, &headers, peer);
@@ -1014,6 +1012,51 @@ mod tests {
         }
         seats.leave("u2", other.id);
         assert_eq!(seats.open(), 0, "every seat given back: nothing left behind");
+    }
+
+    /// The upgrade is checked like a write, and by the very same reading of the request: what a proxy may vouch for, the
+    /// scheme, the public address. Gathered once for each, the two could come to differ, and the upgrade said its
+    /// refusal in English whatever the page read.
+    #[tokio::test]
+    async fn the_live_upgrade_and_a_write_are_judged_by_the_same_headers() {
+        use axum::extract::FromRequestParts;
+        let mut app = crate::state::test_app();
+        Arc::get_mut(&mut app).unwrap().trust_proxy = crate::auth::Proxies::parse("10.0.0.2").unwrap();
+        let (proxy, stranger): (SocketAddr, SocketAddr) = ("10.0.0.2:40000".parse().unwrap(), "203.0.113.7:40000".parse().unwrap());
+        let us = "finstats.example";
+        // The headers sent, who sent them, the public address in Settings, and whether that is another site's page.
+        type Sent<'a> = &'a [(&'a str, &'a str)];
+        let cases: [(Sent, SocketAddr, &str, bool); 8] = [
+            (&[("origin", "https://finstats.example"), ("host", us)], stranger, "", false),
+            (&[("origin", "https://evil.example"), ("host", us)], stranger, "", true),
+            (&[("origin", "https://evil.example"), ("host", us), ("x-forwarded-host", "evil.example")], stranger, "", true),
+            (&[("origin", "https://finstats.example"), ("host", "127.0.0.1:8080"), ("x-forwarded-host", us)], proxy, "", false),
+            (&[("origin", "https://finstats.example"), ("host", "127.0.0.1:8080"), ("x-forwarded-host", us)], stranger, "", true),
+            (&[("origin", "http://finstats.example"), ("host", us), ("x-forwarded-proto", "https")], proxy, "", true),
+            (&[("origin", "http://finstats.example"), ("host", us), ("x-forwarded-proto", "https")], stranger, "", false),
+            (&[("origin", "http://finstats.example"), ("host", us)], stranger, "https://finstats.example/", true),
+        ];
+        for (sent, peer, public_url, another_site) in cases {
+            app.settings.write().unwrap().public_url = public_url.into();
+            let request = || {
+                let mut req = axum::http::Request::builder().method("POST").uri("/api/live");
+                for (name, value) in sent {
+                    req = req.header(*name, *value);
+                }
+                let mut req = req.body(axum::body::Body::empty()).unwrap();
+                req.extensions_mut().insert(ConnectInfo(peer));
+                req
+            };
+            assert_eq!(crate::api::from_another_site(&app, &request()), another_site, "a write: {sent:?} from {peer}");
+            let (mut parts, _) = request().into_parts();
+            let no_upgrade = WebSocketUpgrade::from_request_parts(&mut parts, &()).await;
+            let answer = crate::i18n::speaking("nb-NO", connect(State(app.clone()), ConnectInfo(peer), "/api/live".parse().unwrap(), parts.headers.clone(), no_upgrade)).await;
+            assert_eq!(answer.status() == StatusCode::FORBIDDEN, another_site, "the upgrade: {sent:?} from {peer}: {}", answer.status());
+            if another_site {
+                let said: Value = serde_json::from_slice(&axum::body::to_bytes(answer.into_body(), 4096).await.unwrap()).unwrap();
+                assert_eq!(said["error"], crate::i18n::say("nb-NO", "server.api.cross_site", &[]), "refused in the words a write is refused in");
+            }
+        }
     }
 
     type Client = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;

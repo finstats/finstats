@@ -33,6 +33,12 @@ Contents:
 2. **Every change goes through `AppState::update_settings`**, which reads, changes, validates, stores and publishes under
    one lock: each write is the whole blob, and two at once lost one.
 3. Background loops select on `AppState::wake` (a `Notify`).
+4. **A change is stored and published in a task of its own** (`update_settings_then`), holding `settings_write` until it
+   is published: hyper drops a handler whose connection closed and the write it began lands anyway, which left the
+   database with the new settings and memory with the old. What a change brings with it (the regroup, the home addresses,
+   the wake, the audit line) runs in the same task, once the lock is released.
+5. `AppState` is put together in one place (`AppState::new`), for the server and for `test_app()`; the turn of a Tautulli
+   upload and the card lanes are fields of it, so two apps in one test run do not share them.
 
 ## Database (`db.rs`, `upgrade.rs`)
 
@@ -121,6 +127,9 @@ Contents:
    again every second until a place frees. Closing an idle keep-alive connection costs a browser nothing, where a lower
    share per address would lock out a household behind one shared address and a reserve for the house would do nothing
    for somebody reaching FinStats from outside. An upgraded WebSocket has handed its place back and is never asked.
+9. **The seven background loops are started through `main::keep`**: one that panics is logged as an error naming it and
+   started again after 5 s (`AGAIN_AFTER`). Unwatched, a panic (6) ended the loop for the life of the process while HTTP
+   kept answering. Restarted rather than halted; a loop that panicked holding a lock would say so every 5 s.
 
 ## Logging
 
@@ -289,6 +298,8 @@ Contents:
    `Watch::next_look` knows of a run, so a page opened on a running job is served an `eta_s` it did not have to watch into
    being (before, only a page's own 3-s reads and the five-minute scan check timed a run). Idle it asks nothing; the
    scheduler's read notices the next run.
+9. **At most one read is begun per `MIN_GAP_S`** (`Watch::claim`, corrects 7), also while one is on its way or has failed;
+   others are served what is kept. A slow Jellyfin used to get a read from every open Server page every three seconds.
 
 ## Pictures (`artwork.rs`)
 
@@ -481,6 +492,8 @@ Contents:
     for is answered afresh at most once a second (`ANSWER_PAGE_EVERY`); a request in between is answered at the end of
     that second, and the first after connecting at once. The real client sends a handful a page change, so neither limit
     is near it.
+14. The upgrade is judged for another site by the function a write is judged by (`api::another_site`), and refused in the
+    page's language.
 
 ## Play rows (`playback.rs`, `media.rs`)
 
@@ -1357,6 +1370,8 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 8. What somebody holds now is read by `auth::perms_now` wherever it is asked (a session, a key, its maker, a published
    profile, the owner of a destination), and the four gated extractors (`ServerViewer`, `DownloadsViewer`, `Manager`,
    `JellyfinAdmin`) are written by one macro (`gated!`).
+9. Work that may still be refused takes an `api::Minute`, given back unless the work began (`spent`): a refused save or a
+   job that was already running costs a manager nothing.
 
 ## Audit (`audit.rs`)
 
@@ -1381,7 +1396,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    (`Answers::get_or`, single-flight per token and language, the others waiting off the database); the fingerprint of the
    plays it counts is kept `PRINT_TTL_S` (5 s), so a change reaches the answer within seconds, not on the next request.
 6. **Published cards (`card.png`, `recap/{chapter}`, `recap.zip`) are drawn in `i18n::DEFAULT` (en-US) whoever asks**, sent
-   without `Vary: Accept-Language`, in a lane of their own (`public_lane`: its own cache, one permit, its own queue of at
+   without `Vary: Accept-Language`, in a lane of their own (`AppState::cards`, `api::CardLanes`: its own cache, one permit, its own queue of at
    most `CARDS_WAITING`, else 503): drawn in the asker's language, in the owners' cache and for the same two permits, a link
    holder asking in turn in many languages made the owner's own recap cards answer 503.
 7. `lookup` answers `None` for every reason there is nothing (switch off, unknown or reset token, unpublished, owner
@@ -1402,6 +1417,8 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     unreadable is drawn as a plain tile. A tiny file can claim a size whose decoding takes gigabytes.
 15. A ranked row becomes a `Title` in one place (`Title::from_row`), for the page's totals and the year's lists: no name
     is no title, and a poster only while the library has it.
+16. **A card's place and its keeping belong to the drawing** (`draw_with`, lanes in `AppState::cards`): the permit and
+    `cache.put` are moved into the blocking work, so both hold whether or not the asker is still there.
 
 ## Local and remote (`network.rs`)
 
@@ -1542,6 +1559,18 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     thing.
 31. A season that comes week by week is announced when Seerr calls its request complete, if FinStats saw it waiting and
     could read it at the time. A title deleted later counts as arrived in the summary, as in the recap.
+32. **After the first read, history is everything since the cursor in one answer; when that is more than one answer holds
+    or is not answered in time, it is read in pages back to the cursor**, at most `HISTORY_PAGES`. The cursor is the
+    newest date of every record read, kept or not; a first read of nothing keeps its floor. One answer past the cap used
+    to fail the read every quarter of an hour for good, and renames and deletions never moved the cursor.
+33. **A request is still open by one rule**: `seerr::open_sql!` in Seerr's numbers, `pipeline::OPEN_STATES` in the state's
+    words, and a test holds the two together. It was written five ways, and two disagreed about a title asked for again
+    after it was deleted.
+34. The queue's snapshot is emptied, once, when no Sonarr or Radarr is connected, and the wakes of the queue's loop are
+    `notify_one`, kept until the loop waits.
+35. `services::each` is the round of the three jobs that read every connection: a failed read is the connection's and is
+    noted on it, an error of FinStats' own ends the job, and a connection that does not answer is waited for once a pass.
+    `seerr::REQUEST_MATCHES` is the one list a request's title and its plays are matched by.
 
 ## Outbound connections (`outbound.rs`, `GET /api/outbound`, Settings card)
 
@@ -1841,6 +1870,8 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 9. Where the list of versions does not fit beside the notes (under 1180 px), FinUI's `jump-bar` stays at the top: the version
    being read, arrows to the next, and all of them in its `sheet` (owner's choice of four). On a phone a kind is said once, over
    its notes, and a note's bold name has a line of its own.
+10. A release build makes the answer once per language (`changelog::kept`), and a packaged FinUI or FinMotion file is
+    hashed once.
 
 ## Front-end (`web/`)
 

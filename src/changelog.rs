@@ -7,10 +7,11 @@
 
 use std::collections::HashMap;
 
-use axum::Json;
+use axum::body::Bytes;
+use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::auth::AuthUser;
 
@@ -106,8 +107,30 @@ pub fn parse(source: &str) -> Vec<Release> {
     releases
 }
 
-pub async fn changelog(_user: AuthUser) -> Json<Value> {
-    Json(json!({ "current": env!("CARGO_PKG_VERSION"), "releases": releases_for(crate::i18n::current()) }))
+/// The whole answer in `lang`, as it is sent.
+fn answer(lang: &str) -> Bytes {
+    Bytes::from(json!({ "current": env!("CARGO_PKG_VERSION"), "releases": releases_for(lang) }).to_string())
+}
+
+/// The answer in `lang`, made once and kept: it is the same for everybody who reads that language and cannot change
+/// while the process runs, and every opening of the tab read the source and that language's telling of it again, some
+/// 300 KB, on the async threads. At most one per language FinStats speaks.
+fn kept(lang: &str) -> Bytes {
+    static KEPT: std::sync::OnceLock<std::sync::Mutex<HashMap<&'static str, Bytes>>> = std::sync::OnceLock::new();
+    let lang = crate::i18n::locale(lang).unwrap_or(crate::i18n::LOCALES[0]);
+    let kept = KEPT.get_or_init(Default::default);
+    if let Some(made) = kept.lock().unwrap().get(lang) {
+        return made.clone();
+    }
+    let made = answer(lang);
+    kept.lock().unwrap().entry(lang).or_insert(made).clone()
+}
+
+pub async fn changelog(_user: AuthUser) -> Response {
+    let lang = crate::i18n::current();
+    // A debug build reads a language's file from disk each time, so an edit shows on the next refresh.
+    let body = if cfg!(debug_assertions) { answer(lang) } else { kept(lang) };
+    ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
 #[cfg(test)]
@@ -233,6 +256,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The Patch notes in one language are the same for everybody and for as long as the process runs: the answer is
+    /// made once per language and handed out as it stands, where every opening of the tab read both files again.
+    #[test]
+    fn the_answer_in_a_language_is_made_once() {
+        for lang in ["nb-NO", "en-GB"] {
+            let (first, again) = (kept(lang), kept(lang));
+            assert!(std::ptr::eq(first.as_ptr(), again.as_ptr()), "{lang} was read again");
+            assert_eq!(first, answer(lang), "{lang}");
+        }
+        assert_ne!(kept("nb-NO"), kept("en-GB"), "each language has its own");
+        let read: serde_json::Value = serde_json::from_slice(&kept("nb-NO")).unwrap();
+        assert_eq!(read["current"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(read["releases"], serde_json::to_value(releases_for("nb-NO")).unwrap());
+        assert!(std::ptr::eq(kept("xx-YY").as_ptr(), kept("en-GB").as_ptr()), "a language FinStats does not speak is the source, and keeps nothing of its own");
     }
 
     #[test]

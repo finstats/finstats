@@ -71,13 +71,13 @@ mod web;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 use rand::Rng;
 use tokio::sync::Notify;
 
-use state::{AppState, CollectorStatus, JfConfig, Settings, Tasks};
+use state::{AppState, JfConfig, Settings};
 
 const USAGE: &str = "FinStats: playback statistics for Jellyfin
 
@@ -335,42 +335,7 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
     if let Some(said) = trust_proxy.describe() {
         tracing::info!("{said}");
     }
-    let app = Arc::new(AppState {
-        db,
-        data_dir,
-        http: jellyfin::http_client(),
-        device_id,
-        trust_proxy,
-        config: RwLock::new(config),
-        settings: RwLock::new(settings),
-        settings_write: Default::default(),
-        tasks: Tasks::new(),
-        live: RwLock::new(vec![]),
-        collector: RwLock::new(CollectorStatus::default()),
-        login_attempts: Mutex::new(Default::default()),
-        quick_connect: Default::default(),
-        setup_code: setup_code.clone(),
-        geo: Default::default(),
-        services: Default::default(),
-        service_health: Default::default(),
-        services_http: services::Http::new(),
-        downloads: Default::default(),
-        wishes: Default::default(),
-        downloads_watched: Mutex::new(0),
-        downloads_wake: Notify::new(),
-        live_feed: Default::default(),
-        public_cards: Default::default(),
-        card_permits: Arc::new(tokio::sync::Semaphore::new(2)),
-        theme_permits: Arc::new(tokio::sync::Semaphore::new(api::THEMES_AT_ONCE)),
-        tautulli_arriving: Default::default(),
-        jf_jobs: Mutex::new(Default::default()),
-        notify_targets: Default::default(),
-        notify_wake: Notify::new(),
-        outages: Default::default(),
-        wake: Notify::new(),
-        halt: Notify::new(),
-        halt_reason: Mutex::new(None),
-    });
+    let app = Arc::new(AppState::new(db, data_dir, device_id, trust_proxy, config, settings, setup_code.clone()));
 
     services::reload(&app).await?;
     notify::reload(&app).await?;

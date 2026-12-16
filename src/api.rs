@@ -239,13 +239,17 @@ async fn same_origin(State(app): State<App>, req: Request, next: Next) -> Respon
 
 /// Whether a request comes from a page of another site ([`cross_site`]), told from its headers and who sent it.
 pub(crate) fn from_another_site(app: &App, req: &Request) -> bool {
-    let h = req.headers();
-    let origin = h.get(ORIGIN).and_then(|v| v.to_str().ok());
-    let host = h.get(HOST).and_then(|v| v.to_str().ok());
-    let forwarded = h.get("x-forwarded-host").and_then(|v| v.to_str().ok());
-    let from_proxy = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().is_some_and(|c| app.trust_proxy.trusts(c.0.ip()));
-    let proto = h.get("x-forwarded-proto").and_then(|v| v.to_str().ok());
-    cross_site(origin, host, forwarded, proto, from_proxy, &app.settings().public_url)
+    let peer = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip());
+    another_site(app, req.headers(), peer)
+}
+
+/// [`from_another_site`] for whoever holds the headers and the peer rather than the request (the live channel's
+/// upgrade). The one place [`cross_site`]'s inputs are gathered: a write, a tool's call and the upgrade are judged by
+/// the same reading of the same headers.
+pub(crate) fn another_site(app: &App, h: &HeaderMap, peer: Option<std::net::IpAddr>) -> bool {
+    let header = |name: &str| h.get(name).and_then(|v| v.to_str().ok());
+    let from_proxy = peer.is_some_and(|ip| app.trust_proxy.trusts(ip));
+    cross_site(header(ORIGIN.as_str()), header(HOST.as_str()), header("x-forwarded-host"), header("x-forwarded-proto"), from_proxy, &app.settings().public_url)
 }
 
 /// The same-origin decision, pulled out so it can be tested without a live request. A write is
@@ -259,7 +263,7 @@ pub(crate) fn from_another_site(app: &App, req: &Request) -> bool {
 /// Where FinStats is known to be reached by https, the page must be on https too: a believed proxy's `X-Forwarded-Proto`, or the
 /// public address in Settings for a page on that address's own host. A page on plain http on the same host as FinStats
 /// on https is another site.
-pub(crate) fn cross_site(origin: Option<&str>, host: Option<&str>, forwarded: Option<&str>, forwarded_proto: Option<&str>, trust_proxy: bool, public_url: &str) -> bool {
+fn cross_site(origin: Option<&str>, host: Option<&str>, forwarded: Option<&str>, forwarded_proto: Option<&str>, trust_proxy: bool, public_url: &str) -> bool {
     let (Some(origin), Some(host)) = (origin, host) else { return false };
     let (scheme, origin_host) = origin.split_once("://").unwrap_or(("", origin));
     // Some proxies pass the port on (`name:443`), which a browser leaves out of its `Origin` when it is the scheme's own.
@@ -342,7 +346,7 @@ async fn static_handler(State(app): State<App>, headers: HeaderMap, uri: Uri) ->
     // look the asker chose in Settings → Appearance. Theirs alone, so private: no cache between may hand it to another.
     if path == "assets/finui.css" {
         return match crate::finui::served_with(&crate::appearance::of_request(&app, &headers).await) {
-            Ok((css, etag)) => asset(&headers, &etag, "text/css; charset=utf-8", "private, no-cache", Some("Cookie"), || Body::from(css.as_str().to_owned())),
+            Ok(worn) => asset(&headers, &worn.etag, "text/css; charset=utf-8", "private, no-cache", Some("Cookie"), || Body::from(worn.body())),
             Err(e) => {
                 tracing::error!("finui.css: {e:#}");
                 StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -704,8 +708,6 @@ fn public_png(png: &[u8]) -> Response {
 /// How many cards may wait for one of the two drawing at once. A card is a second's work, and a recap's fourteen are
 /// asked one after another, so a longer queue is somebody asking for far more than any page does.
 const CARDS_WAITING: usize = 8;
-/// Cards of people signed in waiting their turn now, in the whole process.
-static CARDS_QUEUED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Which cards a card waits with: those of people signed in, or those of published links. Each has its own cache, its own
 /// permits and its own queue, so a stranger holding a link cannot keep the owners' recap cards waiting or push them out.
@@ -715,23 +717,37 @@ enum Lane {
     Public,
 }
 
-/// The published links' lane: one card drawn at a time.
-struct PublicLane {
+/// One lane's cards: those drawn and kept, the places to draw one in, and how many wait for a place now.
+pub struct CardLane {
     cache: crate::card::Cache,
     permits: std::sync::Arc<tokio::sync::Semaphore>,
     queued: std::sync::atomic::AtomicUsize,
 }
 
-fn public_lane() -> &'static PublicLane {
-    static LANE: std::sync::OnceLock<PublicLane> = std::sync::OnceLock::new();
-    LANE.get_or_init(|| PublicLane { cache: Default::default(), permits: std::sync::Arc::new(tokio::sync::Semaphore::new(1)), queued: Default::default() })
+impl CardLane {
+    fn drawing(at_once: usize) -> CardLane {
+        CardLane { cache: Default::default(), permits: std::sync::Arc::new(tokio::sync::Semaphore::new(at_once)), queued: Default::default() }
+    }
 }
 
-/// The cache a lane's cards are kept in.
-fn cards_of(app: &App, lane: Lane) -> &crate::card::Cache {
-    match lane {
-        Lane::Own => &app.public_cards,
-        Lane::Public => &public_lane().cache,
+/// Both lanes (`AppState::cards`): two cards drawn at once for people signed in, one for published links.
+pub struct CardLanes {
+    own: CardLane,
+    public: CardLane,
+}
+
+impl Default for CardLanes {
+    fn default() -> Self {
+        CardLanes { own: CardLane::drawing(2), public: CardLane::drawing(1) }
+    }
+}
+
+impl CardLanes {
+    fn of(&self, lane: Lane) -> &CardLane {
+        match lane {
+            Lane::Own => &self.own,
+            Lane::Public => &self.public,
+        }
     }
 }
 
@@ -739,8 +755,8 @@ fn cards_of(app: &App, lane: Lane) -> &crate::card::Cache {
 /// by shared caches as one), and in every language a stranger asked for each was drawn again.
 const PUBLIC_CARDS_IN: &str = i18n::DEFAULT;
 
-/// A card from its lane's memory cache, or drawn: at most two at once for people signed in (`card_permits`) and one for
-/// published links, its posters fetched through the image cache, rasterised off the async threads. Every card goes
+/// A card from its lane's memory cache, or drawn: at most two at once for people signed in and one for published links
+/// (`CardLanes`), its posters fetched through the image cache, rasterised off the async threads. Every card goes
 /// through here (the published ones and the recap's story), so none of them can skip the limit. The place a card is
 /// drawn in belongs to the drawing, and so does keeping it: both hold whether or not whoever asked is still there.
 async fn draw_in<F>(app: &App, lane: Lane, key: String, poster_ids: Vec<String>, svg: F) -> ApiResult<std::sync::Arc<Vec<u8>>>
@@ -755,11 +771,7 @@ async fn draw_with<F>(app: &App, lane: Lane, key: String, poster_ids: Vec<String
 where
     F: FnOnce(&crate::card::Posters) -> String,
 {
-    let cache = cards_of(app, lane);
-    let (permits, queue) = match lane {
-        Lane::Own => (&app.card_permits, &CARDS_QUEUED),
-        Lane::Public => (&public_lane().permits, &public_lane().queued),
-    };
+    let CardLane { cache, permits, queued: queue } = app.cards.of(lane);
     if let Some(png) = cache.get(&key) {
         return Ok(png);
     }
@@ -789,7 +801,7 @@ where
     let svg = svg(&posters);
     let worker = app.clone();
     let drawn = blocking(move || {
-        let png = cards_of(&worker, lane).put(key, render(&svg)?);
+        let png = worker.cards.of(lane).cache.put(key, render(&svg)?);
         drop(place);
         anyhow::Ok(png)
     });
@@ -827,7 +839,7 @@ async fn story_card(State(app): State<App>, user: AuthUser, Path(chapter): Path<
     if !story.chapters().contains(&ch) {
         return Err(ApiError::not_found("Chapter"));
     }
-    let png = draw_story(&app, &story, ch).await?;
+    let png = draw_story_in(&app, Lane::Own, &story, ch).await?;
     Ok(Response::builder()
         .header(CONTENT_TYPE, "image/png")
         .header(CACHE_CONTROL, "private, max-age=300")
@@ -839,11 +851,7 @@ async fn story_card(State(app): State<App>, user: AuthUser, Path(chapter): Path<
 /// Every chapter's card, in order, in one ZIP.
 async fn story_zip(State(app): State<App>, user: AuthUser, Query(q): Query<recap::RecapQuery>) -> ApiResult<Response> {
     let story = recap::story_for(&app, &user, &q).await?;
-    Ok(zip_response(&story_files(&app, &story).await?, &story.label))
-}
-
-pub(crate) async fn story_files(app: &App, story: &crate::story::StoryYear) -> ApiResult<Vec<(String, Vec<u8>)>> {
-    story_files_in(app, Lane::Own, story).await
+    Ok(zip_response(&story_files_in(&app, Lane::Own, &story).await?, &story.label))
 }
 
 async fn story_files_in(app: &App, lane: Lane, story: &crate::story::StoryYear) -> ApiResult<Vec<(String, Vec<u8>)>> {
@@ -863,10 +871,6 @@ pub(crate) fn zip_response(files: &[(String, Vec<u8>)], label: &str) -> Response
         .header("vary", "Accept-Language, Cookie")
         .body(Body::from(crate::card::zip(files)))
         .unwrap()
-}
-
-pub(crate) async fn draw_story(app: &App, story: &crate::story::StoryYear, ch: crate::story::Chapter) -> ApiResult<std::sync::Arc<Vec<u8>>> {
-    draw_story_in(app, Lane::Own, story, ch).await
 }
 
 async fn draw_story_in(app: &App, lane: Lane, story: &crate::story::StoryYear, ch: crate::story::Chapter) -> ApiResult<std::sync::Arc<Vec<u8>>> {
@@ -1447,8 +1451,6 @@ async fn put_user_permissions(State(app): State<App>, JellyfinAdmin(user): Jelly
     }
 }
 
-// ---------------------------------------------------------------- importing history
-
 // ---------------------------------------------------------------- backups
 // Jellyfin administrators only: a backup is everyone's history, and restoring one can bring permissions back.
 
@@ -1537,6 +1539,23 @@ async fn set_backup_deleted(State(app): State<App>, JellyfinAdmin(user): Jellyfi
     Ok(Json(json!({ "ok": true, "name": name, "deleted": deleted, "deleted_at": deleted_at, "purge_at": deleted_at.map(|at| at.saturating_add(crate::trash::KEEP_S)) })))
 }
 
+/// "Imported 12 plays (3 skipped)", in the words of whoever started the import.
+fn imported(lang: &'static str, plays: u64, skipped: u64) -> String {
+    i18n::say(lang, "server.api.imported", &[("count", plays.into()), ("skipped", skipped.into())])
+}
+
+/// How every import ends, on its worker thread: the file it read removed, the line in the audit log, the task saying
+/// how it went (`said`, in the words of whoever started it) and the slot given back. `counts` are the plays imported,
+/// those skipped and the rows that could not be read.
+fn finish_import<R: serde::Serialize>(worker: &App, held: Running, actor: Actor, tracker: &str, outcome: anyhow::Result<R>, counts: fn(&R) -> (u64, u64, u64), said: impl FnOnce(&R) -> String) {
+    if let Some(file) = &held.file {
+        let _ = std::fs::remove_file(file);
+    }
+    import_finished(worker, actor, tracker, outcome.as_ref().map(counts).map_err(|e| format!("{e:#}")));
+    worker.tasks.finish(held.task, outcome.map(|r| (said(&r), serde_json::to_value(&r).ok())));
+    held.done();
+}
+
 /// How an import ended, for the audit log; written from the worker thread.
 fn import_finished(app: &App, actor: Actor, tracker: &str, outcome: Result<(u64, u64, u64), String>) {
     let Ok(c) = app.db.conn() else { return };
@@ -1620,27 +1639,13 @@ async fn write_whole(file: &std::path::Path, bytes: &[u8]) {
 
 async fn restore_upload(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Query(q): Query<RestoreQuery>, req: Request) -> ApiResult<Response> {
     crate::keys::needs_a_session(&user)?;
-    let Some(held) = Running::start(&app, "restore", &i18n::t("server.api.receiving_backup", &[])) else {
-        return Err(ApiError::new(StatusCode::CONFLICT, i18n::t("server.api.restore_running", &[])));
-    };
-    let path = app.data_dir.join(UPLOADS[2]);
-    let held = held.with_file(path.clone());
-    let received = store_upload(req, &path, UPLOAD_MAX).await;
-    match received {
-        Ok(n) if n > 0 => {}
-        other => {
-            let _ = tokio::fs::remove_file(&path).await;
-            let msg = other.map(|_| i18n::t("server.api.upload_empty", &[])).unwrap_or_else(|e| format!("{e:#}"));
-            held.fail(anyhow::anyhow!(msg.clone()));
-            return Err(ApiError::bad_request(msg));
-        }
-    }
+    let (path, held) = receive(&app, req, "restore", UPLOADS[2], "server.api.restore_running").await?;
     spawn_restore(&app, held, path, q.settings.unwrap_or(false), true, Actor::from(&user), "upload".into());
     Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
 }
 
-/// The trackers FinStats can take history from, each with its own task so each Settings card can
-/// watch its own import. Only one runs at a time whichever it is: they write to the same tables.
+// ---------------------------------------------------------------- importing history
+
 /// The three imports and the restore. Each holds the database in one long transaction: only one of them at a time.
 const HISTORY_WRITERS: [&str; 4] = ["import", "import_streamystats", "import_tautulli", "restore"];
 
@@ -1696,56 +1701,46 @@ impl Drop for Running {
 
 async fn import_jellystat(State(app): State<App>, Manager(user): Manager, req: Request) -> ApiResult<Response> {
     may_locate(&user)?;
-    let (path, held) = receive(&app, req, "import", UPLOADS[0]).await?;
+    let (path, held) = receive(&app, req, "import", UPLOADS[0], "server.api.import_running").await?;
     let actor = Actor::from(&user);
     audit::record_now(&app, audit::Entry::new("import_started", actor.clone()).target("jellystat")).await;
     let (worker, lang) = (app.clone(), i18n::current());
     blocking(move || {
         let outcome = import::run(&worker.db, &path, Some(&worker.tasks));
-        let _ = std::fs::remove_file(&path);
-        import_finished(&worker, actor, "jellystat", outcome.as_ref().map(|r| (r.plays_imported, r.plays_skipped, r.unreadable_rows)).map_err(|e| format!("{e:#}")));
-        worker.tasks.finish("import", outcome.map(|r| (i18n::say(lang, "server.api.imported", &[("count", r.plays_imported.into()), ("skipped", r.plays_skipped.into())]), serde_json::to_value(&r).ok())));
-        held.done();
+        finish_import(&worker, held, actor, "jellystat", outcome, |r| (r.plays_imported, r.plays_skipped, r.unreadable_rows), |r| imported(lang, r.plays_imported, r.plays_skipped));
     });
     Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
 }
 
 async fn import_streamystats(State(app): State<App>, Manager(user): Manager, req: Request) -> ApiResult<Response> {
     may_locate(&user)?;
-    let (path, held) = receive(&app, req, "import_streamystats", UPLOADS[1]).await?;
+    let (path, held) = receive(&app, req, "import_streamystats", UPLOADS[1], "server.api.import_running").await?;
     let actor = Actor::from(&user);
     audit::record_now(&app, audit::Entry::new("import_started", actor.clone()).target("streamystats")).await;
     let (worker, lang) = (app.clone(), i18n::current());
     blocking(move || {
         let outcome = streamystats::run(&worker.db, &path, Some(&worker.tasks));
-        let _ = std::fs::remove_file(&path);
-        import_finished(&worker, actor, "streamystats", outcome.as_ref().map(|r| (r.plays_imported, r.plays_skipped, r.unreadable_rows)).map_err(|e| format!("{e:#}")));
-        worker.tasks.finish(
-            "import_streamystats",
-            outcome.map(|r| {
-                let msg = if r.marked_watched > 0 {
-                    i18n::say(lang, "server.api.imported_marked", &[("count", r.plays_imported.into()), ("skipped", r.plays_skipped.into()), ("marked", r.marked_watched.into())])
-                } else {
-                    i18n::say(lang, "server.api.imported", &[("count", r.plays_imported.into()), ("skipped", r.plays_skipped.into())])
-                };
-                (msg, serde_json::to_value(&r).ok())
-            }),
-        );
-        held.done();
+        finish_import(&worker, held, actor, "streamystats", outcome, |r| (r.plays_imported, r.plays_skipped, r.unreadable_rows), |r| {
+            if r.marked_watched > 0 {
+                i18n::say(lang, "server.api.imported_marked", &[("count", r.plays_imported.into()), ("skipped", r.plays_skipped.into()), ("marked", r.marked_watched.into())])
+            } else {
+                imported(lang, r.plays_imported, r.plays_skipped)
+            }
+        });
     });
     Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
 }
 
-/// `GET /api/library/missing`: every film, video and episode plays point at that the library does not have, each with
-/// the three titles it most likely is.
-/// Titles the library lost are listed from everybody's plays of them: somebody else's viewing is see_everyone's, on top
-/// of the manage that locating them takes.
 /// Whether somebody may work on everybody's history: locate a title the library lost, delete a play, import a tracker's
 /// history (which writes other people's plays) or see the Tautulli board (which lists every Jellyfin user).
 fn may_locate(user: &AuthUser) -> Result<(), ApiError> {
     if user.perms.see_everyone { Ok(()) } else { Err(ApiError::not_permitted("see other people's statistics")) }
 }
 
+/// `GET /api/library/missing`: every film, video and episode plays point at that the library does not have, each with
+/// the three titles it most likely is.
+/// Titles the library lost are listed from everybody's plays of them: somebody else's viewing is see_everyone's, on top
+/// of the manage that locating them takes.
 async fn library_missing(State(app): State<App>, Manager(user): Manager) -> ApiResult {
     may_locate(&user)?;
     let missing = app
@@ -1853,8 +1848,6 @@ async fn tautulli_misplaced(State(app): State<App>, Manager(user): Manager, Json
     Ok(Json(json!({ "ok": true, "moved": moved })))
 }
 
-/// `POST /api/import/tautulli`: the backup (`.db`, or the zip Tautulli's download gives) as the raw body. Nothing is
-/// imported yet: the backup waits for its wires, and the answer is the board to draw them on.
 /// The turn of the one Tautulli backup arriving and being unpacked (`AppState::tautulli_arriving`), given back however the
 /// upload ends (a dropped connection drops it too).
 struct TautulliArriving(App);
@@ -1871,6 +1864,8 @@ impl Drop for TautulliArriving {
     }
 }
 
+/// `POST /api/import/tautulli`: the backup (`.db`, or the zip Tautulli's download gives) as the raw body. Nothing is
+/// imported yet: the backup waits for its wires, and the answer is the board to draw them on.
 async fn tautulli_upload(State(app): State<App>, Manager(user): Manager, req: Request) -> ApiResult {
     may_locate(&user)?;
     if history_being_written(&app) {
@@ -1962,13 +1957,9 @@ async fn tautulli_run(State(app): State<App>, Manager(user): Manager, Json(body)
     let (worker, lang) = (app.clone(), i18n::current());
     blocking(move || {
         let outcome = crate::tautulli::run(&worker.db, &path, &body.wires, Some(&worker.tasks));
+        // The backup and everything unpacked beside it, rather than the one file a `Running` takes with it.
         crate::tautulli::sweep(&worker.data_dir, std::time::Duration::ZERO);
-        import_finished(&worker, actor, "tautulli", outcome.as_ref().map(|r| (r.plays_imported, r.plays_skipped, r.unreadable_rows)).map_err(|e| format!("{e:#}")));
-        worker.tasks.finish(
-            crate::tautulli::TASK,
-            outcome.map(|r| (i18n::say(lang, "server.api.imported", &[("count", r.plays_imported.into()), ("skipped", r.plays_skipped.into())]), serde_json::to_value(&r).ok())),
-        );
-        held.done();
+        finish_import(&worker, held, actor, "tautulli", outcome, |r| (r.plays_imported, r.plays_skipped, r.unreadable_rows), |r| imported(lang, r.plays_imported, r.plays_skipped));
     });
     Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
 }
@@ -2014,28 +2005,26 @@ async fn store_upload(req: Request, path: &std::path::Path, max: u64) -> anyhow:
     stored
 }
 
-/// Stream an uploaded export to disk. One import at a time, whichever tracker it came from.
-async fn receive(app: &App, req: Request, task: &'static str, name: &str) -> ApiResult<(std::path::PathBuf, Running)> {
+/// Stream an uploaded export or backup to disk, for the history writer `task`: one at a time, whichever it is, and
+/// `busy` is what is said (a catalogue key) while another holds the slot. What an upload that is refused had written
+/// goes with it: `store_upload` removes what broke off half way, and the slot (`Running::fail`) an empty file.
+async fn receive(app: &App, req: Request, task: &'static str, name: &str, busy: &str) -> ApiResult<(std::path::PathBuf, Running)> {
     let Some(held) = Running::start(app, task, &i18n::t("server.api.receiving_backup", &[])) else {
-        return Err(ApiError::new(StatusCode::CONFLICT, i18n::t("server.api.import_running", &[])));
+        return Err(ApiError::new(StatusCode::CONFLICT, i18n::t(busy, &[])));
     };
     let path = app.data_dir.join(name);
     let held = held.with_file(path.clone());
-    let received = store_upload(req, &path, UPLOAD_MAX).await;
-
-    match received {
+    match store_upload(req, &path, UPLOAD_MAX).await {
         Ok(0) => {
-            let _ = tokio::fs::remove_file(&path).await;
             let msg = i18n::t("server.api.upload_empty", &[]);
             held.fail(anyhow::anyhow!(msg.clone()));
             Err(ApiError::bad_request(msg))
         }
         Ok(total) => {
-            tracing::info!("received a history export ({:.1} MB)", total as f64 / 1e6);
+            tracing::info!("received {} ({:.1} MB)", if task == "restore" { "a backup to restore" } else { "a history export" }, total as f64 / 1e6);
             Ok((path, held))
         }
         Err(e) => {
-            let _ = tokio::fs::remove_file(&path).await;
             let msg = format!("{e:#}");
             held.fail(e);
             Err(ApiError::bad_request(msg))
@@ -2158,6 +2147,71 @@ mod tests {
         let _ = std::fs::remove_file(&file);
     }
 
+    /// A restore uploaded with nothing in it is refused, and leaves nothing: no file, and the slot free for the next.
+    #[tokio::test]
+    async fn an_empty_restore_upload_frees_the_slot_and_leaves_no_file() {
+        let dir = std::env::temp_dir().join(format!("finstats-restore-empty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = crate::state::test_app();
+        std::sync::Arc::get_mut(&mut app).unwrap().data_dir = dir.clone();
+        let admin = AuthUser { id: "boss".into(), name: "boss".into(), is_admin: true, perms: crate::auth::Perms::ALL, credential: crate::auth::Credential::Session, ip: None };
+        let upload = |body: Body| restore_upload(State(app.clone()), JellyfinAdmin(admin.clone()), Query(RestoreQuery { settings: None }), Request::new(body));
+        let refused = upload(Body::empty()).await.expect_err("an empty restore was taken");
+        assert_eq!((refused.0, refused.1), (StatusCode::BAD_REQUEST, i18n::t("server.api.upload_empty", &[])));
+        let restore = app.tasks.snapshot().into_iter().find(|t| t.id == "restore").unwrap();
+        assert_eq!((restore.state, restore.error), ("error", Some(i18n::t("server.api.upload_empty", &[]))), "the task says why");
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert!(left.is_empty(), "{left:?}");
+        // While an import holds the slot a restore is told so, in its own words, and nothing is written.
+        let import = Running::start(&app, "import", "Receiving backup").expect("the slot was given back");
+        let busy = upload(Body::from("x")).await.expect_err("a restore beside an import");
+        assert_eq!((busy.0, busy.1), (StatusCode::CONFLICT, i18n::t("server.api.restore_running", &[])));
+        import.done();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An import ends the same way whichever tracker it read: its file gone, a line in the audit log, the task saying how
+    /// it went in the words of whoever started it, and the slot free for the next.
+    #[tokio::test]
+    async fn an_import_that_ends_removes_its_file_says_how_it_went_and_gives_the_slot_back() {
+        let dir = std::env::temp_dir().join(format!("finstats-import-ends-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = crate::state::test_app();
+        std::sync::Arc::get_mut(&mut app).unwrap().data_dir = dir.clone();
+        let manager = AuthUser {
+            id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
+            perms: crate::auth::Perms { manage: true, see_everyone: true, ..Default::default() },
+        };
+        let backup = concat!(
+            r#"{"type":"table","table":"jf_users"}"#, "\n",
+            r#"{"type":"row","data":{"Id":"AAAA-1111","Name":"alice","IsAdministrator":false}}"#, "\n",
+            r#"{"type":"table","table":"jf_playback_activity"}"#, "\n",
+            r#"{"type":"row","data":{"Id":"p1","UserId":"AAAA-1111","UserName":"alice","NowPlayingItemId":"FILM-1","NowPlayingItemName":"Big Buck Bunny","ActivityDateInserted":"2026-03-01T21:00:00.000Z","PlaybackDuration":"5400"}}"#, "\n",
+        );
+        let taken = import_jellystat(State(app.clone()), Manager(manager), Request::new(Body::from(backup))).await;
+        assert_eq!(taken.map(|r| r.status()).map_err(|e| e.0), Ok(StatusCode::ACCEPTED));
+        let began = std::time::Instant::now();
+        let task = loop {
+            let task = app.tasks.snapshot().into_iter().find(|t| t.id == "import").unwrap();
+            if task.state != "running" {
+                break task;
+            }
+            assert!(began.elapsed() < Duration::from_secs(30), "the import never ended");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        };
+        assert_eq!((task.state, task.error), ("ok", None));
+        assert_eq!(task.message, Some(i18n::t("server.api.imported", &[("count", 1.into()), ("skipped", 0.into())])));
+        assert_eq!(task.result.unwrap()["plays_imported"], 1);
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert!(left.is_empty(), "{left:?}");
+        let audited: (String, String) = app.db.call(|c| Ok(c.query_row("SELECT detail, outcome FROM audit WHERE kind = 'import_finished' AND target = 'jellystat'", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).await.unwrap();
+        assert_eq!((serde_json::from_str::<Value>(&audited.0).unwrap(), audited.1.as_str()), (json!({ "plays_imported": 1, "plays_skipped": 0, "unreadable_rows": 0 }), "ok"));
+        Running::start(&app, "restore", "Receiving backup").expect("an import that ended kept the slot").done();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Requests for one picture arriving together each asked Jellyfin, and a picture Jellyfin failed to give was asked
     /// for again at every request. One request asks while the others wait for its file, and a failure is remembered a
     /// little while.
@@ -2214,6 +2268,23 @@ mod tests {
         assert!(!compress_when().should_compress(&font), "a font was compressed again");
         let json = Response::builder().header(CONTENT_TYPE, "application/json").body(Body::from(vec![b'1'; 4096])).unwrap();
         assert!(compress_when().should_compress(&json));
+    }
+
+    /// FinUI's stylesheet is asked about at every page load: a browser that holds it is answered from its tag alone.
+    #[tokio::test]
+    async fn the_stylesheets_are_answered_from_their_tag_when_the_browser_holds_them() {
+        let app = crate::state::test_app();
+        for sheet in ["/assets/finui.css", "/assets/finmotion.css"] {
+            let whole = static_handler(State(app.clone()), HeaderMap::new(), Uri::from_static(sheet)).await;
+            assert_eq!((whole.status(), whole.headers()[CONTENT_TYPE].to_str().unwrap()), (StatusCode::OK, "text/css; charset=utf-8"), "{sheet}");
+            let tag = whole.headers()["etag"].clone();
+            assert!(axum::body::to_bytes(whole.into_body(), 1 << 24).await.unwrap().len() > 1000, "{sheet}");
+            let mut holding = HeaderMap::new();
+            holding.insert(axum::http::header::IF_NONE_MATCH, tag.clone());
+            let held = static_handler(State(app.clone()), holding, Uri::from_static(sheet)).await;
+            assert_eq!((held.status(), &held.headers()["etag"]), (StatusCode::NOT_MODIFIED, &tag), "{sheet}");
+            assert!(axum::body::to_bytes(held.into_body(), 1 << 24).await.unwrap().is_empty(), "{sheet}");
+        }
     }
 
     /// A cached picture is written beside its name and renamed into place: written in place, a second request read it
@@ -2332,8 +2403,6 @@ mod tests {
         assert_eq!(picture[CACHE_CONTROL], "private, no-cache", "an answer's own word on caching stands");
     }
 
-    /// FinStats draws both themes itself, so a browser extension that repaints pages dark (Dark Reader) is told to
-    /// leave every page as it is: it inverted the light theme's paper into a muddy grey and fought the dark one.
     /// An import or a restore killed while its file was arriving left the file in the data folder for good: a whole
     /// history, addresses and all. Nothing is uploading when FinStats starts, so whatever is there is swept then.
     #[test]
@@ -2351,6 +2420,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// FinStats draws both themes itself, so a browser extension that repaints pages dark (Dark Reader) is told to
+    /// leave every page as it is: it inverted the light theme's paper into a muddy grey and fought the dark one.
     #[test]
     fn every_page_tells_dark_reader_to_leave_it_alone() {
         let pages: Vec<String> = web::WebAssets::iter().filter(|f| f.ends_with(".html")).map(|f| f.to_string()).collect();
@@ -2422,14 +2493,14 @@ mod tests {
         // Two cards are drawn at a time; the rest waited in an unbounded queue, and a stranger with a public link asking
         // for every chapter in turn in five languages kept both busy and everybody's own cards behind them.
         let app = crate::state::test_app();
-        let held = app.card_permits.acquire_many(2).await.unwrap();
+        let held = app.cards.own.permits.acquire_many(2).await.unwrap();
         let waiting: Vec<_> = (0..CARDS_WAITING)
             .map(|n| {
                 let app = app.clone();
                 tokio::spawn(async move { draw_in(&app, Lane::Own, format!("wait-{n}"), vec![], |_| String::new()).await.map(|_| ()) })
             })
             .collect();
-        while CARDS_QUEUED.load(std::sync::atomic::Ordering::SeqCst) < CARDS_WAITING {
+        while app.cards.own.queued.load(std::sync::atomic::Ordering::SeqCst) < CARDS_WAITING {
             tokio::task::yield_now().await;
         }
         let refused = draw_in(&app, Lane::Own, "one-more".into(), vec![], |_| String::new()).await.expect_err("a card past the queue was let wait");
@@ -2438,7 +2509,7 @@ mod tests {
         for w in waiting {
             let _ = w.await;
         }
-        assert_eq!(CARDS_QUEUED.load(std::sync::atomic::Ordering::SeqCst), 0, "a card that was drawn is still counted");
+        assert_eq!(app.cards.own.queued.load(std::sync::atomic::Ordering::SeqCst), 0, "a card that was drawn is still counted");
     }
 
     /// A card being drawn keeps its place until it is drawn, and is kept once it is, whether or not whoever asked for it
@@ -2460,10 +2531,10 @@ mod tests {
         has_begun.await.expect("the card was never drawn");
         asker.abort();
         let _ = asker.await;
-        assert_eq!(app.card_permits.available_permits(), 1, "the asker left, and its card's place was given to another while it was still being drawn");
+        assert_eq!(app.cards.own.permits.available_permits(), 1, "the asker left, and its card's place was given to another while it was still being drawn");
         finish.send(()).unwrap();
-        let both = tokio::time::timeout(Duration::from_secs(30), app.card_permits.acquire_many(2)).await.expect("a card that was drawn kept its place").unwrap();
-        assert!(app.public_cards.get("left-behind").is_some(), "the card was drawn, and is drawn again for the next to ask");
+        let both = tokio::time::timeout(Duration::from_secs(30), app.cards.own.permits.acquire_many(2)).await.expect("a card that was drawn kept its place").unwrap();
+        assert!(app.cards.own.cache.get("left-behind").is_some(), "the card was drawn, and is drawn again for the next to ask");
         drop(both);
     }
 
@@ -2481,7 +2552,7 @@ mod tests {
             crate::public::save(c, "u-alice-0001", &e, 1_800_000_000)
         }).await.unwrap();
         // The owners' lane is busy: both its permits held.
-        let held = app.card_permits.acquire_many(2).await.unwrap();
+        let held = app.cards.own.permits.acquire_many(2).await.unwrap();
         let card = |lang: &'static str| {
             let (app, token) = (app.clone(), token.clone());
             let asked = i18n::speaking(lang, async move { public_card(State(app), Path(token), Query(CardQuery { kind: None })).await });
