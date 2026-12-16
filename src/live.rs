@@ -273,6 +273,42 @@ impl Pace {
     }
 }
 
+/// What a page's own messages asked for within [`ANSWER_PAGE_EVERY`] of the last answer to one: kept, and answered
+/// together at the end of it.
+#[derive(Default)]
+struct Owed {
+    topics: Vec<&'static str>,
+    /// Whether any of it wants a fresh reading of now playing.
+    fresh: bool,
+    /// When what is kept is answered; `None` while nothing is.
+    at: Option<tokio::time::Instant>,
+    answered: Option<tokio::time::Instant>,
+}
+
+impl Owed {
+    /// The page asked for `due` at `now`: whether it is answered now. If not, it is kept (`due` is emptied) until `at`.
+    fn answer_now(&mut self, due: &mut Vec<&'static str>, fresh: bool, now: tokio::time::Instant) -> bool {
+        match self.answered {
+            Some(last) if now < last + ANSWER_PAGE_EVERY => {
+                self.topics.append(due);
+                self.fresh |= fresh;
+                self.at.get_or_insert(last + ANSWER_PAGE_EVERY);
+                false
+            }
+            _ => {
+                self.answered = Some(now);
+                true
+            }
+        }
+    }
+
+    /// The wait is over: what was kept, and whether it wants a fresh reading.
+    fn take(&mut self) -> (Vec<&'static str>, bool) {
+        self.at = None;
+        (std::mem::take(&mut self.topics), std::mem::take(&mut self.fresh))
+    }
+}
+
 /// What changed, by topic: a latest value, never a queue, so a slow page only ever gets the newest state.
 pub struct Feed {
     /// Everybody's streams with groups marked, as the last change left them. Each connection narrows its own.
@@ -594,8 +630,7 @@ async fn serve(app: App, mut socket: WebSocket, user: AuthUser, (presented, judg
     let (mut ping, mut resolve, mut backstop, mut stamp) = (every(PING_EVERY), every(RESOLVE_EVERY), every(SUMMARY_EVERY), every(STAMP_EVERY));
     let mut heard = Instant::now();
     let mut pace = Pace::new();
-    // What the page's messages asked for while they were being held to [`ANSWER_PAGE_EVERY`], and when they were last answered.
-    let (mut owed, mut owed_fresh, mut owing, mut answered): (Vec<&'static str>, bool, bool, Option<tokio::time::Instant>) = (vec![], false, false, None);
+    let mut owed = Owed::default();
     let catch_up = tokio::time::sleep(Duration::ZERO);
     tokio::pin!(catch_up);
     loop {
@@ -658,10 +693,10 @@ async fn serve(app: App, mut socket: WebSocket, user: AuthUser, (presented, judg
                     _ => {}
                 }
             }
-            _ = &mut catch_up, if owing => {
-                owing = false;
-                due.append(&mut owed);
-                fresh = std::mem::take(&mut owed_fresh);
+            _ = &mut catch_up, if owed.at.is_some() => {
+                let (kept, kept_fresh) = owed.take();
+                due.extend(kept);
+                fresh = kept_fresh;
                 by_page = true;
             }
             Ok(()) = np.changed() => due.push("now_playing"),
@@ -720,18 +755,12 @@ async fn serve(app: App, mut socket: WebSocket, user: AuthUser, (presented, judg
         // What the page asked for again within a second of the last time waits for the end of that second. A message
         // that asks for nothing it is subscribed to (a tab shown before it subscribed) is no work, and does not count.
         if by_page && due.iter().any(|t| tab.topics.contains(t)) {
-            let now = tokio::time::Instant::now();
-            match answered {
-                Some(at) if now < at + ANSWER_PAGE_EVERY => {
-                    owed.append(&mut due);
-                    owed_fresh |= fresh;
-                    if !owing {
-                        catch_up.as_mut().reset(at + ANSWER_PAGE_EVERY);
-                        owing = true;
-                    }
-                    continue;
+            let waiting = owed.at;
+            if !owed.answer_now(&mut due, fresh, tokio::time::Instant::now()) {
+                if let (None, Some(at)) = (waiting, owed.at) {
+                    catch_up.as_mut().reset(at);
                 }
-                _ => answered = Some(now),
+                continue;
             }
         }
         // A subscription or a re-read is answered from a fresh reading: while nobody listened the watcher kept nothing.
@@ -1050,14 +1079,57 @@ mod tests {
         assert_eq!(closed, Some(1008), "two hundred messages at once were all answered");
     }
 
+    /// Whether the server sends `times` frames of this type before it closes, waiting as long as a slow machine may need.
+    async fn hears(ws: &mut Client, wanted: &str, times: usize) -> bool {
+        use futures_util::StreamExt;
+        use tokio_tungstenite::tungstenite::Message as M;
+        let until = tokio::time::Instant::now() + Duration::from_secs(30);
+        let mut got = 0;
+        while got < times {
+            match tokio::time::timeout_at(until, ws.next()).await {
+                Err(_) | Ok(None) | Ok(Some(Err(_))) | Ok(Some(Ok(M::Close(_)))) => return false,
+                Ok(Some(Ok(M::Text(t)))) if serde_json::from_str::<Value>(&t).unwrap()["type"] == wanted => got += 1,
+                Ok(Some(Ok(_))) => {}
+            }
+        }
+        true
+    }
+
+    /// What a page may send: forty messages at once, and twenty a second after that, however long it was quiet before.
+    #[test]
+    fn pace_allows_a_burst_of_forty_then_twenty_a_second() {
+        let t0 = Instant::now();
+        let mut pace = Pace { left: MESSAGES_AT_ONCE, at: t0 };
+        assert!((0..40).all(|_| pace.allows(t0)), "forty at once");
+        assert!(!pace.allows(t0), "a forty-first in the same instant");
+        let a_second_on = t0 + Duration::from_secs(1);
+        assert_eq!((0..40).filter(|_| pace.allows(a_second_on)).count(), 20, "twenty more a second later");
+        let an_hour_on = a_second_on + Duration::from_secs(3600);
+        assert_eq!((0..100).filter(|_| pace.allows(an_hour_on)).count(), 40, "a quiet hour saves up no more than forty");
+    }
+
     /// The real page is never cut off: shown, subscribed, then changing page four times a second (two topics given up,
-    /// two taken) and hidden and shown again between, for three seconds.
+    /// two taken) and hidden and shown again between, for three seconds. On the clock of the messages themselves: timed
+    /// by the machine the test ran on, one that stalled for a second made a burst of them.
+    #[test]
+    fn a_page_used_as_people_use_it_is_within_the_pace() {
+        let t0 = Instant::now();
+        let mut pace = Pace { left: MESSAGES_AT_ONCE, at: t0 };
+        assert!(pace.allows(t0) && pace.allows(t0), "shown, subscribed");
+        for round in 0..12u32 {
+            let at = t0 + Duration::from_millis(250) * round;
+            assert!((0..7).all(|_| pace.allows(at)), "a page used as people use it was held back in round {round}");
+        }
+    }
+
+    /// And over a real socket every kind of message a page sends is taken, none of them closing it: fewer than the
+    /// forty a page may send at once, so no stall of the machine makes them a burst.
     #[tokio::test]
     async fn a_page_used_as_people_use_it_is_never_cut_off() {
         let mut ws = alice_live().await;
         say(&mut ws, json!({ "type": "visible", "visible": true })).await;
         say(&mut ws, json!({ "type": "subscribe", "topics": ["summary", "now_playing"] })).await;
-        for _ in 0..12 {
+        for _ in 0..5 {
             say(&mut ws, json!({ "type": "unsubscribe", "topics": ["now_playing"] })).await;
             say(&mut ws, json!({ "type": "unsubscribe", "topics": ["downloads"] })).await;
             say(&mut ws, json!({ "type": "subscribe", "topics": ["now_playing"] })).await;
@@ -1065,26 +1137,44 @@ mod tests {
             say(&mut ws, json!({ "type": "visible", "visible": false })).await;
             say(&mut ws, json!({ "type": "visible", "visible": true })).await;
             say(&mut ws, json!({ "type": "ping" })).await;
-            let (_, closed) = heard(&mut ws, Duration::from_millis(250)).await;
-            assert_eq!(closed, None, "a page used as people use it was closed");
         }
+        assert!(hears(&mut ws, "pong", 5).await, "a page used as people use it was closed before its last message was read");
     }
 
     /// Being shown again reads now playing afresh, which is the costliest thing a page can ask for: a tab hidden and
     /// shown over and over is answered from a fresh reading at most once a second, the last state always sent.
+    #[test]
+    fn a_tab_shown_over_and_over_reads_afresh_at_most_once_a_second() {
+        let (t0, ms) = (tokio::time::Instant::now(), Duration::from_millis);
+        let mut owed = Owed::default();
+        assert!(owed.answer_now(&mut vec!["now_playing"], true, t0), "the first is answered at once");
+        for shown in 1..=5 {
+            let mut due = vec!["now_playing", "summary"];
+            assert!(!owed.answer_now(&mut due, shown == 1, t0 + ms(100) * shown), "shown again {shown} tenths of a second later, and read afresh");
+            assert!(due.is_empty(), "what is kept is not also sent now");
+        }
+        assert_eq!(owed.at, Some(t0 + ANSWER_PAGE_EVERY), "one answer, at the end of the second the first began");
+        let (mut kept, fresh) = owed.take();
+        assert!(fresh, "one of them wanted a fresh reading, so the answer is from one");
+        assert!(kept.contains(&"now_playing") && kept.contains(&"summary"), "the last state is always sent: {kept:?}");
+        assert!(owed.answer_now(&mut kept, fresh, t0 + ANSWER_PAGE_EVERY), "the kept answer is given when its time comes");
+        assert_eq!(owed.at, None);
+        assert!(!owed.answer_now(&mut vec!["now_playing"], true, t0 + ANSWER_PAGE_EVERY + ms(999)), "and the second after it is held the same way");
+        assert_eq!(owed.at, Some(t0 + ANSWER_PAGE_EVERY * 2));
+        assert!(owed.answer_now(&mut vec!["now_playing"], true, t0 + ANSWER_PAGE_EVERY * 4), "a page that waited is answered at once");
+    }
+
+    /// Over a real socket: a tab shown over and over is not closed, and is sent now playing again after it.
     #[tokio::test]
-    async fn a_tab_shown_over_and_over_reads_afresh_at_most_once_a_second() {
+    async fn a_tab_shown_over_and_over_is_answered_and_not_closed() {
         let mut ws = alice_live().await;
         say(&mut ws, json!({ "type": "visible", "visible": true })).await;
         say(&mut ws, json!({ "type": "subscribe", "topics": ["now_playing"] })).await;
-        let (first, _) = heard(&mut ws, Duration::from_millis(300)).await;
-        assert!(first.iter().any(|t| t == "now_playing"), "{first:?}");
+        assert!(hears(&mut ws, "now_playing", 1).await, "a subscription was not answered");
         for _ in 0..5 {
             say(&mut ws, json!({ "type": "visible", "visible": false })).await;
             say(&mut ws, json!({ "type": "visible", "visible": true })).await;
         }
-        let (soon, closed) = heard(&mut ws, Duration::from_millis(1500)).await;
-        assert_eq!(closed, None);
-        assert_eq!(soon.iter().filter(|t| *t == "now_playing").count(), 1, "shown five times in an instant: {soon:?}");
+        assert!(hears(&mut ws, "now_playing", 1).await, "shown again, and not sent now playing again");
     }
 }

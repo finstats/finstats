@@ -343,7 +343,7 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
         trust_proxy,
         config: RwLock::new(config),
         settings: RwLock::new(settings),
-        settings_write: tokio::sync::Mutex::new(()),
+        settings_write: Default::default(),
         tasks: Tasks::new(),
         live: RwLock::new(vec![]),
         collector: RwLock::new(CollectorStatus::default()),
@@ -360,8 +360,9 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
         downloads_wake: Notify::new(),
         live_feed: Default::default(),
         public_cards: Default::default(),
-        card_permits: tokio::sync::Semaphore::new(2),
+        card_permits: Arc::new(tokio::sync::Semaphore::new(2)),
         theme_permits: Arc::new(tokio::sync::Semaphore::new(api::THEMES_AT_ONCE)),
+        tautulli_arriving: Default::default(),
         jf_jobs: Mutex::new(Default::default()),
         notify_targets: Default::default(),
         notify_wake: Notify::new(),
@@ -386,13 +387,13 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
         async move { network::refresh_if_unknown(&app).await }
     });
 
-    tokio::spawn(collector::run(app.clone()));
-    tokio::spawn(downloads::run(app.clone()));
-    tokio::spawn(live::run(app.clone()));
-    tokio::spawn(notify::run(app.clone()));
-    tokio::spawn(sync::scheduler(app.clone()));
-    tokio::spawn(jobs::run(app.clone()));
-    tokio::spawn(api::prune_image_cache(app.clone()));
+    keep("collector", &app, collector::run, AGAIN_AFTER);
+    keep("downloads", &app, downloads::run, AGAIN_AFTER);
+    keep("live channel", &app, live::run, AGAIN_AFTER);
+    keep("notifications", &app, notify::run, AGAIN_AFTER);
+    keep("scheduler", &app, sync::scheduler, AGAIN_AFTER);
+    keep("Jellyfin jobs", &app, jobs::run, AGAIN_AFTER);
+    keep("image cache", &app, api::prune_image_cache, AGAIN_AFTER);
 
     let bind = env("FINSTATS_BIND").unwrap_or_else(|| "0.0.0.0:8080".into());
     let listener = tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("listening on {bind}"))?;
@@ -437,6 +438,33 @@ set FINSTATS_ALLOW_LIBRARY_SHRINK=1.
         std::process::exit(70);
     }
     Ok(())
+}
+
+/// How long a background loop that panicked stays down before it is started again.
+const AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// One of the loops that run for as long as FinStats does (the collector, the scheduler, the live channel's watcher),
+/// watched: one that panics is said in the log as an error and started again `again_after` later. Nothing else looked
+/// at them, and a release build panics on purpose where a number overflows ("HTTP server" 6): a loop that panicked was
+/// gone for the life of the process while the pages went on answering, the collector with no play recorded until a
+/// restart and one line on stderr to say so.
+fn keep<F>(name: &'static str, app: &state::App, run: impl Fn(state::App) -> F + Send + 'static, again_after: std::time::Duration) -> tokio::task::JoinHandle<()>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let app = app.clone();
+    tokio::spawn(async move {
+        loop {
+            match tokio::spawn(run(app.clone())).await {
+                Err(e) if e.is_panic() => {
+                    tracing::error!("the {name} loop stopped on a panic and is started again in {} s: {e}", again_after.as_secs_f32());
+                    tokio::time::sleep(again_after).await;
+                }
+                // Cancelled as FinStats stops; none of them returns.
+                _ => return,
+            }
+        }
+    })
 }
 
 /// What one connection may hold, and how many may be held at once.
@@ -620,7 +648,12 @@ impl MinRate {
 
     /// When the body must have sent more than it has.
     fn due(&self) -> tokio::time::Instant {
-        self.started + self.grace + std::time::Duration::from_secs_f64(self.got as f64 / self.rate.max(1) as f64)
+        self.started + Self::due_after(self.grace, self.rate, self.got)
+    }
+
+    /// How long after it began a body that has sent `got` bytes must have sent more.
+    fn due_after(grace: std::time::Duration, rate: u64, got: u64) -> std::time::Duration {
+        grace + std::time::Duration::from_secs_f64(got as f64 / rate.max(1) as f64)
     }
 }
 
@@ -846,6 +879,47 @@ mod tests {
         assert!(said.contains("plain") && said.contains("count=3"), "{said}");
     }
 
+    /// Not one of the loops is watched by anything else, and a release build panics on purpose where a number overflows:
+    /// a loop that panicked was gone for the life of the process while the pages went on answering, the collector with
+    /// no play recorded until a restart. It is said in the log as an error, and the loop is started again.
+    #[tokio::test]
+    async fn a_loop_that_panics_is_started_again() {
+        #[derive(Clone, Default)]
+        struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = Log::default();
+        let into = log.clone();
+        let to = tracing_subscriber::fmt().with_ansi(false).with_writer(move || into.clone()).finish();
+        let _logged = tracing::subscriber::set_default(to);
+        let app = state::test_app();
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let run = {
+            let runs = runs.clone();
+            move |app: state::App| {
+                let run = runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move {
+                    assert!(run > 0, "an episode numbered far below zero");
+                    app.wake.notify_one();
+                    std::future::pending::<()>().await
+                }
+            }
+        };
+        let kept = keep("collector", &app, run, std::time::Duration::from_millis(10));
+        tokio::time::timeout(std::time::Duration::from_secs(30), app.wake.notified()).await.expect("a loop that panicked was never started again");
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 2);
+        let said = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(said.contains("ERROR") && said.contains("collector"), "the log does not say which loop went down: {said}");
+        kept.abort();
+    }
+
     fn parse(args: &[&str]) -> Result<Command> {
         command(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
     }
@@ -919,20 +993,36 @@ mod tests {
         assert!(closed_within(&mut slow, std::time::Duration::from_secs(3)).await, "a body that never came kept its connection");
     }
 
-    /// A body that keeps up the rate arrives whole, however long it takes past the grace.
+    /// A body that keeps up the rate arrives whole, however long it takes past the grace. It is sent at five times the
+    /// rate, the first of it with the head: at barely the rate, a machine that stalled for a moment made it a slow one.
     #[tokio::test]
     async fn a_body_that_keeps_up_arrives_whole() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let addr = listening(Limits { body_rate: 4096, ..quick() }).await;
+        let limits = quick();
+        let addr = listening(limits).await;
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-        stream.write_all(b"POST /body HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 4000\r\n\r\n").await.unwrap();
-        for _ in 0..8 {
-            stream.write_all(&[b'a'; 500]).await.unwrap();
+        let began = std::time::Instant::now();
+        let mut head = b"POST /body HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 4000\r\n\r\n".to_vec();
+        head.extend([b'a'; 500]);
+        stream.write_all(&head).await.unwrap();
+        for _ in 1..8 {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            stream.write_all(&[b'a'; 500]).await.unwrap();
         }
+        assert!(began.elapsed() > limits.body_grace, "the body was all sent within its grace, which tests nothing");
         let mut buf = vec![];
-        tokio::time::timeout(std::time::Duration::from_secs(3), stream.read_to_end(&mut buf)).await.unwrap().unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(10), stream.read_to_end(&mut buf)).await.unwrap().unwrap();
         assert!(String::from_utf8_lossy(&buf).ends_with("got 4000"), "{}", String::from_utf8_lossy(&buf));
+    }
+
+    /// When a body is next due: its grace, and after it the time its bytes so far take at the slowest rate allowed.
+    #[test]
+    fn a_body_is_due_by_what_it_has_sent() {
+        let ms = std::time::Duration::from_millis;
+        assert_eq!(MinRate::due_after(ms(300), 1024, 0), ms(300), "nothing sent: the grace alone");
+        assert_eq!(MinRate::due_after(ms(300), 1024, 512), ms(800));
+        assert_eq!(MinRate::due_after(ms(300), 1024, 4096), ms(4300));
+        assert_eq!(MinRate::due_after(ms(300), 0, 10), ms(10_300), "a rate of nothing is a byte a second, not a division by it");
     }
 
     /// One address holds no more than its share of the connections: past it a new one is closed at once, and another

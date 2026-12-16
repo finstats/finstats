@@ -25,7 +25,7 @@ pub struct AppState {
     pub config: RwLock<Option<JfConfig>>,
     pub settings: RwLock<Settings>,
     /// Held by whoever is changing the settings, from reading them to publishing the result (`update_settings`).
-    pub settings_write: tokio::sync::Mutex<()>,
+    pub settings_write: Arc<tokio::sync::Mutex<()>>,
     pub tasks: Tasks,
     pub live: RwLock<Vec<Value>>,
     pub collector: RwLock<CollectorStatus>,
@@ -63,9 +63,11 @@ pub struct AppState {
     /// Published profiles drawn as pictures (2.0), and the two drawing at most at once: a card is the one
     /// thing a reader without an account can make FinStats work for.
     pub public_cards: crate::card::Cache,
-    pub card_permits: tokio::sync::Semaphore,
+    pub card_permits: Arc<tokio::sync::Semaphore>,
     /// The theme songs held at once (`api::item_theme`): a place is taken before one is fetched and given back when its reader has it.
     pub theme_permits: Arc<tokio::sync::Semaphore>,
+    /// A Tautulli backup is arriving or being unpacked (`api::TautulliArriving`): one at a time, each may be 4 GB.
+    pub tautulli_arriving: std::sync::atomic::AtomicBool,
     /// Wakes background loops when configuration or settings change.
     pub wake: Notify,
     /// A controlled, fail-closed shutdown: when FinStats reads something from Jellyfin it refuses to
@@ -259,18 +261,40 @@ impl AppState {
     /// The one way to change the settings: read what is current, change it, check it, store it and let everyone see it,
     /// one change at a time. Each writes the whole blob, so two at once (the settings page and a task's schedule, say)
     /// lost whichever was stored first. (before, after); a change that is refused or fails changes nothing.
-    pub async fn update_settings(&self, change: impl FnOnce(&mut Settings) -> Result<(), ApiError>) -> Result<(Settings, Settings), ApiError> {
-        let _one_at_a_time = self.settings_write.lock().await;
+    #[cfg_attr(not(test), allow(dead_code))] // every change the server makes brings something with it (`update_settings_then`)
+    pub async fn update_settings(self: &Arc<Self>, change: impl FnOnce(&mut Settings) -> Result<(), ApiError>) -> Result<(Settings, Settings), ApiError> {
+        self.update_settings_then(change, |_, before, next| async move { Ok((before, next)) }).await
+    }
+
+    /// `update_settings`, and `then` after it with (before, after): what the change brings with it (a regroup, the line in
+    /// the audit log). Storing, publishing and `then` run in a task of their own, which whoever asked cannot stop half
+    /// way: hyper drops a handler whose connection closed, and the write it had begun landed all the same, so the
+    /// database held the new settings and everything running the old ones. `then` runs once the next change may begin.
+    pub async fn update_settings_then<T, F>(
+        self: &Arc<Self>,
+        change: impl FnOnce(&mut Settings) -> Result<(), ApiError>,
+        then: impl FnOnce(App, Settings, Settings) -> F + Send + 'static,
+    ) -> Result<T, ApiError>
+    where
+        T: Send + 'static,
+        F: std::future::Future<Output = Result<T, ApiError>> + Send + 'static,
+    {
+        let one_at_a_time = self.settings_write.clone().lock_owned().await;
         let before = self.settings();
         let mut next = before.clone();
         change(&mut next)?;
         next.validate().map_err(ApiError::bad_request)?;
         let raw = serde_json::to_string(&next).map_err(anyhow::Error::from)?;
-        self.db.call(move |c| db::set_setting(c, "settings", &raw)).await?;
-        *self.settings.write().unwrap() = next.clone();
-        // Default permissions and who may sign in live here: an open live connection re-reads what it may see.
-        self.live_feed.recheck();
-        Ok((before, next))
+        let app = self.clone();
+        let whole = tokio::spawn(i18n::carry(async move {
+            app.db.call(move |c| db::set_setting(c, "settings", &raw)).await?;
+            *app.settings.write().unwrap() = next.clone();
+            // Default permissions and who may sign in live here: an open live connection re-reads what it may see.
+            app.live_feed.recheck();
+            drop(one_at_a_time);
+            then(app, before, next).await
+        }));
+        whole.await.map_err(anyhow::Error::from)?
     }
 
     /// Refuse to go on: keep whatever is already stored, record why, and ask the serve loop to shut
@@ -437,7 +461,7 @@ pub fn test_app() -> App {
         trust_proxy: Default::default(),
         config: RwLock::new(None),
         settings: RwLock::new(Settings::default()),
-        settings_write: tokio::sync::Mutex::new(()),
+        settings_write: Default::default(),
         tasks: Tasks::new(),
         live: RwLock::new(vec![]),
         collector: RwLock::new(CollectorStatus::default()),
@@ -454,8 +478,9 @@ pub fn test_app() -> App {
         downloads_wake: Notify::new(),
         live_feed: Default::default(),
         public_cards: Default::default(),
-        card_permits: tokio::sync::Semaphore::new(2),
+        card_permits: Arc::new(tokio::sync::Semaphore::new(2)),
         theme_permits: Arc::new(tokio::sync::Semaphore::new(crate::api::THEMES_AT_ONCE)),
+        tautulli_arriving: Default::default(),
         jf_jobs: Mutex::new(Default::default()),
         notify_targets: Default::default(),
         notify_wake: Notify::new(),
@@ -533,8 +558,9 @@ mod tests {
         let mut stranger = tokio::net::TcpStream::connect(addr).await.unwrap();
         stranger.write_all(b"GET / HTTP/1.1\r\nhost: localhost\r\nuser-agent: node\r\n\r\n").await.unwrap();
         assert!(finstats_knock(&listener, std::time::Duration::from_millis(200)).await.is_none(), "a stranger counted");
-        let sent = tokio::spawn(async move { crate::jellyfin::http_client().get(format!("http://{addr}/System/Info")).timeout(std::time::Duration::from_secs(1)).send().await });
-        let (_, head) = finstats_knock(&listener, std::time::Duration::from_secs(1)).await.expect("FinStats' own request");
+        // Long enough for a machine busy with the rest of the suite: the knock is returned as soon as it comes.
+        let sent = tokio::spawn(async move { crate::jellyfin::http_client().get(format!("http://{addr}/System/Info")).timeout(std::time::Duration::from_secs(5)).send().await });
+        let (_, head) = finstats_knock(&listener, std::time::Duration::from_secs(5)).await.expect("FinStats' own request");
         assert!(head.starts_with("GET /System/Info "), "{head}");
         drop(sent);
     }
@@ -572,6 +598,28 @@ mod tests {
         assert_eq!(app.settings().home_addresses.len(), 10, "in memory");
         let stored = app.db.call(|c| Settings::load(c)).await.unwrap();
         assert_eq!(stored.home_addresses.len(), 10, "in the database");
+    }
+
+    /// hyper drops a handler whose connection closed, and the write it had begun lands all the same: the database then
+    /// held the new settings and everything running the old ones, until a restart, or until the next save (made from
+    /// the ones in memory) wrote them over. A change is stored and published where its caller cannot stop it half way.
+    #[tokio::test]
+    async fn a_settings_change_whose_caller_went_away_is_still_published() {
+        let app = test_app();
+        // Begun, and dropped at the first thing it waits for.
+        let gone = futures_util::FutureExt::now_or_never(app.update_settings(|s| {
+            s.min_play_s = 42;
+            Ok(())
+        }));
+        assert!(gone.is_none(), "the change was made before its caller could leave");
+        let began = std::time::Instant::now();
+        while app.db.call(|c| Settings::load(c)).await.unwrap().min_play_s != 42 {
+            assert!(began.elapsed() < std::time::Duration::from_secs(30), "the write never landed");
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        // Whoever is changing the settings holds this until the change is published.
+        drop(app.settings_write.lock().await);
+        assert_eq!(app.settings().min_play_s, 42, "stored, and everything running still goes by the old settings");
     }
 
     #[tokio::test]

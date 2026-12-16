@@ -718,13 +718,21 @@ enum Lane {
 /// The published links' lane: one card drawn at a time.
 struct PublicLane {
     cache: crate::card::Cache,
-    permits: tokio::sync::Semaphore,
+    permits: std::sync::Arc<tokio::sync::Semaphore>,
     queued: std::sync::atomic::AtomicUsize,
 }
 
 fn public_lane() -> &'static PublicLane {
     static LANE: std::sync::OnceLock<PublicLane> = std::sync::OnceLock::new();
-    LANE.get_or_init(|| PublicLane { cache: Default::default(), permits: tokio::sync::Semaphore::new(1), queued: Default::default() })
+    LANE.get_or_init(|| PublicLane { cache: Default::default(), permits: std::sync::Arc::new(tokio::sync::Semaphore::new(1)), queued: Default::default() })
+}
+
+/// The cache a lane's cards are kept in.
+fn cards_of(app: &App, lane: Lane) -> &crate::card::Cache {
+    match lane {
+        Lane::Own => &app.public_cards,
+        Lane::Public => &public_lane().cache,
+    }
 }
 
 /// Published cards are said in one language, whoever asks: a link's cards are the same picture for everyone (and kept
@@ -733,17 +741,24 @@ const PUBLIC_CARDS_IN: &str = i18n::DEFAULT;
 
 /// A card from its lane's memory cache, or drawn: at most two at once for people signed in (`card_permits`) and one for
 /// published links, its posters fetched through the image cache, rasterised off the async threads. Every card goes
-/// through here (the published ones and the recap's story), so none of them can skip the limit.
+/// through here (the published ones and the recap's story), so none of them can skip the limit. The place a card is
+/// drawn in belongs to the drawing, and so does keeping it: both hold whether or not whoever asked is still there.
 async fn draw_in<F>(app: &App, lane: Lane, key: String, poster_ids: Vec<String>, svg: F) -> ApiResult<std::sync::Arc<Vec<u8>>>
 where
     F: FnOnce(&crate::card::Posters) -> String,
 {
-    let (cache, permits, queue) = match lane {
-        Lane::Own => (&app.public_cards, &app.card_permits, &CARDS_QUEUED),
-        Lane::Public => {
-            let l = public_lane();
-            (&l.cache, &l.permits, &l.queued)
-        }
+    draw_with(app, lane, key, poster_ids, svg, crate::card::render_png).await
+}
+
+/// [`draw_in`], with the step that turns the drawing into a picture handed in.
+async fn draw_with<F>(app: &App, lane: Lane, key: String, poster_ids: Vec<String>, svg: F, render: impl FnOnce(&str) -> anyhow::Result<Vec<u8>> + Send + 'static) -> ApiResult<std::sync::Arc<Vec<u8>>>
+where
+    F: FnOnce(&crate::card::Posters) -> String,
+{
+    let cache = cards_of(app, lane);
+    let (permits, queue) = match lane {
+        Lane::Own => (&app.card_permits, &CARDS_QUEUED),
+        Lane::Public => (&public_lane().permits, &public_lane().queued),
     };
     if let Some(png) = cache.get(&key) {
         return Ok(png);
@@ -760,7 +775,7 @@ where
         return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, i18n::t("server.api.cards_busy", &[])));
     }
     let queued = Queued(queue);
-    let _permit = permits.acquire().await.map_err(anyhow::Error::from)?;
+    let place = permits.clone().acquire_owned().await.map_err(anyhow::Error::from)?;
     drop(queued);
     if let Some(png) = cache.get(&key) {
         return Ok(png);
@@ -772,8 +787,13 @@ where
         }
     }
     let svg = svg(&posters);
-    let png = blocking(move || crate::card::render_png(&svg)).await.map_err(anyhow::Error::from)??;
-    Ok(cache.put(key, png))
+    let worker = app.clone();
+    let drawn = blocking(move || {
+        let png = cards_of(&worker, lane).put(key, render(&svg)?);
+        drop(place);
+        anyhow::Ok(png)
+    });
+    Ok(drawn.await.map_err(anyhow::Error::from)??)
 }
 
 /// The published year, one chapter at a time, to anyone holding the link, only when the year is published.
@@ -988,30 +1008,41 @@ async fn put_settings(State(app): State<App>, Manager(user): Manager, Json(patch
         crate::keys::needs_a_session(&user)?;
     }
     // Switching the lookup on asks the service at once, and a new group window regroups the whole history: work started
-    // by hand, which waits its minute like the button and the jobs.
+    // by hand, which waits its minute like the button and the jobs. The minute is spent once the change is saved.
+    let mut minutes = vec![];
     if patch.get("public_ip_lookup") == Some(&json!(true)) && !now.public_ip_lookup {
-        by_hand(&user, "public_ip")?;
+        minutes.push(Minute::take(&user, "public_ip")?);
     }
     if patch.get("group_window_s").is_some_and(|w| *w != json!(now.group_window_s)) {
-        by_hand(&user, "regroup")?;
+        minutes.push(Minute::take(&user, "regroup")?);
     }
-    let (before, next) = app
-        .update_settings(|s| {
-            let mut merged = serde_json::to_value(&*s).map_err(anyhow::Error::from)?;
-            let target = merged.as_object_mut().expect("the settings are an object");
-            for (k, v) in patch {
-                if target.contains_key(k) {
-                    target.insert(k.clone(), v.clone());
-                }
+    let merge = |s: &mut Settings| {
+        let mut merged = serde_json::to_value(&*s).map_err(anyhow::Error::from)?;
+        let target = merged.as_object_mut().expect("the settings are an object");
+        for (k, v) in patch {
+            if target.contains_key(k) {
+                target.insert(k.clone(), v.clone());
             }
-            let next: Settings = serde_json::from_value(merged).map_err(|e| ApiError::bad_request(i18n::t("server.api.invalid_settings", &[("error", e.to_string().into())])))?;
-            if Changer::of(&user).refused(&serde_json::to_value(&*s).map_err(anyhow::Error::from)?, &serde_json::to_value(&next).map_err(anyhow::Error::from)?) {
-                return Err(ApiError::forbidden());
-            }
-            *s = next;
-            Ok(())
-        })
-        .await?;
+        }
+        let next: Settings = serde_json::from_value(merged).map_err(|e| ApiError::bad_request(i18n::t("server.api.invalid_settings", &[("error", e.to_string().into())])))?;
+        if Changer::of(&user).refused(&serde_json::to_value(&*s).map_err(anyhow::Error::from)?, &serde_json::to_value(&next).map_err(anyhow::Error::from)?) {
+            return Err(ApiError::forbidden());
+        }
+        *s = next;
+        Ok(())
+    };
+    let actor = Actor::from(&user);
+    let saved = |app, before, next| {
+        minutes.into_iter().for_each(Minute::spent);
+        settings_changed(app, actor, before, next)
+    };
+    app.update_settings_then(merge, saved).await?;
+    settings_response(&app, &user).await
+}
+
+/// What a saved change to the settings brings with it. Run by `update_settings_then`, so a save whose connection closed
+/// before it was answered is not left half done: stored, with the history still grouped by the old window.
+async fn settings_changed(app: App, actor: Actor, before: Settings, next: Settings) -> Result<(), ApiError> {
     // What changed, for the audit log: the blob holds no secret, so the diff is the whole story.
     let changed = crate::audit::changed_keys(&serde_json::to_value(&before).unwrap_or_default(), &serde_json::to_value(&next).unwrap_or_default());
     let regroup = (next.group_window_s != before.group_window_s).then_some(next.group_window_s);
@@ -1043,9 +1074,9 @@ async fn put_settings(State(app): State<App>, Manager(user): Manager, Json(patch
         security::check(&app, None).await;
     }
     if !changed.is_empty() {
-        crate::audit::record(&app, crate::audit::Entry::new("setting_changed", crate::audit::Actor::from(&user)).detail(json!({ "changed": changed })));
+        crate::audit::record(&app, crate::audit::Entry::new("setting_changed", actor).detail(json!({ "changed": changed })));
     }
-    settings_response(&app, &user).await
+    Ok(())
 }
 
 async fn get_tasks(State(app): State<App>, Manager(user): Manager) -> ApiResult {
@@ -1126,14 +1157,20 @@ fn watched_schedule(user: &AuthUser, id: &str) -> Result<(), ApiError> {
 }
 
 async fn save_schedule(app: &App, user: &AuthUser, id: &'static str, change: impl FnOnce(&mut Settings), detail: Value) -> ApiResult {
-    app.update_settings(|s| {
-        change(s);
-        Ok(())
-    })
+    let actor = Actor::from(user);
+    app.update_settings_then(
+        |s| {
+            change(s);
+            Ok(())
+        },
+        move |app, _, _| async move {
+            // The scheduler looks again now: a trigger due in the next minute should not wait for the one after.
+            app.wake.notify_waiters();
+            audit::record(&app, audit::Entry::new("task_schedule_changed", actor).target(id).detail(detail));
+            Ok(())
+        },
+    )
     .await?;
-    // The scheduler looks again now: a trigger due in the next minute should not wait for the one after.
-    app.wake.notify_waiters();
-    audit::record(app, audit::Entry::new("task_schedule_changed", Actor::from(user)).target(id).detail(detail));
     let settings = app.settings();
     let t = app.tasks.snapshot().into_iter().find(|t| t.id == id).ok_or_else(|| ApiError::not_found("Task"))?;
     Ok(Json(task_json(&t, &settings, user)))
@@ -1154,13 +1191,19 @@ fn may_run(user: &AuthUser, id: &str) -> bool {
 }
 
 /// Whether `key` was last let through less than `gap_s` ago; if not, it is let through now and remembered.
+#[cfg(test)]
 fn too_soon<K: std::hash::Hash + Eq>(last: &std::sync::Mutex<std::collections::HashMap<K, i64>>, key: K, now: i64, gap_s: i64) -> bool {
+    let_through(last, key, now, gap_s).is_none()
+}
+
+/// `key` let through now and remembered, unless it was last let through less than `gap_s` ago (`None`). When it had
+/// been let through before that, for whoever gives the turn back.
+fn let_through<K: std::hash::Hash + Eq>(last: &std::sync::Mutex<std::collections::HashMap<K, i64>>, key: K, now: i64, gap_s: i64) -> Option<Option<i64>> {
     let mut last = last.lock().unwrap();
     if last.get(&key).is_some_and(|at| now - at < gap_s) {
-        return true;
+        return None;
     }
-    last.insert(key, now);
-    false
+    Some(last.insert(key, now))
 }
 
 /// How long a manager waits between two runs of one job by hand. A run already going was the only thing that
@@ -1171,14 +1214,55 @@ fn too_soon_error() -> ApiError {
     ApiError::new(StatusCode::TOO_MANY_REQUESTS, i18n::t("server.api.too_soon", &[]))
 }
 
-/// The one gate for work started by hand (a job, the public-address lookup, a regroup): a manager starts each at most
-/// once a minute, however it is asked for; an administrator is not held, so a manager cannot keep them from it.
-pub(crate) fn by_hand(user: &AuthUser, what: &'static str) -> Result<(), ApiError> {
+/// When each kind of work was last started by hand.
+fn ran_by_hand() -> &'static std::sync::Mutex<std::collections::HashMap<&'static str, i64>> {
     static RAN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<&'static str, i64>>> = std::sync::OnceLock::new();
-    if !user.is_admin && too_soon(RAN.get_or_init(Default::default), what, crate::db::now(), MANUAL_GAP_S) {
-        return Err(too_soon_error());
+    RAN.get_or_init(Default::default)
+}
+
+/// The one gate for work started by hand (a job, the public-address lookup, a regroup): a manager starts each at most
+/// once a minute, however it is asked for; an administrator is not held, so a manager cannot keep them from it. For
+/// work that starts the moment it is let through; work that may still be refused takes a [`Minute`] first.
+pub(crate) fn by_hand(user: &AuthUser, what: &'static str) -> Result<(), ApiError> {
+    Minute::take(user, what).map(Minute::spent)
+}
+
+/// A manager's minute for one kind of work, taken when the work is asked for, so that two requests at once cannot both
+/// have it. What is asked for may still be refused (a setting that breaks a rule, a job already going), and then
+/// nothing was started: dropped, the minute goes back as it was. `spent` keeps it, once the work has begun.
+struct Minute {
+    what: &'static str,
+    /// When it was taken, and when the work had last been started before that. `None`: an administrator, who has none.
+    taken: Option<(i64, Option<i64>)>,
+}
+
+impl Minute {
+    fn take(user: &AuthUser, what: &'static str) -> Result<Minute, ApiError> {
+        if user.is_admin {
+            return Ok(Minute { what, taken: None });
+        }
+        let now = crate::db::now();
+        let before = let_through(ran_by_hand(), what, now, MANUAL_GAP_S).ok_or_else(too_soon_error)?;
+        Ok(Minute { what, taken: Some((now, before)) })
     }
-    Ok(())
+
+    fn spent(mut self) {
+        self.taken = None;
+    }
+}
+
+impl Drop for Minute {
+    fn drop(&mut self) {
+        let Some((at, before)) = self.taken else { return };
+        let mut ran = ran_by_hand().lock().unwrap();
+        // Still this one's: nobody has started the work since.
+        if ran.get(self.what) == Some(&at) {
+            match before {
+                Some(before) => ran.insert(self.what, before),
+                None => ran.remove(self.what),
+            };
+        }
+    }
 }
 
 async fn run_task(State(app): State<App>, Manager(user): Manager, Path(id): Path<String>) -> ApiResult<Response> {
@@ -1186,7 +1270,7 @@ async fn run_task(State(app): State<App>, Manager(user): Manager, Path(id): Path
     if !may_run(&user, id) {
         return Err(ApiError::forbidden());
     }
-    by_hand(&user, id)?;
+    let minute = Minute::take(&user, id)?;
     let started = match id {
         // An administrator's backup counts toward what is kept; a manager's is kept apart and never pushes one out.
         "backup" => sync::run_backup(&app, Some(Actor::from(&user)), !user.is_admin),
@@ -1203,6 +1287,7 @@ async fn run_task(State(app): State<App>, Manager(user): Manager, Path(id): Path
     if !started {
         return Err(ApiError::new(StatusCode::CONFLICT, i18n::t("server.api.task_running", &[])));
     }
+    minute.spent();
     audit::record(&app, audit::Entry::new("task_run", Actor::from(&user)).target(id));
     Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
 }
@@ -1307,15 +1392,22 @@ async fn put_default_permissions(State(app): State<App>, JellyfinAdmin(user): Je
     // A grant outlives the key that made it: a leaked key must not hand out access that stays once it is revoked.
     crate::keys::needs_a_session(&user)?;
     let keys = clean_permissions(body.permissions)?;
-    let (_, next) = app
-        .update_settings(|s| {
-            s.allow_user_login = keys.iter().any(|k| k == auth::SIGN_IN);
-            s.default_permissions = keys.into_iter().filter(|k| k != auth::SIGN_IN).collect();
-            Ok(())
-        })
+    let actor = Actor::from(&user);
+    let defaults = app
+        .update_settings_then(
+            |s| {
+                s.allow_user_login = keys.iter().any(|k| k == auth::SIGN_IN);
+                s.default_permissions = keys.into_iter().filter(|k| k != auth::SIGN_IN).collect();
+                Ok(())
+            },
+            |app, _, next| async move {
+                let defaults = defaults_as_keys(&next);
+                audit::record(&app, audit::Entry::new("permissions_changed", actor).target("defaults").detail(json!({ "permissions": defaults })));
+                Ok(defaults)
+            },
+        )
         .await?;
-    audit::record(&app, audit::Entry::new("permissions_changed", Actor::from(&user)).target("defaults").detail(json!({ "permissions": defaults_as_keys(&next) })));
-    Ok(Json(json!({ "defaults": defaults_as_keys(&next) })))
+    Ok(Json(json!({ "defaults": defaults })))
 }
 
 async fn put_user_permissions(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Path(id): Path<String>, Json(body): Json<PermissionsBody>) -> ApiResult {
@@ -1763,21 +1855,19 @@ async fn tautulli_misplaced(State(app): State<App>, Manager(user): Manager, Json
 
 /// `POST /api/import/tautulli`: the backup (`.db`, or the zip Tautulli's download gives) as the raw body. Nothing is
 /// imported yet: the backup waits for its wires, and the answer is the board to draw them on.
-/// The turn of the one Tautulli backup arriving and being unpacked, given back however the upload ends (a dropped
-/// connection drops it too).
-struct TautulliArriving;
-
-static TAUTULLI_ARRIVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The turn of the one Tautulli backup arriving and being unpacked (`AppState::tautulli_arriving`), given back however the
+/// upload ends (a dropped connection drops it too).
+struct TautulliArriving(App);
 
 impl TautulliArriving {
-    fn take() -> Option<Self> {
-        (!TAUTULLI_ARRIVING.swap(true, std::sync::atomic::Ordering::SeqCst)).then_some(TautulliArriving)
+    fn take(app: &App) -> Option<Self> {
+        (!app.tautulli_arriving.swap(true, std::sync::atomic::Ordering::SeqCst)).then(|| TautulliArriving(app.clone()))
     }
 }
 
 impl Drop for TautulliArriving {
     fn drop(&mut self) {
-        TAUTULLI_ARRIVING.store(false, std::sync::atomic::Ordering::SeqCst);
+        self.0.tautulli_arriving.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -1787,7 +1877,7 @@ async fn tautulli_upload(State(app): State<App>, Manager(user): Manager, req: Re
         return Err(ApiError::new(StatusCode::CONFLICT, i18n::t("server.api.import_running", &[])));
     }
     // One at a time: each upload may be 4 GB and unpack to as much again, so several at once filled the disk.
-    let Some(turn) = TautulliArriving::take() else {
+    let Some(turn) = TautulliArriving::take(&app) else {
         return Err(ApiError::new(StatusCode::CONFLICT, i18n::t("server.api.upload_running", &[])));
     };
     let path = app.data_dir.join(crate::tautulli::UPLOAD);
@@ -2351,6 +2441,32 @@ mod tests {
         assert_eq!(CARDS_QUEUED.load(std::sync::atomic::Ordering::SeqCst), 0, "a card that was drawn is still counted");
     }
 
+    /// A card being drawn keeps its place until it is drawn, and is kept once it is, whether or not whoever asked for it
+    /// is still there: the place was given back the moment the asker left, with the drawing still going on.
+    #[tokio::test]
+    async fn a_card_whose_asker_left_keeps_its_place_until_it_is_drawn() {
+        let app = crate::state::test_app();
+        let (began, has_begun) = tokio::sync::oneshot::channel::<()>();
+        let (finish, may_finish) = std::sync::mpsc::channel::<()>();
+        let render = move |_: &str| {
+            let _ = began.send(());
+            let _ = may_finish.recv();
+            Ok(b"a card".to_vec())
+        };
+        let asker = tokio::spawn({
+            let app = app.clone();
+            async move { draw_with(&app, Lane::Own, "left-behind".into(), vec![], |_| String::new(), render).await.map(|_| ()) }
+        });
+        has_begun.await.expect("the card was never drawn");
+        asker.abort();
+        let _ = asker.await;
+        assert_eq!(app.card_permits.available_permits(), 1, "the asker left, and its card's place was given to another while it was still being drawn");
+        finish.send(()).unwrap();
+        let both = tokio::time::timeout(Duration::from_secs(30), app.card_permits.acquire_many(2)).await.expect("a card that was drawn kept its place").unwrap();
+        assert!(app.public_cards.get("left-behind").is_some(), "the card was drawn, and is drawn again for the next to ask");
+        drop(both);
+    }
+
     /// A stranger holding a published link asked for its cards in one language after another: each was drawn again,
     /// kept in the cache the owners' own cards use, and queued for the same two drawing permits, so the owner's recap
     /// cards answered 503. Public cards are said in one language, and drawn in a lane of their own.
@@ -2383,10 +2499,25 @@ mod tests {
     /// its zip may unpack to, were as many times that as uploads at once: the disk FinStats' database is on, filled.
     #[test]
     fn one_tautulli_backup_arrives_at_a_time() {
-        let first = TautulliArriving::take().expect("nothing is arriving");
-        assert!(TautulliArriving::take().is_none(), "two arrived at once");
+        let app = crate::state::test_app();
+        let first = TautulliArriving::take(&app).expect("nothing is arriving");
+        assert!(TautulliArriving::take(&app).is_none(), "two arrived at once");
         drop(first);
-        assert!(TautulliArriving::take().is_some(), "an upload that ended, however it ended, gave its turn back");
+        assert!(TautulliArriving::take(&app).is_some(), "an upload that ended, however it ended, gave its turn back");
+    }
+
+    /// The turn is one install's: held in the whole process, a test holding it made another test's upload answer 409,
+    /// now and then.
+    #[tokio::test]
+    async fn the_turn_of_a_tautulli_upload_is_its_own_apps() {
+        let _elsewhere = TautulliArriving::take(&crate::state::test_app()).expect("nothing is arriving");
+        let app = crate::state::test_app();
+        let manager = AuthUser {
+            id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
+            perms: crate::auth::Perms { manage: true, see_everyone: true, ..Default::default() },
+        };
+        let got = tautulli_upload(State(app), Manager(manager), axum::extract::Request::new(axum::body::Body::empty())).await;
+        assert_eq!(got.err().map(|e| e.0), Some(StatusCode::BAD_REQUEST), "an empty upload, refused as one: not as one waiting its turn");
     }
 
     /// A backup that passed every check but whose board could not be drawn is refused, and nothing of it stays: it holds
@@ -2414,19 +2545,8 @@ mod tests {
             id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
             perms: crate::auth::Perms { manage: true, see_everyone: true, ..Default::default() },
         };
-        // Another test may hold the one upload's turn for a moment.
-        let mut answer = None;
-        for _ in 0..100 {
-            let got = tautulli_upload(State(app.clone()), Manager(manager.clone()), axum::extract::Request::new(axum::body::Body::from(bytes.clone()))).await;
-            match got {
-                Err(ref e) if e.0 == StatusCode::CONFLICT => tokio::time::sleep(std::time::Duration::from_millis(20)).await,
-                other => {
-                    answer = Some(other);
-                    break;
-                }
-            }
-        }
-        assert_eq!(answer.expect("the upload had its turn").err().map(|e| e.0), Some(StatusCode::BAD_REQUEST));
+        let answer = tautulli_upload(State(app.clone()), Manager(manager), axum::extract::Request::new(axum::body::Body::from(bytes))).await;
+        assert_eq!(answer.err().map(|e| e.0), Some(StatusCode::BAD_REQUEST));
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert!(left.is_empty(), "{left:?}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -2462,6 +2582,22 @@ mod tests {
         assert!(!too_soon(&last, "sync_libraries", 1_060, 60));
     }
 
+    /// A minute taken for work that was then refused goes back as it was, and one that was spent stays spent.
+    #[test]
+    fn a_minute_not_spent_is_given_back() {
+        let manager = AuthUser {
+            id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
+            perms: crate::auth::Perms { manage: true, ..Default::default() },
+        };
+        let what = "a_minute_not_spent_is_given_back";
+        let taken = Minute::take(&manager, what).expect("nothing was started");
+        assert!(Minute::take(&manager, what).is_err(), "two at once both had the minute");
+        drop(taken);
+        Minute::take(&manager, what).expect("a refused request kept the minute").spent();
+        assert!(Minute::take(&manager, what).is_err(), "work that began gave its minute back");
+        assert!(Minute::take(&AuthUser { is_admin: true, ..manager }, what).is_ok(), "an administrator is not held");
+    }
+
     #[tokio::test]
     async fn a_manager_runs_a_job_by_hand_once_a_minute() {
         let app = crate::state::test_app();
@@ -2469,9 +2605,27 @@ mod tests {
             id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
             perms: crate::auth::Perms { manage: true, ..Default::default() },
         };
-        let _ = run_task(State(app.clone()), Manager(manager.clone()), Path("sync_users".into())).await;
-        let again = run_task(State(app), Manager(manager), Path("sync_users".into())).await;
+        let first = run_task(State(app.clone()), Manager(manager.clone()), Path("sync_upcoming".into())).await;
+        assert_eq!(first.map(|r| r.status()).map_err(|e| e.0), Ok(StatusCode::ACCEPTED));
+        let again = run_task(State(app), Manager(manager), Path("sync_upcoming".into())).await;
         assert_eq!(again.err().map(|e| e.0), Some(StatusCode::TOO_MANY_REQUESTS));
+    }
+
+    /// The minute is for work that was started. A run refused because the job was already going started nothing, and
+    /// cost the manager the minute all the same: the next press, with the job done, was told to wait.
+    #[tokio::test]
+    async fn a_refused_run_does_not_cost_the_managers_minute() {
+        let app = crate::state::test_app();
+        let manager = AuthUser {
+            id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
+            perms: crate::auth::Perms { manage: true, ..Default::default() },
+        };
+        assert!(app.tasks.try_start("sync_requests", "Reading requests"), "the scheduler's own run");
+        let refused = run_task(State(app.clone()), Manager(manager.clone()), Path("sync_requests".into())).await;
+        assert_eq!(refused.err().map(|e| e.0), Some(StatusCode::CONFLICT), "already running");
+        app.tasks.finish("sync_requests", Ok(("done".into(), None)));
+        let then = run_task(State(app), Manager(manager), Path("sync_requests".into())).await;
+        assert_eq!(then.map(|r| r.status()).map_err(|e| e.0), Ok(StatusCode::ACCEPTED), "a run that never started cost the minute");
     }
 
     /// The waits for work started by hand could be stepped round: switching the public-address lookup off and on again
@@ -2487,7 +2641,9 @@ mod tests {
         };
         let admin = AuthUser { is_admin: true, ..manager.clone() };
         let put = |who: &AuthUser, patch: Value| put_settings(State(app.clone()), Manager(who.clone()), Json(patch));
-        assert!(put(&manager, json!({ "group_window_s": 90 })).await.is_ok());
+        // A change that is refused started nothing, and does not cost the minute: the corrected one is saved.
+        assert_eq!(put(&manager, json!({ "group_window_s": 90, "min_play_s": -1 })).await.err().map(|e| e.0), Some(StatusCode::BAD_REQUEST));
+        assert_eq!(put(&manager, json!({ "group_window_s": 90 })).await.err().map(|e| e.0), None, "a refused change cost the manager's minute");
         assert_eq!(put(&manager, json!({ "group_window_s": 60 })).await.err().map(|e| e.0), Some(StatusCode::TOO_MANY_REQUESTS));
         assert_eq!(app.settings().group_window_s, 90, "a refused change is not saved");
         assert!(put(&manager, json!({ "group_window_s": 90, "min_play_s": 5 })).await.is_ok(), "the same window is no regroup");
@@ -2498,6 +2654,30 @@ mod tests {
         assert_eq!(put(&manager, json!({ "public_ip_lookup": true })).await.err().map(|e| e.0), Some(StatusCode::TOO_MANY_REQUESTS));
         assert!(!app.settings().public_ip_lookup);
         assert!(by_hand(&admin, "public_ip").is_ok(), "the administrator is not kept waiting by a manager");
+    }
+
+    /// A save whose connection closed before it was answered was stored, and what a save brings with it was not done:
+    /// the home addresses it named were never put to use and the audit log never heard of it.
+    #[tokio::test]
+    async fn a_save_whose_caller_went_away_still_does_what_it_brings_with_it() {
+        let app = crate::state::test_app();
+        let admin = AuthUser { id: "boss".into(), name: "boss".into(), is_admin: true, perms: crate::auth::Perms::ALL, credential: crate::auth::Credential::Session, ip: None };
+        let save = put_settings(State(app.clone()), Manager(admin), Json(json!({ "home_addresses": ["203.0.113.9"] })));
+        // Begun, and dropped at the first thing it waits for.
+        assert!(futures_util::FutureExt::now_or_never(save).is_none(), "the save was answered before its caller could leave");
+        let began = std::time::Instant::now();
+        loop {
+            let (homes, audited) = app
+                .db
+                .call(|c| Ok((crate::network::list(c)?, c.query_row("SELECT COUNT(*) FROM audit WHERE kind = 'setting_changed'", [], |r| r.get::<_, i64>(0))?)))
+                .await
+                .unwrap();
+            if json!(homes).to_string().contains("203.0.113.9") && audited == 1 {
+                break;
+            }
+            assert!(began.elapsed() < Duration::from_secs(10), "the addresses in use: {homes:?}, audit lines: {audited}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
 
     /// The Tasks section told any manager how many streams were playing and how many plays the history held, which the
