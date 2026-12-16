@@ -2,6 +2,7 @@ import { h, icon, num, bytes, durEl, relEl, relTime, dateTime, duration, debounc
 import { api, soft, imgItem } from '../api.js';
 import { readDays, saveDays, can } from '../state.js';
 import { replaceQuery } from '../router.js';
+import { idPath } from '../ids.js';
 import { pageHeader, card, filterBar, dataView, nameHeader, sk, emptyState, topList, poster, segmented, setBusy, errorState, combobox } from '../components.js';
 import { activityCard, libraryInsights, libraryInsightsTitle } from '../widgets.js';
 import { KINDS as HEALTH_KINDS } from './health.js';
@@ -137,7 +138,7 @@ export function libraryPage(ctx) {
         activityCard({ daily: d.daily, bucket: d.bucket }),
         card({ title: t('pages.libraries.most_watched'), sub: t('pages.libraries.by_watch_time'), body: topList(d.top) }),
         card({ title: t('pages.libraries.recently_added'), body: itemGrid(d.recently_added),
-          actions: button({ href: `/libraries/${encodeURIComponent(id)}/titles`, size: 'sm', variant: 'ghost' }, t('pages.libraries.everything_in_it'), icon('chevronRight', 13)) }),
+          actions: button({ href: `/libraries/${idPath(id)}/titles`, size: 'sm', variant: 'ghost' }, t('pages.libraries.everything_in_it'), icon('chevronRight', 13)) }),
       ];
     },
   });
@@ -198,7 +199,7 @@ export function libraryTitlesPage(ctx) {
   const f = titlesFilter(ctx.query);
   ctx.title(t('pages.libraries.library'));
   const headerSlot = h('div', null, pageHeader(sk.line('200px', 26)));
-  const back = h('a', { class: 'back-link', href: `/libraries/${encodeURIComponent(id)}` }, icon('chevronLeft', 14), t('pages.libraries.library'));
+  const back = h('a', { class: 'back-link', href: `/libraries/${idPath(id)}` }, icon('chevronLeft', 14), t('pages.libraries.library'));
   const view = h('div', { class: 'stack' });
   let observer = null;
   ctx.onCleanup(() => observer && observer.disconnect());

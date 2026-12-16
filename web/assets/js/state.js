@@ -3,6 +3,7 @@
 import { store } from './dom.js';
 import { api, clearViewCache } from './api.js';
 import { t, lang } from './i18n.js';
+import { withServer } from './ids.js';
 
 export const state = {
   status: null, // {configured, version, server_name?}
@@ -84,7 +85,9 @@ const desktopNavSubs = new Set();
 export const desktopNavChoice = () => ({
   style: store.get(DESKTOP_NAV_KEY) || '',
   side: store.get(DESKTOP_SIDE_KEY) || 'left',
-  pins: (() => { try { return JSON.parse(store.get(PINS_KEY) || 'null'); } catch { return null; } })(),
+  // A pinned page is kept by its address, and one's own profile has an id in it: one pinned before ids carried their
+  // server is the same page (`ids.js`).
+  pins: (() => { try { const pins = JSON.parse(store.get(PINS_KEY) || 'null'); return Array.isArray(pins) ? pins.map((p) => String(p).replace(/^\/users\/([^/]+)$/, (_, id) => '/users/' + withServer(id))) : pins; } catch { return null; } })(),
 });
 /** Change any of style, side and pins; the menu is drawn again for a style or a side, never for a pin (it redraws itself). */
 export function setDesktopNav({ style, side, pins }) {

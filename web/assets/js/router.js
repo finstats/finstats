@@ -3,6 +3,7 @@
 
 import { state, can, welcomed } from './state.js';
 import { t as tr } from './i18n.js';
+import { withServer, idPath, idList, ID_QUERIES } from './ids.js';
 
 const routes = [];
 let current = null; // {cleanup: [], abort}
@@ -31,10 +32,22 @@ function match(pathname) {
       // A broken %-escape ("/items/%ZZ") is an address nothing lives at, not a reason to stop drawing pages.
       try { r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); }); } catch { continue; }
       if (Object.values(params).some((v) => PATHLIKE.test(v))) continue;
-      return { route: r, params };
+      // `:id` is always a person, a title, a library or somebody credited: an id of a server (`ids.js`). One from an
+      // address saved before ids carried their server is read as the first server's, and `canonical` is the address
+      // the page has now, so everything that compares addresses sees one spelling.
+      if (params.id === undefined) return { route: r, params };
+      params.id = withServer(params.id);
+      const canonical = r.pattern.replace(/:[a-z_]+/gi, (k) => (k === ':id' ? idPath(params.id) : encodeURIComponent(params[k.slice(1)])));
+      return { route: r, params, canonical };
     }
   }
   return null;
+}
+
+/** The ids in an address's query, each as FinStats keeps it (`ID_QUERIES`): an old link filters as it did. */
+function ownQuery(params) {
+  for (const name of ID_QUERIES) if (params.has(name)) params.set(name, idList(params.get(name)));
+  return params;
 }
 
 /** The route behind an in-app address, if the signed-in user may open it. `key` identifies the address. */
@@ -44,7 +57,7 @@ export function resolve(href) {
   if (url.origin !== location.origin) return null;
   const m = match(url.pathname);
   if (!m || !state.user || (m.route.perm && !can(m.route.perm))) return null;
-  return { ...m, query: url.searchParams, key: url.pathname + url.search };
+  return { ...m, query: ownQuery(url.searchParams), key: url.pathname + url.search };
 }
 
 /** Where should this path actually go, given setup/auth state? */
@@ -129,6 +142,8 @@ export function replaceQuery(params) {
   history.replaceState(sameEntry(), '', location.pathname + (str ? '?' + str : '') + location.hash);
 }
 
+let canonicalised = false;   // this drawing is of an address `render` itself just rewrote
+
 function render(scroll = true) {
   const url = new URL(location.href);
   const redirect = guard(url);
@@ -140,6 +155,17 @@ function render(scroll = true) {
     return render(scroll);
   }
   if (!m) m = { route: routes.find((r) => r.pattern === '*'), params: {} };
+  // An address from before ids carried their server becomes the one the page has now, in place: the id it is the page
+  // of, and the ids it filters by (`?user_id=`). A query nothing is wrong with is left in the spelling it came in.
+  const path = m.canonical && m.canonical !== url.pathname.replace(/\/$/, '') ? m.canonical : null;
+  const old = ID_QUERIES.some((name) => url.searchParams.has(name) && idList(url.searchParams.get(name)) !== url.searchParams.get(name));
+  if ((path || old) && !canonicalised) {
+    // Once: an address that still differs after it was rewritten is left as it is, never rewritten for ever.
+    canonicalised = true;
+    history.replaceState(sameEntry(), '', (path || url.pathname) + (old ? '?' + ownQuery(new URLSearchParams(url.search)) : url.search) + url.hash);
+    return render(scroll);
+  }
+  canonicalised = false;
 
   teardown();
   const abort = new AbortController();
@@ -151,7 +177,7 @@ function render(scroll = true) {
 
   const ctx = {
     params: m.params,
-    query: url.searchParams,
+    query: ownQuery(url.searchParams),
     path: url.pathname,
     signal: abort.signal,
     root,

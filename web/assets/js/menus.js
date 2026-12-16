@@ -8,6 +8,7 @@ import { navigate, onRouteChange } from './router.js';
 import { watchMenuItem } from './watchlist.js';
 import { attachContextMenu, closeMenu } from '../finui/components/context-menu/context-menu.js';
 import { t as tr } from './i18n.js';
+import { withServer, bareId, idPath } from './ids.js';
 
 /** The `dataset` that tells the menu what kind of title a link opens; nothing when that is not known. */
 export const typed = (type) => (type ? { type } : null);
@@ -27,7 +28,7 @@ export function linkTarget(a) {
   if (!href || !href.startsWith('/') || href.startsWith('//')) return null;
   const path = href.split(/[?#]/)[0];
   const m = path.match(/^\/(items|libraries|people)\/([^/]+)\/?$/) || path.match(/^\/(users)\/([^/]+)(?:\/[a-z]+)?\/?$/);
-  return m ? { kind: KINDS[m[1]], section: m[1], id: decodeURIComponent(m[2]), path } : null;
+  return m ? { kind: KINDS[m[1]], section: m[1], id: withServer(decodeURIComponent(m[2])), path } : null;
 }
 
 function nameOf(a) {
@@ -45,7 +46,7 @@ async function copyText(text) {
 
 function itemsFor(a, target) {
   const { kind, section, id, path } = target;
-  const here = section === 'users' ? `/users/${encodeURIComponent(id)}` : path;
+  const here = section === 'users' ? `/users/${idPath(id)}` : path;
   const url = new URL(here, location.origin).href;
   const items = [
     { label: tr('menus.open'), icon: kind === 'person' ? 'user' : kind === 'library' ? 'library' : 'film', onSelect: () => navigate(here) },
@@ -56,7 +57,7 @@ function itemsFor(a, target) {
   if (kind === 'title') {
     const keep = (a.dataset.type === 'Movie' || a.dataset.type === 'Series') ? watchMenuItem({ item_id: id }) : null;
     const jf = state.user && state.user.jellyfin_details;
-    if (keep || jf) items.push({ separator: true }, keep, jf ? { label: tr('common.open_in_jellyfin'), icon: 'play', href: jf + encodeURIComponent(id), newTab: true } : null);
+    if (keep || jf) items.push({ separator: true }, keep, jf ? { label: tr('common.open_in_jellyfin'), icon: 'play', href: jf + encodeURIComponent(bareId(id)), newTab: true } : null);
   }
   items.push({ separator: true }, { label: tr('menus.copy_link'), icon: 'link', onSelect: () => copyText(url) });
   return items.filter(Boolean);

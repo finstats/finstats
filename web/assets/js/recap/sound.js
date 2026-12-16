@@ -7,9 +7,11 @@
 // pad, so one gain sets how loud both are and a change of song fades rather than cuts. Theme songs are short: one loops while its
 // slide wants it. Nothing is asked for until the story starts.
 
+import { isJellyfinId } from '../ids.js';
+
 const MUTE_KEY = 'finstats.recap.muted';
 const VOLUME_KEY = 'finstats.recap.volume';
-const validId = (id) => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id);
+const validId = isJellyfinId;
 /** Where a title's theme song is asked for. */
 export const themeUrl = (id) => `/api/theme/item/${encodeURIComponent(id)}`;
 /** How loud a theme song plays under the story, beside the pad's own level. */

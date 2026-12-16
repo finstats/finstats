@@ -7,6 +7,7 @@ import { dataView, keepFocus, nameHeader, sk, avatar, poster, emptyState, errorS
 import { userTabs } from './users.js';
 import { button } from '../../finui/components/button/button.js';
 import { t, lang } from '../i18n.js';
+import { isJellyfinId } from '../ids.js';
 
 const COL_MIN = 330;   // a stop is never narrower than this in the snake
 const LINE_BELOW = 620; // below this width the trail is a straight line
@@ -20,7 +21,7 @@ const TYPE_CLASS = { Movie: 'is-movie', Episode: 'is-episode', Audio: 'is-audio'
 
 /** null = every library; otherwise exactly these (never none: switching the last one off shows all again). */
 function pickedOf(query) {
-  const picked = new Set(String(query.get('libraries') || '').split(',').filter((l) => /^[0-9a-f]{32}$/.test(l)));
+  const picked = new Set(String(query.get('libraries') || '').split(',').filter(isJellyfinId));
   return picked.size ? picked : null;
 }
 const pageParams = (picked, extra = {}) => ({ ...(picked ? { libraries: [...picked].join(',') } : {}), ...extra });
