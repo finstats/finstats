@@ -21,6 +21,9 @@ const MAX_LIMIT: usize = 60;
 /// single tracks (the album does).
 const TYPES: &str = "'Episode', 'Movie', 'MusicAlbum', 'Video', 'MusicVideo', 'Book', 'AudioBook'";
 
+/// The words `kind` may be, as `Kind::asked` reads them, for whatever offers them to a client.
+pub(crate) const KINDS: [&str; 3] = ["movies", "shows", "music"];
+
 /// Which arrivals: everything, or films, shows or music alone (Simple view's switch).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -294,6 +297,7 @@ mod tests {
         assert_eq!(names(Kind::Music), vec!["First Light"]);
         assert_eq!([Kind::asked(Some("music")), Kind::asked(Some("shows")), Kind::asked(Some("movies")), Kind::asked(Some("films")), Kind::asked(None)],
                    [Kind::Music, Kind::Shows, Kind::Movies, Kind::All, Kind::All]);
+        assert_eq!(KINDS.map(|k| Kind::asked(Some(k))), [Kind::Movies, Kind::Shows, Kind::Music], "the words offered are the words read");
     }
 
     fn all() -> crate::access::Access {

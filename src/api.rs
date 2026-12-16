@@ -10,8 +10,8 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, HOST, ORIGIN};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
-use axum::{Json, Router};
+use axum::routing::{any, delete, get, post, put};
+use axum::{Extension, Json, Router};
 use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -146,8 +146,14 @@ pub fn router(app: App) -> Router {
         .fallback(|| async { ApiError::not_found("Endpoint") })
         .layer(middleware::from_fn_with_state(app.clone(), same_origin));
 
+    // The same API once more, for the tools of the MCP server to ask in this process.
+    let within = crate::mcp::Api(Router::new().nest("/api", api.clone()).with_state(app.clone()));
+
     Router::new()
         .nest("/api", api)
+        .route("/mcp", any(crate::mcp::endpoint).layer(Extension(within)))
+        // Where a client told 401 looks for a sign-in server. There is none, and the web UI's page is no answer to that.
+        .route("/.well-known/{*path}", any(|| async { StatusCode::NOT_FOUND }))
         .route("/u/{token}", get(public_page))
         .route("/u/{token}/card.png", get(public_card))
         .route("/u/{token}/recap/{chapter}", get(public_story_card))
@@ -221,16 +227,21 @@ fn blocking<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> tokio:
 /// through), which is the whole lock undone by one header.
 async fn same_origin(State(app): State<App>, req: Request, next: Next) -> Response {
     let write = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    if write && from_another_site(&app, &req) {
+        return ApiError::new(StatusCode::FORBIDDEN, i18n::t("server.api.cross_site", &[])).into_response();
+    }
+    next.run(req).await
+}
+
+/// Whether a request comes from a page of another site ([`cross_site`]), told from its headers and who sent it.
+pub(crate) fn from_another_site(app: &App, req: &Request) -> bool {
     let h = req.headers();
     let origin = h.get(ORIGIN).and_then(|v| v.to_str().ok());
     let host = h.get(HOST).and_then(|v| v.to_str().ok());
     let forwarded = h.get("x-forwarded-host").and_then(|v| v.to_str().ok());
     let from_proxy = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().is_some_and(|c| app.trust_proxy.trusts(c.0.ip()));
     let proto = h.get("x-forwarded-proto").and_then(|v| v.to_str().ok());
-    if write && cross_site(origin, host, forwarded, proto, from_proxy, &app.settings().public_url) {
-        return ApiError::new(StatusCode::FORBIDDEN, i18n::t("server.api.cross_site", &[])).into_response();
-    }
-    next.run(req).await
+    cross_site(origin, host, forwarded, proto, from_proxy, &app.settings().public_url)
 }
 
 /// The same-origin decision, pulled out so it can be tested without a live request. A write is
@@ -298,7 +309,7 @@ fn harden(path: &str, h: &mut HeaderMap) {
     if path == "/assets/finui.css" {
         h.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
     }
-    if path.starts_with("/api/") {
+    if path.starts_with("/api/") || path == "/mcp" {
         h.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
         if !h.contains_key(CACHE_CONTROL) {
             h.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -1126,7 +1137,7 @@ async fn save_schedule(app: &App, user: &AuthUser, id: &'static str, change: imp
 
 /// Every task that can be started by hand. `Tasks::try_start` panics on an id it does not know, so a test
 /// holds this list against `TASK_IDS`.
-const RUNNABLE: [&str; 12] = ["sync_users", "sync_libraries", "sync_events", "sync_server", "sync_userdata", "sync_changes", "sync_upcoming", "sync_requests", "sync_grabs", "backup", "geoip", "people_images"];
+pub(crate) const RUNNABLE: [&str; 12] = ["sync_users", "sync_libraries", "sync_events", "sync_server", "sync_userdata", "sync_changes", "sync_upcoming", "sync_requests", "sync_grabs", "backup", "geoip", "people_images"];
 /// The runnable jobs that are neither a Jellyfin read nor a service read.
 #[cfg(test)]
 const OWN_RUNNERS: [&str; 3] = ["backup", "geoip", "people_images"];
@@ -2218,6 +2229,9 @@ mod tests {
         harden("/api/public/abc", &mut api);
         assert_eq!(api["cross-origin-resource-policy"], "same-origin");
         assert_eq!(api[CACHE_CONTROL], "no-store", "an answer that says nothing of caching is kept by nobody");
+        let mut mcp = HeaderMap::new();
+        harden("/mcp", &mut mcp);
+        assert_eq!((&mcp["cross-origin-resource-policy"], &mcp[CACHE_CONTROL]), (&api["cross-origin-resource-policy"], &api[CACHE_CONTROL]), "a tool's answer is the API's");
         let mut picture = HeaderMap::new();
         picture.insert(CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
         harden("/api/img/item/abc", &mut picture);

@@ -1016,6 +1016,9 @@ pub async fn overview(State(app): State<App>, user: AuthUser, Query(q): Query<Fi
     Ok(Json(body))
 }
 
+/// The words the list's `status` may be, as `alerts` reads them, for whatever offers them to a client.
+pub(crate) const ALERT_STATUSES: [&str; 3] = ["open", "resolved", "all"];
+
 #[derive(Deserialize)]
 pub struct AlertsQuery {
     /// open (default) | resolved | all

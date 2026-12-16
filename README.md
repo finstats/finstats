@@ -40,6 +40,8 @@ FinStats watches your server quietly in the background and turns that into answe
 lightweight alternative to Jellystat and Streamystats: a single small program with its own
 built-in database. Nothing else to install, nothing to maintain.
 
+Rather ask than look? FinStats is an MCP server, so an AI assistant can answer from it, with a key that says what it may see. [Connect one](https://finstats.no/finstats/mcp/).
+
 Already using Jellystat or Streamystats, or coming from Plex with Tautulli? [Bring your history with you](https://finstats.no/finstats/imports/). It takes seconds.
 
 ## Resource use

@@ -284,7 +284,7 @@ pub(crate) fn totals(conn: &Connection, cond: &Cond) -> Result<Value> {
     Ok(Value::Object(one_json(conn, &sql, &cond.args)?.unwrap_or_default()))
 }
 
-const TYPE_GROUPS: [&str; 4] = ["Movie", "Episode", "Audio", "Other"];
+pub(crate) const TYPE_GROUPS: [&str; 4] = ["Movie", "Episode", "Audio", "Other"];
 
 /// What one row or bucket holds of each part it is split into: (plays, watch_s).
 type Parts = std::collections::HashMap<String, (i64, i64)>;
@@ -436,6 +436,9 @@ const RESOLUTION_SQL: &str = "CASE
 
 const CHANNELS_SQL: &str = "CASE p.audio_channels WHEN 0 THEN NULL WHEN 1 THEN 'Mono' WHEN 2 THEN 'Stereo'
     WHEN 6 THEN '5.1' WHEN 8 THEN '7.1' ELSE p.audio_channels || ' ch' END";
+
+/// The words a top list's `sort` may be, as `Rank::asked` reads them, for whatever offers them to a client.
+pub(crate) const TOP_SORTS: [&str; 3] = ["watch", "plays", "users"];
 
 /// What a top list is ranked by: time watched (the default), plays, or how many different people played it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -663,6 +666,9 @@ pub(crate) fn like_words(q: Option<&str>) -> Vec<String> {
         .collect()
 }
 
+/// The words a sorted list's `dir` may be, as `order_by` reads them, for whatever offers them to a client.
+pub(crate) const DIRS: [&str; 2] = ["asc", "desc"];
+
 pub(crate) fn order_by(columns: &[(&str, &str)], sort: Option<&str>, dir: Option<&str>, default: &str) -> String {
     let Some((_, expr)) = sort.and_then(|k| columns.iter().find(|(key, _)| *key == k)) else { return default.to_string() };
     let dir = if dir == Some("asc") { "ASC" } else { "DESC" };
@@ -735,7 +741,7 @@ fn type_clause(types: &[String]) -> Option<(String, Vec<String>)> {
     Some((format!("({})", ors.join(" OR ")), named))
 }
 
-const ACTIVITY_SORTS: [(&str, &str); 8] = [
+pub(crate) const ACTIVITY_SORTS: [(&str, &str); 8] = [
     ("when", "p.ended_at"),
     ("user", "COALESCE(u.name, p.user_name) COLLATE NOCASE"),
     ("title", "COALESCE(p.series_name, p.item_name) COLLATE NOCASE"),
@@ -940,9 +946,12 @@ pub struct TopQuery {
     sort: Option<String>,
 }
 
+/// What `/api/stats/top` ranks.
+pub(crate) const TOP_KINDS: [&str; 7] = ["movies", "series", "music", "users", "clients", "devices", "libraries"];
+
 pub async fn top_handler(State(app): State<App>, user: AuthUser, Query(q): Query<TopQuery>) -> ApiResult {
     let kind = q.kind.clone().unwrap_or_else(|| "movies".into());
-    if !["movies", "series", "music", "users", "clients", "devices", "libraries"].contains(&kind.as_str()) {
+    if !TOP_KINDS.contains(&kind.as_str()) {
         return Err(ApiError::bad_request(crate::i18n::t("server.stats.unknown_kind", &[])));
     }
     let limit = q.limit.unwrap_or(10).clamp(1, 100);
@@ -2023,7 +2032,7 @@ impl<F: FnMut(i64) -> Result<String>> LocalDays<F> {
 }
 
 /// The ways of playing the peak is split by, as `play_method` spells them.
-const METHODS: [&str; 3] = ["Transcode", "DirectStream", "DirectPlay"];
+pub(crate) const METHODS: [&str; 3] = ["Transcode", "DirectStream", "DirectPlay"];
 
 /// Sweep over play intervals: the most streams that ever overlapped, the most of each of `METHODS` (each its own
 /// maximum, not the split at the peak), and the peak per bucket, with the most of each way of playing in it. A stream is in
@@ -2223,6 +2232,9 @@ fn insight_failed_logins(c: &Connection, scope: &Scope) -> Result<Vec<Map<String
 
 // ---------------------------------------------------------------- a breakdown: plays by one thing, split by another
 
+/// The words a breakdown's `by` may be, as `SplitBy::asked` reads them, for whatever offers them to a client.
+pub(crate) const SPLIT_BY: [&str; 2] = ["type", "method"];
+
 /// What each row of a breakdown is split by: the kind of media, or how it was played.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SplitBy {
@@ -2270,7 +2282,7 @@ pub(crate) enum Group {
 }
 
 impl Group {
-    fn asked(v: &str) -> Option<Group> {
+    pub(crate) fn asked(v: &str) -> Option<Group> {
         Some(match v {
             "client" => Group::Client,
             "user" => Group::User,
@@ -3317,6 +3329,7 @@ mod tests {
         assert_eq!(people.iter().map(|r| r["name"].as_str().unwrap()).collect::<Vec<_>>(), vec!["alice", "bob"]);
         // `sort` reaches SQL only as one of three orders.
         assert_eq!([Rank::asked(Some("users")), Rank::asked(Some("plays")), Rank::asked(Some("users DESC; --")), Rank::asked(None)], [Rank::Viewers, Rank::Plays, Rank::Watch, Rank::Watch]);
+        assert_eq!(TOP_SORTS.map(|s| Rank::asked(Some(s))), [Rank::Watch, Rank::Plays, Rank::Viewers], "the words offered are the words read");
     }
 
     /// Recently watched: plays that went far enough to count as seen on a profile, and no others, counted the same way.
@@ -4065,6 +4078,7 @@ mod tests {
         let default = "p.ended_at DESC, p.id DESC";
         assert_eq!(order_by(&ACTIVITY_SORTS, Some("watched"), Some("asc"), default), "(p.duration_s) IS NULL, p.duration_s ASC, p.ended_at DESC, p.id DESC");
         assert!(order_by(&ACTIVITY_SORTS, Some("watched"), Some("sideways"), default).contains("p.duration_s DESC"));
+        assert_eq!(DIRS.map(|dir| order_by(&[("a", "a")], Some("a"), Some(dir), "id")), ["(a) IS NULL, a ASC, id", "(a) IS NULL, a DESC, id"], "the words offered are the words read");
         // Anything that is not on the list never reaches the SQL.
         assert_eq!(order_by(&ACTIVITY_SORTS, Some("p.id; DROP TABLE playbacks"), Some("asc"), default), default);
         assert_eq!(order_by(&ACTIVITY_SORTS, None, None, default), default);
@@ -4199,6 +4213,7 @@ mod tests {
         assert_eq!(Group::asked("p.client; DROP TABLE playbacks"), None);
         assert_eq!(SplitBy::asked(Some("method")), SplitBy::Method);
         assert_eq!(SplitBy::asked(None), SplitBy::Type);
+        assert_eq!(SPLIT_BY.map(|b| SplitBy::asked(Some(b))), [SplitBy::Type, SplitBy::Method], "the words offered are the words read");
     }
 
     /// Each bucket of the peak says the most of each way of playing at once that day, as Tautulli-style graphs draw it.

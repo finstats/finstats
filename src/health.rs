@@ -239,7 +239,7 @@ pub const KINDS: [&str; 8] = ["gap", "season_drift", "episode_drift", "copies", 
 /// Findings in one page of a list.
 pub const PAGE_SIZE: i64 = 25;
 /// What a list may be sorted by; anything else is the default order.
-const SORTS: [(&str, &str); 4] = [("title", "f.title"), ("wasted", "f.wasted_bytes"), ("found", "f.found_at"), ("kind", "f.kind")];
+pub(crate) const SORTS: [(&str, &str); 4] = [("title", "f.title"), ("wasted", "f.wasted_bytes"), ("found", "f.found_at"), ("kind", "f.kind")];
 
 /// Which findings a list shows.
 #[derive(Debug, Clone, Default)]

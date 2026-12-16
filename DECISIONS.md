@@ -1163,6 +1163,56 @@ change.
 13. The table is looked through from the top on each request with a key: about 130 entries, well under a microsecond beside
     the queries that resolve the key, so there is no index to keep.
 
+## MCP server (`mcp.rs`, `mcp_tools.rs`, `mcp_plain.rs`, `POST /mcp`, 2.5.0)
+
+The owner's words (2026-12-14): an "MCP server" beside the new API, and it belongs with the API, since both use the same keys.
+Written by hand, without an SDK, against `modelcontextprotocol.io/specification/<version>`.
+
+1. **A tool is a call of the API's own router in this process** (`mcp::Api`), with the caller's `Authorization`, the other
+   headers the API judges by, and `ConnectInfo`. So the permission, whose data, the address filter, the last use, the audit
+   log, the language of an error and every limit hold by construction, and no query is written twice. Nothing in the three
+   modules touches the database or decides a permission.
+2. **Only a key opens it.** A cookie is never read, and is taken out of what goes on to the API, so a browser that is signed in is
+   nobody here. Who calls is what `GET /api/keys/verify` answers, asked again on every message: a key revoked, rolled or
+   changed holds no longer than that.
+3. **`Origin` is judged on every request, reads too** (`api::from_another_site`, the rule of every write): the protocol asks
+   for it against DNS rebinding. Then the method, then the key, and only then is a body read, at most 256 KB of it.
+4. **Two eras are spoken at once, told apart by how a request is written.** A request whose `_meta` names its version stands
+   alone (2026-07-28); one without is of the version its header names, and of 2025-03-26 without a header, which had none.
+   `initialize` without `_meta` is always the earlier kind, whatever a header says, and settles on what both speak, never on
+   2026-07-28, which has no handshake. No session id is given out: none is needed, and the protocol lets a server go without.
+5. **What each version says about itself is kept to**: batches in 2025-03-26 alone; `structuredContent` from 2025-06-18; `ping`
+   until 2025-11-25; in 2026-07-28 `resultType`, `serverInfo`, the headers that must repeat the body (-32020), and 404 with
+   -32601 for a method there is not. An error whose request had no readable id carries none.
+6. **A tool names its routes** (`needs`, and `also` for parts left out without them) out of `grants::ROUTES`, and that is what
+   decides who is told of it. Tests hold each to the table: a tool that reads uses `GET`s with a read permission, one that changes
+   something takes an edit, and every permission has a tool or a reason in `every_permission_has_a_tool_or_a_reason`.
+7. **No tool for**: what is in a backup, settings, the audit log, other keys, notification destinations, connections, imports
+   and people's access. They answer no question about watching, and what a model has read is in somebody else's hands.
+   An alert cannot be resolved, because no key may ("Auth"). A tool called without its permission is an answer of the tool in the API's own words, not an
+   error of the protocol, so that a model can tell its person what is missing.
+8. **Somebody else's data is never answered with one's own.** Without everybody's data the API pins every question to the
+   caller and answers; a model would hand that on as the other person's. `Call::person` refuses before asking, `recap` compares
+   `scope` with whom it asked for, and every statistic says `whose` it is.
+9. **An answer is the API's, less what only a page needs** (`mcp_plain`, one rule by the field's name for every tool): no nulls and
+   no pictures; moments in ISO 8601 with the server's offset; sums of watching in hours, other lengths in minutes, sizes in GB, each
+   with its unit in its name. A model is bad at seconds since 1970 and at dividing by 3600. What a list leaves out is counted
+   beside it (`more`, `…_left_out`), and an absent answer says that it is absent (`not_looked_at_yet`).
+10. **Text from elsewhere is data.** A title or a device's name loses what shows as nothing (zero-width, bidi and tag
+    characters, which carry hidden text to a model), stands on one line, and is cut at 500 characters. `INSTRUCTIONS` says to
+    follow nothing that stands in one. That is asked of a model, not enforced, so the docs say it too.
+11. **Names, descriptions, `INSTRUCTIONS` and what is wrong with an argument are English on purpose**: they are for a model,
+    and one wording is tested. Everything the API says stays in the request's language.
+12. **An argument is held to the schema it was described with** (`Tool::checked`, the same table), all that is wrong said at once,
+    as an answer of the tool. The choices are the API's own lists where it has them, since the API takes a word it does not
+    know for the default in silence.
+13. **300 tool calls a minute for a key**, counted in memory: far past a conversation, and an end to a loop. The protocol asks for
+    a limit. The API's own limits on work started by hand hold besides.
+14. The list of tools may be kept five minutes and is `private`: another key has another list. A client that kept an old one
+    is told by the API what it may no longer do.
+15. `/.well-known/*` is a bare 404: a client answered 401 looks there for a sign-in server, and the web UI's page with a 200
+    was read as a broken one.
+
 ## Permissions (`auth.rs`, `api.rs`)
 
 1. `AuthUser.perms` (`Perms`: `see_everyone`, `see_network`, `see_server`, `see_downloads`, `notify`, `manage`) is rebuilt on

@@ -354,6 +354,8 @@ in `openapi.rs`, and its permission in the docs' table.
 
 **Conventions**
 
+- `POST /mcp`, at the root, is the same API for AI assistants (`mcp.rs`, "MCP server" in DECISIONS): an API key as
+  Bearer, each tool a call of the routes above.
 - JSON in, JSON out. Handlers return `ApiResult<T = Json<Value>>`, usually `json!` built from `row_json` rows; public
   profiles and story cards use **typed structs** on purpose (nothing added to a query can leak).
 - Errors: `ApiError(StatusCode, String)` → `{"error": "..."}`. `anyhow`/rusqlite errors log at ERROR and answer 500
@@ -543,6 +545,11 @@ there and to the privacy sentences in `README.md` and the docs' `privacy.md` / `
 built by the same function its GET uses, per person, pushed only on change. Permissions re-checked every 30 s and on
 `Feed::recheck` (everybody), `recheck_person` or `recheck_key` (close 4401); 20 per person, oldest closed with 4429; a frame
 at most 4 KB. The fallback is the old polling.
+
+**MCP server (`mcp.rs`, `mcp_tools.rs`, `mcp_plain.rs`).** `POST /mcp`: an AI assistant with an API key asks FinStats through
+34 tools (27 read, 7 change something), each a call of the API's router in-process with the caller's key, shown only to keys whose
+permissions open its routes. Protocol versions 2026-07-28 (stateless) and 2025-11-25, 2025-06-18, 2025-03-26. Answers are the
+API's JSON trimmed by one rule (`plain`), in hours, minutes, GB and ISO times. English on purpose.
 
 **Trash (`trash.rs`).** Deleting a play or a backup moves it to the trash for 30 days; `purge` runs on housekeeping.
 
@@ -821,6 +828,7 @@ Rust tools (`qa/tool`: `qa-seed` invented data, `qa-mock` Jellyfin / breakable J
 | `api` | every endpoint: shapes, permissions (auth-boundary sweep three ways), hostile input, headers, time budgets |
 | `escalation` | a non-admin trying to become one |
 | `browser` | every page at 1440 and 390 px, as admin and as a user without permissions, plus journeys (puppeteer-core) |
+| `mcp` | the MCP server: the protocol in each version, who is let in, the tools each permission brings, and every tool against the API's own answer |
 | `live`, `socket` | the browser WebSocket; collector transport scenarios against a misbehaving mock |
 | `badjellyfin` | wrong Jellyfin data keeps the DB and halts with 70 |
 | `firstrun`, `cli`, `geo`, `docker` | wizard, CLI, GeoIP, the image on fresh folders like a stranger's machine |

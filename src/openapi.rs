@@ -46,7 +46,7 @@ const LIBRARY: Field = q("library_id", Kind::Text, "One library's id");
 const PAGE: Field = q("page", Kind::Number, "Which page, from 1");
 const PER_PAGE: Field = q("per_page", Kind::Number, "Rows on a page");
 const SORT: Field = q("sort", Kind::Text, "The column to sort by; one it does not know is the standard order");
-const DIR: Field = q("dir", Kind::OneOf(&["asc", "desc"]), "Which way");
+const DIR: Field = q("dir", Kind::OneOf(&crate::stats::DIRS), "Which way");
 const WORDS: Field = q("q", Kind::Text, "Words to look for");
 const WIDTH: Field = q("w", Kind::Number, "The width wanted, in pixels");
 const YEAR: [Field; 3] = [
@@ -60,16 +60,16 @@ const OF_DAYS: &[Field] = &[DAYS];
 /// What each route reads from its address, where it reads anything. A test holds it to the handlers' own words for it.
 const QUERIES: &[(&str, &[Field])] = &[
     ("/stats/overview", FILTERS),
-    ("/stats/top", &[DAYS, USERS, LIBRARY, q("kind", Kind::OneOf(&["movies", "series", "music", "users", "clients", "devices", "libraries"]), "The most watched of what"), q("limit", Kind::Number, "How many"), q("sort", Kind::OneOf(&["watch", "plays", "users"]), "By time watched, plays or viewers")]),
+    ("/stats/top", &[DAYS, USERS, LIBRARY, q("kind", Kind::OneOf(&crate::stats::TOP_KINDS), "The most watched of what"), q("limit", Kind::Number, "How many"), q("sort", Kind::OneOf(&crate::stats::TOP_SORTS), "By time watched, plays or viewers")]),
     ("/stats/heatmap", FILTERS),
     ("/stats/playback", FILTERS),
     ("/stats/insights", &[DAYS, USERS, LIBRARY, q("parts", Kind::Text, "Only these parts, with commas")]),
-    ("/stats/split", &[DAYS, USERS, LIBRARY, q("group", Kind::OneOf(&["client", "user", "source_resolution", "stream_resolution", "day", "month"]), "Plays by what; required"), q("by", Kind::OneOf(&["type", "method"]), "Split by what"), q("sort", Kind::OneOf(&["plays", "watch"]), "By plays, or by time watched"), q("limit", Kind::Number, "How many rows, 1 to 50")]),
+    ("/stats/split", &[DAYS, USERS, LIBRARY, q("group", Kind::OneOf(&["client", "user", "source_resolution", "stream_resolution", "day", "month"]), "Plays by what; required"), q("by", Kind::OneOf(&crate::stats::SPLIT_BY), "Split by what"), q("sort", Kind::OneOf(&["plays", "watch"]), "By plays, or by time watched"), q("limit", Kind::Number, "How many rows, 1 to 50")]),
     ("/stats/spans", &[USERS, LIBRARY]),
     ("/stats/files", FILTERS),
     ("/stats/groups", FILTERS),
     ("/library/insights", &[q("library_id", Kind::Text, "One library's id, or several with commas")]),
-    ("/library/recent", &[q("limit", Kind::Number, "How many, 1 to 60"), q("kind", Kind::OneOf(&["movies", "shows", "music"]), "One kind alone")]),
+    ("/library/recent", &[q("limit", Kind::Number, "How many, 1 to 60"), q("kind", Kind::OneOf(&crate::recent::KINDS), "One kind alone")]),
     ("/recap", &YEAR),
     ("/recap/cards/{chapter}", &YEAR),
     ("/recap/cards.zip", &YEAR),
@@ -105,11 +105,11 @@ const QUERIES: &[(&str, &[Field])] = &[
     ("/upcoming.ics", &UPCOMING),
     ("/upcoming", &UPCOMING),
     ("/security", &[DAYS, USERS]),
-    ("/security/alerts", &[q("status", Kind::OneOf(&["open", "resolved", "all"]), "Which alerts; open when nothing is said"), USERS, PAGE, PER_PAGE]),
+    ("/security/alerts", &[q("status", Kind::OneOf(&crate::security::ALERT_STATUSES), "Which alerts; open when nothing is said"), USERS, PAGE, PER_PAGE]),
     ("/img/item/{id}", &[q("kind", Kind::OneOf(&["primary", "backdrop"]), "The poster or the backdrop"), WIDTH]),
     ("/img/user/{id}", &[WIDTH]),
     ("/img/arr/{service_id}/{media_id}", &[WIDTH]),
-    ("/requests", &[q("status", Kind::OneOf(&["open", "arrived", "declined"]), "Requests this far along; nothing is all of them"), USERS, WORDS, SORT, DIR, PAGE, PER_PAGE]),
+    ("/requests", &[q("status", Kind::OneOf(&crate::pipeline::REQUEST_STATUSES), "Requests this far along; nothing is all of them"), USERS, WORDS, SORT, DIR, PAGE, PER_PAGE]),
     ("/requests/summary", &[DAYS, USERS]),
     ("/downloads", &[q("live", Kind::OneOf(&["1"]), "1 while a page shows it: read every few seconds for a while")]),
     ("/downloads/history", OF_DAYS),

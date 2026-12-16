@@ -118,7 +118,7 @@ pub fn socket_url_of(base: &str) -> Result<String> {
 }
 
 /// Percent-encoding for the one query fallback below: everything but the unreserved set.
-fn urlencode(s: &str) -> String {
+pub(crate) fn urlencode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),

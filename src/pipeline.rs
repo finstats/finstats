@@ -350,6 +350,9 @@ pub struct RequestsQuery {
     per_page: Option<i64>,
 }
 
+/// The words the list's `status` may be, as `requests_page` reads them, for whatever offers them to a client.
+pub(crate) const REQUEST_STATUSES: [&str; 3] = ["open", "arrived", "declined"];
+
 fn requests_page(conn: &Connection, seen: &Seen, q: &RequestsQuery, min_play: i64) -> Result<Value> {
     let per_page = q.per_page.unwrap_or(25).clamp(1, 100);
     let page = crate::stats::page_number(q.page);
@@ -951,6 +954,8 @@ mod tests {
         // Sorting only by known columns; anything else falls back to newest first.
         assert!(requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { sort: Some("r.secret; DROP TABLE requests".into()), ..query() }, 120).is_ok());
         assert_eq!(requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { status: Some("open".into()), ..query() }, 120).unwrap()["total"], json!(1));
+        let of = |status: &str| requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { status: Some(status.into()), ..query() }, 120).unwrap()["total"].clone();
+        assert_eq!((REQUEST_STATUSES.map(of), of("anything else")), ([json!(1), json!(3), json!(1)], json!(5)), "the words offered are the words read");
     }
 
     #[test]

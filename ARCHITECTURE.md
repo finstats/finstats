@@ -15,7 +15,7 @@ reads, §4.3 scheduling, §4.4 Jellyfin's jobs) · §5 Collecting plays (§5.1 t
 questions (§7.1 Scope, §7.2 library access, §7.3 insights, §7.4 groups, §7.5 search, §7.6 a person's pages, §7.7 recap,
 §7.8 library health and capacity) · §8 People and credentials (§8.1 sign-in, §8.2 keys, §8.3 permissions, §8.4 public
 profiles) · §9 Network and security · §10 Around Jellyfin: Pipeline · §11 Telling people (§11.1 notifications, §11.2 the
-live channel) · §12 Keeping data (§12.1 backups, §12.2 the trash) · §13 Serving HTTP · §14 Languages · §15 The web UI
+live channel) · §12 Keeping data (§12.1 backups, §12.2 the trash) · §13 Serving HTTP (§13.1 the MCP server) · §14 Languages · §15 The web UI
 (§15.1 pages and data, §15.2 FinUI and FinMotion, §15.3 navigation, §15.4 Simple mode, §15.5 per-browser choices and the
 welcome) · §16 Shipping · §17 Idle comparison tooling
 
@@ -304,6 +304,22 @@ days) before `trash::purge` removes it. Contracts: "Trash".
 `main.rs::serve_http` drives hyper directly with timers (head, body rate, writes), a connection cap and a share per address. `api.rs` builds the routes, the Origin
 check on writes and `harden`'s headers; the response compression layer skips what is already compressed and the UI's
 files are gzipped once (`gzipped`). Pictures go through `artwork.rs`. Contracts: "HTTP server".
+
+### 13.1 The MCP server
+
+`POST /mcp`, at the root, is the API for an AI assistant. `mcp.rs` is the door and the protocol: `endpoint` judges the
+`Origin`, the method and the key, reads the body, and `read` turns it into what was asked (`Post`: one request, a batch, or
+nothing that takes an answer) in one of four versions; `answer` dispatches `initialize`, `server/discover`, `ping`,
+`tools/list` and `tools/call`. Nothing is kept between two requests but the count of a key's calls in its minute.
+
+`api::router` builds the API's router twice: once nested for the world, and once as `mcp::Api`, which a tool calls through
+`tower_service` without a connection between. `mcp::Door` is what goes along: the request's headers, less the cookie, the
+`Origin` and what describes the body, and the peer's address.
+
+`mcp_tools.rs` is the table of tools (`TOOLS`): name, description, arguments, and the routes each uses, from which come
+`tools/list`, the JSON schema, the check of what a call was given and who is told of the tool. `Call::answer` asks and
+picks. `mcp_plain::plain` then goes over the whole answer by field name: units, moments, nulls, and text made harmless.
+Adding a tool is a row in `TOOLS` and an arm in `answer`; the QA `mcp` stage fails until it is called there. Contracts: "MCP server".
 
 ## 14. Languages
 
