@@ -67,29 +67,21 @@ fn whose_year(user: &AuthUser, q: &RecapQuery) -> Result<(Option<String>, bool),
     Ok((scope_user, server))
 }
 
-/// The year a request asks for, whole server's already stripped of anybody in it.
-async fn year_for(app: &App, user: &AuthUser, q: &RecapQuery) -> Result<(Value, bool, String), ApiError> {
+/// The year a request asks for, whole server's already stripped of anybody in it. `with_play`: with the story's own
+/// data, which the page reads and no card does.
+async fn year_for(app: &App, user: &AuthUser, q: &RecapQuery, with_play: bool) -> Result<(Value, bool, String), ApiError> {
     let (scope_user, server) = whose_year(user, q)?;
     let min_play_s = app.settings().min_play_s;
     let server_name = app.config.read().unwrap().as_ref().map(|c| c.server_name.clone()).unwrap_or_else(|| "Jellyfin".into());
     let requested = q.year.clone().unwrap_or_default();
     let name = server_name.clone();
-    let out = app
-        .db
-        .call(move |c| {
-            let mut out = build(c, scope_user.clone(), min_play_s, &name, &requested, None)?;
-            // The full-screen story's own data ("Play your year"), for the app only: a published year never reads it.
-            if !out["empty"].as_bool().unwrap_or(true) {
-                let (_, year, w) = window(c, scope_user.as_deref(), min_play_s, &requested, None)?;
-                out["play"] = crate::recap_play::build(c, &w, scope_user.as_deref(), year.as_i64(), min_play_s)?;
-            }
-            Ok(out)
-        })
-        .await?;
+    let out = app.db.call(move |c| year_in(c, scope_user, min_play_s, &name, &requested, with_play)).await?;
     let mut out = if server { server_edition(out) } else { out };
     if !server {
         out["rank"] = rank_for(out["rank"].take(), user.perms.see_everyone);
-        out["play"] = play_for(out["play"].take(), user.perms.see_everyone);
+        if with_play {
+            out["play"] = play_for(out["play"].take(), user.perms.see_everyone);
+        }
     }
     // The year was read on a thread of the database's, where no request's language is: the persona says itself here.
     say_persona(&mut out["persona"]);
@@ -101,8 +93,20 @@ async fn year_for(app: &App, user: &AuthUser, q: &RecapQuery) -> Result<(Value, 
     Ok((out, server, server_name))
 }
 
+/// One year as the database tells it: the recap, and with `with_play` the full-screen story's own data beside it
+/// ("Play your year"), for the app only: a published year never reads it. The cards ask without it: `StoryYear` has no
+/// field for it, and it is most of what a year costs to read. Both are read in one window, worked out once: worked
+/// out twice, across a midnight that turns the year, the recap and its story could be about different years.
+fn year_in(c: &Connection, scope_user: Option<String>, min_play_s: i64, server_name: &str, requested: &str, with_play: bool) -> Result<Value> {
+    let (mut out, year, w) = build_in(c, scope_user.clone(), min_play_s, server_name, requested, None)?;
+    if with_play && !out["empty"].as_bool().unwrap_or(true) {
+        out["play"] = crate::recap_play::build(c, &w, scope_user.as_deref(), year.as_i64(), min_play_s)?;
+    }
+    Ok(out)
+}
+
 pub async fn recap(State(app): State<App>, user: AuthUser, Query(q): Query<RecapQuery>) -> ApiResult {
-    let (out, _, _) = year_for(&app, &user, &q).await?;
+    let (out, _, _) = year_for(&app, &user, &q, true).await?;
     Ok(Json(out))
 }
 
@@ -110,7 +114,7 @@ pub async fn recap(State(app): State<App>, user: AuthUser, Query(q): Query<Recap
 /// sign-in, and the name a person wants on a card is the one they chose for their public profile. The
 /// server's year says the server's name.
 pub(crate) async fn story_for(app: &App, user: &AuthUser, q: &RecapQuery) -> Result<crate::story::StoryYear, ApiError> {
-    let (out, server, server_name) = year_for(app, user, q).await?;
+    let (out, server, server_name) = year_for(app, user, q, false).await?;
     crate::story::StoryYear::from_recap(&out, if server { &server_name } else { "" }).ok_or_else(|| ApiError::not_found("Year"))
 }
 
@@ -166,6 +170,11 @@ pub(crate) fn window(c: &Connection, scope_user: Option<&str>, min_play_s: i64, 
 /// `until`: count only plays that had ended by then, for a published recap, which must not move while
 /// somebody is watching (`public::answer`).
 pub(crate) fn build(c: &Connection, scope_user: Option<String>, min_play_s: i64, server_name: &str, requested: &str, until: Option<i64>) -> Result<Value> {
+    Ok(build_in(c, scope_user, min_play_s, server_name, requested, until)?.0)
+}
+
+/// `build`, with the year it said back and the window it read in, for what is read beside it (`year_in`).
+fn build_in(c: &Connection, scope_user: Option<String>, min_play_s: i64, server_name: &str, requested: &str, until: Option<i64>) -> Result<(Value, Value, Window)> {
     let (years, year_json, w) = window(c, scope_user.as_deref(), min_play_s, requested, until)?;
     let local_midnight = |expr: &str| -> Result<i64> { Ok(c.query_row(&format!("SELECT CAST(strftime('%s', {expr}, 'utc') AS INTEGER)"), [], |r| r.get(0))?) };
     let (from, to) = (w.from, w.to);
@@ -191,7 +200,7 @@ pub(crate) fn build(c: &Connection, scope_user: Option<String>, min_play_s: i64,
         "clients": [],
     });
     if empty {
-        return Ok(out);
+        return Ok((out, year_json, w));
     }
 
     out["rank"] = rank(c, &w, scope_user.as_deref(), min_play_s)?;
@@ -249,7 +258,7 @@ pub(crate) fn build(c: &Connection, scope_user: Option<String>, min_play_s: i64,
         Some(y) => versus(c, &w, y, &local_midnight(&format!("'{:04}-01-01'", y - 1))?)?,
         None => Value::Null,
     };
-    Ok(out)
+    Ok((out, year_json, w))
 }
 
 /// Who this person watched with, from the evenings the group fold found: how many, how long in
@@ -555,29 +564,34 @@ pub(crate) fn titles_sql(w: &Window) -> String {
 
 /// The genres watched longest. A title counts for each of its own.
 pub(crate) fn genres(c: &Connection, w: &Window, most: i64) -> Result<Vec<Map<String, Value>>> {
-    rows_json(
-        c,
-        &format!(
-            "SELECT g.value AS name, SUM(t.plays) AS plays, SUM(t.watch_s) AS watch_s
+    rows_json(c, &genres_sql(w, most), &w.args)
+}
+
+/// The statement `genres` runs, over the window's own arguments.
+pub(crate) fn genres_sql(w: &Window, most: i64) -> String {
+    format!(
+        "SELECT g.value AS name, SUM(t.plays) AS plays, SUM(t.watch_s) AS watch_s
              FROM ({}) t CROSS JOIN items gi ON gi.id = t.item_id, json_each(gi.genres) g WHERE {REAL_GENRE} GROUP BY 1 ORDER BY watch_s DESC LIMIT {most}",
-            titles_sql(w)
-        ),
-        &w.args,
+        titles_sql(w)
     )
 }
 
 /// The people seen (or, for directors, watched) the most: watch time across every title they are in.
 pub(crate) fn people(c: &Connection, w: &Window, kind: &str) -> Result<Vec<Map<String, Value>>> {
+    let (sql, args) = people_sql(w, kind);
+    rows_json(c, &sql, &args)
+}
+
+/// The statement `people` runs, and its arguments.
+pub(crate) fn people_sql(w: &Window, kind: &str) -> (String, Vec<SqlValue>) {
     // How long each title was watched, added up once; the five; and each one's title out of those sums. Asked the way it
     // reads ("which of their titles was watched most", for everybody in the year), it walked every title of theirs in
     // the library against every play of the year: 132 ms of a real recap, and seconds in a big one.
     let mut args = w.args.clone();
     args.push(kind.to_string().into());
     args.push(kind.to_string().into());
-    rows_json(
-        c,
-        &format!(
-            "WITH watched AS MATERIALIZED ({titles}),
+    let sql = format!(
+        "WITH watched AS MATERIALIZED ({titles}),
              five AS (
                 SELECT ip.person_id AS id, MAX(ip.name) AS name, MAX(ip.has_image) AS has_image, SUM(t.plays) AS plays,
                        SUM(t.watch_s) AS watch_s, COUNT(*) AS titles
@@ -588,10 +602,9 @@ pub(crate) fn people(c: &Connection, w: &Window, kind: &str) -> Result<Vec<Map<S
                         SELECT t.item_id FROM watched t JOIN item_people ip2 ON ip2.item_id = t.item_id AND ip2.person_id = five.id AND ip2.kind = ?
                         ORDER BY t.watch_s DESC LIMIT 1)) AS top_title
              FROM five ORDER BY watch_s DESC",
-            titles = titles_sql(w)
-        ),
-        &args,
-    )
+        titles = titles_sql(w)
+    );
+    (sql, args)
 }
 
 /// A rewatch is one person's film or episode coming back on a later day. Picking a play up again the same day is not one,
@@ -895,8 +908,92 @@ pub(crate) mod tests {
         c.last_insert_rowid()
     }
 
+    /// What a statement answers and the steps SQLite's machine took to answer it: the work itself, the same on a slow
+    /// machine and a fast one, where a stopwatch says how busy the machine was.
+    pub(crate) fn steps(c: &Connection, sql: &str, args: &[SqlValue]) -> (Vec<Map<String, Value>>, i64) {
+        let mut stmt = c.prepare(sql).unwrap();
+        let rows = stmt.query_map(params_from_iter(args.iter()), |r| Ok(crate::stats::row_json(r))).unwrap().map(Result::unwrap).collect();
+        (rows, i64::from(stmt.get_status(crate::db::rusqlite::StatementStatus::VmStep)))
+    }
+
     fn year_of(c: &Connection, user: Option<&str>, year: &str) -> Value {
         build(c, user.map(str::to_string), 0, "", year, None).unwrap()
+    }
+
+    /// A card is drawn from `StoryYear`, which has no field for "Play your year": the year behind the fourteen cards and
+    /// the ZIP is read without it, where the page's year has it, from the window the recap itself was read in.
+    #[test]
+    fn the_cards_year_is_built_without_play_your_year() {
+        let c = year_db();
+        show(&c, "s1", "Low Orbit", &["e1", "e2"]);
+        episode(&c, "ua", "e1", "2025-03-01", 950);
+        episode(&c, "ua", "e2", "2025-03-02", 950);
+        let cards = year_in(&c, Some("ua".into()), 0, "", "2025", false).unwrap();
+        assert!(cards.get("play").is_none(), "the cards read no play: {}", cards["play"]);
+        assert_eq!(cards["top_series"][0]["name"], "Low Orbit", "the rest of the year is all there");
+        let page = year_in(&c, Some("ua".into()), 0, "", "2025", true).unwrap();
+        let shows = page["play"]["shows"].as_array().expect("the page's year tells the story");
+        assert_eq!((&shows[0]["id"], &shows[0]["plays"]), (&page["top_series"][0]["id"], &page["top_series"][0]["plays"]));
+        let day = |t: &Value| -> String { c.query_row("SELECT date(?1, 'unixepoch', 'localtime')", [t.as_i64().unwrap()], |r| r.get(0)).unwrap() };
+        let first = shows[0]["first_day"].as_str().unwrap();
+        assert!(day(&page["from"]).as_str() <= first && first < day(&page["to"]).as_str(), "{first} is outside the recap's own year");
+        let nothing = year_in(&c, Some("ub".into()), 0, "", "2025", true).unwrap();
+        assert!(nothing["empty"] == true && nothing.get("play").is_none(), "an empty year has no story");
+    }
+
+    /// The cards and a published profile read the year through `StoryYear::from_recap`, which finds each figure in
+    /// `build`'s answer by its name: a name changed on one side alone compiles, and a record or a whole chapter is
+    /// gone from every card without a word. A year with something for every field, read back field by field.
+    #[test]
+    fn the_story_reads_everything_build_writes() {
+        use crate::public::Title;
+        use crate::story::{Asked, Chapter, Finished, Named, Records, StoryYear, Together, Totals, Versus};
+        let c = year_db();
+        c.execute("UPDATE items SET genres = '[\"Animation\"]' WHERE id = 'm1'", []).unwrap();
+        // A show seen whole in one day (the binge, and finished), and one begun in February and left.
+        show(&c, "s1", "Low Orbit", &["e1", "e2", "e3"]);
+        show(&c, "s2", "Dropped Tales", &["f1", "f2", "f3", "f4"]);
+        for ep in ["e1", "e2", "e3"] {
+            episode(&c, "ua", ep, "2025-03-01", 950);
+        }
+        episode(&c, "ua", "f1", "2025-02-01", 950);
+        c.execute("UPDATE playbacks SET series_name = (SELECT name FROM items WHERE id = playbacks.series_id) WHERE series_id IS NOT NULL", []).unwrap();
+        // A film on the two days after (the rewatch, and three days in a row), and a song.
+        play(&c, "ua", "m1", "Movie", "2025-03-02", 600, None);
+        play(&c, "ua", "m1", "Movie", "2025-03-03", 600, None);
+        play(&c, "ua", "a1", "Audio", "2025-03-03", 200, None);
+        // A film asked for, arrived, and watched with bob; and a year before to hold this one against.
+        c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (9, 'seerr', 'Seerr', 'http://nas:5055', 'k', 1)", []).unwrap();
+        request(&c, 1, "ua", "Sintel", Some("m2"), "2025-04-01", Some("2025-04-20"));
+        let a = play(&c, "ua", "m2", "Movie", "2025-05-01", 900, None);
+        play(&c, "ub", "m2", "Movie", "2025-05-01", 900, Some(a));
+        c.execute("UPDATE playbacks SET group_id = ?1 WHERE id = ?1", [a]).unwrap();
+        play(&c, "ua", "m1", "Movie", "2024-06-01", 600, None);
+
+        let y = StoryYear::from_recap(&year_of(&c, Some("ua"), "2025"), "Alice").expect("a year with plays has a story");
+        assert_eq!(y.label, "2025");
+        assert_eq!(y.totals, Totals { plays: 8, watch_s: 6100, active_days: 5, titles: 7, movies: 3, episodes: 4, tracks: 1 });
+        let title = |name: &str, sub: Option<&str>, plays: i64, watch_s: i64, image: Option<&str>| Title { name: name.into(), sub: sub.map(str::to_string), plays, watch_s, image: image.map(str::to_string) };
+        assert_eq!(y.top_series, [title("Low Orbit", None, 3, 2850, Some("s1")), title("Dropped Tales", None, 1, 950, Some("s2"))]);
+        assert_eq!(y.top_movies, [title("Big Buck Bunny", Some("2008"), 2, 1200, Some("m1")), title("Sintel", Some("2010"), 1, 900, Some("m2"))]);
+        assert_eq!(y.top_tracks, [title("a1", None, 1, 200, None)], "a song the library lacks has no cover to show");
+        assert_eq!(y.genres, [Named { name: "Animation".into(), watch_s: 1200 }]);
+        let persona = y.persona.as_ref().expect("a year has a persona");
+        assert!(persona.key.is_some() && persona.n.is_some() && !persona.title.is_empty() && !persona.line.is_empty(), "{persona:?}");
+        assert_eq!((y.hours.len(), y.hours.iter().sum::<i64>(), y.weekdays.len(), y.weekdays.iter().sum::<i64>()), (24, 6100, 7, 6100));
+        assert_eq!(y.days, [("2025-02-01".to_string(), 950), ("2025-03-01".into(), 2850), ("2025-03-02".into(), 600), ("2025-03-03".into(), 800), ("2025-05-01".into(), 900)]);
+        assert_eq!(y.records, Records {
+            longest_streak_days: Some(3),
+            biggest_day: Some(("2025-03-01".into(), 2850)),
+            biggest_binge: Some(("Low Orbit".into(), 3)),
+            most_rewatched: Some(("Big Buck Bunny".into(), 2)),
+            oldest: Some(("Big Buck Bunny".into(), 2008)),
+        });
+        assert_eq!(y.together, Some(Together { evenings: 1, together_s: 900, share: 900.0 / 6100.0, top_title: Some(title("Sintel", None, 1, 0, Some("m2"))) }));
+        assert_eq!(y.finished, Some(Finished { count: 1, series: vec![title("Low Orbit", Some("2025-03-01"), 3, 0, Some("s1"))], dropped_count: 1 }));
+        assert_eq!(y.asked, Some(Asked { made: 1, available: 1, watched: 1 }));
+        assert_eq!(y.versus, Some(Versus { year: 2024, plays: 1, watch_s: 600 }));
+        assert_eq!(y.chapters(), Chapter::ALL, "every chapter has something to say");
     }
 
     /// Somebody else's year and the server's are an administrator's, and through a key only when it is for everybody.
@@ -987,12 +1084,15 @@ pub(crate) mod tests {
         let (from, to) = (at(&c, "2025-01-01") - 43_200, at(&c, "2026-01-01") - 43_200);
         let wh = format!("WHERE {NOT_LIVE_TV}");
         let w = Window { wh: format!("{wh} AND p.started_at >= ? AND p.started_at < ?"), args: vec![from.into(), to.into()], scope_wh: wh, scope_args: vec![], from, to };
-        let started = std::time::Instant::now();
-        let five = people(&c, &w, "Actor").unwrap();
-        let took = started.elapsed();
+        let (sql, args) = people_sql(&w, "Actor");
+        let (five, work) = steps(&c, &sql, &args);
+        assert_eq!(five, people(&c, &w, "Actor").unwrap());
         assert_eq!(five.len(), 5);
         assert_eq!(five[0]["top_title"], "s299", "the longest-watched show's people come first");
-        assert!(took < std::time::Duration::from_millis(300), "took {took:?}");
+        // Measured in steps: the five cost under three times adding the year's plays up per title, and the look per actor
+        // nearly 250 times. A stopwatch (300 ms here before) says as much about the machine as about the statement.
+        let (_, once) = steps(&c, &titles_sql(&w), &w.args);
+        assert!(work < once * 10, "{work} steps, where adding the plays up per title is {once}: a look at the year per actor");
     }
 
     #[test]

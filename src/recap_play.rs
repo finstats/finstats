@@ -189,23 +189,25 @@ fn top_title(c: &Connection, w: &Window, extra: &str, extra_args: Vec<SqlValue>)
 
 /// Every actor of the window, counted once.
 fn people_count(c: &Connection, w: &Window) -> Result<i64> {
-    Ok(c.query_row(
-        &format!("SELECT COUNT(DISTINCT ip.person_id) FROM ({}) t CROSS JOIN item_people ip ON ip.item_id = t.item_id AND ip.kind = 'Actor'", titles_sql(w)),
-        params_from_iter(w.args.iter()),
-        |r| r.get(0),
-    )?)
+    Ok(c.query_row(&people_count_sql(w), params_from_iter(w.args.iter()), |r| r.get(0))?)
+}
+
+/// The statement `people_count` runs, over the window's own arguments.
+fn people_count_sql(w: &Window) -> String {
+    format!("SELECT COUNT(DISTINCT ip.person_id) AS n FROM ({}) t CROSS JOIN item_people ip ON ip.item_id = t.item_id AND ip.kind = 'Actor'", titles_sql(w))
 }
 
 /// The actors watched longest in the window.
 fn people_list(c: &Connection, w: &Window) -> Result<Vec<Map<String, Value>>> {
-    rows_json(
-        c,
-        &format!(
-            "SELECT ip.person_id AS id, MAX(ip.name) AS name, MAX(ip.has_image) AS has_image, SUM(t.plays) AS plays, SUM(t.watch_s) AS watch_s, COUNT(*) AS titles
+    rows_json(c, &people_list_sql(w), &w.args)
+}
+
+/// The statement `people_list` runs, over the window's own arguments.
+fn people_list_sql(w: &Window) -> String {
+    format!(
+        "SELECT ip.person_id AS id, MAX(ip.name) AS name, MAX(ip.has_image) AS has_image, SUM(t.plays) AS plays, SUM(t.watch_s) AS watch_s, COUNT(*) AS titles
              FROM ({}) t CROSS JOIN item_people ip ON ip.item_id = t.item_id AND ip.kind = 'Actor' GROUP BY ip.person_id ORDER BY watch_s DESC LIMIT {PEOPLE}",
-            titles_sql(w)
-        ),
-        &w.args,
+        titles_sql(w)
     )
 }
 
@@ -392,7 +394,7 @@ fn past(c: &Connection, w: &Window, year: i64) -> Result<Vec<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::recap::tests::{at, play, year_db};
+    use crate::recap::tests::{at, play, steps, year_db};
 
     fn story(c: &Connection, user: Option<&str>, year: &str) -> Value {
         let (_, y, w) = crate::recap::window(c, user, 0, year, None).unwrap();
@@ -630,16 +632,20 @@ mod tests {
         }
         tx.commit().unwrap();
         let (_, _, w) = crate::recap::window(&c, None, 0, "2025", None).unwrap();
-        let of = |what: &str, f: &dyn Fn() -> Value| -> Value {
-            let started = std::time::Instant::now();
-            let out = f();
-            assert!(started.elapsed() < std::time::Duration::from_millis(500), "{what} took {:?}", started.elapsed());
-            out
+        // Measured in steps, not on a stopwatch (500 ms a question before), which says how busy the machine is: each
+        // question costs little more than adding the plays up per title, and counted per play the cheapest (three genres
+        // a title) was twice that, the actors over ten times.
+        let (_, once) = steps(&c, &titles_sql(&w), &w.args);
+        let of = |what: &str, sql: &str, args: &[SqlValue]| -> Value {
+            let (rows, work) = steps(&c, sql, args);
+            assert!(work < once * 3 / 2, "{what}: {work} steps, where adding the plays up per title is {once}: counted per play");
+            json!(rows)
         };
-        let five = of("the five", &|| json!(crate::recap::people(&c, &w, "Actor").unwrap()));
-        let list = of("the twenty", &|| json!(people_list(&c, &w).unwrap()));
-        assert_eq!(of("how many", &|| json!(people_count(&c, &w).unwrap())), 90);
-        let genres = of("the genres", &|| json!(crate::recap::genres(&c, &w, GENRES).unwrap()));
+        let (sql, args) = crate::recap::people_sql(&w, "Actor");
+        let five = of("the five", &sql, &args);
+        let list = of("the twenty", &people_list_sql(&w), &w.args);
+        assert_eq!(of("how many", &people_count_sql(&w), &w.args)[0]["n"], 90);
+        let genres = of("the genres", &crate::recap::genres_sql(&w, GENRES), &w.args);
         // The busiest actor is in 16 of the 20 shows, each of them 400 plays of a minute.
         assert_eq!(five[0]["titles"], 16);
         assert_eq!(five[0]["plays"], 16 * 400);

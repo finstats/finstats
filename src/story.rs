@@ -428,14 +428,16 @@ fn svg_in(lang: &str, ch: Chapter, y: &StoryYear, posters: &Posters) -> String {
         Chapter::Films => ranked(lang, &mut c, &y.top_movies, posters, "hours", "server.story.top.films"),
         Chapter::Music => ranked(lang, &mut c, &y.top_tracks, posters, "minutes", "server.story.top.songs"),
         Chapter::Genres => {
-            let top = headline(&mut c, 560.0, &say(lang, "server.story.mostly", &[("genre", y.genres[0].name.as_str().into())]));
-            let max = y.genres.iter().map(|g| g.watch_s).max().unwrap_or(1).max(1);
-            for (i, g) in y.genres.iter().enumerate() {
-                let gy = top + 120.0 + i as f64 * 160.0;
-                c.text_fit(X, gy, Style(40.0, 600, TEXT), &g.name, Some(WIDE - 200.0));
-                c.text(X + WIDE - 180.0, gy, Style(34.0, 400, MUTED), &count(lang, "server.story.hours_short", g.watch_s / 3600));
-                let w = (WIDE * g.watch_s as f64 / max as f64).max(8.0);
-                c.push(format!(r#"<rect x="{X}" y="{:.0}" width="{WIDE}" height="28" rx="14" fill="{TILE}"/><rect x="{X}" y="{:.0}" width="{w:.0}" height="28" rx="14" fill="{}"/>"#, gy + 30.0, gy + 30.0, if i == 0 { ACCENT_HI } else { "#5e4ba8" }));
+            if let Some(first) = y.genres.first() {
+                let top = headline(&mut c, 560.0, &say(lang, "server.story.mostly", &[("genre", first.name.as_str().into())]));
+                let max = y.genres.iter().map(|g| g.watch_s).max().unwrap_or(1).max(1);
+                for (i, g) in y.genres.iter().enumerate() {
+                    let gy = top + 120.0 + i as f64 * 160.0;
+                    c.text_fit(X, gy, Style(40.0, 600, TEXT), &g.name, Some(WIDE - 200.0));
+                    c.text(X + WIDE - 180.0, gy, Style(34.0, 400, MUTED), &count(lang, "server.story.hours_short", g.watch_s / 3600));
+                    let w = (WIDE * g.watch_s as f64 / max as f64).max(8.0);
+                    c.push(format!(r#"<rect x="{X}" y="{:.0}" width="{WIDE}" height="28" rx="14" fill="{TILE}"/><rect x="{X}" y="{:.0}" width="{w:.0}" height="28" rx="14" fill="{}"/>"#, gy + 30.0, gy + 30.0, if i == 0 { ACCENT_HI } else { "#5e4ba8" }));
+                }
             }
         }
         Chapter::Persona => {
@@ -669,6 +671,18 @@ mod tests {
             assert!(!ch.contains(&gone), "{gone:?} offered with nothing to say");
         }
         assert_eq!(ch[0], Chapter::Year, "the story always opens on the year");
+    }
+
+    /// `svg` is public and takes any chapter: asked for one the year has nothing for, it draws the frame, as the
+    /// chapters that look before they read do, where the genres' card read the first of none.
+    #[test]
+    fn a_chapter_with_nothing_to_say_still_draws() {
+        let s = StoryYear::from_recap(&json!({ "year": 2025, "totals": { "plays": 3, "watch_s": 3600 } }), "").unwrap();
+        assert_eq!(s.chapters(), [Chapter::Year, Chapter::Numbers], "a year of totals alone");
+        for ch in Chapter::ALL {
+            let card = svg_in("en-GB", ch, &s, &Posters::new());
+            assert!(card.starts_with("<svg") && card.ends_with("</svg>"), "{ch:?}: {card}");
+        }
     }
 
     #[test]
