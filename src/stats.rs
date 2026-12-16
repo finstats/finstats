@@ -3060,7 +3060,8 @@ mod tests {
     fn a_tautulli_viewing_is_no_stream_of_its_whole_span() {
         let c = conn();
         c.execute_batch("DELETE FROM playbacks").unwrap();
-        let now = db::now();
+        // Counted from noon: from this very moment, the live play ran past midnight in the half hour from half past eight.
+        let now: i64 = c.query_row("SELECT CAST(strftime('%s', date('now', 'localtime') || ' 12:00:00', 'utc') AS INTEGER)", [], |r| r.get(0)).unwrap();
         for (n, source) in ["tautulli", "tautulli", "tautulli", "live"].iter().enumerate() {
             let from = now - 40 * 86_400 + n as i64 * 3_600;
             let to = if *source == "live" { from + 1_800 } else { from + 20 * 86_400 + 1_800 };

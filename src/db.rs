@@ -776,6 +776,20 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     UPDATE api_keys SET permissions = '["calendar:read"]' WHERE scope = 'calendar';
     ALTER TABLE api_keys DROP COLUMN scope;
     "#,
+    // user_version 46: Templates of one's own for API keys (2.5.0): a name, the permissions and whose data, to start a
+    //      key from. It opens nothing and holds no secret; theirs to keep, so it travels in a backup, where its id means
+    //      nothing and (user_id, name) says which it is.
+    r#"
+    CREATE TABLE key_templates (
+        id          INTEGER PRIMARY KEY,
+        user_id     TEXT NOT NULL,
+        name        TEXT NOT NULL,
+        permissions TEXT NOT NULL DEFAULT '[]',   -- JSON: ["activity:read", …]
+        everyone    INTEGER NOT NULL DEFAULT 0,   -- 0 = for a key that reads its maker's own data
+        created_at  INTEGER NOT NULL,
+        UNIQUE (user_id, name)
+    );
+    "#,
 ];
 
 /// One look at the file before anything opens it for real. The pool retries a connection that fails for its whole

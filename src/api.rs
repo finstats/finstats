@@ -90,6 +90,8 @@ pub fn router(app: App) -> Router {
         .route("/keys", get(crate::keys::list).post(crate::keys::create))
         .route("/keys/permissions", get(crate::keys::permissions))
         .route("/keys/verify", get(crate::keys::verify))
+        .route("/keys/templates", post(crate::keys::save_template))
+        .route("/keys/templates/{id}", delete(crate::keys::remove_template))
         .route("/keys/{id}", put(crate::keys::update).delete(crate::keys::revoke))
         .route("/keys/{id}/roll", post(crate::keys::roll))
         .route("/openapi.json", get(crate::openapi::openapi))

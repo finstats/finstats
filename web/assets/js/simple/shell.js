@@ -140,6 +140,7 @@ function escTarget(path) {
   if (/^\/users\/[^/]+/.test(path)) return can('see_everyone') ? { up: '/users' } : null;
   if (/^\/items\/[^/]+/.test(path)) return { up: '/libraries', back: true };
   if (/^\/settings\/tasks\/[^/]+/.test(path)) return { up: '/settings/tasks' };
+  if (/^\/settings\/keys\/[^/]+/.test(path)) return { up: '/settings/keys', back: true };   // a key being made or changed: a step back, with what was filled in
   return null;
 }
 

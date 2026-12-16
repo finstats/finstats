@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-14 (2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.4.1; schema `user_version` 44; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-16 (2.5.0: permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description; 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev-2.5.0` (crate version 2.5.0; schema `user_version` 45; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -246,6 +246,7 @@ MISC
 | **located** | from_id | to_id, at, by | Owner's choices in Unlinked media; consulted before any relink rule |
 | **sessions** | token_hash | user_id, is_admin (fallback only), expires_at, seq | sha256 of token; max 30 per person |
 | **api_keys** | id | token_hash, user_id, name, permissions (JSON names), everyone, ip_allow, ip_deny (JSON), starts_at, expires_at, updated_at, rolled_at, last_used_*, revoked_at | `fs_` + 64 hex; what it may do is `grants.rs` |
+| **key_templates** | id | user_id, name (UNIQUE together), permissions (JSON names), everyone, created_at | A person's own templates for keys, twenty at most; opens nothing; in backups by (user, name). New in 2.5.0 (migration 46) |
 | **user_permissions** | user_id | permissions (JSON) | Grants only add |
 | **public_profiles** | user_id | token, published, display_name, sections | |
 | **appearance** | user_id | finui_preset | No row = FinUI defaults |
@@ -296,7 +297,8 @@ backups, pruned apart; not exported), `jellyfin_url`,
 
 gzip JSON Lines (`finstats-backup-YYYYMMDD-HHMMSS.jsonl.gz`, in UTC, trying the current second and up to 1,023 earlier seconds on name collisions, never written over an existing file; placement and undo-delete require hard-link support): header, the settings blob, then rows tagged by table and
 matched **by column name** both ways. `backup::TABLES`: playbacks, playback_events, manual_seen, user_permissions,
-home_addresses, server_events, devices, security_alerts, audit, watchlist, located, health_dismissed, appearance, welcomed.
+home_addresses, server_events, devices, security_alerts, audit, watchlist, located, health_dismissed, appearance, welcomed,
+key_templates.
 
 Never exported: secrets (Jellyfin URL/key, sessions, api_keys, services, notify_targets), the library (re-readable),
 Pipeline tables, derived tables, public_profiles, library access (`visible_items`, `users.access_*`). Restore reads the whole
@@ -337,7 +339,7 @@ in `openapi.rs`, and its permission in the docs' table.
 | `/recap`, `/recap/cards/{chapter}`, `/recap/cards.zip` | GET | AuthUser (`whose_year`) | recap, story, recap_play |
 | `/theme/item/{id}` | GET | AuthUser, library access (hidden = 404) | api (`item_theme`), jellyfin |
 | `/me/seen`, `/me/watchlist*`, `/me/appearance`, `/me/public-profile*` | various | caller only | profile, watchlist, appearance, public |
-| `/keys`, `/keys/{id}`, `/keys/{id}/roll`, `/keys/permissions`, `/keys/verify` | GET/POST/PUT/DELETE | AuthUser; writes need a session, changing and rolling the key's maker | keys, grants |
+| `/keys`, `/keys/{id}`, `/keys/{id}/roll`, `/keys/permissions`, `/keys/verify`, `/keys/templates`, `/keys/templates/{id}` | GET/POST/PUT/DELETE | AuthUser; writes need a session, changing and rolling the key's maker; a template is its keeper's own | keys, grants |
 | `/openapi.json` | GET | AuthUser (any key) | openapi |
 | `/calendar.ics` | GET | CalendarKey (a key with `calendar:read` alone in `?key=`, any with it as Bearer, never cookie) | ical |
 | `/upcoming`, `/requests*` | GET | AuthUser, pinned scope | pipeline |
@@ -605,7 +607,7 @@ missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 fe
 FinStats layout: `/` dashboard, `/recap`, `/activity`, `/together`, `/users` (`see_everyone`), `/users/:id` (+
 `/timeline`, `/watchlist`), `/libraries` (+ `/:id`, `/:id/titles`), `/items/:id`, `/people` (everybody credited), `/people/:id`, `/playback`,
 `/pipeline`, `/server/:section` (`see_server`: overview, jobs, devices, plugins, capacity, health, log, audit),
-`/security` (`see_network`), `/settings/:section` (+ `/settings/tasks/:task`), `/changelog`, `/licenses`, `/setup`,
+`/security` (`see_network`), `/settings/:section` (+ `/settings/tasks/:task`, `/settings/keys/new`, `/settings/keys/:id`), `/changelog`, `/licenses`, `/setup`,
 `/login`, `/welcome`. Settings sections live in `settings/*.js` and export
 `{ key, label, sub, group, icon, visible, entries, render(slot, store) }`.
 

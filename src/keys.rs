@@ -113,23 +113,41 @@ fn ranges(field: &'static str, list: &[String]) -> Result<Vec<String>, FormError
     Ok(addresses::names(&read.collect::<Result<Vec<_>, _>>()?))
 }
 
-/// What a form asks for, if this person may ask for it.
-pub fn check(body: &KeyBody, user: &AuthUser, now: i64) -> Result<Asked, FormError> {
-    let name = body.name.trim();
+/// A name as a form gives it: something, of at most 60 characters. `refusal` is the catalogue's sentence for anything else.
+fn named<'a>(name: &'a str, refusal: &str) -> Result<&'a str, FormError> {
+    let name = name.trim();
     if name.is_empty() || name.chars().count() > 60 {
-        return Err(FormError::at("name", t("server.keys.name", &[])));
+        return Err(FormError::at("name", t(refusal, &[])));
     }
+    Ok(name)
+}
+
+/// The permissions a form names: at least one, and every one of them known.
+fn named_permissions(names: &[String]) -> Result<Grants, FormError> {
     let bad = |message: String| FormError::at("permissions", message);
-    let can = Grants::parse(body.permissions.iter().map(String::as_str))
+    let can = Grants::parse(names.iter().map(String::as_str))
         .map_err(|unknown| bad(t("server.keys.unknown_permission", &[("name", unknown.chars().take(60).collect::<String>().into())])))?;
     if can.is_empty() {
         return Err(bad(t("server.keys.no_permission", &[])));
     }
-    let everyone = match body.people.as_deref() {
-        Some("everyone") => true,
-        Some("me") => false,
-        _ => return Err(FormError::at("people", t("server.keys.people", &[]))),
-    };
+    Ok(can)
+}
+
+/// Whose data a form asks for: everybody's (true) or its maker's own. Said, never guessed.
+fn named_people(people: Option<&str>) -> Result<bool, FormError> {
+    match people {
+        Some("everyone") => Ok(true),
+        Some("me") => Ok(false),
+        _ => Err(FormError::at("people", t("server.keys.people", &[]))),
+    }
+}
+
+/// What a form asks for, if this person may ask for it.
+pub fn check(body: &KeyBody, user: &AuthUser, now: i64) -> Result<Asked, FormError> {
+    let name = named(&body.name, "server.keys.name")?;
+    let bad = |message: String| FormError::at("permissions", message);
+    let can = named_permissions(&body.permissions)?;
+    let everyone = named_people(body.people.as_deref())?;
     if everyone && !user.perms.see_everyone {
         return Err(FormError::at("people", t("server.keys.not_everyone", &[])));
     }
@@ -223,9 +241,14 @@ pub async fn list(State(app): State<App>, user: AuthUser) -> ApiResult {
     Ok(Json(json!({ "keys": keys, "max": MAX_KEYS_PER_USER })))
 }
 
-/// `GET /api/keys/permissions`: every permission there is, in words, and which of them the caller may give a key.
-pub async fn permissions(user: AuthUser) -> ApiResult {
-    Ok(Json(grants::catalogue(user.is_admin, user.perms)))
+/// `GET /api/keys/permissions`: every permission there is, in words, which of them the caller may give a key, the
+/// templates FinStats comes with, and the caller's own (`saved`).
+pub async fn permissions(State(app): State<App>, user: AuthUser) -> ApiResult {
+    let mut catalogue = grants::catalogue(user.is_admin, user.perms);
+    let uid = user.id.clone();
+    catalogue["saved"] = app.db.call(move |c| templates_in(c, &uid)).await?.into();
+    catalogue["saved_max"] = MAX_TEMPLATES_PER_USER.into();
+    Ok(Json(catalogue))
 }
 
 /// `GET /api/keys/verify`: what the key sent with the request is, and what of it works now.
@@ -413,6 +436,102 @@ pub async fn revoke(State(app): State<App>, user: AuthUser, Path(id): Path<i64>)
     Ok(Json(json!({ "ok": true })))
 }
 
+// ---------------------------------------------------------------- templates of one's own
+
+/// Templates one person may keep.
+pub const MAX_TEMPLATES_PER_USER: i64 = 20;
+
+/// A template as a form describes it: what a key made from it starts with. It opens nothing itself.
+#[derive(Deserialize, Default, Clone)]
+pub struct TemplateBody {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    permissions: Vec<String>,
+    people: Option<String>,
+}
+
+/// The same, checked.
+#[derive(Debug, PartialEq)]
+pub struct Template {
+    name: String,
+    grant: KeyGrant,
+}
+
+/// What a template may be: a name, known permissions, whose data. Not whether its maker holds them: a key made from it is
+/// checked when it is made (`check`), and a template outlives a permission taken away and given back.
+pub fn check_template(body: &TemplateBody) -> Result<Template, FormError> {
+    let name = named(&body.name, "server.keys.template_name")?;
+    Ok(Template { name: name.to_string(), grant: KeyGrant { can: named_permissions(&body.permissions)?, everyone: named_people(body.people.as_deref())? } })
+}
+
+/// One person's templates, by name. What a row holds that this FinStats does not know (a backup of a newer one) is left out.
+fn templates_in(c: &Connection, uid: &str) -> Result<Vec<Value>> {
+    let mut s = c.prepare("SELECT id, name, permissions, everyone, created_at FROM key_templates WHERE user_id = ?1 ORDER BY name COLLATE NOCASE, id")?;
+    let rows = s.query_map([uid], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, bool>(3)?, r.get::<_, i64>(4)?)))?;
+    let mut out = vec![];
+    for row in rows {
+        let (id, name, stored, everyone, created_at) = row?;
+        let names: Vec<String> = serde_json::from_str(&stored).unwrap_or_default();
+        let known = names.iter().map(String::as_str).filter(|n| Grants::parse([*n]).is_ok());
+        let can = Grants::parse(known).unwrap_or_default();
+        out.push(json!({ "id": id, "name": name, "permissions": can.names(), "people": grants::people(everyone), "created_at": created_at }));
+    }
+    Ok(out)
+}
+
+/// Keep a template for `uid`: its id, or `None` when they keep as many as one person may. One of the same name is replaced.
+fn save_template_in(c: &mut Connection, uid: &str, template: &Template, now: i64) -> Result<Option<i64>> {
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let names = json!(template.grant.can.names()).to_string();
+    let had: Option<i64> = tx.query_row("SELECT id FROM key_templates WHERE user_id = ?1 AND name = ?2", params![uid, template.name], |r| r.get(0)).optional()?;
+    let id = match had {
+        Some(id) => {
+            tx.execute("UPDATE key_templates SET permissions = ?2, everyone = ?3 WHERE id = ?1", params![id, names, template.grant.everyone])?;
+            id
+        }
+        None => {
+            let kept: i64 = tx.query_row("SELECT COUNT(*) FROM key_templates WHERE user_id = ?1", [uid], |r| r.get(0))?;
+            if kept >= MAX_TEMPLATES_PER_USER {
+                return Ok(None);
+            }
+            tx.execute("INSERT INTO key_templates(user_id, name, permissions, everyone, created_at) VALUES (?1, ?2, ?3, ?4, ?5)", params![uid, template.name, names, template.grant.everyone, now])?;
+            tx.last_insert_rowid()
+        }
+    };
+    tx.commit()?;
+    Ok(Some(id))
+}
+
+/// Remove `id` if it is `uid`'s. Somebody else's is not there.
+fn remove_template_in(c: &Connection, id: i64, uid: &str) -> Result<bool> {
+    Ok(c.execute("DELETE FROM key_templates WHERE id = ?1 AND user_id = ?2", params![id, uid])? > 0)
+}
+
+/// `POST /api/keys/templates`: keep a template of one's own, to start keys from. One of the same name is replaced.
+pub async fn save_template(State(app): State<App>, user: AuthUser, Json(body): Json<TemplateBody>) -> Result<axum::response::Response, FormError> {
+    only_a_session(&user)?;
+    let template = check_template(&body)?;
+    let kept = app
+        .db
+        .call(move |c| {
+            let Some(id) = save_template_in(c, &user.id, &template, db::now())? else { return Ok(None) };
+            Ok(templates_in(c, &user.id)?.into_iter().find(|t| t["id"] == id))
+        })
+        .await?
+        .ok_or_else(|| ApiError::bad_request(t("server.keys.too_many_templates", &[("max", MAX_TEMPLATES_PER_USER.into())])))?;
+    Ok((StatusCode::CREATED, Json(kept)).into_response())
+}
+
+/// `DELETE /api/keys/templates/{id}`: remove one of one's own templates. Keys made from it stay as they are.
+pub async fn remove_template(State(app): State<App>, user: AuthUser, Path(id): Path<i64>) -> ApiResult {
+    only_a_session(&user)?;
+    if !app.db.call(move |c| remove_template_in(c, id, &user.id)).await? {
+        return Err(ApiError::not_found("Template"));
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,6 +617,86 @@ mod tests {
         // A leaked key must not be able to mint its own successors: managing keys takes a signed-in browser.
         assert!(only_a_session(&bob()).is_ok());
         assert_eq!(only_a_session(&user(Credential::Key { id: 1, grant: KeyGrant::everything() })).unwrap_err().0, StatusCode::FORBIDDEN);
+    }
+
+    // ---- templates of one's own
+
+    fn template(v: Value) -> TemplateBody {
+        let mut whole = json!({ "name": "Dashboards", "permissions": ["activity:read", "library:read"], "people": "me" });
+        for (k, v) in v.as_object().unwrap() {
+            whole[k] = v.clone();
+        }
+        serde_json::from_value(whole).unwrap()
+    }
+    fn kept(c: &mut Connection, uid: &str, v: Value) -> Option<i64> {
+        save_template_in(c, uid, &check_template(&template(v)).map_err(|e| e.error.1).unwrap(), NOW).unwrap()
+    }
+
+    #[test]
+    fn a_template_is_kept_listed_and_removed_by_its_owner_alone() {
+        let mut c = conn();
+        let id = kept(&mut c, "u2", json!({})).unwrap();
+        assert_eq!(templates_in(&c, "u2").unwrap(), vec![json!({ "id": id, "name": "Dashboards", "permissions": ["activity:read", "library:read"], "people": "me", "created_at": NOW })]);
+        assert!(templates_in(&c, "u1").unwrap().is_empty(), "somebody else's templates are listed");
+        assert!(!remove_template_in(&c, id, "u1").unwrap(), "somebody else removed it");
+        assert!(remove_template_in(&c, id, "u2").unwrap());
+        assert!(templates_in(&c, "u2").unwrap().is_empty());
+        assert!(!remove_template_in(&c, id, "u2").unwrap(), "gone is gone");
+    }
+
+    /// Saving under a name there is replaces it: the same template, with what it holds now.
+    #[test]
+    fn a_template_saved_again_under_its_name_is_replaced() {
+        let mut c = conn();
+        let id = kept(&mut c, "u2", json!({})).unwrap();
+        let again = kept(&mut c, "u2", json!({ "permissions": ["watchlist:edit"], "people": "everyone" })).unwrap();
+        assert_eq!(again, id);
+        let list = templates_in(&c, "u2").unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!((&list[0]["permissions"], &list[0]["people"]), (&json!(["watchlist:edit"]), &json!("everyone")));
+        // The same name is somebody else's own template.
+        assert_ne!(kept(&mut c, "u3", json!({})).unwrap(), id);
+    }
+
+    #[test]
+    fn at_most_twenty_templates_per_person() {
+        let mut c = conn();
+        for n in 0..MAX_TEMPLATES_PER_USER {
+            assert!(kept(&mut c, "u2", json!({ "name": format!("Template {n}") })).is_some());
+        }
+        assert!(kept(&mut c, "u2", json!({ "name": "One more" })).is_none());
+        assert!(kept(&mut c, "u2", json!({ "name": "Template 3", "permissions": ["recap:read"] })).is_some(), "one there is can still be replaced");
+        assert!(kept(&mut c, "u3", json!({ "name": "One more" })).is_some(), "somebody else's templates are theirs");
+    }
+
+    #[test]
+    fn a_template_is_refused_for_what_a_key_would_be() {
+        let refused = |v: Value| {
+            let e = check_template(&template(v.clone())).err().unwrap_or_else(|| panic!("{v} was taken"));
+            assert_eq!(e.error.0, StatusCode::BAD_REQUEST);
+            assert!(!e.error.1.contains("server."), "{}", e.error.1);
+            e.field
+        };
+        assert_eq!(refused(json!({ "name": "  " })), Some("name"));
+        assert_eq!(refused(json!({ "name": "x".repeat(61) })), Some("name"));
+        assert_eq!(refused(json!({ "permissions": [] })), Some("permissions"));
+        assert_eq!(refused(json!({ "permissions": ["time_travel:edit"] })), Some("permissions"));
+        assert_eq!(refused(json!({ "people": "nobody" })), Some("people"));
+        assert_eq!(refused(json!({ "people": null })), Some("people"));
+        // What a template holds is not what its maker holds: it opens nothing by itself, and a key made from it is checked.
+        assert!(check_template(&template(json!({ "permissions": ["backups:edit"], "people": "everyone" }))).is_ok());
+    }
+
+    /// A row from a backup of a newer FinStats, or one somebody wrote by hand: what is not known here is left out.
+    #[test]
+    fn a_template_holding_what_this_version_does_not_know_is_read_without_it() {
+        let c = conn();
+        c.execute_batch(
+            r#"INSERT INTO key_templates(user_id, name, permissions, everyone, created_at) VALUES ('u2', 'Newer', '["activity:read","time_travel:edit"]', 0, 5), ('u2', 'Not a list', '{"a":1}', 1, 5), ('u2', 'Not JSON', 'x', 0, 5)"#,
+        )
+        .unwrap();
+        let read: Vec<(Value, Value)> = templates_in(&c, "u2").unwrap().into_iter().map(|t| (t["name"].clone(), t["permissions"].clone())).collect();
+        assert_eq!(read, vec![(json!("Newer"), json!(["activity:read"])), (json!("Not a list"), json!([])), (json!("Not JSON"), json!([]))]);
     }
 
     #[test]

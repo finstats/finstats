@@ -288,6 +288,7 @@ function escTarget(path) {
   if (/^\/items\/[^/]+/.test(path)) return { up: '/libraries', back: true };     // reached from anywhere, so return to wherever that was
   if (/^\/people\/[^/]+/.test(path)) return { up: '/people', back: true };
   if (/^\/settings\/tasks\/[^/]+/.test(path)) return { up: '/settings/tasks' };   // a job's schedule, back to the list
+  if (/^\/settings\/keys\/[^/]+/.test(path)) return { up: '/settings/keys', back: true };   // a key being made or changed: a step back, with what was filled in
   return null;
 }
 

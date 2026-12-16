@@ -455,6 +455,8 @@ pub const ROUTES: &[Route] = &[
     r("PUT", "/keys/{id}", Takes::Session, "Change what a key may do"),
     r("POST", "/keys/{id}/roll", Takes::Session, "Give a key a new secret"),
     r("DELETE", "/keys/{id}", Takes::Session, "Revoke a key"),
+    r("POST", "/keys/templates", Takes::Session, "Keep a template of your own for keys"),
+    r("DELETE", "/keys/templates/{id}", Takes::Session, "Remove one of your templates"),
     // Server
     r("GET", "/server", read(Group::Server), "The Jellyfin server, its devices and plugins"),
     r("GET", "/server/capacity", read(Group::Server), "Disks, and how many streams at once"),

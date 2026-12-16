@@ -1197,6 +1197,19 @@ change.
     (`openapi.rs`). A test reads the handlers' own structs, so it can neither name a parameter that is not read nor leave one out.
 13. The table is looked through from the top on each request with a key: about 130 entries, well under a microsecond beside
     the queries that resolve the key, so there is no index to keep.
+14. **A person keeps templates of their own for keys, and FinStats comes with some** (the owner, 2026-12-16: "have
+    import/export of api perms. Create templates, and have pre difined templates"; `key_templates`, migration 46,
+    `POST` and `DELETE /keys/templates`, `saved` in `GET /keys/permissions`). A template is a name, permissions and whose
+    data; it opens nothing and holds no secret. So it is checked for shape only (a name, known permissions, `me` or
+    `everyone`) and may hold what its maker may not give: the key made from it is checked when it is made (3), and the
+    form fills in only what may be given now and says what it left out. One of the same name is replaced, twenty a
+    person, kept and removed with a session like the keys themselves. A row holding a permission this version does not
+    know (a backup of a newer one) is read without it. It travels in a backup by (person, name); its number means
+    nothing elsewhere ("Backups" 1).
+15. **Export and import are the page's own, and carry no secret and no days**: the export is JSON of the name, the
+    permissions, whose data and the two address lists (`format: finstats-key-permissions`); an import is read for its
+    shape in the browser and only fills in the form, so nothing is made by it and the server judges the key as any other.
+    Days are left out because they would be over when they arrive.
 
 ## MCP server (`mcp.rs`, `mcp_tools.rs`, `mcp_plain.rs`, `POST /mcp`, 2.5.0)
 
@@ -1815,6 +1828,40 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 8. Backups, Security and Collection link to their job's schedule; none of them holds a timing control of its own any more.
 9. The licences page is reached from a button in Settings; the route itself is open to anyone signed in. Settings → System
    links to FinUI's site.
+10. **API and MCP (`settings/keys.js`, `key-form.js`, `key-words.js`, 2.5.0) has the shape of Cloudflare's API tokens**
+    (owner's words, in "API permissions"): a template or nothing, a form of permission rows, whose data, addresses *Is in* /
+    *Is not in* and two days, a summary before anything is made, the key shown once with a command that tries it. The MCP
+    server is on the same page, since it takes the same keys (owner's decision, 2026-12-14). The section's key stays `keys`,
+    and `#keys`, `#key-new` and `#mcp` are its anchors.
+11. **Every step of making a key has an address** (`/settings/keys/new`, `?template=dashboard`, `?step=summary`,
+    `/settings/keys/:id`), so Back, Esc (`escTarget`) and a step pressed go to it with everything as it was left. What is
+    filled in is kept in memory, for the person who filled it in, until the key is made or the list is opened; an address
+    opened without it begins again. A key with its secret is handed to the list the same way and never put in an address,
+    the history or storage.
+12. **The page holds no rule of its own**: which permissions may be given, their words and the templates are the server's
+    (`GET /keys/permissions`), and what is not to be given is not offered. What is known beforehand is said where it is
+    chosen and with the way out (a permission that takes everybody's data offers to switch to it; a calendar key is said to
+    stay one before it is changed). What the server refuses is said at the field its answer names (`field`), at the very
+    address when it is about one, with the form as it was.
+13. **Superseded by 16** (2026-12-16). A key was drawn with the teeth its permissions cut (`keyGlyph`), on the list, the
+    templates, beside the form and on the summary.
+14. **A day typed into the form is read in the format chosen in Appearance** before FinUI's date picker reads it (which takes
+    03/04 for the 3rd of April), and the last day counts whole: a key that works until the 5th works on the 5th. A day nobody
+    touched keeps the very second it had.
+15. A list in a sentence is joined by the catalogue (`settings.keys.list`), not `Intl.ListFormat`: Chromium has no Nynorsk
+    and says "and".
+16. **The page looks like the rest of Settings and is laid out like Cloudflare's token pages; nothing on it is drawn**
+    (the owner, 2026-12-16: "the ugly physical keys look", "I want cloudflare type of permissions"). The list is a table
+    (name, permissions, whose data, status), a `<tbody>` for each key so that what stands in its way is a line under it. The
+    templates are rows with *Use template*, and *Start from nothing* is a row of its own. A permission is a row of three
+    selects under their columns' names, *Area*, *Permission* and *Access*: an area chosen first leaves only its permissions,
+    and a permission chosen first says its area. Whose data is a select, an address is an operator (*Is in*, *Is not in*)
+    and a value, and the summary is a table of each permission with what it opens. No drawn key, no stepper and no panel
+    beside the form: the address and Back are the steps (11).
+17. **Templates of one's own, an import and an export are beside what they act on**: *Your templates* under FinStats' own
+    on the start page, each with *Use template* and a remove that asks first; *Import permissions* beside *Start from
+    nothing*; *Export permissions…* and *Save as template…* in a key's menu and on the summary. An import lives in memory
+    like the draft (11): its address opened without it begins again.
 
 ## Navigation (`shell.js`, `search.js`, `menus.js`, FinUI `desktop-nav`, `mobile-nav`, `search`, `context-menu`)
 

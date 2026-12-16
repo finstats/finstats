@@ -376,6 +376,9 @@ mod pages_tests {
         // The buttons and menus of Jellystat's, Streamystats' and Tautulli's own (English) pages, named in the import steps.
         "js/settings/import.js:Settings", "js/settings/import.js:Backup", "js/settings/import.js:Activity", "js/settings/import.js:Backups",
         "js/settings/import.js:Actions", "js/settings/import.js:Download",
+        // Commands to paste into a terminal, and a header's value.
+        "js/settings/keys.js:claude mcp add --transport http finstats ${mcpUrl()} --header \"Authorization: Bearer ${key}\"", "js/settings/keys.js:Bearer ${key}",
+        "js/settings/keys.js:curl -H \"Authorization: Bearer ${key}\" ${base()}/api/keys/verify",
     ];
 
     #[test]

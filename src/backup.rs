@@ -39,7 +39,7 @@ const SUFFIX: &str = ".jsonl.gz";
 
 /// In the order they are written, which is also the order they must be read in: a timeline row
 /// needs its play to exist.
-const TABLES: [&str; 14] = ["playbacks", "playback_events", "manual_seen", "user_permissions", "home_addresses", "server_events", "devices", "security_alerts", "audit", "watchlist", "located", "health_dismissed", "appearance", "welcomed"];
+const TABLES: [&str; 15] = ["playbacks", "playback_events", "manual_seen", "user_permissions", "home_addresses", "server_events", "devices", "security_alerts", "audit", "watchlist", "located", "health_dismissed", "appearance", "welcomed", "key_templates"];
 
 pub fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join("backups")
@@ -833,6 +833,12 @@ fn apply(tx: &Connection, v: &Value, st: &mut Restoring) -> Result<()> {
                 st.res.other_rows += 1;
             }
         }
+        // Somebody's own templates for API keys. Its id means nothing here, and one of the same name this database has stands.
+        "key_templates" => {
+            if insert_row(tx, table, &st.known["key_templates"], row, &["id"], "INSERT OR IGNORE")? {
+                st.res.other_rows += 1;
+            }
+        }
         // Somebody's list: one entry per title and person, the older date kept.
         "watchlist" if crate::watchlist::restore_row(tx, row)? => st.res.other_rows += 1,
         "watchlist" => {}
@@ -1409,6 +1415,29 @@ mod tests {
         let c = target.conn().unwrap();
         let rows: Vec<(String, String)> = c.prepare("SELECT user_id, finui_preset FROM appearance ORDER BY user_id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
         assert_eq!(rows, [("alice".into(), "0101".into()), ("bob".into(), "0001".into())]);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A template of one's own for API keys is a person's, and Jellyfin cannot give it back. Its number means nothing in
+    /// another database: one of the same name this database already has stands, and twice is once.
+    #[test]
+    fn a_key_template_travels_by_its_name_and_one_already_here_stands() {
+        let tmp = std::env::temp_dir().join(format!("finstats-key-templates-backup-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let source = Db::open(&tmp.join("source.db")).unwrap();
+        source.conn().unwrap().execute_batch(
+            r#"INSERT INTO key_templates(id, user_id, name, permissions, everyone, created_at) VALUES (1, 'alice', 'Dashboards', '["activity:read"]', 1, 100), (2, 'bob', 'Scripts', '["tasks:edit"]', 0, 100);"#,
+        ).unwrap();
+        let made = export(&source, &dir(&tmp), None).unwrap();
+        let target = Db::open(&tmp.join("target.db")).unwrap();
+        target.conn().unwrap().execute_batch(r#"INSERT INTO key_templates(id, user_id, name, permissions, everyone, created_at) VALUES (1, 'bob', 'Scripts', '["recap:read"]', 0, 200), (2, 'carol', 'Mine', '[]', 0, 200)"#).unwrap();
+        for _ in 0..2 {
+            restore(&target, &dir(&tmp).join(&made.name), false, None).unwrap();
+        }
+        let c = target.conn().unwrap();
+        let rows: Vec<(String, String, String)> = c.prepare("SELECT user_id, name, permissions FROM key_templates ORDER BY user_id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(rows, [("alice".into(), "Dashboards".into(), r#"["activity:read"]"#.into()), ("bob".into(), "Scripts".into(), r#"["recap:read"]"#.into()), ("carol".into(), "Mine".into(), "[]".into())]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

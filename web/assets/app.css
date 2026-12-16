@@ -1449,13 +1449,124 @@ span.shelf-card { cursor: default; }
 .fui-setting-row__control .home-known { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: min(100%, 280px); max-width: 420px; }
 .fui-setting-row__control .home-known .fui-field__help { margin: 0; }
 
-/* API keys: the one-time reveal and the form. */
-.key-reveal { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border-soft)); border-radius: var(--radius); background: var(--accent-wash); }
+/* API keys, in the shape of Cloudflare's API tokens: a table of keys, rows of templates, and a form whose permissions and
+   addresses are rows of selects under their columns' names. */
 .key-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.key-token { flex: 1 1 auto; min-width: 0; padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-sunken); font-size: 12.5px; overflow-wrap: anywhere; }
-.key-form { display: grid; gap: 14px; }
-.key-form-row { display: grid; gap: 14px 20px; grid-template-columns: minmax(0, 2fr) minmax(140px, 1fr); }
-@media (max-width: 560px) { .key-form-row { grid-template-columns: minmax(0, 1fr); } }
+.key-token { flex: 1 1 auto; min-width: 0; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-sunken); font-size: 12.5px; overflow-wrap: anywhere; }
+
+/* The list, and the table of permissions on the summary. */
+.key-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.key-table thead th, .key-table thead td { padding: 6px 12px 8px 0; text-align: left; font-size: 11.5px; font-weight: 600; color: var(--text-muted); white-space: nowrap; border-bottom: 1px solid var(--border-soft); }
+.key-table tbody th, .key-table tbody td { padding: 12px 16px 12px 0; text-align: left; vertical-align: top; font-weight: 400; }
+.key-table tbody tr + tr { border-top: 1px solid var(--border-soft); }
+.key-item__name { min-width: 180px; }
+.key-item__name a { display: block; font-weight: 600; color: var(--text-strong); overflow-wrap: anywhere; }
+.key-item__facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-top: 3px; font-size: 12.5px; color: var(--text-faint); }
+.key-item__who { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
+.key-item__opens { max-width: 34ch; }
+.key-item__data > span, .key-item__status > span { display: block; }
+.key-item__status > .fui-badge--status { display: flex; white-space: nowrap; }
+.key-item__status > .fui-badge--status + .fui-badge--status { margin-top: 3px; }
+.key-item__more { margin-top: 3px; font-size: 12.5px; color: var(--text-faint); }
+.key-table tbody .key-item__menu { width: 1%; padding-right: 0; text-align: right; }
+.key-item.is-ended .key-item__opens, .key-item.is-ended .key-item__data { color: var(--text-faint); }
+.key-item__status .key-item__why { max-width: 38ch; margin-top: 4px; font-size: 12.5px; color: var(--text-muted); }
+.key-foot { margin-top: 14px; }
+.key-note { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; font-size: 13.5px; }
+.key-note .icon { color: var(--good); }
+.key-note:focus { outline: none; }
+.key-ask { justify-content: flex-end; }
+
+/* A key shown once, and the MCP server: one thing to do under another, each with what to copy. */
+.key-fresh { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-soft)); }
+.key-fresh__body { display: grid; gap: 20px; }
+.key-fresh__body > .key-line .key-token { padding: 10px 12px; font-size: 13.5px; background: var(--accent-wash); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.key-told { display: grid; gap: 7px; min-width: 0; }
+.key-told__title { font-size: 13px; font-weight: 600; color: var(--text); }
+.key-mcp__what { max-width: 70ch; color: var(--text-muted); }
+
+/* Making one. */
+.key-stage .fui-card__title:focus { outline: none; }
+.key-stage .section-label { margin-top: 22px; }
+.key-stage .fui-callout + .section-label, .key-stage .fui-card__body > .section-label:first-child { margin-top: 0; }
+
+/* What to start from: a row for each template, and one for nothing. */
+.key-templates { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border-soft); border-radius: var(--radius); }
+.key-template { display: flex; align-items: center; justify-content: space-between; gap: 10px 24px; padding: 12px 14px; }
+.key-template + .key-template { border-top: 1px solid var(--border-soft); }
+.key-template__text { display: grid; gap: 2px; min-width: 0; }
+.key-template__name { font-weight: 600; color: var(--text-strong); }
+.key-template__what { font-size: 13px; color: var(--text-muted); }
+.key-template .fui-button { flex: none; }
+.key-template .key-row__remove { margin-left: auto; }
+
+/* The form: a part under a part, each with its heading; rows of selects under the names of their columns. */
+.key-form { display: grid; gap: 24px; max-width: 860px; }
+.key-part > div:empty, .key-part > ul:empty, .key-form > div:empty { display: none; }
+.key-part { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 22px 0 0; border: 0; border-top: 1px solid var(--border-soft); }
+.key-part__title { float: left; width: 100%; padding: 0; font-size: 14px; font-weight: 600; color: var(--text-strong); }
+.key-part__title + * { clear: both; }
+.key-cols, .key-row, .key-address { display: grid; gap: 6px 10px; align-items: center; }
+.key-cols--rows, .key-row { grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) minmax(0, 2fr) 32px; }
+.key-cols--addresses, .key-address { grid-template-columns: minmax(0, 3fr) minmax(0, 7fr) 32px; }
+.key-cols { margin-top: 4px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
+.key-cols[hidden] { display: none; }
+.key-rows, .key-addresses { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.key-row__said { grid-column: 2 / -1; display: grid; gap: 4px; }
+.key-row__said:empty { display: none; }
+.key-row__trouble { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; color: var(--text); }
+.key-row__trouble .icon { flex: none; color: var(--warning); }
+.key-row__trouble > span { flex: 1 1 240px; }
+.key-address .fui-field__error { grid-column: 1 / -1; }
+#key-whose { max-width: 360px; }
+.key-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; margin-top: 6px; }
+.key-form__end { padding-top: 4px; }
+.key-form__more { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.key-export .fui-code-block { max-height: 46vh; overflow: auto; }
+.key-stage .fui-card__body > .key-form__end { margin-top: 18px; }
+.key-stage .fui-card__body > .fui-callout { margin-bottom: 14px; }
+
+/* The summary: what each permission opens, in full, and what is different from before. */
+.key-full { display: grid; gap: 18px; max-width: 860px; margin-bottom: 20px; }
+.key-full__name { white-space: nowrap; }
+.key-full .key-full__name { font-weight: 550; }
+.key-full__name .key-new { margin-left: 8px; }
+.key-full__what { color: var(--text-muted); }
+.key-full__what span { display: block; }
+.key-full .is-gone .key-full__name { color: var(--text-faint); }
+.key-new { font-weight: 500; }
+.key-lines { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 24px; margin: 0; }
+.key-line-item { display: grid; align-content: start; gap: 3px; }
+.key-line-item dt { font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
+.key-line-item dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+
+@media (max-width: 720px) {
+  /* The table as a block for each key: what a cell is stands over it, as its column's name did. */
+  .key-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .key-table, .key-table tbody, .key-table tr, .key-table tbody th, .key-table tbody td { display: block; }
+  .key-table tbody tr { position: relative; padding: 12px 0; }
+  .key-table tbody th, .key-table tbody td { padding: 0; }
+  .key-item td[data-label] { margin-top: 10px; }
+  .key-item td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
+  .key-item__name { padding-right: 40px; }
+  .key-item__opens { max-width: none; }
+  .key-item__status .key-item__why { max-width: none; }
+  .key-table tbody .key-item__menu { position: absolute; top: 8px; right: 0; width: auto; }
+  .key-full__name { white-space: normal; }
+  .key-lines { grid-template-columns: minmax(0, 1fr); }
+  .key-template { flex-wrap: wrap; }
+  .key-cols { display: none; }
+  .key-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 32px; padding-bottom: 6px; }
+  .key-row__area { grid-column: 1 / 3; }
+  .key-row__remove { grid-column: 3; grid-row: 1; }
+  .key-row__what { grid-column: 1; grid-row: 2; }
+  .key-row__level { grid-column: 2 / 4; grid-row: 2; }
+  .key-row__said { grid-column: 1 / -1; }
+  .key-address { grid-template-columns: minmax(0, 1fr) 32px; }
+  .key-address .key-address__op, .key-address input { grid-column: 1; }
+  .key-address .key-row__remove { grid-row: 1; }
+  .key-days { grid-template-columns: minmax(0, 1fr); }
+}
  .fui-card.is-hit { animation: hit 2.4s ease-out both; }
 
 @keyframes hit { 0%, 60% { box-shadow: inset 3px 0 0 var(--accent-hi); background: color-mix(in srgb, var(--accent) 10%, transparent); } 100% { box-shadow: none; background: transparent; } }
