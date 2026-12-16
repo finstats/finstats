@@ -1,6 +1,7 @@
 name: Feature request
 description: Something FinStats cannot tell you yet
 labels: ["enhancement"]
+type: Feature
 body:
   - type: markdown
     attributes:
@@ -25,6 +26,12 @@ body:
     attributes:
       label: Your idea, if you have one
       description: Optional. Where it would live, what it would show.
+  - type: textarea
+    id: rules
+    attributes:
+      label: What should it hold to, or watch out for?
+      description: Optional. Whose watching it would show and to whom, what it must never do, where it could raise a false alarm.
+      placeholder: "On a small server a count is a name, so show one only when three people or more are behind it."
   - type: dropdown
     id: help
     attributes:
@@ -33,3 +40,10 @@ body:
         - "No, just suggesting"
         - "Yes, with some guidance"
         - "Yes"
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before you submit
+      options:
+        - label: I looked through the open and closed feature requests, and this is not one of them
+          required: true
