@@ -440,10 +440,12 @@ pub fn check_wires(wires: &[Wire], plex: &HashSet<i64>, jellyfin: &HashSet<Strin
         if !plex.contains(&w.plex_user_id) {
             return Err(crate::i18n::t("server.tautulli.no_such_plex_user", &[("id", w.plex_user_id.to_string().into())]));
         }
-        if !jellyfin.contains(&w.jellyfin_user_id) {
+        // As the page was given it, or as a script from before ids carried a server would write it.
+        let user = crate::ids::asked(&w.jellyfin_user_id);
+        if !jellyfin.contains(&user) {
             return Err(crate::i18n::t("server.tautulli.no_such_jellyfin_user", &[]));
         }
-        if map.insert(w.plex_user_id, w.jellyfin_user_id.clone()).is_some() {
+        if map.insert(w.plex_user_id, user).is_some() {
             return Err(crate::i18n::t("server.tautulli.wired_twice", &[]));
         }
     }
@@ -724,9 +726,15 @@ fn stand_in_ids(conn: &Connection, rec: &PlayRecord, choices: &mut HashMap<Strin
     Ok((item_id, Some(series_id)))
 }
 
+/// The id a title of the Plex server goes by here until it is attached to one of the library's: `plex:<its key>`, under
+/// the server its history is imported into, like every id FinStats keeps.
+fn stand_in(key: i64) -> String {
+    crate::ids::from_first(&format!("{}{key}", crate::relink::STAND_IN))
+}
+
 /// The keys the owner located without saying which title was meant, as every choice was once kept.
 fn untitled_choices(conn: &Connection) -> Result<HashMap<String, Option<String>>> {
-    let keys: Vec<String> = conn.prepare("SELECT from_id FROM located WHERE from_id LIKE 'plex:%'")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let keys: Vec<String> = conn.prepare("SELECT from_id FROM located")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
     let mut out = HashMap::new();
     for key in keys.into_iter().filter(|k| crate::relink::stand_in_key(k) == Some(k.as_str())) {
         if !crate::locate::named(conn, &key)? {
@@ -795,7 +803,7 @@ fn record(viewing: &Viewing, user: (&str, &str)) -> PlayRecord {
     let position_s = runtime_s.and(viewing.view_offset_ms).filter(|o| *o > 0).map(|o| o / 1000);
     let title = head.title.clone().unwrap_or_else(|| "Unknown".into());
     let (item_type, item_name, series_id, series_name) = match head.media_type.as_str() {
-        "episode" => ("Episode", title, head.show_key.map(|k| format!("plex:{k}")), head.show.clone()),
+        "episode" => ("Episode", title, head.show_key.map(stand_in), head.show.clone()),
         // The year travels in the name, for `relink` to read: remakes share titles.
         _ => ("Movie", head.year.map_or(title.clone(), |y| format!("{title} ({y})")), None, None),
     };
@@ -808,7 +816,7 @@ fn record(viewing: &Viewing, user: (&str, &str)) -> PlayRecord {
         active: false,
         user_id: user.0.to_string(),
         user_name: user.1.to_string(),
-        item_id: format!("plex:{}", head.rating_key.unwrap_or(head.reference_id)),
+        item_id: stand_in(head.rating_key.unwrap_or(head.reference_id)),
         item_name,
         item_type: item_type.into(),
         series_id,
@@ -1167,11 +1175,11 @@ mod tests {
         db.conn()
             .unwrap()
             .execute_batch(
-                "INSERT INTO users(id, name, updated_at) VALUES ('ja', 'alice', 1), ('jb', 'bobby', 1);
-                 INSERT INTO items(id, type, name, production_year, runtime_s, updated_at) VALUES ('film1', 'Movie', 'Big Buck Bunny', 2008, 600, 1),
-                    ('show1', 'Series', 'Low Orbit', 2021, NULL, 1);
+                "INSERT INTO users(id, name, updated_at) VALUES ('1:ja', 'alice', 1), ('1:jb', 'bobby', 1);
+                 INSERT INTO items(id, type, name, production_year, runtime_s, updated_at) VALUES ('1:film1', 'Movie', 'Big Buck Bunny', 2008, 600, 1),
+                    ('1:show1', 'Series', 'Low Orbit', 2021, NULL, 1);
                  INSERT INTO items(id, type, name, series_id, parent_index_number, index_number, runtime_s, updated_at) VALUES
-                    ('ep11', 'Episode', 'Pilot', 'show1', 1, 1, 1800, 1);",
+                    ('1:ep11', 'Episode', 'Pilot', '1:show1', 1, 1, 1800, 1);",
             )
             .unwrap();
         db
@@ -1291,9 +1299,9 @@ mod tests {
     #[test]
     fn a_wire_must_name_somebody_on_each_side_and_a_plex_user_may_have_only_one() {
         let plex: HashSet<i64> = [101, 102, 103].into();
-        let jellyfin: HashSet<String> = ["ja".to_string(), "jb".to_string()].into();
+        let jellyfin: HashSet<String> = ["1:ja".to_string(), "1:jb".to_string()].into();
         let ok = check_wires(&[wire(101, "ja"), wire(102, "ja")], &plex, &jellyfin).unwrap();
-        assert_eq!(ok, HashMap::from([(101, "ja".to_string()), (102, "ja".to_string())]), "two Plex users into one Jellyfin user");
+        assert_eq!(ok, HashMap::from([(101, "1:ja".to_string()), (102, "1:ja".to_string())]), "two Plex users into one Jellyfin user");
         assert!(check_wires(&[], &plex, &jellyfin).is_err(), "nothing wired: nothing to import");
         assert!(check_wires(&[wire(101, "ja"), wire(101, "jb")], &plex, &jellyfin).is_err(), "one Plex user into two");
         assert!(check_wires(&[wire(999, "ja")], &plex, &jellyfin).is_err(), "a Plex user the backup does not have");
@@ -1318,7 +1326,7 @@ mod tests {
         let got = plays(&db);
         assert_eq!(got.len(), 1);
         let p = &got[0];
-        assert_eq!((p.0.as_str(), p.1.as_str()), ("ja", "alice"), "the play is the Jellyfin user's, by their Jellyfin name");
+        assert_eq!((p.0.as_str(), p.1.as_str()), ("1:ja", "alice"), "the play is the Jellyfin user's, by their Jellyfin name");
         assert_eq!((p.7, p.8, p.9, p.10), (T0 + 1000, T0 + 2150, 550, 100), "first start to last stop; the time it ran, without the pause");
         assert_eq!((p.11, p.12), (Some(540), Some(600)), "stopped where the last sitting left off, in a film of ten minutes");
         let _ = std::fs::remove_dir_all(dir);
@@ -1385,16 +1393,16 @@ mod tests {
         type Named = (String, String, Option<String>, Option<i64>, Option<i64>);
         let got: Vec<Named> = plays(&db).into_iter().map(|p| (p.2, p.3, p.4, p.5, p.6)).collect();
         assert_eq!(got, vec![
-            ("film1".into(), "Big Buck Bunny".into(), None, None, None),
-            ("plex:2".into(), "Sintel (2010)".into(), None, None, None),
-            ("ep11".into(), "Pilot".into(), Some("show1".into()), Some(1), Some(1)),
-            ("plex:12".into(), "Liftoff".into(), Some("plex:10".into()), Some(1), Some(2)),
+            ("1:film1".into(), "Big Buck Bunny".into(), None, None, None),
+            ("1:plex:2".into(), "Sintel (2010)".into(), None, None, None),
+            ("1:ep11".into(), "Pilot".into(), Some("1:show1".into()), Some(1), Some(1)),
+            ("1:plex:12".into(), "Liftoff".into(), Some("1:plex:10".into()), Some(1), Some(2)),
         ], "on the server: attached; not yet: named so that a library read attaches it when it comes");
 
         // Sintel arrives, and the next library read finds it.
-        db.conn().unwrap().execute_batch("INSERT INTO items(id, type, name, production_year, updated_at) VALUES ('sintel', 'Movie', 'Sintel', 2010, 2)").unwrap();
+        db.conn().unwrap().execute_batch("INSERT INTO items(id, type, name, production_year, updated_at) VALUES ('1:sintel', 'Movie', 'Sintel', 2010, 2)").unwrap();
         crate::sync::backfill_playbacks(&db.conn().unwrap()).unwrap();
-        assert_eq!(plays(&db)[1].2, "sintel");
+        assert_eq!(plays(&db)[1].2, "1:sintel");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1417,16 +1425,16 @@ mod tests {
         }
         let db = finstats(&dir);
         db.conn().unwrap().execute_batch(
-            "INSERT INTO items(id, type, name, production_year, updated_at) VALUES ('sintel', 'Movie', 'Sintel', 2010, 1), ('kelp', 'Series', 'Kelp Farm', 2019, 1);
-             INSERT INTO items(id, type, name, series_id, parent_index_number, index_number, updated_at) VALUES ('kelp32', 'Episode', 'Harvest', 'kelp', 3, 2, 1);",
+            "INSERT INTO items(id, type, name, production_year, updated_at) VALUES ('1:sintel', 'Movie', 'Sintel', 2010, 1), ('1:kelp', 'Series', 'Kelp Farm', 2019, 1);
+             INSERT INTO items(id, type, name, series_id, parent_index_number, index_number, updated_at) VALUES ('1:kelp32', 'Episode', 'Harvest', '1:kelp', 3, 2, 1);",
         ).unwrap();
         assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_imported, 6);
         let got: Vec<(String, String)> = plays(&db).into_iter().map(|p| (p.2, p.3)).collect();
         let at = |n: usize| (got[n].0.as_str(), got[n].1.as_str());
-        assert_eq!([at(0), at(1), at(2), at(3)], [("film1", "Big Buck Bunny"), ("sintel", "Sintel"), ("ep11", "Pilot"), ("kelp32", "Harvest")]);
+        assert_eq!([at(0), at(1), at(2), at(3)], [("1:film1", "Big Buck Bunny"), ("1:sintel", "Sintel"), ("1:ep11", "Pilot"), ("1:kelp32", "Harvest")]);
         assert_eq!((at(4).1, at(5).1), ("Elephants Dream (2006)", "Cosmos Laundromat (2015)"));
-        assert_eq!(got[4].0, "plex:30", "the first title of a key has the id it always had");
-        assert!(got[5].0.starts_with("plex:30:"), "and another title an id of its own: {}", got[5].0);
+        assert_eq!(got[4].0, "1:plex:30", "the first title of a key has the id it always had");
+        assert!(got[5].0.starts_with("1:plex:30:"), "and another title an id of its own: {}", got[5].0);
         // Twice is once, and a later viewing of either goes where the earlier one went.
         assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_imported, 0);
         {
@@ -1452,10 +1460,10 @@ mod tests {
             session(&c, 0, 101, "movie", 12, "Sintel", None, Some(2010), 2000, 2600, 0, 600_000, 888_000, "direct play");
         }
         let db = finstats(&dir);
-        db.conn().unwrap().execute_batch("INSERT INTO located(from_id, to_id, at, by) VALUES ('plex:12', 'film1', 1, 'ja')").unwrap();
+        db.conn().unwrap().execute_batch("INSERT INTO located(from_id, to_id, at, by) VALUES ('1:plex:12', '1:film1', 1, '1:ja')").unwrap();
         run(&db, &path, &[wire(101, "ja")], None).unwrap();
         let got: Vec<(String, String)> = plays(&db).into_iter().map(|p| (p.2, p.3)).collect();
-        assert_eq!(got[0], ("film1".into(), "Big Buck Bunny".into()), "the remembered choice");
+        assert_eq!(got[0], ("1:film1".into(), "Big Buck Bunny".into()), "the remembered choice");
         assert_eq!(got[1].1, "Sintel (2010)", "another title under the same key");
         // The first title's plays have moved and are only skipped now, and the key is still not another's.
         {
@@ -1463,7 +1471,7 @@ mod tests {
             session(&c, 0, 101, "movie", 12, "Elephants Dream", None, Some(2006), 3000, 3600, 0, 600_000, 600_000, "direct play");
             session(&c, 0, 101, "movie", 12, "Rabbit Film", None, Some(2008), 4000, 4600, 0, 600_000, 600_000, "direct play");
         }
-        db.conn().unwrap().execute_batch("UPDATE playbacks SET item_id = 'elsewhere' WHERE item_id LIKE 'plex:%'").unwrap();
+        db.conn().unwrap().execute_batch("UPDATE playbacks SET item_id = 'elsewhere' WHERE item_id LIKE '1:plex:%'").unwrap();
         assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_imported, 2);
         let names: Vec<String> = plays(&db).into_iter().map(|p| p.3).collect();
         assert_eq!(names[2..], ["Elephants Dream (2006)", "Big Buck Bunny"]);
@@ -1511,7 +1519,7 @@ mod tests {
         let db = finstats(&dir);
         let res = run(&db, &path, &[wire(101, "ja")], None).unwrap();
         assert_eq!((res.plays_imported, res.other_media), (1, 1), "the episode comes in, the theme does not");
-        assert_eq!(plays(&db)[0].2, "ep11");
+        assert_eq!(plays(&db)[0].2, "1:ep11");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1534,7 +1542,7 @@ mod tests {
         assert_eq!(run(&db, &path, &[wire(101, "ja")], None).unwrap().plays_imported, 1);
         let (item, width, height, bitrate): (String, Option<i64>, Option<i64>, Option<i64>) =
             db.conn().unwrap().query_row("SELECT item_id, width, height, bitrate FROM playbacks", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
-        assert_eq!((item.as_str(), width, height, bitrate), ("film1", Some(1920), None, Some(8_000_000)), "the year in text still finds the film");
+        assert_eq!((item.as_str(), width, height, bitrate), ("1:film1", Some(1920), None, Some(8_000_000)), "the year in text still finds the film");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1615,7 +1623,7 @@ mod tests {
         assert_eq!((res.plays_imported, res.misplaced), (1, 1));
         let mut c = db.conn().unwrap();
         assert_eq!(settle_misplaced(&mut c, true, 5_000, 60).expect("viewings moved to the trash were said not to have been"), 1);
-        assert_eq!(c.query_row("SELECT deleted_at FROM playbacks WHERE user_id = 'jb'", [], |r| r.get::<_, Option<i64>>(0)).unwrap(), Some(5_000));
+        assert_eq!(c.query_row("SELECT deleted_at FROM playbacks WHERE user_id = '1:jb'", [], |r| r.get::<_, Option<i64>>(0)).unwrap(), Some(5_000));
         drop(c);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1669,7 +1677,7 @@ mod tests {
             for n in 0..5 {
                 let start = 100_000 * n;
                 session(&c, 0, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), start, start + 600, 0, 600_000, 600_000, "direct play");
-                f.execute("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('jellystat', 'ja', 'alice', 'film1', 'Big Buck Bunny', 'Movie', ?1, ?1 + 600, 600)", [T0 + start]).unwrap();
+                f.execute("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('jellystat', '1:ja', 'alice', '1:film1', 'Big Buck Bunny', 'Movie', ?1, ?1 + 600, 600)", [T0 + start]).unwrap();
             }
             session(&c, 0, 101, "movie", 2, "Sintel", None, Some(2010), 900_000, 900_600, 0, 600_000, 600_000, "direct play");
         }
@@ -1721,13 +1729,13 @@ mod tests {
         }
         let mut whose: Vec<String> = plays(&db).into_iter().map(|p| p.0).collect();
         whose.sort();
-        assert_eq!(whose, ["ja", "jb"], "and nothing moves it but the owner");
+        assert_eq!(whose, ["1:ja", "1:jb"], "and nothing moves it but the owner");
         // Moved on their word: the wrong person's copy alone, into the trash.
         let mut c = db.conn().unwrap();
         assert_eq!(misplaced(&c).unwrap(), 1);
         assert_eq!(settle_misplaced(&mut c, true, 5_000, 60).unwrap(), 1);
         let left: Vec<(String, Option<i64>)> = c.prepare("SELECT user_id, deleted_at FROM playbacks ORDER BY user_id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
-        assert_eq!(left, [("ja".to_string(), None), ("jb".to_string(), Some(5_000))]);
+        assert_eq!(left, [("1:ja".to_string(), None), ("1:jb".to_string(), Some(5_000))]);
         assert_eq!((misplaced(&c).unwrap(), settle_misplaced(&mut c, true, 6_000, 60).unwrap()), (0, 0), "once");
         drop(c);
         // Wired back: now alice's is the wrong one. Left alone on the owner's word, it is not asked about again until the next import.
@@ -1736,7 +1744,7 @@ mod tests {
         let mut c = db.conn().unwrap();
         assert_eq!(settle_misplaced(&mut c, false, 7_000, 60).unwrap(), 0);
         assert_eq!(misplaced(&c).unwrap(), 0);
-        assert_eq!(c.query_row("SELECT deleted_at FROM playbacks WHERE user_id = 'ja'", [], |r| r.get::<_, Option<i64>>(0)).unwrap(), None);
+        assert_eq!(c.query_row("SELECT deleted_at FROM playbacks WHERE user_id = '1:ja'", [], |r| r.get::<_, Option<i64>>(0)).unwrap(), None);
         drop(c);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1753,7 +1761,7 @@ mod tests {
         let old = std::fs::read(&path).unwrap();
         session(&Connection::open(&path).unwrap(), first, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 90_000, 90_300, 0, 600_000, 600_000, "direct play");
         // FinStats was running by then and has the second half itself: added to the row as well, it would count twice.
-        db.conn().unwrap().execute_batch("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('live', 'ja', 'alice', 'film1', 'Big Buck Bunny', 'Movie', 1790090005, 1790090295, 290)").unwrap();
+        db.conn().unwrap().execute_batch("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('live', '1:ja', 'alice', '1:film1', 'Big Buck Bunny', 'Movie', 1790090005, 1790090295, 290)").unwrap();
         let kept = run(&db, &path, &[wire(101, "ja")], None).unwrap();
         assert_eq!((kept.plays_imported, kept.plays_skipped, kept.plays_extended), (0, 1, 0));
         db.conn().unwrap().execute("DELETE FROM playbacks WHERE source = 'live'", []).unwrap();

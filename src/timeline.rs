@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::auth::AuthUser;
 use crate::db::rusqlite::{Connection, OptionalExtension, params, params_from_iter};
-use crate::db::{self, SqlValue};
+use crate::db::SqlValue;
 use crate::state::{ApiError, ApiResult, App};
 
 const DEFAULT_LIMIT: usize = 24;
@@ -193,7 +193,7 @@ fn libraries_of(conn: &Connection, user_id: &str, min_play_s: i64) -> Result<Vec
 }
 
 pub async fn timeline(State(app): State<App>, user: AuthUser, Path(id): Path<String>, Query(q): Query<TimelineQuery>) -> ApiResult {
-    let id = db::norm_id(&id);
+    let id = crate::ids::asked(&id);
     if !user.perms.see_everyone && user.id != id {
         return Err(ApiError::not_permitted("see other people's statistics"));
     }
@@ -201,8 +201,8 @@ pub async fn timeline(State(app): State<App>, user: AuthUser, Path(id): Path<Str
         None | Some("") => (i64::MAX, i64::MAX),
         Some(c) => c.split_once('.').and_then(|(at, id)| Some((at.parse().ok()?, id.parse().ok()?))).ok_or_else(|| ApiError::bad_request(crate::i18n::t("server.timeline.bad_cursor", &[])))?,
     };
-    let libraries: Vec<String> = q.libraries.as_deref().unwrap_or("").split(',').map(db::norm_id).filter(|l| !l.is_empty()).collect();
-    if libraries.len() > 100 || libraries.iter().any(|l| l.len() != 32 || !l.chars().all(|c| c.is_ascii_hexdigit())) {
+    let libraries: Vec<String> = q.libraries.as_deref().unwrap_or("").split(',').map(crate::ids::asked).filter(|l| !l.is_empty()).collect();
+    if libraries.len() > 100 || libraries.iter().any(|l| !crate::ids::is_jellyfins(l)) {
         return Err(ApiError::bad_request(crate::i18n::t("server.timeline.bad_libraries", &[])));
     }
     let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);

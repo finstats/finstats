@@ -137,13 +137,15 @@ fn finding(kind: &'static str, subject: &str, item_id: &str, title: String, subj
 }
 
 /// Everything a rule could have read of these items. A replaced file, a re-encoded season or a new episode changes it.
+/// An item goes in by its id as Jellyfin gave it, without its server: a finding set aside before ids carried one stays
+/// set aside, since the files it was about have not changed (the finding's key says which server).
 fn fingerprint(kind: &str, subjects: &[&Item]) -> String {
     let mut ids: Vec<&&Item> = subjects.iter().collect();
     ids.sort_by(|a, b| a.id.cmp(&b.id));
     let mut h = Sha256::new();
     h.update(kind.as_bytes());
     for i in ids {
-        let line = json!([i.id, i.kind, i.size_bytes, i.runtime_s, i.bitrate, i.width, i.height, i.video_codec, i.video_range,
+        let line = json!([crate::ids::bare(&i.id), i.kind, i.size_bytes, i.runtime_s, i.bitrate, i.width, i.height, i.video_codec, i.video_range,
             i.season, i.number, i.number_end, i.audio_languages, i.provider_ids, i.path.is_some()]);
         h.update(line.to_string().as_bytes());
         h.update(b"\n");
@@ -264,7 +266,7 @@ fn listing_where(l: &Listing, dismissed: Option<bool>) -> (String, Vec<SqlValue>
     }
     if let Some(lib) = l.library_id.as_deref().filter(|k| !k.is_empty()) {
         clauses.push("f.key IN (SELECT key FROM health_libraries WHERE library_id = ?)".into());
-        args.push(crate::db::norm_id(lib).into());
+        args.push(crate::ids::asked(lib).into());
     }
     (if clauses.is_empty() { "1".into() } else { clauses.join(" AND ") }, args)
 }
@@ -415,6 +417,8 @@ pub async fn post_dismiss(State(app): State<App>, Manager(user): Manager, Json(b
     if note.as_ref().is_some_and(|n| n.chars().count() > NOTE_MAX) {
         return Err(ApiError::bad_request(crate::i18n::t("server.health.note_too_long", &[("max", NOTE_MAX.into())])));
     }
+    // A finding is asked for by the key the page was given, or by one written down before ids carried a server.
+    let body = DismissBody { key: crate::servers::finding_key(crate::ids::FIRST, &body.key), note: None };
     let (key, by, said) = (body.key.clone(), user.name.clone(), note.clone());
     let done = app.db.call(move |c| dismiss(c, &key, said.as_deref(), &by, crate::db::now())).await?;
     if !done {
@@ -434,6 +438,7 @@ pub async fn post_undismiss(State(app): State<App>, Manager(user): Manager, Json
     if !may_dismiss(&user.perms) {
         return Err(ApiError::not_permitted("see the server"));
     }
+    let body = UndismissBody { key: crate::servers::finding_key(crate::ids::FIRST, &body.key) };
     let key = body.key.clone();
     if !app.db.call(move |c| undismiss(c, &key)).await? {
         return Err(ApiError::not_found("Dismissed finding"));
@@ -1355,13 +1360,13 @@ mod tests {
         let c = migrated();
         c.execute_batch(
             r#"INSERT INTO items(id, library_id, type, name, production_year, provider_ids, path, size_bytes, runtime_s, width, height, video_codec, removed, updated_at) VALUES
-                 ('bbb-a', 'films',   'Movie', 'Big Buck Bunny', 2008, '{"Tmdb":"10378"}', '/films/a.mkv', 4000000000, 5400, 1920, 1080, 'h264', 0, 0),
-                 ('bbb-b', 'films-2', 'Movie', 'Big Buck Bunny', 2008, '{"Tmdb":"10378","Tvdb":""}', '/films2/b.mkv', 3000000000, 5400, 1920, 1080, 'h264', 0, 0),
-                 ('gone',  'films',   'Movie', 'Sintel', 2010, NULL, '/films/s.mkv', 1, 60, 1920, 1080, 'h264', 1, 0),
-                 ('lo',    'shows',   'Series', 'Low Orbit', 2020, '{"Tvdb":"70001"}', NULL, NULL, NULL, NULL, NULL, NULL, 0, 0);
+                 ('1:bbb-a', '1:films',   'Movie', 'Big Buck Bunny', 2008, '{"Tmdb":"10378"}', '/films/a.mkv', 4000000000, 5400, 1920, 1080, 'h264', 0, 0),
+                 ('1:bbb-b', '1:films-2', 'Movie', 'Big Buck Bunny', 2008, '{"Tmdb":"10378","Tvdb":""}', '/films2/b.mkv', 3000000000, 5400, 1920, 1080, 'h264', 0, 0),
+                 ('1:gone',  '1:films',   'Movie', 'Sintel', 2010, NULL, '/films/s.mkv', 1, 60, 1920, 1080, 'h264', 1, 0),
+                 ('1:lo',    '1:shows',   'Series', 'Low Orbit', 2020, '{"Tvdb":"70001"}', NULL, NULL, NULL, NULL, NULL, NULL, 0, 0);
                INSERT INTO items(id, library_id, type, name, series_id, parent_index_number, index_number, path, size_bytes, runtime_s, width, height, video_codec, removed, updated_at) VALUES
-                 ('lo1', 'shows', 'Episode', 'One',   'lo', 1, 1, '/shows/1.mkv', 500000000, 1500, 1920, 1080, 'hevc', 0, 0),
-                 ('lo3', 'shows', 'Episode', 'Three', 'lo', 1, 3, '/shows/3.mkv', 500000000, 1500, 1920, 1080, 'hevc', 0, 0);"#,
+                 ('1:lo1', '1:shows', 'Episode', 'One',   '1:lo', 1, 1, '/shows/1.mkv', 500000000, 1500, 1920, 1080, 'hevc', 0, 0),
+                 ('1:lo3', '1:shows', 'Episode', 'Three', '1:lo', 1, 3, '/shows/3.mkv', 500000000, 1500, 1920, 1080, 'hevc', 0, 0);"#,
         )
         .unwrap();
         c
@@ -1374,8 +1379,8 @@ mod tests {
         let mut c = stocked();
         c.execute_batch(
             r#"INSERT INTO items(id, library_id, type, name, production_year, provider_ids, path, size_bytes, runtime_s, width, height, video_codec, removed, updated_at) VALUES
-                 ('ed-a', 'films', 'Movie', 'Elephants Dream', 2006, '{"Tmdb":"9761"}', '/films/ed-a.mkv', 9223372036854775807, 5400, 1920, 1080, 'h264', 0, 0),
-                 ('ed-b', 'films', 'Movie', 'Elephants Dream', 2006, '{"Tmdb":"9761"}', '/films/ed-b.mkv', 9223372036854775807, 5400, 1920, 1080, 'h264', 0, 0);"#,
+                 ('1:ed-a', '1:films', 'Movie', 'Elephants Dream', 2006, '{"Tmdb":"9761"}', '/films/ed-a.mkv', 9223372036854775807, 5400, 1920, 1080, 'h264', 0, 0),
+                 ('1:ed-b', '1:films', 'Movie', 'Elephants Dream', 2006, '{"Tmdb":"9761"}', '/films/ed-b.mkv', 9223372036854775807, 5400, 1920, 1080, 'h264', 0, 0);"#,
         )
         .unwrap();
         recompute(&mut c, 100).unwrap();
@@ -1391,16 +1396,16 @@ mod tests {
     fn a_recompute_stores_what_it_finds_keeps_when_each_was_first_found_and_forgets_what_is_gone() {
         let mut c = stocked();
         assert_eq!(recompute(&mut c, 100).unwrap(), 2);
-        assert_eq!(stored(&c), [("copies:bbb-a".to_string(), 100), ("gap:lo:1".to_string(), 100)], "a removed title is no finding");
-        let libs: Vec<String> = c.prepare("SELECT library_id FROM health_libraries WHERE key = 'copies:bbb-a' ORDER BY 1").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
-        assert_eq!(libs, ["films", "films-2"]);
-        let wasted: Option<i64> = c.query_row("SELECT wasted_bytes FROM health_findings WHERE key = 'copies:bbb-a'", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored(&c), [("copies:1:bbb-a".to_string(), 100), ("gap:1:lo:1".to_string(), 100)], "a removed title is no finding");
+        let libs: Vec<String> = c.prepare("SELECT library_id FROM health_libraries WHERE key = 'copies:1:bbb-a' ORDER BY 1").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(libs, ["1:films", "1:films-2"]);
+        let wasted: Option<i64> = c.query_row("SELECT wasted_bytes FROM health_findings WHERE key = 'copies:1:bbb-a'", [], |r| r.get(0)).unwrap();
         assert_eq!(wasted, Some(3_000_000_000));
 
-        c.execute("INSERT INTO items(id, library_id, type, name, series_id, parent_index_number, index_number, path, size_bytes, updated_at) VALUES ('lo2', 'shows', 'Episode', 'Two', 'lo', 1, 2, '/shows/2.mkv', 1, 0)", []).unwrap();
+        c.execute("INSERT INTO items(id, library_id, type, name, series_id, parent_index_number, index_number, path, size_bytes, updated_at) VALUES ('1:lo2', '1:shows', 'Episode', 'Two', '1:lo', 1, 2, '/shows/2.mkv', 1, 0)", []).unwrap();
         recompute(&mut c, 200).unwrap();
-        assert_eq!(stored(&c), [("copies:bbb-a".to_string(), 100)], "the hole is filled; the copies were found at the first look");
-        let left: i64 = c.query_row("SELECT COUNT(*) FROM health_libraries WHERE key = 'gap:lo:1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored(&c), [("copies:1:bbb-a".to_string(), 100)], "the hole is filled; the copies were found at the first look");
+        let left: i64 = c.query_row("SELECT COUNT(*) FROM health_libraries WHERE key = 'gap:1:lo:1'", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0);
     }
 
@@ -1413,7 +1418,7 @@ mod tests {
         let services: i64 = c.query_row("SELECT COUNT(*) FROM services", [], |r| r.get(0)).unwrap();
         assert_eq!(services, 0);
         recompute(&mut c, 100).unwrap();
-        assert!(stored(&c).iter().any(|(k, _)| k == "copies:bbb-a"));
+        assert!(stored(&c).iter().any(|(k, _)| k == "copies:1:bbb-a"));
     }
 
     fn dismissed(c: &crate::db::rusqlite::Connection) -> Vec<String> {
@@ -1425,22 +1430,22 @@ mod tests {
     fn a_dismissal_outlives_a_rescan_and_lifts_when_the_file_changes() {
         let mut c = stocked();
         recompute(&mut c, 100).unwrap();
-        assert!(dismiss(&c, "copies:bbb-a", Some("the 4K one is coming"), "alice", 110).unwrap());
+        assert!(dismiss(&c, "copies:1:bbb-a", Some("the 4K one is coming"), "alice", 110).unwrap());
         assert!(!dismiss(&c, "copies:nothing", None, "alice", 110).unwrap(), "only a finding there is can be dismissed");
-        assert_eq!(dismissed(&c), ["copies:bbb-a"]);
+        assert_eq!(dismissed(&c), ["copies:1:bbb-a"]);
         recompute(&mut c, 200).unwrap();
-        assert_eq!(dismissed(&c), ["copies:bbb-a"], "the same copies, still dismissed");
-        let note: Option<String> = c.query_row("SELECT note FROM health_dismissed WHERE key = 'copies:bbb-a'", [], |r| r.get(0)).unwrap();
+        assert_eq!(dismissed(&c), ["copies:1:bbb-a"], "the same copies, still dismissed");
+        let note: Option<String> = c.query_row("SELECT note FROM health_dismissed WHERE key = 'copies:1:bbb-a'", [], |r| r.get(0)).unwrap();
         assert_eq!(note.as_deref(), Some("the 4K one is coming"));
 
-        c.execute("UPDATE items SET size_bytes = 3100000000 WHERE id = 'bbb-b'", []).unwrap();
+        c.execute("UPDATE items SET size_bytes = 3100000000 WHERE id = '1:bbb-b'", []).unwrap();
         recompute(&mut c, 300).unwrap();
         assert!(dismissed(&c).is_empty(), "a replaced file is looked at again");
-        assert!(stored(&c).iter().any(|(k, _)| k == "copies:bbb-a"), "…because it is still a copy");
+        assert!(stored(&c).iter().any(|(k, _)| k == "copies:1:bbb-a"), "…because it is still a copy");
 
-        assert!(dismiss(&c, "copies:bbb-a", None, "alice", 310).unwrap());
-        assert!(undismiss(&c, "copies:bbb-a").unwrap());
-        assert!(!undismiss(&c, "copies:bbb-a").unwrap());
+        assert!(dismiss(&c, "copies:1:bbb-a", None, "alice", 310).unwrap());
+        assert!(undismiss(&c, "copies:1:bbb-a").unwrap());
+        assert!(!undismiss(&c, "copies:1:bbb-a").unwrap());
         assert!(dismissed(&c).is_empty());
     }
 
@@ -1469,12 +1474,12 @@ mod tests {
                 let tmdb = if f % 97 == 0 { f + 1 } else { f }; // every 97th film is a copy of the next
                 let ids = if f % 211 == 0 { "{}".to_string() } else { format!(r#"{{"Tmdb":"{tmdb}"}}"#) };
                 let (w, h, br) = if f % 50 == 0 { (3840, 2160, 2_000_000) } else { (1920, 1080, 6_000_000) };
-                ins.execute(params![format!("film{f:05}"), "films", "Movie", format!("Film {f}"), None::<String>, None::<i64>, None::<i64>, format!("/films/{f}.mkv"),
+                ins.execute(params![format!("1:film{f:05}"), "1:films", "Movie", format!("Film {f}"), None::<String>, None::<i64>, None::<i64>, format!("/films/{f}.mkv"),
                     4_000_000_000i64, 6000, br, w, h, "hevc", r#"["eng"]"#, ids]).unwrap();
             }
             for s in 0..500i64 {
-                let series = format!("show{s:04}");
-                ins.execute(params![series, "shows", "Series", format!("Show {s}"), None::<String>, None::<i64>, None::<i64>, None::<String>, None::<i64>, None::<i64>,
+                let series = format!("1:show{s:04}");
+                ins.execute(params![series, "1:shows", "Series", format!("Show {s}"), None::<String>, None::<i64>, None::<i64>, None::<String>, None::<i64>, None::<i64>,
                     None::<i64>, None::<i64>, None::<i64>, None::<String>, None::<String>, format!(r#"{{"Tvdb":"{s}"}}"#)]).unwrap();
                 for season in 1..=5i64 {
                     for n in 1..=10i64 {
@@ -1483,7 +1488,7 @@ mod tests {
                         }
                         let (w, h) = if s % 17 == 0 && season == 1 { (1280, 720) } else { (1920, 1080) };
                         let langs = if s % 19 == 0 && season == 5 { r#"["jpn"]"# } else { r#"["jpn","eng"]"# };
-                        ins.execute(params![format!("{series}-{season}-{n}"), "shows", "Episode", format!("Episode {n}"), series, season, n, format!("/shows/{s}/{season}/{n}.mkv"),
+                        ins.execute(params![format!("{series}-{season}-{n}"), "1:shows", "Episode", format!("Episode {n}"), series, season, n, format!("/shows/{s}/{season}/{n}.mkv"),
                             600_000_000i64, 1500, 3_000_000, w, h, "hevc", langs, None::<String>]).unwrap();
                     }
                 }
@@ -1524,14 +1529,14 @@ mod tests {
         assert_eq!(all["kinds"].as_array().unwrap().len(), KINDS.len(), "every kind, so a page can show a quiet one");
         assert_eq!((kind(&all, "copies")["count"].as_i64(), kind(&all, "copies")["wasted_bytes"].as_i64()), (Some(1), Some(3_000_000_000)));
         assert_eq!((all["total"].as_i64(), all["wasted_bytes"].as_i64(), all["computed_at"].as_i64()), (Some(2), Some(3_000_000_000), Some(100)));
-        c.execute("INSERT INTO libraries(id, name, updated_at) VALUES ('films', 'Films', 0), ('shows', 'Shows', 0)", []).unwrap();
+        c.execute("INSERT INTO libraries(id, name, updated_at) VALUES ('1:films', 'Films', 0), ('1:shows', 'Shows', 0)", []).unwrap();
         let libraries = summary(&c, None).unwrap()["libraries"].clone();
-        assert_eq!(libraries, serde_json::json!([{ "id": "films", "name": "Films", "count": 1 }, { "id": "shows", "name": "Shows", "count": 1 }, { "id": "films-2", "name": null, "count": 1 }]),
+        assert_eq!(libraries, serde_json::json!([{ "id": "1:films", "name": "Films", "count": 1 }, { "id": "1:shows", "name": "Shows", "count": 1 }, { "id": "1:films-2", "name": null, "count": 1 }]),
             "the libraries that have something to look at, named ones first, for the filter, whatever it is set to");
         assert_eq!(summary(&c, Some("shows")).unwrap()["libraries"], libraries);
         let shows = summary(&c, Some("shows")).unwrap();
         assert_eq!((kind(&shows, "copies")["count"].as_i64(), kind(&shows, "gap")["count"].as_i64()), (Some(0), Some(1)));
-        dismiss(&c, "copies:bbb-a", None, "alice", 110).unwrap();
+        dismiss(&c, "copies:1:bbb-a", None, "alice", 110).unwrap();
         let after = summary(&c, None).unwrap();
         assert_eq!((kind(&after, "copies")["count"].as_i64(), kind(&after, "copies")["dismissed"].as_i64(), after["wasted_bytes"].as_i64()), (Some(0), Some(1), Some(0)));
     }
@@ -1566,9 +1571,9 @@ mod tests {
         assert_eq!(gaps["total"].as_i64(), Some(39), "every 13th of 500 shows has a hole");
         assert_eq!(gaps["items"].as_array().unwrap().len(), PAGE_SIZE as usize);
         let first = &gaps["items"][0];
-        assert_eq!((first["kind"].as_str(), first["title"].as_str(), first["item_id"].as_str()), (Some("gap"), Some("Show 0"), Some("show0000")));
+        assert_eq!((first["kind"].as_str(), first["title"].as_str(), first["item_id"].as_str()), (Some("gap"), Some("Show 0"), Some("1:show0000")));
         assert_eq!(first["evidence"]["missing"], serde_json::json!([[4, 4]]), "evidence is JSON, not text");
-        assert_eq!(first["libraries"], serde_json::json!([{ "id": "shows", "name": null }]));
+        assert_eq!(first["libraries"], serde_json::json!([{ "id": "1:shows", "name": null }]));
         assert_eq!(first["dismissed"], false);
         let second = list(&c, &q(Some("gap"), None, None, 2), None).unwrap();
         assert_eq!(second["items"].as_array().unwrap().len(), 39 - PAGE_SIZE as usize);
@@ -1581,10 +1586,10 @@ mod tests {
 
         let odd = list(&c, &q(Some("thin"), Some("films"), None, 1), Some("https://jellyfin.example.com")).unwrap();
         assert!(odd["total"].as_i64().unwrap() > 0);
-        assert_eq!(odd["items"][0]["jellyfin_link"].as_str(), Some(format!("https://jellyfin.example.com/web/#/details?id={}", odd["items"][0]["item_id"].as_str().unwrap()).as_str()));
+        assert_eq!(odd["items"][0]["jellyfin_link"].as_str(), Some(format!("https://jellyfin.example.com/web/#/details?id={}", odd["items"][0]["item_id"].as_str().unwrap().strip_prefix("1:").unwrap()).as_str()));
         assert_eq!(list(&c, &q(Some("thin"), Some("shows"), None, 1), None).unwrap()["total"], 0);
 
-        dismiss(&c, "gap:show0000:2", Some("never aired"), "alice", 110).unwrap();
+        dismiss(&c, "gap:1:show0000:2", Some("never aired"), "alice", 110).unwrap();
         let set_aside = list(&c, &Listing { dismissed: true, ..q(None, None, None, 1) }, None).unwrap();
         assert_eq!(set_aside["total"], 1);
         assert_eq!((set_aside["items"][0]["note"].as_str(), set_aside["items"][0]["dismissed_by"].as_str()), (Some("never aired"), Some("alice")));

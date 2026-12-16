@@ -25,7 +25,7 @@ use anyhow::Result;
 use serde_json::Value;
 
 use crate::db::rusqlite::{Connection, params};
-use crate::db::{self, norm_id};
+use crate::db;
 use crate::i18n::t;
 use crate::services::{self, Kind, Service, setting_i64, text};
 use crate::state::App;
@@ -138,9 +138,9 @@ pub fn parse(v: &Value) -> Option<Request> {
         media_added_at: media["mediaAddedAt"].as_str().and_then(db::parse_ts),
         seerr_user_id: services::id(&who["id"]),
         seerr_user_name: text(&who["displayName"]).or_else(|| text(&who["jellyfinUsername"])).or_else(|| text(&who["username"])),
-        jellyfin_user_id: text(&who["jellyfinUserId"]).map(|s| norm_id(&s)).filter(|s| s.len() == 32),
+        jellyfin_user_id: text(&who["jellyfinUserId"]).map(|s| crate::ids::from_first(&s)).filter(|s| crate::ids::is_jellyfins(s)),
         jellyfin_username: text(&who["jellyfinUsername"]),
-        jellyfin_media_id: text(pick("jellyfinMediaId", "jellyfinMediaId4k")).map(|s| norm_id(&s)).filter(|s| s.len() == 32),
+        jellyfin_media_id: text(pick("jellyfinMediaId", "jellyfinMediaId4k")).map(|s| crate::ids::from_first(&s)).filter(|s| crate::ids::is_jellyfins(s)),
     })
 }
 
@@ -658,8 +658,8 @@ mod tests {
         assert_eq!((r.id, r.media_type.as_str(), r.status, r.media_status), (41, "tv", 2, 3));
         assert_eq!(r.seasons, [1, 2], "each season once, in order");
         assert_eq!((r.tmdb_id, r.tvdb_id, r.imdb_id.clone()), (Some(880001), Some(371002), None));
-        assert_eq!(r.jellyfin_user_id.as_deref(), Some("e9e623edc98a301673d2422d813f629d"));
-        assert_eq!(r.jellyfin_media_id.as_deref(), Some("f233952be918ee7035bc326cb3684478"));
+        assert_eq!(r.jellyfin_user_id.as_deref(), Some("1:e9e623edc98a301673d2422d813f629d"));
+        assert_eq!(r.jellyfin_media_id.as_deref(), Some("1:f233952be918ee7035bc326cb3684478"));
         assert_eq!(r.seerr_user_name.as_deref(), Some("Jonas the Great"));
         assert_eq!(r.requested_at, db::parse_ts("2026-09-01T10:00:00Z").unwrap());
 
@@ -669,7 +669,7 @@ mod tests {
         uhd["media"]["status4k"] = json!(5);
         uhd["media"]["jellyfinMediaId4k"] = json!("00000000000000000000000000000abc");
         let r = parse(&uhd).unwrap();
-        assert_eq!((r.media_status, r.jellyfin_media_id.as_deref()), (5, Some("00000000000000000000000000000abc")));
+        assert_eq!((r.media_status, r.jellyfin_media_id.as_deref()), (5, Some("1:00000000000000000000000000000abc")));
 
         for broken in [json!({}), json!({ "id": 1, "status": 1, "type": "music", "createdAt": "2026-09-01T10:00:00Z" }), json!({ "id": 1, "type": "movie", "status": 1 })] {
             assert!(parse(&broken).is_none(), "{broken}");

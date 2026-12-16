@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 use crate::auth::{AuthUser, Manager};
 use crate::db::rusqlite::{Connection, OptionalExtension, params, params_from_iter, types::Value as SqlValue};
-use crate::db::{self, norm_id};
+use crate::db;
 use crate::geo::{self, Database, Place, distance_km};
 use crate::notify::{self, Fanout, Kind};
 use crate::state::{ApiError, ApiResult, App, Settings};
@@ -1043,7 +1043,7 @@ pub async fn alerts(State(app): State<App>, user: AuthUser, Query(q): Query<Aler
     gate(&user)?;
     let page = crate::stats::Page::of(q.page, q.per_page, 25, 100);
     // The page's person picker sends several (`a,b`), as every filter does; read as one id it matched nobody.
-    let who: Vec<String> = q.user_id.as_deref().unwrap_or_default().split(',').map(norm_id).filter(|s| !s.is_empty()).collect();
+    let who: Vec<String> = q.user_id.as_deref().unwrap_or_default().split(',').map(crate::ids::asked).filter(|s| !s.is_empty()).collect();
     let status = q.status.unwrap_or_else(|| "open".into());
     let mut body = app
         .db

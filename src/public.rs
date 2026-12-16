@@ -475,7 +475,7 @@ pub async fn list(State(app): State<App>, JellyfinAdmin(_): JellyfinAdmin) -> Ap
 /// `DELETE /api/public-profiles/{user_id}`: an administrator takes a profile down. The owner's choices
 /// are kept; publishing again is theirs to do.
 pub async fn take_down(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Path(id): Path<String>) -> ApiResult {
-    let id = db::norm_id(&id);
+    let id = crate::ids::asked(&id);
     let actor = Actor::from(&user);
     let done = app
         .db

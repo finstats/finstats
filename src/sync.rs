@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use serde_json::{Value, json};
 
-use crate::db::{self, norm_id, parse_ts, rusqlite::Connection, rusqlite::params};
+use crate::db::{self, parse_ts, rusqlite::Connection, rusqlite::params};
 use crate::jellyfin::Jellyfin;
 use crate::media::{Streams, int, ticks_to_s, opt_str};
 use crate::state::App;
@@ -386,30 +386,19 @@ async fn start_scheduled(app: &App, task: &'static str, limit_s: Option<i64>, sc
 async fn refresh_server_info(app: &App) {
     let Some(jf) = app.jellyfin() else { return };
     let Ok(info) = jf.system_info().await else { return };
-    let (name, version) = (opt_str(&info["ServerName"]), opt_str(&info["Version"]));
-    {
-        let mut cfg = app.config.write().unwrap();
-        if let Some(c) = cfg.as_mut() {
-            if let Some(n) = &name {
-                c.server_name = n.clone();
-            }
-            if let Some(v) = &version {
-                c.server_version = v.clone();
-            }
-        }
-    }
-    let _ = app
+    let (name, version, id) = (opt_str(&info["ServerName"]), opt_str(&info["Version"]), opt_str(&info["Id"]));
+    // Kept with the server (`servers`), then said as FinStats calls it: the owner's own name for it, when it has one.
+    let called = app
         .db
         .call(move |c| {
-            if let Some(n) = name {
-                db::set_setting(c, "server_name", &n)?;
-            }
-            if let Some(v) = version {
-                db::set_setting(c, "server_version", &v)?;
-            }
-            Ok(())
+            crate::servers::heard(c, crate::ids::FIRST, name.as_deref(), version.as_deref(), id.as_deref())?;
+            crate::servers::named(c, crate::ids::FIRST)
         })
         .await;
+    if let (Ok(Some((name, version))), Some(c)) = (called, app.config.write().unwrap().as_mut()) {
+        c.server_name = name;
+        c.server_version = version;
+    }
 }
 
 // ---------------------------------------------------------------- users
@@ -430,7 +419,7 @@ pub(crate) fn store_users(c: &mut Connection, users: &[Value], shrink_ok: bool, 
         for u in users {
             let Some(id) = u["Id"].as_str() else { continue };
             stmt.execute(params![
-                norm_id(id),
+                crate::ids::from_first(id),
                 u["Name"].as_str().unwrap_or("Unknown"),
                 u["Policy"]["IsAdministrator"].as_bool().unwrap_or(false),
                 // Fails closed, as being an administrator does: a read that does not say is no leave to sign in.
@@ -442,14 +431,14 @@ pub(crate) fn store_users(c: &mut Connection, users: &[Value], shrink_ok: bool, 
                 crate::jellyfin::remote_access(u),
             ])?;
             // What of the library Jellyfin lets them see, read with who they are.
-            crate::access::store(&tx, &norm_id(id), &crate::access::policy(u))?;
+            crate::access::store(&tx, &crate::ids::from_first(id), &crate::access::policy(u))?;
         }
     }
     // The same guard as libraries and items: an empty /Users where FinStats knows people is a
     // broken read, not everyone deleted, so do not mark them all removed.
     // Counted by the ids it could read, not by entries: a reshaped answer is everybody in keys FinStats
     // does not know, and that is a broken read too.
-    let seen: Vec<String> = users.iter().filter_map(|u| u["Id"].as_str()).map(norm_id).collect();
+    let seen: Vec<String> = users.iter().filter_map(|u| u["Id"].as_str()).map(crate::ids::from_first).collect();
     let current: i64 = tx.query_row("SELECT COUNT(*) FROM users WHERE removed = 0", [], |r| r.get(0))?;
     if !shrink_ok && whole_set_vanished(seen.len(), current) {
         tx.rollback()?;
@@ -587,12 +576,12 @@ pub fn upsert_item(conn: &Connection, library_id: &str, it: &Value, now: i64) ->
             index_number_end = excluded.index_number_end, original_language = excluded.original_language, removed = 0, updated_at = excluded.updated_at",
     )?
     .execute(params![
-        norm_id(id),
+        crate::ids::from_first(id),
         library_id,
         it["Type"].as_str().unwrap_or("Unknown"),
         it["Name"].as_str().unwrap_or("Unknown"),
-        it["SeriesId"].as_str().map(norm_id),
-        it["SeasonId"].as_str().map(norm_id),
+        it["SeriesId"].as_str().map(crate::ids::from_first),
+        it["SeasonId"].as_str().map(crate::ids::from_first),
         opt_str(&it["SeriesName"]),
         crate::playback::index_number(&it["IndexNumber"]),
         crate::playback::index_number(&it["ParentIndexNumber"]),
@@ -637,7 +626,7 @@ const MAX_ACTORS: usize = 12;
 
 /// Replaces what is known about one title's actors and directors with Jellyfin's current answer.
 pub fn store_people(conn: &Connection, it: &Value) -> Result<()> {
-    let Some(item_id) = it["Id"].as_str().map(norm_id) else { return Ok(()) };
+    let Some(item_id) = it["Id"].as_str().map(crate::ids::from_first) else { return Ok(()) };
     conn.prepare_cached("DELETE FROM item_people WHERE item_id = ?1")?.execute([&item_id])?;
     let Some(people) = it["People"].as_array() else { return Ok(()) };
     let mut actors = 0usize;
@@ -650,7 +639,7 @@ pub fn store_people(conn: &Connection, it: &Value) -> Result<()> {
             Some("Director") => "Director",
             _ => continue,
         };
-        let (Some(person_id), Some(name)) = (p["Id"].as_str().map(norm_id), opt_str(&p["Name"])) else { continue };
+        let (Some(person_id), Some(name)) = (p["Id"].as_str().map(crate::ids::from_first), opt_str(&p["Name"])) else { continue };
         conn.prepare_cached(
             "INSERT OR IGNORE INTO item_people(item_id, person_id, kind, name, role, sort, has_image, image_tag) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         )?
@@ -778,7 +767,7 @@ async fn read_library(app: &App, jf: &Jellyfin, (lib_id, lib_name): (String, Str
         }
         // The library read may stop at a page that brings nothing new: it asks by id, below, after any title its
         // pages did not bring.
-        let page = seen.took(items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id), items.len());
+        let page = seen.took(items.iter().filter_map(|it| it["Id"].as_str()).map(crate::ids::from_first), items.len());
         if matches!(page, Page::Empty | Page::Repeated) {
             break;
         }
@@ -808,7 +797,7 @@ async fn read_library(app: &App, jf: &Jellyfin, (lib_id, lib_name): (String, Str
                 break;
             }
         };
-        let page = people_at.took(items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id), items.len());
+        let page = people_at.took(items.iter().filter_map(|it| it["Id"].as_str()).map(crate::ids::from_first), items.len());
         if matches!(page, Page::Empty | Page::Repeated) {
             break;
         }
@@ -885,7 +874,7 @@ async fn sync_libraries(app: &App, jf: &Jellyfin) -> Result<String> {
         .iter()
         .filter(|f| !SKIPPED_COLLECTIONS.contains(&f["CollectionType"].as_str().unwrap_or("")))
         .filter_map(|f| {
-            let id = norm_id(f["ItemId"].as_str()?);
+            let id = crate::ids::from_first(f["ItemId"].as_str()?);
             let name = f["Name"].as_str().unwrap_or("Library").to_string();
             libraries.push((id.clone(), name.clone()));
             Some(json!({ "id": id, "name": name, "collection_type": f["CollectionType"], "image_tag": f["PrimaryImageItemId"] }))
@@ -994,7 +983,7 @@ pub fn store_portraits(c: &Connection, people: &[Value]) -> Result<usize> {
     )?;
     let mut changed = 0;
     for p in people {
-        let Some(id) = p["Id"].as_str().map(norm_id) else { continue };
+        let Some(id) = p["Id"].as_str().map(crate::ids::from_first) else { continue };
         let tag = opt_str(&p["ImageTags"]["Primary"]);
         let has = tag.is_some();
         changed += usize::from(stmt.execute(params![id, tag, has])? > 0);
@@ -1023,7 +1012,7 @@ async fn sync_changes(app: &App, jf: &Jellyfin) -> Result<String> {
         let mut looked = Pages::new(PAGE);
         loop {
             let items = jf.changed_page(&lib_id, from, looked.at(), PAGE).await?;
-            let page = looked.took(items.iter().filter_map(|it| it["Id"].as_str()).map(norm_id), items.len());
+            let page = looked.took(items.iter().filter_map(|it| it["Id"].as_str()).map(crate::ids::from_first), items.len());
             if matches!(page, Page::Empty | Page::Repeated) {
                 break;
             }
@@ -1051,7 +1040,7 @@ async fn sync_changes(app: &App, jf: &Jellyfin) -> Result<String> {
     let mut looked = Pages::new(PEOPLE_PAGE);
     loop {
         let people = jf.changed_people_page(since, looked.at(), PEOPLE_PAGE).await?;
-        let page = looked.took(people.iter().filter_map(|it| it["Id"].as_str()).map(norm_id), people.len());
+        let page = looked.took(people.iter().filter_map(|it| it["Id"].as_str()).map(crate::ids::from_first), people.len());
         if matches!(page, Page::Empty | Page::Repeated) {
             break;
         }
@@ -1165,7 +1154,7 @@ async fn sync_events(app: &App, jf: &Jellyfin) -> Result<String> {
                     )?;
                     for e in &entries {
                         let (Some(id), Some(date)) = (e["Id"].as_i64(), e["Date"].as_str().and_then(parse_ts)) else { continue };
-                        let user = e["UserId"].as_str().map(norm_id).filter(|u| u.chars().any(|ch| ch != '0'));
+                        let user = e["UserId"].as_str().map(crate::ids::from_first).filter(|u| crate::ids::bare(u).chars().any(|ch| ch != '0'));
                         let held: Option<i64> = tx.prepare_cached("SELECT date FROM server_events WHERE id = ?1")?.query_row([id], |r| r.get(0)).map(Some).or_else(|e| if matches!(e, crate::db::rusqlite::Error::QueryReturnedNoRows) { Ok(None) } else { Err(e) })?;
                         let id = if held.is_some_and(|d| d != date) { second_id(id, date) } else { id };
                         n += stmt.execute(params![
@@ -1177,7 +1166,7 @@ async fn sync_events(app: &App, jf: &Jellyfin) -> Result<String> {
                             opt_str(&e["Type"]),
                             opt_str(&e["Severity"]),
                             user,
-                            e["ItemId"].as_str().map(norm_id),
+                            e["ItemId"].as_str().map(crate::ids::from_first),
                             e["ShortOverview"].as_str().and_then(crate::security::event_ip).unwrap_or_default(),
                         ])?;
                     }
@@ -1297,7 +1286,7 @@ async fn sync_server(app: &App, jf: &Jellyfin) -> Result<String> {
                     let (Some(id), Some(user)) = (d["Id"].as_str(), d["LastUserId"].as_str()) else { continue };
                     stmt.execute(params![
                         id,
-                        norm_id(user),
+                        crate::ids::from_first(user),
                         opt_str(&d["CustomName"]).or_else(|| opt_str(&d["Name"])),
                         opt_str(&d["AppName"]),
                         opt_str(&d["AppVersion"]),
@@ -1327,7 +1316,7 @@ async fn sync_server(app: &App, jf: &Jellyfin) -> Result<String> {
 /// One person's played and favourite flags, replaced by what the read returned, unless the read is no
 /// basis for that (`trustworthy_removal`): then nothing is changed and the count FinStats holds is answered.
 pub(crate) fn store_user_items(c: &mut Connection, uid: &str, rows: &[Value], shrink_ok: bool) -> Result<Option<i64>> {
-    let seen = rows.iter().filter_map(|it| it["Id"].as_str()).map(norm_id).collect::<std::collections::HashSet<_>>().len();
+    let seen = rows.iter().filter_map(|it| it["Id"].as_str()).map(crate::ids::from_first).collect::<std::collections::HashSet<_>>().len();
     let tx = c.transaction()?;
     // Flags on titles the library read has marked removed went with their library, so they are not what a read lost.
     let current: i64 = tx.query_row(
@@ -1349,7 +1338,7 @@ pub(crate) fn store_user_items(c: &mut Connection, uid: &str, rows: &[Value], sh
             let ud = &it["UserData"];
             stmt.execute(params![
                 uid,
-                norm_id(id),
+                crate::ids::from_first(id),
                 ud["Played"].as_bool().unwrap_or(false),
                 ud["IsFavorite"].as_bool().unwrap_or(false),
                 ud["PlayCount"].as_i64().unwrap_or(0),
@@ -1389,7 +1378,7 @@ async fn sync_userdata(app: &App, jf: &Jellyfin) -> Result<String> {
                         continue 'people;
                     }
                 };
-                match pages.took(page.iter().filter_map(|it| it["Id"].as_str()).map(norm_id), page.len()) {
+                match pages.took(page.iter().filter_map(|it| it["Id"].as_str()).map(crate::ids::from_first), page.len()) {
                     // The same page again is a broken read: their flags are kept as they were, not replaced by part of them.
                     Page::Repeated => {
                         repeated = true;
@@ -1570,18 +1559,18 @@ mod tests {
         .await;
         let app = crate::state::test_app();
         app.db
-            .call(|c| Ok(c.execute_batch("INSERT INTO libraries(id, name, updated_at) VALUES ('a', 'Broken', 0); INSERT INTO items(id, library_id, type, name, updated_at) VALUES ('old', 'a', 'Movie', 'Sintel', 0); INSERT INTO users(id, name, updated_at) VALUES ('u1', 'alice', 0), ('u2', 'bob', 0);")?))
+            .call(|c| Ok(c.execute_batch("INSERT INTO libraries(id, name, updated_at) VALUES ('1:a', 'Broken', 0); INSERT INTO items(id, library_id, type, name, updated_at) VALUES ('1:old', '1:a', 'Movie', 'Sintel', 0); INSERT INTO users(id, name, updated_at) VALUES ('1:u1', 'alice', 0), ('1:u2', 'bob', 0);")?))
             .await
             .unwrap();
         let said = sync_libraries(&app, &jf).await.expect_err("a library was not read").to_string();
         assert!(said.contains("Broken") && !said.contains("Films"), "{said}");
         let one = |sql: &'static str| app.db.call(move |c| Ok(c.query_row(sql, [], |r| r.get::<_, i64>(0))?));
-        assert_eq!(one("SELECT COUNT(*) FROM items WHERE id = 'f1' AND removed = 0").await.unwrap(), 1, "the library after it was not read");
-        assert_eq!(one("SELECT removed FROM items WHERE id = 'old'").await.unwrap(), 0, "a title of the library that could not be read was removed");
+        assert_eq!(one("SELECT COUNT(*) FROM items WHERE id = '1:f1' AND removed = 0").await.unwrap(), 1, "the library after it was not read");
+        assert_eq!(one("SELECT removed FROM items WHERE id = '1:old'").await.unwrap(), 0, "a title of the library that could not be read was removed");
         assert_eq!(one("SELECT COUNT(*) FROM settings WHERE key = 'library_synced_at'").await.unwrap(), 0, "part of a read passed for a whole one");
         let said = sync_userdata(&app, &jf).await.expect_err("a person was not read").to_string();
         assert!(said.contains("alice") && !said.contains("bob"), "{said}");
-        assert_eq!(one("SELECT COUNT(*) FROM user_items WHERE user_id = 'u2'").await.unwrap(), 1, "the person after them was not read");
+        assert_eq!(one("SELECT COUNT(*) FROM user_items WHERE user_id = '1:u2'").await.unwrap(), 1, "the person after them was not read");
     }
 
     /// What a read stores is never older than the read, whatever the clock does meanwhile: set back an hour, every title
@@ -1681,7 +1670,7 @@ mod tests {
         for movie in ["m1", "m2"] {
             store_people(&c, &json!({ "Id": movie, "People": [{ "Id": "p1", "Name": "alice", "Type": "Actor", "PrimaryImageTag": "old" }] })).unwrap();
         }
-        let tags = |c: &Connection| c.prepare("SELECT DISTINCT image_tag FROM item_people WHERE person_id = 'p1'").unwrap()
+        let tags = |c: &Connection| c.prepare("SELECT DISTINCT image_tag FROM item_people WHERE person_id = '1:p1'").unwrap()
             .query_map([], |r| r.get::<_, Option<String>>(0)).unwrap().map(Result::unwrap).collect::<Vec<_>>();
         assert_eq!(tags(&c), [Some("old".to_string())], "the library read keeps the portrait's tag");
         let answer = [json!({ "Id": "P1", "Type": "Person", "ImageTags": { "Primary": "new" } }), json!({ "Id": "p9", "ImageTags": { "Primary": "x" } })];
@@ -1689,7 +1678,7 @@ mod tests {
         assert_eq!(tags(&c), [Some("new".to_string())], "on every title");
         assert_eq!(store_portraits(&c, &answer).unwrap(), 0, "the same answer twice changes nothing");
         store_portraits(&c, &[json!({ "Id": "p1", "ImageTags": {} })]).unwrap();
-        let has: i64 = c.query_row("SELECT MAX(has_image) FROM item_people WHERE person_id = 'p1'", [], |r| r.get(0)).unwrap();
+        let has: i64 = c.query_row("SELECT MAX(has_image) FROM item_people WHERE person_id = '1:p1'", [], |r| r.get(0)).unwrap();
         assert_eq!((tags(&c), has), (vec![None], 0), "a portrait removed in Jellyfin");
     }
 
@@ -1715,15 +1704,15 @@ mod tests {
         ];
         assert_eq!(store_changes(&c, "films", &answer, 200).unwrap(), 2);
         let (name, overview, tag): (String, String, String) =
-            c.query_row("SELECT name, overview, image_tag FROM items WHERE id = 'm1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            c.query_row("SELECT name, overview, image_tag FROM items WHERE id = '1:m1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
         assert_eq!((name.as_str(), overview.as_str(), tag.as_str()), ("Big Buck Bunny (Director's Cut)", "new", "p-new"));
-        let people: Vec<String> = c.prepare("SELECT name FROM item_people WHERE item_id = 'm1'").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        let people: Vec<String> = c.prepare("SELECT name FROM item_people WHERE item_id = '1:m1'").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(people, ["bob"], "the cast is Jellyfin's current one");
-        let episode_people: i64 = c.query_row("SELECT COUNT(*) FROM item_people WHERE item_id = 'e1'", [], |r| r.get(0)).unwrap();
+        let episode_people: i64 = c.query_row("SELECT COUNT(*) FROM item_people WHERE item_id = '1:e1'", [], |r| r.get(0)).unwrap();
         assert_eq!(episode_people, 0, "cast and crew are kept for films and shows only, as the library read keeps them");
-        let library: String = c.query_row("SELECT library_id FROM items WHERE id = 'e1'", [], |r| r.get(0)).unwrap();
+        let library: String = c.query_row("SELECT library_id FROM items WHERE id = '1:e1'", [], |r| r.get(0)).unwrap();
         assert_eq!(library, "films", "a title that arrived since the read is stored under its library");
-        let removed: i64 = c.query_row("SELECT removed FROM items WHERE id = 'm2'", [], |r| r.get(0)).unwrap();
+        let removed: i64 = c.query_row("SELECT removed FROM items WHERE id = '1:m2'", [], |r| r.get(0)).unwrap();
         assert_eq!(removed, 0, "a title the look did not return is not gone: only a whole library read can say that");
     }
 
@@ -1739,7 +1728,7 @@ mod tests {
         ];
         store_users(&mut c, &users, false, 100).unwrap();
         let disabled = |id: &str| c.query_row("SELECT is_disabled FROM users WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap();
-        assert_eq!((disabled("a1"), disabled("b2"), disabled("c3")), (0, 1, 1));
+        assert_eq!((disabled("1:a1"), disabled("1:b2"), disabled("1:c3")), (0, 1, 1));
     }
 
     #[test]
@@ -1751,16 +1740,16 @@ mod tests {
         // bob is deleted in Jellyfin and the next read lands in the same second as the last: comparing
         // whole-second timestamps, bob's row looked as fresh as alice's and was never marked removed.
         assert_eq!(store_users(&mut c, &[user("a1", "alice")], false, 100).unwrap(), None);
-        assert_eq!((removed(&c, "a1"), removed(&c, "b2")), (0, 1), "the read did not say bob is gone");
+        assert_eq!((removed(&c, "1:a1"), removed(&c, "1:b2")), (0, 1), "the read did not say bob is gone");
         store_users(&mut c, &[user("a1", "alice"), user("b2", "bob")], false, 101).unwrap();
-        assert_eq!(removed(&c, "b2"), 0, "back in Jellyfin, back in FinStats");
+        assert_eq!(removed(&c, "1:b2"), 0, "back in Jellyfin, back in FinStats");
         assert_eq!(store_users(&mut c, &[], false, 102).unwrap(), Some(2), "an empty read is refused, not everybody removed");
-        assert_eq!(removed(&c, "a1"), 0);
+        assert_eq!(removed(&c, "1:a1"), 0);
         // A Jellyfin that changed shape under an upgrade answers everybody, in keys FinStats cannot read:
         // that is an empty read too, not everybody deleted.
         let reshaped = [json!({ "id": "a1", "name": "alice" }), json!({ "id": "b2", "name": "bob" })];
         assert_eq!(store_users(&mut c, &reshaped, false, 103).unwrap(), Some(2), "nobody readable is refused like nobody at all");
-        assert_eq!((removed(&c, "a1"), removed(&c, "b2")), (0, 0));
+        assert_eq!((removed(&c, "1:a1"), removed(&c, "1:b2")), (0, 0));
     }
 
     /// What Jellyfin lets each person see is read with them: a person kept out of a library in Jellyfin is kept out of it
@@ -1768,13 +1757,13 @@ mod tests {
     #[test]
     fn the_users_read_keeps_what_jellyfin_lets_each_person_see() {
         let mut c = crate::db::test_conn();
-        c.execute_batch("INSERT INTO items(id, library_id, type, name, removed, updated_at) VALUES ('bbb', 'films', 'Movie', 'Big Buck Bunny', 0, 0), ('late', 'adult', 'Movie', 'Elephants Dream', 0, 0);").unwrap();
+        c.execute_batch("INSERT INTO items(id, library_id, type, name, removed, updated_at) VALUES ('1:bbb', '1:films', 'Movie', 'Big Buck Bunny', 0, 0), ('1:late', '1:adult', 'Movie', 'Elephants Dream', 0, 0);").unwrap();
         let kept_out = json!({ "Id": "B2", "Name": "bob", "Policy": { "IsAdministrator": false, "IsDisabled": false, "EnableAllFolders": false, "EnabledFolders": ["FILMS"] } });
         store_users(&mut c, &[kept_out], false, 100).unwrap();
-        let bob = crate::access::Access::of(&c, "b2", false).unwrap();
-        assert!(bob.may_see_item(&c, "bbb").unwrap() && !bob.may_see_item(&c, "late").unwrap());
+        let bob = crate::access::Access::of(&c, "1:b2", false).unwrap();
+        assert!(bob.may_see_item(&c, "1:bbb").unwrap() && !bob.may_see_item(&c, "1:late").unwrap());
         store_users(&mut c, &[json!({ "Id": "B2", "Name": "bob" })], false, 101).unwrap();
-        assert!(!crate::access::Access::of(&c, "b2", false).unwrap().may_see_item(&c, "bbb").unwrap(), "a policy that cannot be read opens nothing");
+        assert!(!crate::access::Access::of(&c, "1:b2", false).unwrap().may_see_item(&c, "1:bbb").unwrap(), "a policy that cannot be read opens nothing");
     }
 
     /// A person's played and favourite flags are replaced by each read, so an empty or reshaped read
@@ -1810,7 +1799,7 @@ mod tests {
         assert_eq!(store_user_items(&mut c, "a1", &all, false).unwrap(), None);
         // The shows library goes: its 1,500 episodes are marked removed; the 50 films elsewhere stay.
         c.execute_batch("WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 1499)
-                         INSERT INTO items(id, type, name, removed, updated_at) SELECT 'e' || i, 'Episode', 'Pilot', 1, 0 FROM n;").unwrap();
+                         INSERT INTO items(id, type, name, removed, updated_at) SELECT '1:e' || i, 'Episode', 'Pilot', 1, 0 FROM n;").unwrap();
         assert_eq!(store_user_items(&mut c, "a1", &all[1500..], false).unwrap(), None, "the read was right: those titles are gone");
         // A read that loses titles still in the library is refused as before.
         assert_eq!(store_user_items(&mut c, "a1", &all, false).unwrap(), None);
@@ -1822,7 +1811,7 @@ mod tests {
     #[test]
     fn a_title_keeps_its_original_name() {
         let c = crate::db::test_conn();
-        let original = |c: &Connection| -> Option<String> { c.query_row("SELECT original_title FROM items WHERE id = 's1'", [], |r| r.get(0)).unwrap() };
+        let original = |c: &Connection| -> Option<String> { c.query_row("SELECT original_title FROM items WHERE id = '1:s1'", [], |r| r.get(0)).unwrap() };
         upsert_item(&c, "shows", &json!({ "Id": "s1", "Name": "Squid Game", "OriginalTitle": "오징어 게임", "Type": "Series" }), 100).unwrap();
         assert_eq!(original(&c).as_deref(), Some("오징어 게임"));
         upsert_item(&c, "shows", &json!({ "Id": "s1", "Name": "Squid Game", "OriginalTitle": " ", "Type": "Series" }), 200).unwrap();
@@ -1838,14 +1827,14 @@ mod tests {
         upsert_item(&c, "films", &json!({ "Id": "f", "Name": "Sintel", "Type": "Movie", "Genres": many, "Studios": studios }), 100).unwrap();
         upsert_item(&c, "films", &json!({ "Id": "g", "Name": "Tears of Steel", "Type": "Movie", "Genres": ["Drama", "Sci-Fi"], "Studios": [{ "Name": "Blender" }] }), 100).unwrap();
         let held = |id: &str| c.query_row("SELECT json_array_length(genres), json_array_length(studios) FROM items WHERE id = ?1", [id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).unwrap();
-        assert_eq!((held("f"), held("g")), ((32, 32), (2, 1)));
+        assert_eq!((held("1:f"), held("1:g")), ((32, 32), (2, 1)));
     }
 
     /// The language a title was made in (Jellyfin 12) is kept as one code, and a server that does not say leaves none.
     #[test]
     fn a_title_keeps_the_language_it_was_made_in() {
         let c = crate::db::test_conn();
-        let made_in = |c: &Connection| -> Option<String> { c.query_row("SELECT original_language FROM items WHERE id = 's1'", [], |r| r.get(0)).unwrap() };
+        let made_in = |c: &Connection| -> Option<String> { c.query_row("SELECT original_language FROM items WHERE id = '1:s1'", [], |r| r.get(0)).unwrap() };
         upsert_item(&c, "shows", &json!({ "Id": "s1", "Name": "Squid Game", "OriginalLanguage": "ko", "Type": "Series" }), 100).unwrap();
         assert_eq!(made_in(&c).as_deref(), Some("kor"));
         upsert_item(&c, "shows", &json!({ "Id": "s1", "Name": "Squid Game", "Type": "Series" }), 200).unwrap();
@@ -1857,7 +1846,7 @@ mod tests {
     #[test]
     fn an_episode_keeps_where_its_file_ends() {
         let c = crate::db::test_conn();
-        let end = |c: &Connection| -> Option<i64> { c.query_row("SELECT index_number_end FROM items WHERE id = 'e1'", [], |r| r.get(0)).unwrap() };
+        let end = |c: &Connection| -> Option<i64> { c.query_row("SELECT index_number_end FROM items WHERE id = '1:e1'", [], |r| r.get(0)).unwrap() };
         upsert_item(&c, "shows", &json!({ "Id": "e1", "Name": "Pilot", "Type": "Episode", "IndexNumber": 1, "IndexNumberEnd": 2 }), 100).unwrap();
         assert_eq!(end(&c), Some(2));
         upsert_item(&c, "shows", &json!({ "Id": "e1", "Name": "Pilot", "Type": "Episode", "IndexNumber": 1 }), 200).unwrap();
@@ -1871,11 +1860,11 @@ mod tests {
         let c = crate::db::test_conn();
         upsert_item(&c, "shows", &json!({ "Id": "e1", "Name": "Pilot", "Type": "Episode", "IndexNumber": i64::MIN, "ParentIndexNumber": 1i64 << 40, "IndexNumberEnd": -2 }), 100).unwrap();
         let numbers: (Option<i64>, Option<i64>, Option<i64>) =
-            c.query_row("SELECT index_number, parent_index_number, index_number_end FROM items WHERE id = 'e1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            c.query_row("SELECT index_number, parent_index_number, index_number_end FROM items WHERE id = '1:e1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
         assert_eq!(numbers, (None, None, None));
         upsert_item(&c, "shows", &json!({ "Id": "e1", "Name": "Pilot", "Type": "Episode", "IndexNumber": 0, "ParentIndexNumber": 2024, "IndexNumberEnd": 20240315 }), 200).unwrap();
         let numbers: (Option<i64>, Option<i64>, Option<i64>) =
-            c.query_row("SELECT index_number, parent_index_number, index_number_end FROM items WHERE id = 'e1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            c.query_row("SELECT index_number, parent_index_number, index_number_end FROM items WHERE id = '1:e1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
         assert_eq!(numbers, (Some(0), Some(2024), Some(20240315)), "a season by year and an episode by date are real numbers");
     }
 
@@ -1901,7 +1890,7 @@ mod tests {
         }
         assert_eq!(store_libraries(&mut c, &[lib("films", "Films")], false, 200).unwrap(), None);
         let removed = |id: &str| c.query_row("SELECT removed FROM items WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap();
-        assert_eq!((removed("m1"), removed("m2")), (0, 1));
+        assert_eq!((removed("1:m1"), removed("1:m2")), (0, 1));
     }
 
     /// Jellystat keeps the series' name where an episode's should be (`NowPlayingItemName`); the library knows
@@ -2044,8 +2033,8 @@ mod tests {
         let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
         assert_eq!(count("SELECT COUNT(*) FROM item_people WHERE kind = 'Actor'"), MAX_ACTORS as i64);
         assert_eq!(count("SELECT COUNT(*) FROM item_people WHERE kind = 'Director'"), 2);
-        assert_eq!(count("SELECT COUNT(*) FROM item_people WHERE item_id = 'abcd'"), MAX_ACTORS as i64 + 2);
-        assert_eq!(count("SELECT has_image FROM item_people WHERE person_id = 'a0' AND kind = 'Actor'"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM item_people WHERE item_id = '1:abcd'"), MAX_ACTORS as i64 + 2);
+        assert_eq!(count("SELECT has_image FROM item_people WHERE person_id = '1:a0' AND kind = 'Actor'"), 1);
 
         store_people(&conn, &json!({ "Id": "AB-CD", "People": [{ "Id": "d2", "Name": "John Roe", "Type": "Director" }] })).unwrap();
         assert_eq!(count("SELECT COUNT(*) FROM item_people"), 1);

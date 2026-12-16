@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-16 (2.5.0: permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description; 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev-2.5.0` (crate version 2.5.0; schema `user_version` 45; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-16 (2.5.0: ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description; 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -55,6 +55,7 @@ finstats/
 ├── web/                          Embedded UI (debug builds read it from disk; release builds embed it)
 │   ├── index.html                SPA shell (finui.css, finmotion.css, app.css, theme.js, main.js)
 │   ├── public.html               Public profile page /u/:token (server-templated, outside the app)
+│   ├── update.html               What every address answers with while the database is updated (`update.rs`)
 │   ├── favicon.ico
 │   └── assets/
 │       ├── app.css               FinStats' own layout rules (no colour tokens of its own)
@@ -126,8 +127,10 @@ notify.rs ── events + per-destination deliveries ──▶ channels.rs (8 HT
 
 ### 3.2 Processes inside the binary
 
-`main.rs` parses the CLI **before** touching the data folder, opens the DB (`Db::open`: preflight, pool, downgrade
-refusal, pre-update snapshot, migrations, upgrade steps), then in `serve` spawns these long-lived loops:
+`main.rs` parses the CLI **before** touching the data folder. A command opens the DB at once (`Db::open_reporting`:
+preflight, pool, downgrade refusal, pre-update copy, migrations, upgrade steps). `serve` listens first and then opens
+it: when the update rewrites the whole history (`db::pending_rewrite`), every address answers with the update's screen
+until FinStats is ready (`update.rs`, "Update screen" in DECISIONS). Then `serve` spawns these long-lived loops:
 
 | Loop | Module | What it does |
 |---|---|---|
@@ -170,8 +173,11 @@ Shutdown is graceful on Ctrl-C / SIGTERM, or on `AppState::request_halt` (data-i
 
 ### 4.1 Conventions
 
-- **Jellyfin ids** (users, items, libraries, series, seasons, people, devices) are TEXT normalised by `db::norm_id`
-  (no dashes, lowercase), everywhere.
+- **Jellyfin ids** (users, items, libraries, series, seasons, people) are TEXT, normalised (no dashes, lowercase) and
+  kept **with their server's number in front**: `1:c41d77aa…` (`ids.rs`, 2.5.0, "Servers" in DECISIONS). That is the
+  id in every table, in memory, in the API's answers and in the pages' addresses. `ids::stored` / `from_first` where
+  an id arrives, `ids::asked` where one is asked about (one without a server is the first server's), `ids::bare` where
+  one is sent to Jellyfin. A device's id is the app's own and has no server.
 - **FinStats' own rows** use `INTEGER PRIMARY KEY`; `AUTOINCREMENT` where an id must never be reused (`services`,
   `notify_targets`, `notify_events`, `api_keys`, `audit`, `watchlist`).
 - **Time** is unix seconds. Exception: `upcoming.day` is a `YYYY-MM-DD` film release day.
@@ -226,6 +232,7 @@ FINDINGS
 
 MISC
   settings (key, value)   task_runs (task: when each scheduled job last finished)
+  servers (id: the number in front of every id of that server; row 1 is the one server there is)
 ```
 
 ### 4.3 Tables
@@ -239,10 +246,10 @@ MISC
 | **user_items** | (user_id, item_id) | played, is_favorite, play_count | Jellyfin's flags |
 | **users** | id | name, is_admin, is_disabled, image_tag, removed, access_all, access_libraries, access_hides, visible_for, remote_access | Mirror of Jellyfin users; `access_*` is their library access from Jellyfin's policy (NULL = unread, opens nothing); `remote_access` is Jellyfin's switch for connecting from outside, applied to every request |
 | **visible_items** | (user_id, item_id) | | Titles Jellyfin lists for a person something hides titles from; counts only while `users.visible_for` is the policy it was read under. Not in backups. New in 2.3.1 |
-| **playbacks** | id | source (`live`/`jellystat`/`streamystats`/`tautulli`), source_id UNIQUE, active, user_id, item_id, item_type, series_id, season_id, library_id, started_at, ended_at, duration_s, paused_s, position_s, runtime_s, remote_ip, is_local, play_method, transcode, group_id, deleted_at | Denormalised names kept so a play reads without the library |
+| **playbacks** | id | source (`live`/`jellystat`/`streamystats`/`tautulli`), source_id UNIQUE, active, user_id, item_id, item_type, series_id, season_id, library_id, started_at, ended_at, duration_s, paused_s, position_s, runtime_s, remote_ip, is_local, play_method, transcode, group_id, deleted_at, server_id (generated from `user_id`, 2.5.0) | Denormalised names kept so a play reads without the library |
 | **playback_events** | id | playback_id (FK), at, kind, position_s, from_s, detail | Live plays only |
 | **devices** | (device_id, user_id) | client, app_version, last_ip, first/last_seen | |
-| **server_events** | id (Jellyfin's) | date, type, severity, user_id, remote_ip | Contains no playback errors |
+| **server_events** | id (Jellyfin's) | date, type, severity, user_id, remote_ip, server_id | Contains no playback errors |
 | **manual_seen** | (user_id, item_id) | | `POST /api/me/seen` |
 | **located** | from_id | to_id, at, by | Owner's choices in Unlinked media; consulted before any relink rule |
 | **sessions** | token_hash | user_id, is_admin (fallback only), expires_at, seq | sha256 of token; max 30 per person |
@@ -270,6 +277,7 @@ MISC
 | **capacity_findings** | key | kind, evidence, fingerprint | New in 2.3.0 |
 | **task_runs** | task | state, started_at, finished_at | |
 | **settings** | key | value | Key/value store (see 4.5) |
+| **servers** | id (AUTOINCREMENT) | jellyfin_id, name, custom_name, version, sign_in, play_links, added_at | What each Jellyfin is called, never how it is reached; row 1 made by migration 47. New in 2.5.0 |
 
 ### 4.4 Views and indexes that matter
 
@@ -291,12 +299,13 @@ network (`public_ip_lookup`, `home_addresses`), security (`travel_speed_kmh`, `t
 
 Other `settings` keys: `app_version` (downgrade guard), `upgrade_steps`, `update_copy`, `backups_requested` (a manager's
 backups, pruned apart; not exported), `jellyfin_url`,
-`jellyfin_api_key`, `device_id` (secrets), `library_synced_at`, `changes_checked_at`, `health_computed_at`, `capacity`,
+`jellyfin_api_key`, `device_id` (secrets; the server's name and version moved to `servers` in 2.5.0), `library_synced_at`, `changes_checked_at`, `health_computed_at`, `capacity`,
 `groups_detected`, `network_classified` (re-derive-once markers), `service:{id}:*` cursors.
 
 ### 4.6 Backups
 
-gzip JSON Lines (`finstats-backup-YYYYMMDD-HHMMSS.jsonl.gz`, in UTC, trying the current second and up to 1,023 earlier seconds on name collisions, never written over an existing file; placement and undo-delete require hard-link support): header, the settings blob, then rows tagged by table and
+Format 2 since 2.5.0 (its ids carry their server, and its first line lists `servers`); a file of format 1 gets the
+first server as it is read (`servers::file_row`), and an older FinStats refuses format 2. gzip JSON Lines (`finstats-backup-YYYYMMDD-HHMMSS.jsonl.gz`, in UTC, trying the current second and up to 1,023 earlier seconds on name collisions, never written over an existing file; placement and undo-delete require hard-link support): header, the settings blob, then rows tagged by table and
 matched **by column name** both ways. `backup::TABLES`: playbacks, playback_events, manual_seen, user_permissions,
 home_addresses, server_events, devices, security_alerts, audit, watchlist, located, health_dismissed, appearance, welcomed,
 key_templates.
@@ -312,7 +321,8 @@ titles the library lacks, and marks audit rows `restored_from`. A restored live 
 manager runs by hand is pruned in its own pool. Restore preflight checks parsing, the header and size; a SQL failure
 rolls back only its batch, leaving earlier batches. An interrupted valid backup can be retried; invalid rows need correcting.
 Separately, `pre-update-backups/` holds full
-`VACUUM INTO` copies taken before a newer binary migrates (newest 3 of FinStats' own kept, never served).
+copies of the database's own file taken before a newer binary migrates (newest 3 of FinStats' own kept, never served;
+`VACUUM INTO` only when the file cannot be had whole).
 
 ---
 
@@ -358,6 +368,10 @@ in `openapi.rs`, and its permission in the docs' table.
 
 **Conventions**
 
+- An id of a person, a title, a library or somebody credited is `1:<what Jellyfin calls it>` in every answer; one sent
+  without the `1:` is read as that (`ids::asked`), so what was written against 2.4 still works.
+- While the database is updated, only `GET /api/update`, `POST /api/update/retry` and `GET /api/status` answer; the rest
+  is 503 with `Retry-After` (`update.rs`).
 - `POST /mcp`, at the root, is the same API for AI assistants (`mcp.rs`, "MCP server" in DECISIONS): an API key as
   Bearer, each tool a call of the routes above.
 - JSON in, JSON out. Handlers return `ApiResult<T = Json<Value>>`, usually `json!` built from `row_json` rows; public
@@ -562,7 +576,7 @@ API's JSON trimmed by one rule (`plain`), in hours, minutes, GB and ISO times. E
 
 **Trash (`trash.rs`).** Deleting a play or a backup moves it to the trash for 30 days; `purge` runs on housekeeping.
 
-**Smaller modules.** `upgrade.rs` (one-off data steps beyond migrations, recorded in `upgrade_steps`), `changelog.rs`
+**Smaller modules.** `ids.rs` (the three edges of an id: `stored`, `asked`, `bare`), `servers.rs` (the `servers` table, the rules for an id inside a longer string, and `file_under`, the 2.5.0 update), `update.rs` (the screen while it runs), `upgrade.rs` (one-off data steps beyond migrations, recorded in `upgrade_steps`), `changelog.rs`
 (Patch notes, per language), `licenses.rs` (shipped licence notice), `finui.rs` / `finmotion.rs` / `appearance.rs`
 (assembled stylesheets, per-person preset), `browse.rs` (a library's titles grid, and `/people`: everybody credited), `access.rs` (library access from Jellyfin's
 policy, `Access`, `visible_items`), `artwork.rs` (image cache names and ETags by image tag, `known`, `may_show`; one fetch per
@@ -593,6 +607,8 @@ missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 fe
 | `charts.js` | Hand-rolled SVG charts; colours by entity (`TYPES`), as `'var(--series-n)'` |
 | `widgets.js` | Larger shared cards (activity, heatmap, now playing, insights, …) |
 | `live.js` | `follow(topic, {poll, every, onData, signal})`: WebSocket with polling fallback |
+| `ids.js` | An id as FinStats keeps it (`withServer`), as Jellyfin knows it (`bareId`), in an address (`idPath`), in a query (`idList`) |
+| `update.js` | The update's screen (`web/update.html`): asks `/api/update` twice a second, opens FinStats by itself when it is back |
 | `when.js` | Pure: a date or time in a chosen format (`writeDate`, `writeTime`); `dom.js`'s `clockTime` / `calendarDate` use it |
 | `welcome.js` | The welcome (`/welcome`) and the same card at the end of setup: language, formats, colours, layout; Skip keeps `DEFAULTS`; `finstatsWelcome()` in the console (`boot.js`) opens it again |
 | `nowplaying.js` | Now-playing view with a 1 s ticker clock (polls only correct, never repaint) |

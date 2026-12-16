@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 
 use crate::db::rusqlite::types::Value as SqlValue;
 use crate::db::rusqlite::{params, Connection, OptionalExtension};
-use crate::db::norm_id;
 
 /// What one user's Jellyfin policy says about the library.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,7 +30,7 @@ pub fn policy(user: &Value) -> Policy {
         return Policy { all: true, libraries: vec![], hides: None };
     }
     let all = p["EnableAllFolders"].as_bool() == Some(true);
-    let mut libraries: Vec<String> = if all { vec![] } else { p["EnabledFolders"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(norm_id).filter(|s| !s.is_empty()).collect()).unwrap_or_default() };
+    let mut libraries: Vec<String> = if all { vec![] } else { p["EnabledFolders"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(crate::ids::from_first).filter(|s| !s.is_empty()).collect()).unwrap_or_default() };
     libraries.sort();
     libraries.dedup();
     let list = |k: &str| -> Vec<String> {
@@ -96,7 +95,7 @@ pub fn store_visible(c: &mut Connection, user_id: &str, hides: &str, ids: &[Stri
     {
         let mut ins = tx.prepare("INSERT OR IGNORE INTO visible_items(user_id, item_id) VALUES (?1, ?2)")?;
         for id in ids {
-            ins.execute(params![user_id, norm_id(id)])?;
+            ins.execute(params![user_id, crate::ids::from_first(id)])?;
         }
     }
     tx.execute("UPDATE users SET visible_for = ?2 WHERE id = ?1", params![user_id, hides])?;
@@ -212,10 +211,10 @@ mod tests {
         c.execute_batch(
             "INSERT INTO libraries(id, name, updated_at) VALUES ('films', 'Films', 0), ('adult', 'Late films', 0);
              INSERT INTO items(id, library_id, type, name, removed, updated_at) VALUES
-               ('bbb', 'films', 'Movie', 'Big Buck Bunny', 0, 0),
-               ('sin', 'films', 'Movie', 'Sintel', 0, 0),
-               ('late', 'adult', 'Movie', 'Elephants Dream', 0, 0),
-               ('gone', 'films', 'Movie', 'Cosmos Laundromat', 1, 0);
+               ('1:bbb', 'films', 'Movie', 'Big Buck Bunny', 0, 0),
+               ('1:sin', 'films', 'Movie', 'Sintel', 0, 0),
+               ('1:late', 'adult', 'Movie', 'Elephants Dream', 0, 0),
+               ('1:gone', 'films', 'Movie', 'Cosmos Laundromat', 1, 0);
              INSERT INTO users(id, name, is_admin, updated_at) VALUES ('alice', 'alice', 1, 0), ('bob', 'bob', 0, 0), ('kid', 'kid', 0, 0);",
         )
         .unwrap();
@@ -231,7 +230,7 @@ mod tests {
     #[test]
     fn a_policy_names_its_libraries_and_what_hides_titles() {
         let p = policy(&json!({ "Policy": { "IsAdministrator": false, "EnableAllFolders": false, "EnabledFolders": ["F1F1-AAAA", "f1f1aaaa", "B2"], "MaxParentalRating": 10, "BlockUnratedItems": ["Movie"] } }));
-        assert_eq!((p.all, p.libraries.clone()), (false, vec!["b2".to_string(), "f1f1aaaa".to_string()]), "ids as FinStats writes them, each once");
+        assert_eq!((p.all, p.libraries.clone()), (false, vec!["1:b2".to_string(), "1:f1f1aaaa".to_string()]), "ids as FinStats writes them, each once");
         assert!(p.hides.is_some(), "a rating cap hides titles");
         let open = policy(&json!({ "Policy": { "EnableAllFolders": true, "EnabledFolders": [], "BlockedTags": [], "AllowedTags": [], "BlockUnratedItems": [], "MaxParentalRating": null } }));
         assert_eq!(open, Policy { all: true, libraries: vec![], hides: None }, "Jellyfin's defaults hide nothing");
@@ -245,14 +244,14 @@ mod tests {
     #[test]
     fn a_person_sees_only_the_libraries_jellyfin_opens_to_them() {
         let c = conn();
-        assert_eq!(sees(&c, &Access::of(&c, "alice", true).unwrap()), ["bbb", "gone", "late", "sin"], "an administrator, whatever the row says");
+        assert_eq!(sees(&c, &Access::of(&c, "alice", true).unwrap()), ["1:bbb", "1:gone", "1:late", "1:sin"], "an administrator, whatever the row says");
         assert_eq!(sees(&c, &Access::of(&c, "bob", false).unwrap()), Vec::<String>::new(), "a policy never read opens nothing");
         assert_eq!(sees(&c, &Access::of(&c, "nobody", false).unwrap()), Vec::<String>::new(), "nor does a person with no row");
         store(&c, "bob", &Policy { all: false, libraries: vec!["films".into()], hides: None }).unwrap();
         let bob = Access::of(&c, "bob", false).unwrap();
-        assert_eq!(sees(&c, &bob), ["bbb", "gone", "sin"]);
+        assert_eq!(sees(&c, &bob), ["1:bbb", "1:gone", "1:sin"]);
         assert!(bob.may_see_library("films") && !bob.may_see_library("adult"));
-        assert!(!bob.may_see_item(&c, "late").unwrap() && bob.may_see_item(&c, "bbb").unwrap());
+        assert!(!bob.may_see_item(&c, "1:late").unwrap() && bob.may_see_item(&c, "1:bbb").unwrap());
         assert!(bob.may_see_item(&c, "only-in-plays").unwrap(), "a title the library does not hold has nothing of it to hide");
         store(&c, "bob", &Policy { all: true, libraries: vec![], hides: None }).unwrap();
         assert!(Access::of(&c, "bob", false).unwrap().is_everything());
@@ -275,9 +274,9 @@ mod tests {
         store(&c, "kid", &capped).unwrap();
         assert_eq!(sees(&c, &Access::of(&c, "kid", false).unwrap()), Vec::<String>::new(), "not yet asked Jellyfin: nothing");
         assert_eq!(to_list(&c, true).unwrap().len(), 1, "and that list is due");
-        c.execute("INSERT INTO visible_items(user_id, item_id) VALUES ('kid', 'gone')", []).unwrap();
+        c.execute("INSERT INTO visible_items(user_id, item_id) VALUES ('kid', '1:gone')", []).unwrap();
         store_visible(&mut c, "kid", "{\"rating\":10}", &["BBB".into()]).unwrap();
-        assert_eq!(sees(&c, &Access::of(&c, "kid", false).unwrap()), ["bbb", "gone"], "what Jellyfin listed, and a removed title keeps what it had");
+        assert_eq!(sees(&c, &Access::of(&c, "kid", false).unwrap()), ["1:bbb", "1:gone"], "what Jellyfin listed, and a removed title keeps what it had");
         assert!(to_list(&c, true).unwrap().is_empty(), "read under the policy that holds");
         store(&c, "kid", &Policy { hides: Some("{\"rating\":13}".into()), ..capped.clone() }).unwrap();
         assert_eq!(sees(&c, &Access::of(&c, "kid", false).unwrap()), Vec::<String>::new(), "a changed policy: the old list counts for nothing");

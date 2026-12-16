@@ -32,7 +32,7 @@ use serde::Serialize;
 use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 
-use crate::db::{Db, norm_id, parse_ts, rusqlite::Connection, rusqlite::OptionalExtension, rusqlite::params};
+use crate::db::{Db, parse_ts, rusqlite::Connection, rusqlite::OptionalExtension, rusqlite::params};
 use crate::media::{self, Streams, int, ticks_to_s, opt_str};
 use crate::playback::PlayRecord;
 use crate::state::Tasks;
@@ -163,8 +163,8 @@ fn record(conn: &Connection, d: &Value) -> Result<Option<PlayRecord>> {
     let (Some(user_id), Some(item_id), Some(t)) = (opt_str(&d["userId"]), opt_str(&d["itemId"]), timing(d)) else {
         return Ok(None);
     };
-    let item_id = norm_id(&item_id);
-    let series_id = opt_str(&d["seriesId"]).map(|s| norm_id(&s));
+    let item_id = crate::ids::from_first(&item_id);
+    let series_id = opt_str(&d["seriesId"]).map(|s| crate::ids::from_first(&s));
     let series_name = opt_str(&d["seriesName"]);
     let known: Option<(String, String)> = conn
         .prepare_cached("SELECT type, name FROM items WHERE id = ?1")?
@@ -207,14 +207,14 @@ fn record(conn: &Connection, d: &Value) -> Result<Option<PlayRecord>> {
         source_id: opt_str(&d["id"]).map(|id| format!("streamystats:{id}")),
         // Nothing in a backup is playing now, whatever `isActive` says.
         active: false,
-        user_id: norm_id(&user_id),
+        user_id: crate::ids::from_first(&user_id),
         user_name: opt_str(&d["userName"]).unwrap_or_else(|| "Unknown".to_string()),
         item_id,
         item_name,
         item_type,
         series_id,
         series_name,
-        season_id: opt_str(&d["seasonId"]).map(|s| norm_id(&s)),
+        season_id: opt_str(&d["seasonId"]).map(|s| crate::ids::from_first(&s)),
         // Which season and episode is the library's to say; `import::finalize` fills them in.
         season_number: None,
         episode_number: None,
@@ -696,14 +696,14 @@ mod tests {
         let c = conn();
         c.execute_batch(
             "INSERT INTO items(id, type, name, series_id, series_name, index_number, parent_index_number, updated_at)
-               VALUES ('e1', 'Episode', 'The Big Meadow', 's1', 'Big Buck Bunny', 3, 1, 0);",
+               VALUES ('1:e1', 'Episode', 'The Big Meadow', '1:s1', 'Big Buck Bunny', 3, 1, 0);",
         )
         .unwrap();
         let rec = record(&c, &came_from_jellystat()).unwrap().unwrap();
         assert_eq!(rec.item_type, "Episode");
-        assert_eq!(rec.item_id, "e1");
-        assert_eq!(rec.series_id.as_deref(), Some("s1"));
-        assert_eq!(rec.season_id.as_deref(), Some("sea1"));
+        assert_eq!(rec.item_id, "1:e1");
+        assert_eq!(rec.series_id.as_deref(), Some("1:s1"));
+        assert_eq!(rec.season_id.as_deref(), Some("1:sea1"));
         // Jellystat kept only the series name, so the row's own `itemName` is the series again.
         // The library knows what the episode is called.
         assert_eq!(rec.item_name, "The Big Meadow");
@@ -712,7 +712,7 @@ mod tests {
     #[test]
     fn an_item_the_library_knows_is_typed_by_the_library() {
         let c = conn();
-        c.execute_batch("INSERT INTO items(id, type, name, updated_at) VALUES ('i1', 'Audio', 'Big Buck Bunny', 0);").unwrap();
+        c.execute_batch("INSERT INTO items(id, type, name, updated_at) VALUES ('1:i1', 'Audio', 'Big Buck Bunny', 0);").unwrap();
         assert_eq!(record(&c, &watched_live()).unwrap().unwrap().item_type, "Audio");
     }
 
@@ -870,7 +870,7 @@ mod tests {
             .unwrap()
             .execute_batch(
                 "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s)
-                   VALUES ('live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 1767225645, 1767226320, 600);",
+                   VALUES ('live', '1:u1', 'alice', '1:i1', 'Big Buck Bunny', 'Movie', 1767225645, 1767226320, 600);",
             )
             .unwrap();
         let r = run(&db, &write("overlap.json", &export_file()), None).unwrap();

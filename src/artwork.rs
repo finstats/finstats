@@ -18,8 +18,15 @@ pub enum Picture {
     User,
 }
 
-/// The file the disk cache keeps a picture in. Without a tag it is the name the cache has always used.
+/// The file the disk cache keeps a picture in. Without a tag it is the name the cache has always used, and the first
+/// server's pictures are named by Jellyfin's id alone, as they were before an id carried its server: an update throws no
+/// cache away. Another server's say which (`s2-`); a colon never gets into a file's name.
 pub fn cache_name(pic: Picture, id: &str, width: u32, tag: Option<&str>) -> String {
+    let own = crate::ids::bare(id);
+    let id = match crate::ids::server_of(id) {
+        None | Some(crate::ids::FIRST) => own.to_string(),
+        Some(server) => format!("s{server}-{own}"),
+    };
     let base = match pic {
         Picture::Primary => format!("item-{id}-primary-{width}"),
         Picture::Backdrop => format!("item-{id}-backdrop-{width}"),
@@ -125,6 +132,23 @@ mod tests {
         assert_eq!(cache_name(Picture::Primary, id, 300, None), format!("item-{id}-primary-300"));
         assert_eq!(cache_name(Picture::Backdrop, id, 1280, None), format!("item-{id}-backdrop-1280"));
         assert_eq!(cache_name(Picture::User, id, 96, None), format!("user-{id}-96"));
+    }
+
+    /// A file's name holds no colon (a data folder on a Windows disk cannot have one), the first server's pictures keep
+    /// the names they had before ids carried a server, so an update throws no cache away, and another server's never
+    /// share a name with them.
+    #[test]
+    fn a_picture_is_cached_under_its_servers_own_name() {
+        let id = "0123456789abcdef0123456789abcdef";
+        assert_eq!(cache_name(Picture::Primary, &format!("1:{id}"), 300, None), format!("item-{id}-primary-300"));
+        assert_eq!(cache_name(Picture::User, &format!("1:{id}"), 96, Some("aaa111")), format!("user-{id}-96-aaa111"));
+        assert_eq!(cache_name(Picture::Primary, &format!("2:{id}"), 300, None), format!("item-s2-{id}-primary-300"));
+        assert_eq!(cache_name(Picture::Backdrop, &format!("12:{id}"), 1280, Some("aaa111")), format!("item-s12-{id}-backdrop-1280-aaa111"));
+        for pic in [Picture::Primary, Picture::Backdrop, Picture::User] {
+            for server in [1, 2, 12] {
+                assert!(!cache_name(pic, &format!("{server}:{id}"), 300, Some("aaa111")).contains(':'));
+            }
+        }
     }
 
     #[test]

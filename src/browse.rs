@@ -37,7 +37,7 @@ pub(crate) const SORTS: [(&str, &str); 4] = [("name", "t.name COLLATE NOCASE"), 
 /// The WHERE over `items t`, with the type filter or without it.
 fn filter(b: &Browse, with_kind: bool) -> (String, Vec<SqlValue>) {
     let mut sql = format!("t.library_id = ? AND t.removed = 0 AND t.type IN ({TITLE_TYPES})");
-    let mut args: Vec<SqlValue> = vec![crate::db::norm_id(&b.library_id).into()];
+    let mut args: Vec<SqlValue> = vec![crate::ids::asked(&b.library_id).into()];
     let (seen, seen_args) = b.access.items_sql("t");
     sql.push_str(&format!(" AND {seen}"));
     args.extend(seen_args);
@@ -203,7 +203,7 @@ pub async fn get_titles(State(app): State<App>, user: AuthUser, Path(id): Path<S
         .call(move |c| {
             let access = Access::for_user(c, &user)?;
             // A library Jellyfin keeps this person out of is not there, as one that does not exist is not.
-            if !access.may_see_library(&crate::db::norm_id(&id)) {
+            if !access.may_see_library(&crate::ids::asked(&id)) {
                 return Ok(None);
             }
             let b = Browse { library_id: id, kind: q.kind, q: q.q, sort: q.sort, dir: q.dir, page: q.page.unwrap_or(1), access };
@@ -231,17 +231,17 @@ mod tests {
         let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, library_id, type, name, production_year, date_created, size_bytes, runtime_s, image_tag, removed, updated_at) VALUES
-               ('bbb', 'films', 'Movie', 'Big Buck Bunny', 2008, 300, 4000000000, 600, 'tag1', 0, 0),
-               ('sin', 'films', 'Movie', 'sintel', 2010, 100, 2000000000, 888, NULL, 0, 0),
-               ('tos', 'films', 'Movie', 'Tears of Steel', 2012, 200, 3000000000, 734, 'tag2', 0, 0),
-               ('gone', 'films', 'Movie', 'Elephants Dream', 2006, 50, 1000, 600, NULL, 1, 0),
-               ('lo', 'shows', 'Series', 'Low Orbit', 2020, 400, NULL, NULL, 'tag3', 0, 0),
-               ('lo-s1', 'shows', 'Season', 'Season 1', 2020, 400, NULL, NULL, NULL, 0, 0),
-               ('cos', 'films', 'Video', 'Cosmos Laundromat', 2015, 500, 500000000, 720, NULL, 0, 0);
+               ('1:bbb', '1:films', 'Movie', 'Big Buck Bunny', 2008, 300, 4000000000, 600, 'tag1', 0, 0),
+               ('1:sin', '1:films', 'Movie', 'sintel', 2010, 100, 2000000000, 888, NULL, 0, 0),
+               ('1:tos', '1:films', 'Movie', 'Tears of Steel', 2012, 200, 3000000000, 734, 'tag2', 0, 0),
+               ('1:gone', '1:films', 'Movie', 'Elephants Dream', 2006, 50, 1000, 600, NULL, 1, 0),
+               ('1:lo', '1:shows', 'Series', 'Low Orbit', 2020, 400, NULL, NULL, 'tag3', 0, 0),
+               ('1:lo-s1', '1:shows', 'Season', 'Season 1', 2020, 400, NULL, NULL, NULL, 0, 0),
+               ('1:cos', '1:films', 'Video', 'Cosmos Laundromat', 2015, 500, 500000000, 720, NULL, 0, 0);
              INSERT INTO items(id, library_id, type, name, series_id, parent_index_number, index_number, size_bytes, path, removed, updated_at) VALUES
-               ('lo1', 'shows', 'Episode', 'One', 'lo', 1, 1, 700000000, '/s/1.mkv', 0, 0),
-               ('lo2', 'shows', 'Episode', 'Two', 'lo', 1, 2, 800000000, '/s/2.mkv', 0, 0),
-               ('lo3', 'shows', 'Episode', 'Three', 'lo', 1, 3, NULL, NULL, 0, 0);",
+               ('1:lo1', '1:shows', 'Episode', 'One', '1:lo', 1, 1, 700000000, '/s/1.mkv', 0, 0),
+               ('1:lo2', '1:shows', 'Episode', 'Two', '1:lo', 1, 2, 800000000, '/s/2.mkv', 0, 0),
+               ('1:lo3', '1:shows', 'Episode', 'Three', '1:lo', 1, 3, NULL, NULL, 0, 0);",
         )
         .unwrap();
         c
@@ -261,7 +261,7 @@ mod tests {
     fn a_person_is_listed_only_what_jellyfin_lets_them_see() {
         let mut c = library();
         c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('bob', 'bob', 0, 0), ('kid', 'kid', 0, 0);").unwrap();
-        crate::access::store(&c, "bob", &crate::access::Policy { all: false, libraries: vec!["shows".into()], hides: None }).unwrap();
+        crate::access::store(&c, "bob", &crate::access::Policy { all: false, libraries: vec!["1:shows".into()], hides: None }).unwrap();
         let bob = Access::of(&c, "bob", false).unwrap();
         assert_eq!(names(&titles(&c, &Browse { access: bob.clone(), ..of("films") }).unwrap()), Vec::<String>::new());
         assert_eq!(names(&titles(&c, &Browse { access: bob, ..of("shows") }).unwrap()), ["Low Orbit"]);
@@ -298,7 +298,7 @@ mod tests {
         let lo = &shows["items"][0];
         assert_eq!((lo["episodes"].as_i64(), lo["size_bytes"].as_i64()), (Some(2), Some(1_500_000_000)), "its episodes that are files, and what they weigh");
         let bbb = &v["items"][0];
-        assert_eq!((bbb["id"].as_str(), bbb["year"].as_i64(), bbb["has_image"].as_bool(), bbb["image_item_id"].as_str()), (Some("bbb"), Some(2008), Some(true), Some("bbb")));
+        assert_eq!((bbb["id"].as_str(), bbb["year"].as_i64(), bbb["has_image"].as_bool(), bbb["image_item_id"].as_str()), (Some("1:bbb"), Some(2008), Some(true), Some("1:bbb")));
         assert_eq!(v["items"][2]["has_image"], false);
     }
 
@@ -324,7 +324,7 @@ mod tests {
     fn a_page_is_sixty_titles_and_the_next_one_follows() {
         let c = library();
         let mut tx = String::from("INSERT INTO items(id, library_id, type, name, removed, updated_at) VALUES ");
-        tx.push_str(&(0..130).map(|n| format!("('m{n:03}', 'big', 'Movie', 'Film {n:03}', 0, 0)")).collect::<Vec<_>>().join(", "));
+        tx.push_str(&(0..130).map(|n| format!("('1:m{n:03}', '1:big', 'Movie', 'Film {n:03}', 0, 0)")).collect::<Vec<_>>().join(", "));
         c.execute_batch(&tx).unwrap();
         let page = |p: i64| titles(&c, &Browse { page: p, ..of("big") }).unwrap();
         let (one, three) = (page(1), page(3));
@@ -336,10 +336,10 @@ mod tests {
     fn cast(c: &Connection) {
         c.execute_batch(
             "INSERT INTO item_people(item_id, person_id, kind, name, sort, has_image) VALUES
-               ('bbb', 'ada', 'Actor', 'Ada Lovelace', 0, 1), ('sin', 'ada', 'Actor', 'Ada Lovelace', 0, 1),
-               ('lo', 'ada', 'Actor', 'Ada Lovelace', 0, 1), ('tos', 'bo', 'Director', 'bo Diddley', 0, 0),
-               ('tos', 'cy', 'Actor', 'Cy Young', 1, 0), ('tos', 'cy', 'Director', 'Cy Young', 0, 0),
-               ('gone', 'dee', 'Actor', 'Dee Gone', 0, 1);",
+               ('1:bbb', 'ada', 'Actor', 'Ada Lovelace', 0, 1), ('1:sin', 'ada', 'Actor', 'Ada Lovelace', 0, 1),
+               ('1:lo', 'ada', 'Actor', 'Ada Lovelace', 0, 1), ('1:tos', 'bo', 'Director', 'bo Diddley', 0, 0),
+               ('1:tos', 'cy', 'Actor', 'Cy Young', 1, 0), ('1:tos', 'cy', 'Director', 'Cy Young', 0, 0),
+               ('1:gone', 'dee', 'Actor', 'Dee Gone', 0, 1);",
         )
         .unwrap();
     }
@@ -382,7 +382,7 @@ mod tests {
         let c = library();
         cast(&c);
         c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('bob', 'bob', 0, 0);").unwrap();
-        crate::access::store(&c, "bob", &crate::access::Policy { all: false, libraries: vec!["shows".into()], hides: None }).unwrap();
+        crate::access::store(&c, "bob", &crate::access::Policy { all: false, libraries: vec!["1:shows".into()], hides: None }).unwrap();
         let v = people(&c, &PeopleBrowse { access: Access::of(&c, "bob", false).unwrap(), ..everybody() }).unwrap();
         assert_eq!((names(&v), v["items"][0]["titles"].as_i64()), (vec!["Ada Lovelace".to_string()], Some(1)));
         assert_eq!(names(&people(&c, &PeopleBrowse { page: 1, ..Default::default() }).unwrap()), Vec::<String>::new(), "a browse that names nobody's access sees nothing");

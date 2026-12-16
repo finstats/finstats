@@ -63,7 +63,7 @@ pub enum Refused {
 pub fn add(conn: &Connection, user_id: &str, access: &Access, wanted: Wanted, now: i64) -> Result<Result<(i64, bool), Refused>> {
     let (item_id, t) = match wanted {
         Wanted::Item(id) => {
-            let id = crate::db::norm_id(&id);
+            let id = crate::ids::asked(&id);
             match snapshot(conn, &id)? {
                 Some(t) => (Some(id), t),
                 None => return Ok(Err(Refused::NotATitle)),
@@ -106,7 +106,7 @@ fn insert_entry(conn: &Connection, user_id: &str, item_id: Option<&str>, t: &Tit
 /// its id, as one the library does not have is not. Named by its provider ids, it may be added and reads as not here.
 pub fn may_add(conn: &Connection, access: &Access, wanted: &Wanted) -> Result<bool> {
     match wanted {
-        Wanted::Item(id) => access.may_see_item(conn, &crate::db::norm_id(id)),
+        Wanted::Item(id) => access.may_see_item(conn, &crate::ids::asked(id)),
         Wanted::Title(_) => Ok(true),
     }
 }
@@ -322,7 +322,7 @@ pub fn restore_row(conn: &Connection, row: &serde_json::Map<String, Value>) -> R
         return Ok(false);
     };
     let t = Title { kind, tmdb_id: text("tmdb_id"), tvdb_id: text("tvdb_id"), imdb_id: text("imdb_id"), title, year: row.get("year").and_then(Value::as_i64) };
-    let item_id = text("item_id").map(|i| db::norm_id(&i));
+    let item_id = text("item_id").map(|i| crate::ids::asked(&i));
     if !KINDS.contains(&t.kind.as_str()) || (item_id.is_none() && t.tmdb_id.is_none() && t.tvdb_id.is_none() && t.imdb_id.is_none()) {
         return Ok(false);
     }
@@ -716,12 +716,12 @@ mod tests {
         let c = crate::db::test_conn();
         c.execute_batch(
             r#"INSERT INTO items(id, type, name, production_year, provider_ids, removed, updated_at) VALUES
-                ('bbb', 'Movie', 'Big Buck Bunny', 2008, '{"Tmdb":"10378","Imdb":"tt1254207"}', 0, 0),
-                ('bbb4k', 'Movie', 'Big Buck Bunny', 2008, '{"Tmdb":"10378"}', 0, 0),
-                ('sintel', 'Movie', 'Sintel', 2010, '{"Tmdb":"45745","Imdb":"tt1727587"}', 0, 0),
-                ('show', 'Series', 'Low Orbit', 2021, '{"Tvdb":"370001","Tmdb":"990010"}', 0, 0),
-                ('plain', 'Movie', 'Home Video', 2019, NULL, 0, 0);
-               INSERT INTO items(id, type, name, series_id, updated_at) VALUES ('ep1', 'Episode', 'Pilot', 'show', 0);
+                ('1:bbb', 'Movie', 'Big Buck Bunny', 2008, '{"Tmdb":"10378","Imdb":"tt1254207"}', 0, 0),
+                ('1:bbb4k', 'Movie', 'Big Buck Bunny', 2008, '{"Tmdb":"10378"}', 0, 0),
+                ('1:sintel', 'Movie', 'Sintel', 2010, '{"Tmdb":"45745","Imdb":"tt1727587"}', 0, 0),
+                ('1:show', 'Series', 'Low Orbit', 2021, '{"Tvdb":"370001","Tmdb":"990010"}', 0, 0),
+                ('1:plain', 'Movie', 'Home Video', 2019, NULL, 0, 0);
+               INSERT INTO items(id, type, name, series_id, updated_at) VALUES ('1:ep1', 'Episode', 'Pilot', '1:show', 0);
                INSERT INTO users(id, name, is_admin, access_all, access_libraries, updated_at) VALUES
                 ('alice', 'alice', 0, 1, '[]', 0), ('bob', 'bob', 0, 1, '[]', 0), ('kid', 'kid', 0, 0, '[]', 0);"#,
         )
@@ -752,7 +752,7 @@ mod tests {
         let (id, created) = add(&c, "alice", Wanted::Item("BBB".into()), 100).unwrap().unwrap();
         assert!(created);
         let (user, item, t) = row(&c, id);
-        assert_eq!((user.as_str(), item.as_deref()), ("alice", Some("bbb")));
+        assert_eq!((user.as_str(), item.as_deref()), ("alice", Some("1:bbb")));
         assert_eq!(t, Title { kind: "Movie".into(), tmdb_id: Some("10378".into()), tvdb_id: None, imdb_id: Some("tt1254207".into()), title: "Big Buck Bunny".into(), year: Some(2008) });
     }
 
@@ -805,18 +805,18 @@ mod tests {
     fn a_title_already_in_the_library_is_attached_at_once() {
         let c = conn();
         let (id, _) = add(&c, "alice", Wanted::Title(film(Some("45745"), None, "Sintel")), 100).unwrap().unwrap();
-        assert_eq!(row(&c, id).1.as_deref(), Some("sintel"));
+        assert_eq!(row(&c, id).1.as_deref(), Some("1:sintel"));
     }
 
     #[test]
     fn copies_of_one_title_are_one_title_and_different_titles_are_nobody_s_guess() {
         let c = conn();
-        assert_eq!(find_title(&c, &Access::everything(), &film(Some("10378"), None, "")).unwrap().as_deref(), Some("bbb"), "HD and 4K: the lowest id stands for both");
-        assert_eq!(find_title(&c, &Access::everything(), &film(Some("10378"), Some("tt1254207"), "")).unwrap().as_deref(), Some("bbb"));
+        assert_eq!(find_title(&c, &Access::everything(), &film(Some("10378"), None, "")).unwrap().as_deref(), Some("1:bbb"), "HD and 4K: the lowest id stands for both");
+        assert_eq!(find_title(&c, &Access::everything(), &film(Some("10378"), Some("tt1254207"), "")).unwrap().as_deref(), Some("1:bbb"));
         assert_eq!(find_title(&c, &Access::everything(), &film(Some("10378"), Some("tt1727587"), "")).unwrap(), None, "the TMDB id says one film, the IMDb id another");
         assert_eq!(find_title(&c, &Access::everything(), &film(Some("990010"), None, "")).unwrap(), None, "a show's TMDB id is not a film's");
-        assert_eq!(find_title(&c, &Access::everything(), &Title { kind: "Series".into(), tvdb_id: Some("370001".into()), ..Default::default() }).unwrap().as_deref(), Some("show"));
-        c.execute_batch("UPDATE items SET removed = 1 WHERE id = 'sintel'; DELETE FROM item_external WHERE item_id = 'sintel';").unwrap();
+        assert_eq!(find_title(&c, &Access::everything(), &Title { kind: "Series".into(), tvdb_id: Some("370001".into()), ..Default::default() }).unwrap().as_deref(), Some("1:show"));
+        c.execute_batch("UPDATE items SET removed = 1 WHERE id = '1:sintel'; DELETE FROM item_external WHERE item_id = '1:sintel';").unwrap();
         assert_eq!(find_title(&c, &Access::everything(), &film(Some("45745"), None, "")).unwrap(), None, "a removed title is not in the library");
     }
 
@@ -839,7 +839,7 @@ mod tests {
         let c = conn();
         let entry = |user: &str, item: Option<&str>, tmdb: &str, title: &str| json!({ "user_id": user, "kind": "Movie", "item_id": item, "tmdb_id": tmdb, "title": title, "added_at": 50, "missing": 0 }).as_object().unwrap().clone();
         let missing = |title: &str| -> bool { c.query_row("SELECT missing FROM watchlist WHERE title = ?1", [title], |r| r.get(0)).unwrap() };
-        c.execute("UPDATE items SET removed = 1 WHERE id = 'sintel'", []).unwrap();
+        c.execute("UPDATE items SET removed = 1 WHERE id = '1:sintel'", []).unwrap();
         for (item, tmdb, title, away) in [(Some("bbb"), "10378", "Big Buck Bunny", false), (Some("sintel"), "45745", "Sintel", true), (Some("another-servers"), "990001", "Winterline", true), (None, "990002", "Glass Garden", true)] {
             assert!(restore_row(&c, &entry("alice", item, tmdb, title)).unwrap(), "{title}");
             assert_eq!(missing(title), away, "{title}");
@@ -876,7 +876,7 @@ mod tests {
         let k = keys(&c, "alice").unwrap();
         assert_eq!(k, vec![
             Key { id: show_id, kind: "Series".into(), item_ids: vec![], tmdb_id: None, tvdb_id: Some("380002".into()), imdb_id: None },
-            Key { id: film_id, kind: "Movie".into(), item_ids: vec!["bbb".into(), "bbb4k".into()], tmdb_id: Some("10378".into()), tvdb_id: None, imdb_id: None },
+            Key { id: film_id, kind: "Movie".into(), item_ids: vec!["1:bbb".into(), "1:bbb4k".into()], tmdb_id: Some("10378".into()), tvdb_id: None, imdb_id: None },
         ], "newest first, and nothing of bob's");
     }
 
@@ -884,7 +884,7 @@ mod tests {
     fn a_title_without_provider_ids_is_its_own_key() {
         let c = conn();
         let (id, _) = add(&c, "alice", Wanted::Item("plain".into()), 1).unwrap().unwrap();
-        assert_eq!(keys(&c, "alice").unwrap()[0].item_ids, ["plain"]);
+        assert_eq!(keys(&c, "alice").unwrap()[0].item_ids, ["1:plain"]);
         assert_eq!(add(&c, "alice", Wanted::Item("plain".into()), 2).unwrap(), Ok((id, false)));
     }
 
@@ -915,17 +915,17 @@ mod tests {
         c.execute_batch(
             r#"
                INSERT INTO items(id, type, name, runtime_s, removed, provider_ids, updated_at) VALUES
-                 ('gone', 'Movie', 'Old Cut', 6000, 1, '{"Tmdb":"555"}', 0);
+                 ('1:gone', 'Movie', 'Old Cut', 6000, 1, '{"Tmdb":"555"}', 0);
                UPDATE items SET runtime_s = 6000 WHERE type = 'Movie';
                INSERT INTO items(id, type, name, series_id, parent_index_number, index_number, path, runtime_s, updated_at) VALUES
-                 ('e1', 'Episode', 'One', 'show', 1, 1, '/e1', 1000, 0), ('e2', 'Episode', 'Two', 'show', 1, 2, '/e2', 1000, 0),
-                 ('e3', 'Episode', 'Three', 'show', 1, 3, '/e3', 1000, 0), ('e4', 'Episode', 'Four', 'show', 1, 4, '/e4', 1000, 0);
-               UPDATE items SET path = NULL WHERE id = 'ep1';
+                 ('1:e1', 'Episode', 'One', '1:show', 1, 1, '/e1', 1000, 0), ('1:e2', 'Episode', 'Two', '1:show', 1, 2, '/e2', 1000, 0),
+                 ('1:e3', 'Episode', 'Three', '1:show', 1, 3, '/e3', 1000, 0), ('1:e4', 'Episode', 'Four', '1:show', 1, 4, '/e4', 1000, 0);
+               UPDATE items SET path = NULL WHERE id = '1:ep1';
                INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, series_id, started_at, ended_at, duration_s, position_s, runtime_s) VALUES
-                 ('live', 'alice', 'alice', 'bbb4k', 'Big Buck Bunny', 'Movie', NULL, 0, 5500, 5500, 5500, 6000),
-                 ('live', 'alice', 'alice', 'sintel', 'Sintel', 'Movie', NULL, 0, 600, 600, 600, 6000),
-                 ('live', 'alice', 'alice', 'e1', 'One', 'Episode', 'show', 0, 1000, 1000, 1000, 1000),
-                 ('live', 'alice', 'alice', 'e2', 'Two', 'Episode', 'show', 0, 1000, 1000, 1000, 1000);
+                 ('live', 'alice', 'alice', '1:bbb4k', 'Big Buck Bunny', 'Movie', NULL, 0, 5500, 5500, 5500, 6000),
+                 ('live', 'alice', 'alice', '1:sintel', 'Sintel', 'Movie', NULL, 0, 600, 600, 600, 6000),
+                 ('live', 'alice', 'alice', '1:e1', 'One', 'Episode', '1:show', 0, 1000, 1000, 1000, 1000),
+                 ('live', 'alice', 'alice', '1:e2', 'Two', 'Episode', '1:show', 0, 1000, 1000, 1000, 1000);
                INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'sonarr', 'Sonarr', 'http://nas:8989', 'k', 1),
                  (2, 'radarr', 'Radarr', 'http://nas:7878', 'k', 1), (3, 'seerr', 'Seerr', 'http://nas:5055', 'k', 1);
                INSERT INTO upcoming(service_id, kind, external_id, release, at, series_title, title, season, episode, year, tvdb_id, tmdb_id, arr_media_id)
@@ -977,7 +977,7 @@ mod tests {
         assert_eq!(get("Nightfall Bay")["poster"], json!({ "service_id": 1, "media_id": 12 }), "a title not in the library has Sonarr's poster");
         assert_eq!(get("Winterline")["poster"], json!({ "service_id": 2, "media_id": 31 }), "…or Radarr's, from the request");
         assert_eq!(get("Glass Harbour")["poster"], Value::Null, "not from somebody else's request either");
-        assert_eq!((get("Sintel")["item_id"].as_str(), get("Old Cut")["item_id"].as_str()), (Some("sintel"), None), "a link only to what is there");
+        assert_eq!((get("Sintel")["item_id"].as_str(), get("Old Cut")["item_id"].as_str()), (Some("1:sintel"), None), "a link only to what is there");
     }
 
     #[test]
@@ -992,8 +992,8 @@ mod tests {
     fn a_show_is_watched_when_every_episode_on_disk_is() {
         let c = household();
         c.execute_batch(
-            "INSERT INTO manual_seen VALUES ('alice', 'e3', 0);
-             INSERT INTO user_items(user_id, item_id, played) VALUES ('alice', 'e4', 1);",
+            "INSERT INTO manual_seen VALUES ('alice', '1:e3', 0);
+             INSERT INTO user_items(user_id, item_id, played) VALUES ('alice', '1:e4', 1);",
         )
         .unwrap();
         let list = listing(&c, "alice", false, &crate::access::Access::everything()).unwrap();
@@ -1015,8 +1015,8 @@ mod tests {
     fn a_title_jellyfin_hides_from_a_person_is_not_on_the_server_for_their_list() {
         let c = conn();
         c.execute_batch(
-            "UPDATE items SET library_id = 'films' WHERE id IN ('bbb', 'plain');
-             UPDATE items SET library_id = 'adult' WHERE id IN ('bbb4k', 'sintel');
+            "UPDATE items SET library_id = 'films' WHERE id IN ('1:bbb', '1:plain');
+             UPDATE items SET library_id = 'adult' WHERE id IN ('1:bbb4k', '1:sintel');
              INSERT OR REPLACE INTO users(id, name, is_admin, updated_at, access_all, access_libraries) VALUES ('kid', 'kid', 0, 0, 0, '[\"films\"]');",
         )
         .unwrap();
@@ -1027,10 +1027,10 @@ mod tests {
         add(&c, "kid", Wanted::Item("bbb".into()), 2).unwrap().unwrap();
         let list = listing(&c, "kid", false, &kid).unwrap();
         let said: Vec<(&str, &str, &Value)> = list.iter().map(|e| (e["title"].as_str().unwrap(), e["state"].as_str().unwrap(), &e["item_id"])).collect();
-        assert_eq!(said, [("Big Buck Bunny", "on_server", &json!("bbb")), ("Sintel", "not_on_server", &Value::Null)], "nor the 4K copy kept from them");
+        assert_eq!(said, [("Big Buck Bunny", "on_server", &json!("1:bbb")), ("Sintel", "not_on_server", &Value::Null)], "nor the 4K copy kept from them");
         assert!(list[1]["poster"].is_null(), "nor its poster");
         let ids: Vec<Vec<String>> = keys_seen(&c, "kid", &kid).unwrap().into_iter().map(|k| k.item_ids).collect();
-        assert_eq!(ids, [vec!["bbb".to_string()], vec![]]);
+        assert_eq!(ids, [vec!["1:bbb".to_string()], vec![]]);
     }
 
     /// A show Jellyfin hides from somebody has no date on their list either: its next episode is what the calendar keeps
@@ -1039,8 +1039,8 @@ mod tests {
     fn a_show_jellyfin_hides_has_no_next_episode_on_the_list() {
         let c = household();
         c.execute_batch(
-            r#"INSERT INTO items(id, library_id, type, name, provider_ids, removed, updated_at) VALUES ('nb', 'adult', 'Series', 'Nightfall Bay', '{"Tvdb":"380002"}', 0, 1);
-               UPDATE upcoming SET item_id = 'nb' WHERE tvdb_id = 380002;
+            r#"INSERT INTO items(id, library_id, type, name, provider_ids, removed, updated_at) VALUES ('1:nb', 'adult', 'Series', 'Nightfall Bay', '{"Tvdb":"380002"}', 0, 1);
+               UPDATE upcoming SET item_id = '1:nb' WHERE tvdb_id = 380002;
                INSERT OR REPLACE INTO users(id, name, is_admin, updated_at, access_all, access_libraries) VALUES ('kid', 'kid', 0, 0, 0, '["films"]');"#,
         )
         .unwrap();
@@ -1062,10 +1062,10 @@ mod tests {
         let c = conn();
         let (id, _) = add(&c, "alice", Wanted::Title(film(Some("990001"), None, "Winterline")), 1).unwrap().unwrap();
         assert_eq!(resolve(&c).unwrap(), 0, "nothing to find yet");
-        c.execute_batch(r#"INSERT INTO items(id, type, name, production_year, provider_ids, updated_at) VALUES ('win', 'Movie', 'Winterline', 2026, '{"Tmdb":"990001"}', 0);"#).unwrap();
+        c.execute_batch(r#"INSERT INTO items(id, type, name, production_year, provider_ids, updated_at) VALUES ('1:win', 'Movie', 'Winterline', 2026, '{"Tmdb":"990001"}', 0);"#).unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         assert_eq!(resolve(&c).unwrap(), 1);
-        assert_eq!(item_of(&c, id).as_deref(), Some("win"));
+        assert_eq!(item_of(&c, id).as_deref(), Some("1:win"));
         assert_eq!(resolve(&c).unwrap(), 0, "and once attached, it stays put");
     }
 
@@ -1074,16 +1074,16 @@ mod tests {
         let c = conn();
         let (id, _) = add(&c, "alice", Wanted::Item("sintel".into()), 1).unwrap().unwrap();
         // Renamed on disk: Jellyfin makes a new item, the old one is removed.
-        c.execute_batch(r#"UPDATE items SET removed = 1 WHERE id = 'sintel';
-                           INSERT INTO items(id, type, name, provider_ids, updated_at) VALUES ('sintel2', 'Movie', 'Sintel', '{"Tmdb":"45745"}', 0);"#).unwrap();
+        c.execute_batch(r#"UPDATE items SET removed = 1 WHERE id = '1:sintel';
+                           INSERT INTO items(id, type, name, provider_ids, updated_at) VALUES ('1:sintel2', 'Movie', 'Sintel', '{"Tmdb":"45745"}', 0);"#).unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         assert_eq!(resolve(&c).unwrap(), 1);
-        assert_eq!(item_of(&c, id).as_deref(), Some("sintel2"));
+        assert_eq!(item_of(&c, id).as_deref(), Some("1:sintel2"));
         // Deleted for good: nothing else has its ids, so it stays where it was, and reads as having left.
-        c.execute_batch("UPDATE items SET removed = 1 WHERE id = 'sintel2';").unwrap();
+        c.execute_batch("UPDATE items SET removed = 1 WHERE id = '1:sintel2';").unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         assert_eq!(resolve(&c).unwrap(), 0);
-        assert_eq!(item_of(&c, id).as_deref(), Some("sintel2"));
+        assert_eq!(item_of(&c, id).as_deref(), Some("1:sintel2"));
     }
 
     #[test]
@@ -1102,12 +1102,12 @@ mod tests {
         // …and earlier, from the calendar, by an id the library did not know then.
         c.execute("INSERT INTO watchlist(user_id, kind, tmdb_id, title, added_at) VALUES ('alice', 'Movie', '777', 'Home Video', 10)", []).unwrap();
         let older = c.last_insert_rowid();
-        c.execute_batch(r#"UPDATE items SET provider_ids = '{"Tmdb":"777"}' WHERE id = 'plain';"#).unwrap();
+        c.execute_batch(r#"UPDATE items SET provider_ids = '{"Tmdb":"777"}' WHERE id = '1:plain';"#).unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         resolve(&c).unwrap();
         let left: Vec<(i64, Option<String>, i64)> = c.prepare("SELECT id, item_id, added_at FROM watchlist WHERE user_id = 'alice'").unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
-        assert_eq!(left, [(older, Some("plain".to_string()), 10)], "one entry, the older, now attached");
+        assert_eq!(left, [(older, Some("1:plain".to_string()), 10)], "one entry, the older, now attached");
         assert!(!left.iter().any(|(id, _, _)| *id == newer));
     }
 
@@ -1118,7 +1118,7 @@ mod tests {
     fn three_entries_that_become_one_title_are_merged_into_the_oldest() {
         let c = conn();
         c.execute_batch(
-            "INSERT INTO watchlist(user_id, kind, item_id, title, added_at) VALUES ('alice', 'Movie', 'sintel', 'Sintel', 30);
+            "INSERT INTO watchlist(user_id, kind, item_id, title, added_at) VALUES ('alice', 'Movie', '1:sintel', 'Sintel', 30);
              INSERT INTO watchlist(user_id, kind, tmdb_id, title, added_at) VALUES ('alice', 'Movie', '45745', 'Sintel', 10);
              INSERT INTO watchlist(user_id, kind, imdb_id, title, added_at) VALUES ('alice', 'Movie', 'tt1727587', 'Sintel', 20);",
         )
@@ -1126,14 +1126,14 @@ mod tests {
         resolve(&c).unwrap();
         let left: Vec<(Option<String>, i64)> = c.prepare("SELECT item_id, added_at FROM watchlist WHERE user_id = 'alice'").unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
-        assert_eq!(left, [(Some("sintel".to_string()), 10)], "one entry, the oldest, on the title");
+        assert_eq!(left, [(Some("1:sintel".to_string()), 10)], "one entry, the oldest, on the title");
     }
 
     #[test]
     fn an_attached_entry_keeps_up_with_what_the_library_calls_its_title() {
         let c = conn();
         let (id, _) = add(&c, "alice", Wanted::Item("plain".into()), 1).unwrap().unwrap();
-        c.execute_batch(r#"UPDATE items SET name = 'Home Video (Restored)', production_year = 2020, provider_ids = '{"Imdb":"tt0000777"}' WHERE id = 'plain';"#).unwrap();
+        c.execute_batch(r#"UPDATE items SET name = 'Home Video (Restored)', production_year = 2020, provider_ids = '{"Imdb":"tt0000777"}' WHERE id = '1:plain';"#).unwrap();
         resolve(&c).unwrap();
         let (_, _, t) = row(&c, id);
         assert_eq!((t.title.as_str(), t.year, t.imdb_id.as_deref()), ("Home Video (Restored)", Some(2020), Some("tt0000777")), "so it still reads right once the title has gone");
@@ -1143,9 +1143,9 @@ mod tests {
     fn a_library_read_attaches_entries() {
         let c = conn();
         let (id, _) = add(&c, "alice", Wanted::Title(film(Some("990001"), None, "Winterline")), 1).unwrap().unwrap();
-        c.execute_batch(r#"INSERT INTO items(id, type, name, provider_ids, updated_at) VALUES ('win', 'Movie', 'Winterline', '{"Tmdb":"990001"}', 0);"#).unwrap();
+        c.execute_batch(r#"INSERT INTO items(id, type, name, provider_ids, updated_at) VALUES ('1:win', 'Movie', 'Winterline', '{"Tmdb":"990001"}', 0);"#).unwrap();
         crate::sync::backfill_playbacks(&c).unwrap();
-        assert_eq!(item_of(&c, id).as_deref(), Some("win"));
+        assert_eq!(item_of(&c, id).as_deref(), Some("1:win"));
     }
 
     #[test]
@@ -1168,12 +1168,12 @@ mod tests {
         let now = db::now();
         c.execute_batch(r#"INSERT OR REPLACE INTO users(id, name, updated_at, access_all) VALUES ('alice', 'alice', 0, 1);
                INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('alice', '["sign_in"]', 0);"#).unwrap();
-        c.execute("UPDATE items SET date_created = ?1 WHERE id = 'sintel'", [now - 365 * 86_400]).unwrap();
+        c.execute("UPDATE items SET date_created = ?1 WHERE id = '1:sintel'", [now - 365 * 86_400]).unwrap();
         add(&c, "alice", Wanted::Item("sintel".into()), now - 7 * 86_400).unwrap().unwrap();
         resolve(&c).unwrap();
         // One library read later: the old file is gone and the upgrade is there under a new id.
-        c.execute("UPDATE items SET removed = 1 WHERE id = 'sintel'", []).unwrap();
-        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('sintel2', 'Movie', 'Sintel', '{"Tmdb":"45745","Imdb":"tt1727587"}', ?1, 0)"#, [now - 600]).unwrap();
+        c.execute("UPDATE items SET removed = 1 WHERE id = '1:sintel'", []).unwrap();
+        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('1:sintel2', 'Movie', 'Sintel', '{"Tmdb":"45745","Imdb":"tt1727587"}', ?1, 0)"#, [now - 600]).unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         resolve(&c).unwrap();
         let f = bus(&c, vec![target(1, Some("alice"), &[Kind::WatchlistAvailable])]);
@@ -1188,11 +1188,11 @@ mod tests {
         let now = db::now();
         c.execute_batch(r#"INSERT OR REPLACE INTO users(id, name, updated_at, access_all) VALUES ('alice', 'alice', 0, 1);
                INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('alice', '["sign_in"]', 0);"#).unwrap();
-        c.execute("UPDATE items SET date_created = ?1 WHERE id = 'sintel'", [now - 365 * 86_400]).unwrap();
+        c.execute("UPDATE items SET date_created = ?1 WHERE id = '1:sintel'", [now - 365 * 86_400]).unwrap();
         add(&c, "alice", Wanted::Item("sintel".into()), now - 7 * 86_400).unwrap().unwrap();
-        c.execute("UPDATE items SET removed = 1 WHERE id = 'sintel'", []).unwrap();
+        c.execute("UPDATE items SET removed = 1 WHERE id = '1:sintel'", []).unwrap();
         resolve(&c).unwrap();
-        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('sintel2', 'Movie', 'Sintel', '{"Tmdb":"45745"}', ?1, 0)"#, [now - 600]).unwrap();
+        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('1:sintel2', 'Movie', 'Sintel', '{"Tmdb":"45745"}', ?1, 0)"#, [now - 600]).unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         resolve(&c).unwrap();
         let f = bus(&c, vec![target(1, Some("alice"), &[Kind::WatchlistAvailable])]);
@@ -1207,11 +1207,11 @@ mod tests {
         let now = db::now();
         c.execute_batch(r#"INSERT OR REPLACE INTO users(id, name, updated_at, access_all) VALUES ('alice', 'alice', 0, 1);
                INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('alice', '["sign_in"]', 0);"#).unwrap();
-        c.execute("UPDATE items SET date_created = ?1 WHERE id = 'plain'", [now - 600]).unwrap();
+        c.execute("UPDATE items SET date_created = ?1 WHERE id = '1:plain'", [now - 600]).unwrap();
         add(&c, "alice", Wanted::Item("plain".into()), now - 300).unwrap().unwrap();
         add(&c, "alice", Wanted::Title(film(Some("777"), None, "Home Video")), now - 3_600).unwrap().unwrap();
         resolve(&c).unwrap();
-        c.execute_batch(r#"UPDATE items SET provider_ids = '{"Tmdb":"777"}' WHERE id = 'plain';"#).unwrap();
+        c.execute_batch(r#"UPDATE items SET provider_ids = '{"Tmdb":"777"}' WHERE id = '1:plain';"#).unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         resolve(&c).unwrap();
         let f = bus(&c, vec![target(1, Some("alice"), &[Kind::WatchlistAvailable])]);
@@ -1251,8 +1251,8 @@ mod tests {
         // alice put it on her list a day before it came; bob added it from its page once it was here; carol waited for a
         // title that came two years ago, before this install had anything to tell.
         c.execute("INSERT INTO watchlist(user_id, kind, tmdb_id, title, added_at) VALUES ('alice', 'Movie', '990001', 'Winterline', ?1)", [now - 86_400]).unwrap();
-        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('win', 'Movie', 'Winterline', '{"Tmdb":"990001"}', ?1, 0)"#, [now - 600]).unwrap();
-        c.execute("UPDATE items SET date_created = ?1 WHERE id = 'sintel'", [now - 2 * 365 * 86_400]).unwrap();
+        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('1:win', 'Movie', 'Winterline', '{"Tmdb":"990001"}', ?1, 0)"#, [now - 600]).unwrap();
+        c.execute("UPDATE items SET date_created = ?1 WHERE id = '1:sintel'", [now - 2 * 365 * 86_400]).unwrap();
         c.execute("INSERT INTO watchlist(user_id, kind, tmdb_id, title, added_at) VALUES ('carol', 'Movie', '45745', 'Sintel', ?1)", [now - 3 * 365 * 86_400]).unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         resolve(&c).unwrap();
@@ -1263,7 +1263,7 @@ mod tests {
         assert_eq!(announce(&c, &f).unwrap(), 0, "told once");
         let told: Vec<(String, String, Option<String>)> = c.prepare("SELECT user_id, title, link FROM notify_events").unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
-        assert_eq!(told, [("alice".to_string(), "Now on the server: Winterline".to_string(), Some("/items/win".to_string()))]);
+        assert_eq!(told, [("alice".to_string(), "Now on the server: Winterline".to_string(), Some("/items/1:win".to_string()))]);
         let queued: Vec<i64> = c.prepare("SELECT target_id FROM notify_deliveries").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(queued, [1], "to alice's destination and nobody else's");
     }
@@ -1280,7 +1280,7 @@ mod tests {
         )
         .unwrap();
         c.execute("INSERT INTO watchlist(user_id, kind, tmdb_id, title, added_at) VALUES ('kid', 'Movie', '990001', 'Winterline', ?1)", [now - 86_400]).unwrap();
-        c.execute(r#"INSERT INTO items(id, library_id, type, name, provider_ids, date_created, updated_at) VALUES ('win', 'adult', 'Movie', 'Winterline', '{"Tmdb":"990001"}', ?1, 0)"#, [now - 600]).unwrap();
+        c.execute(r#"INSERT INTO items(id, library_id, type, name, provider_ids, date_created, updated_at) VALUES ('1:win', 'adult', 'Movie', 'Winterline', '{"Tmdb":"990001"}', ?1, 0)"#, [now - 600]).unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         resolve(&c).unwrap();
         let f = bus(&c, vec![target(1, Some("kid"), &[Kind::WatchlistAvailable])]);
@@ -1306,7 +1306,7 @@ mod tests {
         // Once Jellyfin opens the library to them it is their title like anybody's, and the two are one.
         c.execute("UPDATE users SET access_all = 1 WHERE id = 'kid'", []).unwrap();
         assert_eq!(resolve(&c).unwrap(), 1);
-        assert_eq!((row(&c, one).1.as_deref(), c.query_row("SELECT COUNT(*) FROM watchlist", [], |r| r.get::<_, i64>(0)).unwrap()), (Some("bbb"), 1));
+        assert_eq!((row(&c, one).1.as_deref(), c.query_row("SELECT COUNT(*) FROM watchlist", [], |r| r.get::<_, i64>(0)).unwrap()), (Some("1:bbb"), 1));
     }
 
     /// An entry that was attached while its owner could see the title keeps what it said then: what the library learns
@@ -1317,23 +1317,23 @@ mod tests {
         let (id, _) = add(&c, "bob", Wanted::Item("plain".into()), 1).unwrap().unwrap();
         c.execute_batch(
             r#"UPDATE users SET access_all = 0 WHERE id = 'bob';
-               UPDATE items SET name = 'Home Video (Restored)', provider_ids = '{"Imdb":"tt0000777"}' WHERE id = 'plain';"#,
+               UPDATE items SET name = 'Home Video (Restored)', provider_ids = '{"Imdb":"tt0000777"}' WHERE id = '1:plain';"#,
         )
         .unwrap();
         resolve(&c).unwrap();
         let (_, item, t) = row(&c, id);
-        assert_eq!((item.as_deref(), t.title.as_str(), t.imdb_id), (Some("plain"), "Home Video", None));
+        assert_eq!((item.as_deref(), t.title.as_str(), t.imdb_id), (Some("1:plain"), "Home Video", None));
     }
 
     /// Several copies of which one is open to them: that one, and the hidden one's ids do not make it a doubt.
     #[test]
     fn among_copies_only_the_ones_they_may_see_are_found() {
         let c = conn();
-        c.execute_batch("UPDATE users SET access_all = 1, access_hides = 'h', visible_for = 'h' WHERE id = 'kid'; INSERT INTO visible_items(user_id, item_id) VALUES ('kid', 'bbb4k');").unwrap();
+        c.execute_batch("UPDATE users SET access_all = 1, access_hides = 'h', visible_for = 'h' WHERE id = 'kid'; INSERT INTO visible_items(user_id, item_id) VALUES ('kid', '1:bbb4k');").unwrap();
         let kid = Access::of(&c, "kid", false).unwrap();
-        assert_eq!(find_title(&c, &kid, &film(Some("10378"), None, "")).unwrap().as_deref(), Some("bbb4k"));
+        assert_eq!(find_title(&c, &kid, &film(Some("10378"), None, "")).unwrap().as_deref(), Some("1:bbb4k"));
         assert_eq!(find_title(&c, &kid, &film(Some("45745"), None, "")).unwrap(), None);
-        assert_eq!(find_title(&c, &kid, &film(Some("10378"), Some("tt1727587"), "")).unwrap().as_deref(), Some("bbb4k"), "the film the other id means is hidden");
+        assert_eq!(find_title(&c, &kid, &film(Some("10378"), Some("tt1727587"), "")).unwrap().as_deref(), Some("1:bbb4k"), "the film the other id means is hidden");
     }
 
     /// Somebody with titles hidden from them has their list read from Jellyfin after the library is, so what just came is
@@ -1349,7 +1349,7 @@ mod tests {
         )
         .unwrap();
         c.execute("INSERT INTO watchlist(user_id, kind, tmdb_id, title, added_at, missing) VALUES ('kid', 'Movie', '990001', 'Winterline', ?1, 1)", [now - 86_400]).unwrap();
-        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('win', 'Movie', 'Winterline', '{"Tmdb":"990001"}', ?1, 0)"#, [now - 600]).unwrap();
+        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('1:win', 'Movie', 'Winterline', '{"Tmdb":"990001"}', ?1, 0)"#, [now - 600]).unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         assert_eq!(resolve(&c).unwrap(), 0, "the library read: not on their list yet");
         crate::access::store_visible(&mut c, "kid", "h", &["win".into()]).unwrap();
@@ -1367,18 +1367,18 @@ mod tests {
         let now = db::now();
         c.execute_batch(
             r#"UPDATE users SET access_all = 1, access_hides = 'h', visible_for = 'h' WHERE id = 'kid';
-               INSERT INTO visible_items(user_id, item_id) VALUES ('kid', 'sintel');
+               INSERT INTO visible_items(user_id, item_id) VALUES ('kid', '1:sintel');
                INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('kid', '["sign_in","notify"]', 0);"#,
         )
         .unwrap();
         let (id, _) = add(&c, "kid", Wanted::Item("sintel".into()), now - 86_400).unwrap().unwrap();
-        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('sintel2', 'Movie', 'Sintel', '{"Tmdb":"45745"}', ?1, 0)"#, [now - 600]).unwrap();
-        c.execute_batch("UPDATE items SET removed = 1 WHERE id = 'sintel'").unwrap();
+        c.execute(r#"INSERT INTO items(id, type, name, provider_ids, date_created, updated_at) VALUES ('1:sintel2', 'Movie', 'Sintel', '{"Tmdb":"45745"}', ?1, 0)"#, [now - 600]).unwrap();
+        c.execute_batch("UPDATE items SET removed = 1 WHERE id = '1:sintel'").unwrap();
         crate::pipeline::rebuild_external(&c).unwrap();
         resolve(&c).unwrap();
         crate::access::store_visible(&mut c, "kid", "h", &["sintel2".into()]).unwrap();
         let f = bus(&c, vec![target(1, Some("kid"), &[Kind::WatchlistAvailable])]);
         assert_eq!(arrivals(&mut c, &f).unwrap(), 0);
-        assert_eq!(item_of(&c, id).as_deref(), Some("sintel2"));
+        assert_eq!(item_of(&c, id).as_deref(), Some("1:sintel2"));
     }
 }

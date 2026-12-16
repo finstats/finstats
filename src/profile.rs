@@ -230,7 +230,7 @@ fn user_shows(conn: &Connection, user_id: &str) -> Result<Vec<Value>> {
 }
 
 pub async fn shows(State(app): State<App>, user: AuthUser, Path(id): Path<String>) -> ApiResult {
-    let id = db::norm_id(&id);
+    let id = crate::ids::asked(&id);
     if !user.perms.see_everyone && user.id != id {
         return Err(ApiError::not_permitted("see other people's statistics"));
     }
@@ -281,7 +281,7 @@ pub async fn mark_seen(State(app): State<App>, user: AuthUser, Json(body): Json<
     if body.item_ids.is_empty() || body.item_ids.len() > 5000 {
         return Err(ApiError::bad_request(crate::i18n::t("server.profile.how_many_ids", &[])));
     }
-    let ids: Vec<String> = body.item_ids.iter().map(|i| db::norm_id(i)).filter(|i| i.len() == 32 && i.chars().all(|c| c.is_ascii_hexdigit())).collect();
+    let ids: Vec<String> = body.item_ids.iter().map(|i| crate::ids::asked(i)).filter(|i| crate::ids::is_jellyfins(i)).collect();
     if ids.len() != body.item_ids.len() {
         return Err(ApiError::bad_request(crate::i18n::t("server.profile.bad_ids", &[])));
     }

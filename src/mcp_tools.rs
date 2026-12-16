@@ -801,7 +801,7 @@ impl Call<'_> {
     /// else's: such a question is refused here.
     fn person(&self) -> Result<Option<String>, String> {
         let me = &self.caller.user_id;
-        match self.word("person").map(|id| if id == "me" { me.clone() } else { crate::db::norm_id(id) }) {
+        match self.word("person").map(|id| if id == "me" { me.clone() } else { crate::ids::asked(id) }) {
             Some(id) if id != *me && !self.caller.grant.everyone => Err(format!("This key sees only what {} watched. Another person's data needs a key made for everybody's.", text(&self.caller.user_name))),
             id => Ok(id),
         }
@@ -903,7 +903,7 @@ impl Call<'_> {
                 each(&mut v["titles"], |t| rename(t, &[("kinds", "credited_as")]));
                 cut(&mut v, "titles", most);
                 cut(&mut v, "watchers", 20);
-                v["person"]["id"] = self.must_word("cast_id").into();
+                v["person"]["id"] = crate::ids::asked(self.must_word("cast_id")).into();
                 v["period"] = self.period();
                 Ok(v)
             }
@@ -1113,7 +1113,7 @@ impl Call<'_> {
             }
         });
         let Some(id) = self.word("library_id") else { return Ok(json!({ "period": self.period(), "libraries": v["libraries"] })) };
-        let id = crate::db::norm_id(id);
+        let id = crate::ids::asked(id);
         let found = v["libraries"].as_array().into_iter().flatten().find(|l| l["id"] == id.as_str()).cloned();
         let Some(library) = found else { return Err("There is no library with this id that the key may see. `libraries` without an id lists them.".into()) };
         let mut made = self.get("/library/insights", &[("library_id", Some(id))]).await?;
@@ -1130,7 +1130,7 @@ impl Call<'_> {
 
     async fn recap(&self) -> Answer {
         let whole = self.flag("whole_server");
-        let asked = self.word("person").map(|p| if p == "me" { self.caller.user_id.clone() } else { crate::db::norm_id(p) });
+        let asked = self.word("person").map(|p| if p == "me" { self.caller.user_id.clone() } else { crate::ids::asked(p) });
         let year = if self.flag("last_12_months") { Some("last12".to_string()) } else { self.q("year") };
         let mut v = self.get("/recap", &[("year", year), ("user_id", asked.clone()), ("scope", whole.then(|| "server".to_string()))]).await?;
         // The API answers with one's own year where somebody else's may not be seen; a model must not take it for theirs.
@@ -1654,7 +1654,7 @@ mod tests {
     #[tokio::test]
     async fn a_key_for_one_s_own_never_answers_for_somebody_else() {
         let (me, all) = (caller(&["statistics:read", "recap:read"], false), caller(&["statistics:read", "recap:read"], true));
-        let totals = |_: &str| (200, json!({ "totals": { "plays": 1 }, "previous": null, "daily": [], "bucket": "day", "scope": { "user_id": "a1" } }));
+        let totals = |_: &str| (200, json!({ "totals": { "plays": 1 }, "previous": null, "daily": [], "bucket": "day", "scope": { "user_id": "1:a1" } }));
         for (tool, given) in [("watch_totals", json!({ "person": "b2" })), ("person", json!({ "person": "b2" })), ("breakdown", json!({ "group": "month", "person": "b2" }))] {
             let (answer, asked) = run(tool, given, &me, totals).await;
             assert!(answer.unwrap_err().contains("only what alice watched"), "{tool}");
@@ -1662,11 +1662,11 @@ mod tests {
         }
         let (answer, asked) = run("watch_totals", json!({ "person": "me" }), &me, totals).await;
         assert_eq!(answer.unwrap()["whose"], "alice");
-        assert_eq!(asked[0].1, "/api/stats/overview?days=30&user_id=a1");
+        assert_eq!(asked[0].1, "/api/stats/overview?days=30&user_id=1%3Aa1");
         let (answer, asked) = run("watch_totals", json!({ "person": "b2", "days": 0 }), &all, totals).await;
         let v = answer.unwrap();
-        assert_eq!((&v["whose"], &v["period"]), (&json!("b2"), &json!("all time")));
-        assert_eq!(asked[0].1, "/api/stats/overview?days=0&user_id=b2");
+        assert_eq!((&v["whose"], &v["period"]), (&json!("1:b2"), &json!("all time")));
+        assert_eq!(asked[0].1, "/api/stats/overview?days=0&user_id=1%3Ab2");
         assert_eq!(run("watch_totals", json!({}), &all, totals).await.0.unwrap()["whose"], "everybody");
         assert_eq!(run("watch_totals", json!({}), &me, totals).await.0.unwrap()["whose"], "alice");
         // A recap is one's own whatever the key sees, unless an administrator asks, and the answer says whose it is.
@@ -1694,7 +1694,7 @@ mod tests {
                 given
             };
             let windowed = find(tool).unwrap().args.iter().any(|a| a.name == "days");
-            for (who, person, whose, id) in [(&me, None, "alice", None), (&all, None, "everybody", None), (&me, Some("me"), "alice", Some("a1")), (&me, Some("A-1"), "alice", Some("a1")), (&all, Some("B-2"), "b2", Some("b2"))] {
+            for (who, person, whose, id) in [(&me, None, "alice", None), (&all, None, "everybody", None), (&me, Some("me"), "alice", Some("1%3Aa1")), (&me, Some("A-1"), "alice", Some("1%3Aa1")), (&all, Some("B-2"), "1:b2", Some("1%3Ab2"))] {
                 let (answer, asked) = run(tool, of(person), who, empty).await;
                 let v = answer.unwrap();
                 assert_eq!((&v["whose"], v.get("period").is_some()), (&json!(whose), windowed), "{tool} for {person:?}");

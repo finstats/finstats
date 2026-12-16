@@ -282,7 +282,7 @@ fn cross_site(origin: Option<&str>, host: Option<&str>, forwarded: Option<&str>,
     !https(scheme) && (proxied.is_some_and(https) || public.is_some_and(https))
 }
 
-async fn security_headers(req: Request, next: Next) -> Response {
+pub(crate) async fn security_headers(req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
     let mut resp = next.run(req).await;
     harden(&path, resp.headers_mut());
@@ -537,8 +537,8 @@ fn pick_width(w: Option<u32>) -> u32 {
 }
 
 fn valid_id(id: &str) -> Result<String, ApiError> {
-    let id = db::norm_id(id);
-    if id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()) { Ok(id) } else { Err(ApiError::not_found("Image")) }
+    let id = crate::ids::asked(id);
+    if crate::ids::is_jellyfins(&id) { Ok(id) } else { Err(ApiError::not_found("Image")) }
 }
 
 async fn item_image(State(app): State<App>, user: AuthUser, Path(id): Path<String>, Query(q): Query<ImageQuery>, headers: axum::http::HeaderMap) -> ApiResult<Response> {
@@ -630,10 +630,12 @@ async fn tag_of(app: &App, pic: Picture, id: &str) -> ApiResult<Option<String>> 
 }
 
 async fn fetch_picture(app: &App, pic: Picture, id: &str, width: u32, tag: Option<&str>) -> ApiResult<Response> {
+    // Jellyfin is asked by its own id; the file is named by the id FinStats keeps.
+    let own = crate::ids::bare(id);
     let path = match pic {
-        Picture::Primary => format!("/Items/{id}/Images/Primary"),
-        Picture::Backdrop => format!("/Items/{id}/Images/Backdrop"),
-        Picture::User => format!("/Users/{id}/Images/Primary"),
+        Picture::Primary => format!("/Items/{own}/Images/Primary"),
+        Picture::Backdrop => format!("/Items/{own}/Images/Backdrop"),
+        Picture::User => format!("/Users/{own}/Images/Primary"),
     };
     cached_image(app, artwork::cache_name(pic, id, width, tag), path, width).await
 }
@@ -1412,7 +1414,7 @@ async fn put_default_permissions(State(app): State<App>, JellyfinAdmin(user): Je
 
 async fn put_user_permissions(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Path(id): Path<String>, Json(body): Json<PermissionsBody>) -> ApiResult {
     user.session_only()?;
-    let id = db::norm_id(&id);
+    let id = crate::ids::asked(&id);
     let keys = clean_permissions(body.permissions)?;
     let stored = keys.clone();
     let (actor, target, granted) = (Actor::from(&user), id.clone(), keys.clone());
@@ -1755,6 +1757,7 @@ struct CandidatesQuery {
 
 /// `GET /api/library/missing/{id}/candidates?q=`: up to eight titles a missing one might be: by its names, or by `q`.
 async fn missing_candidates(State(app): State<App>, Historian(_): Historian, Path(id): Path<String>, Query(q): Query<CandidatesQuery>) -> ApiResult {
+    let id = crate::ids::asked(&id);
     let found = app
         .db
         .call(move |c| {
@@ -1776,6 +1779,8 @@ struct LocateBody {
 /// is kept for a re-import, and the title's groups are worked out again.
 async fn locate_title(State(app): State<App>, Historian(user): Historian, Json(body): Json<LocateBody>) -> ApiResult {
     let (window, group_window) = { let s = app.settings(); (s.merge_window_s, s.group_window_s) };
+    // As the page was given them, or as a script from before ids carried a server would write them.
+    let body = LocateBody { from: crate::ids::asked(&body.from), to: crate::ids::asked(&body.to) };
     let (from, to, by) = (body.from.clone(), body.to.clone(), user.id.clone());
     let done = app
         .db
@@ -2049,7 +2054,7 @@ mod tests {
     async fn a_theme_song_is_asked_for_only_for_a_title_finstats_knows() {
         let app = crate::state::test_app();
         let asked = jellyfin_with_themes(&app).await;
-        let (known, unknown) = ("1".repeat(32), "f".repeat(32));
+        let (known, unknown) = (format!("1:{}", "1".repeat(32)), "f".repeat(32));
         let id = known.clone();
         app.db.call(move |c| Ok(c.execute("INSERT INTO items(id, type, name, updated_at) VALUES (?1, 'Movie', 'Big Buck Bunny', 0)", [id])?)).await.unwrap();
         assert_eq!(theme_of(&app, &unknown).await.expect_err("an id FinStats does not hold").0, super::StatusCode::NOT_FOUND);
@@ -2064,7 +2069,7 @@ mod tests {
         let app = crate::state::test_app();
         jellyfin_with_themes(&app).await;
         let id = "1".repeat(32);
-        let item = id.clone();
+        let item = format!("1:{id}");
         app.db.call(move |c| Ok(c.execute("INSERT INTO items(id, type, name, updated_at) VALUES (?1, 'Movie', 'Big Buck Bunny', 0)", [item])?)).await.unwrap();
         let mut held = vec![];
         for _ in 0..super::THEMES_AT_ONCE {

@@ -1470,13 +1470,12 @@ pub async fn setup(
         server_version: info.version.unwrap_or_default(),
         from_env: false,
     };
-    let stored = cfg.clone();
+    let (stored, server_id) = (cfg.clone(), info.id.clone());
     app.db
         .call(move |c| {
             db::set_setting(c, "jellyfin_url", &stored.url)?;
             db::set_setting(c, "jellyfin_api_key", &stored.api_key)?;
-            db::set_setting(c, "server_name", &stored.server_name)?;
-            db::set_setting(c, "server_version", &stored.server_version)?;
+            crate::servers::heard(c, crate::ids::FIRST, Some(&stored.server_name), Some(&stored.server_version), server_id.as_deref())?;
             Ok(())
         })
         .await?;
@@ -2520,7 +2519,7 @@ mod key_tests {
         let films = crate::access::policy(&json!({ "Policy": { "EnableAllFolders": false, "EnabledFolders": ["films"] } }));
         remember_sign_in(&c, "u8", "erin", false, &films, true, 1000).unwrap();
         let erin = crate::access::Access::of(&c, "u8", false).unwrap();
-        assert!(erin.may_see_library("films") && !erin.may_see_library("adult"));
+        assert!(erin.may_see_library("1:films") && !erin.may_see_library("1:adult"));
     }
 
     /// Somebody disabled in Jellyfin while their sign-in is under way: the users read that says so came after Jellyfin
@@ -2530,11 +2529,11 @@ mod key_tests {
         let mut c = conn();
         let disabled = [json!({ "Id": "u2", "Name": "bob", "Policy": { "IsAdministrator": false, "IsDisabled": true } })];
         crate::sync::store_users(&mut c, &disabled, true, 1001).unwrap();
-        remember_sign_in(&c, "u2", "bob", true, &every_library(), true, 1000).unwrap();
-        let bob: (i64, i64) = c.query_row("SELECT is_admin, is_disabled FROM users WHERE id = 'u2'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        remember_sign_in(&c, "1:u2", "bob", true, &every_library(), true, 1000).unwrap();
+        let bob: (i64, i64) = c.query_row("SELECT is_admin, is_disabled FROM users WHERE id = '1:u2'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!(bob, (0, 1));
-        remember_sign_in(&c, "u2", "bob", false, &every_library(), true, 1002).unwrap();
-        assert_eq!(c.query_row("SELECT is_disabled FROM users WHERE id = 'u2'", [], |r| r.get::<_, i64>(0)).unwrap(), 0, "let in by Jellyfin after that read");
+        remember_sign_in(&c, "1:u2", "bob", false, &every_library(), true, 1002).unwrap();
+        assert_eq!(c.query_row("SELECT is_disabled FROM users WHERE id = '1:u2'", [], |r| r.get::<_, i64>(0)).unwrap(), 0, "let in by Jellyfin after that read");
     }
 
     fn every_library() -> crate::access::Policy {

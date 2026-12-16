@@ -165,7 +165,7 @@ pub fn list(conn: &Connection, q: &AuditQuery) -> Result<Value> {
     }
     if let Some(u) = q.user_id.as_deref().filter(|u| !u.is_empty()) {
         clauses.push("a.user_id = ?".into());
-        args.push(db::norm_id(u).into());
+        args.push(crate::ids::asked(u).into());
     }
     for like in like_words(q.q.as_deref()) {
         clauses.push("(a.user_name LIKE ? ESCAPE '\\' OR a.target LIKE ? ESCAPE '\\' OR a.detail LIKE ? ESCAPE '\\' OR a.kind LIKE ? ESCAPE '\\')".into());

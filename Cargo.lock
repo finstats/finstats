@@ -518,6 +518,7 @@ dependencies = [
  "imagesize",
  "jiff",
  "lettre",
+ "libc",
  "maxminddb",
  "mime_guess",
  "r2d2",

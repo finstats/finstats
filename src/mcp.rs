@@ -574,14 +574,14 @@ pub(crate) mod tests {
         /// FinStats with alice, an administrator signed in as `cookie`, and bob.
         async fn new() -> House {
             let app = crate::state::test_app();
-            app.db.call(|c| Ok(c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('a1', 'alice', 1, 1), ('b2', 'bob', 0, 1)")?)).await.unwrap();
+            app.db.call(|c| Ok(c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('1:a1', 'alice', 1, 1), ('1:b2', 'bob', 0, 1)")?)).await.unwrap();
             House { router: crate::api::router(app.clone()), app }
         }
 
         async fn key(&self, permissions: Value, allow: Value) -> String {
             let (token, hash) = crate::auth::new_secret();
             self.app.db.call(move |c| {
-                Ok(c.execute("INSERT INTO api_keys(token_hash, user_id, name, permissions, everyone, ip_allow, ip_deny, created_at) VALUES (?1, 'a1', 'k', ?2, 1, ?3, '[]', 1)",
+                Ok(c.execute("INSERT INTO api_keys(token_hash, user_id, name, permissions, everyone, ip_allow, ip_deny, created_at) VALUES (?1, '1:a1', 'k', ?2, 1, ?3, '[]', 1)",
                              crate::db::rusqlite::params![hash, permissions.to_string(), allow.to_string()])?)
             }).await.unwrap();
             token
@@ -611,7 +611,7 @@ pub(crate) mod tests {
         assert_eq!(v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["overview", "tasks"]);
 
         // A signed-in administrator's browser is nobody here.
-        house.app.db.call(|c| crate::auth::store_session(c, "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8", "a1", "alice", true, crate::db::now(), None, None)).await.unwrap();
+        house.app.db.call(|c| crate::auth::store_session(c, "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8", "1:a1", "alice", true, crate::db::now(), None, None)).await.unwrap();
         for headers in [&[][..], &[("cookie", "finstats_session=password")], &[("cookie", "finstats_session=password"), ("authorization", "Basic YWxpY2U6eA==")], &[("authorization", "Bearer password")],
                         &[("authorization", "Bearer fs_0000000000000000000000000000000000000000000000000000000000000000"), ("cookie", "finstats_session=password")]] {
             let (status, h, v) = house.send("POST", headers, list.clone()).await;
@@ -696,15 +696,15 @@ pub(crate) mod tests {
         let now = crate::db::now();
         house.app.db.call(move |c| {
             Ok(c.execute_batch(&format!(
-                "INSERT INTO libraries(id, name, updated_at) VALUES ('films', 'Films', 1), ('shows', 'Shows', 1);
-                 INSERT INTO items(id, library_id, type, name, date_created, updated_at) VALUES ('bbb', 'films', 'Movie', 'Big Buck Bunny', {now} - 9000, 1), ('orb', 'shows', 'Series', 'Low Orbit', {now} - 99000, 1);
+                "INSERT INTO libraries(id, name, updated_at) VALUES ('1:films', 'Films', 1), ('1:shows', 'Shows', 1);
+                 INSERT INTO items(id, library_id, type, name, date_created, updated_at) VALUES ('1:bbb', '1:films', 'Movie', 'Big Buck Bunny', {now} - 9000, 1), ('1:orb', '1:shows', 'Series', 'Low Orbit', {now} - 99000, 1);
                  INSERT INTO items(id, library_id, type, name, series_id, parent_index_number, index_number, runtime_s, size_bytes, updated_at)
-                     VALUES ('orb11', 'shows', 'Episode', 'First', 'orb', 1, 1, 1500, 1000, 1), ('orb12', 'shows', 'Episode', 'Second', 'orb', 1, 2, 1500, 1000, 1);
-                 INSERT INTO item_people(item_id, person_id, kind, name, sort, has_image) VALUES ('bbb', 'p1', 'Actor', 'Proog', 0, 0);
+                     VALUES ('1:orb11', '1:shows', 'Episode', 'First', '1:orb', 1, 1, 1500, 1000, 1), ('1:orb12', '1:shows', 'Episode', 'Second', '1:orb', 1, 2, 1500, 1000, 1);
+                 INSERT INTO item_people(item_id, person_id, kind, name, sort, has_image) VALUES ('1:bbb', '1:p1', 'Actor', 'Proog', 0, 0);
                  INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, library_id, started_at, ended_at, duration_s)
-                     VALUES ('live', 'a1', 'alice', 'bbb', 'Big Buck Bunny', 'Movie', 'films', {now} - 7200, {now} - 3600, 3000);
+                     VALUES ('live', '1:a1', 'alice', '1:bbb', 'Big Buck Bunny', 'Movie', '1:films', {now} - 7200, {now} - 3600, 3000);
                  INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, series_id, series_name, library_id, started_at, ended_at, duration_s)
-                     VALUES ('live', 'b2', 'bob', 'orb11', 'First', 'Episode', 'orb', 'Low Orbit', 'shows', {now} - 90000, {now} - 88000, 1500);"))?)
+                     VALUES ('live', '1:b2', 'bob', '1:orb11', 'First', 'Episode', '1:orb', 'Low Orbit', '1:shows', {now} - 90000, {now} - 88000, 1500);"))?)
         }).await.unwrap();
         let every: Vec<String> = Group::ALL.into_iter().flat_map(|g| g.levels().map(move |l| crate::grants::name(g, l))).collect();
         let key = format!("Bearer {}", house.key(json!(every), json!([])).await);
@@ -782,10 +782,10 @@ pub(crate) mod tests {
         assert_eq!((&said["top"]["rows"][0]["name"], &said["top"]["rows"][0]["people"]), (&json!("Big Buck Bunny"), &json!(1)));
         let months: i64 = said["breakdown"]["rows"].as_array().unwrap().iter().filter_map(|m| m["plays"].as_i64()).sum();
         assert_eq!((months, count("people", "people")), (2, 2));
-        assert_eq!((&said["person"]["person"]["name"], &said["person"]["shows"][0]["id"], &said["person"]["shows"][0]["next"]["id"]), (&json!("bob"), &json!("orb"), &json!("orb12")));
-        assert_eq!((&said["search"]["titles"][0]["id"], &said["title"]["episodes"][0]["id"], &said["title"]["seasons"][0]["plays"]), (&json!("bbb"), &json!("orb11"), &json!(1)));
-        assert_eq!((&said["cast_member"]["person"]["id"], &said["cast_member"]["titles"][0]["id"]), (&json!("p1"), &json!("bbb")));
-        assert_eq!((&said["libraries"]["library"]["plays"], &said["library_titles"]["total"], &said["library_titles"]["titles"][0]["id"]), (&json!(1), &json!(1), &json!("bbb")));
+        assert_eq!((&said["person"]["person"]["name"], &said["person"]["shows"][0]["id"], &said["person"]["shows"][0]["next"]["id"]), (&json!("bob"), &json!("1:orb"), &json!("1:orb12")));
+        assert_eq!((&said["search"]["titles"][0]["id"], &said["title"]["episodes"][0]["id"], &said["title"]["seasons"][0]["plays"]), (&json!("1:bbb"), &json!("1:orb11"), &json!(1)));
+        assert_eq!((&said["cast_member"]["person"]["id"], &said["cast_member"]["titles"][0]["id"]), (&json!("1:p1"), &json!("1:bbb")));
+        assert_eq!((&said["libraries"]["library"]["plays"], &said["library_titles"]["total"], &said["library_titles"]["titles"][0]["id"]), (&json!(1), &json!(1), &json!("1:bbb")));
         assert_eq!((&said["recently_added"]["added"][0]["name"], &said["recap"]["totals"]["plays"]), (&json!("Big Buck Bunny"), &json!(1)));
         assert_eq!((&said["mark_seen"]["episodes_changed"], &said["watchlist"]["whose"]), (&json!(0), &json!("alice")));
         assert_eq!(said["downloads"].get("read_at"), None, "no queue was ever read here");
@@ -802,7 +802,7 @@ pub(crate) mod tests {
         let house = House::new().await;
         house.app.db.call(|c| {
             Ok(c.execute_batch("INSERT INTO security_alerts(id, kind, severity, user_id, user_name, at, dedupe, details, created_at, resolved_at) VALUES
-                (1, 'new_country', 'low', 'b2', 'bob', 1, 'd1', '{}', 1, NULL), (2, 'new_country', 'low', 'b2', 'bob', 2, 'd2', '{}', 2, 5), (3, 'new_country', 'low', 'b2', 'bob', 3, 'd3', '{}', 3, 6)")?)
+                (1, 'new_country', 'low', '1:b2', 'bob', 1, 'd1', '{}', 1, NULL), (2, 'new_country', 'low', '1:b2', 'bob', 2, 'd2', '{}', 2, 5), (3, 'new_country', 'low', '1:b2', 'bob', 3, 'd3', '{}', 3, 6)")?)
         }).await.unwrap();
         let key = format!("Bearer {}", house.key(json!(["security:read"]), json!([])).await);
         let mut totals = vec![];
@@ -978,7 +978,7 @@ pub(crate) mod tests {
     // ------------------------------------------------------------ the answers
 
     pub(crate) fn caller(names: &[&str], everyone: bool) -> Caller {
-        Caller { key: 1, grant: KeyGrant { can: Grants::parse(names.iter().copied()).unwrap(), everyone }, user_id: "a1".into(), user_name: "alice".into() }
+        Caller { key: 1, grant: KeyGrant { can: Grants::parse(names.iter().copied()).unwrap(), everyone }, user_id: "1:a1".into(), user_name: "alice".into() }
     }
 
     /// The API as a tool meets it, answering each address with what `with` says and keeping what was asked.

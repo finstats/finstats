@@ -76,7 +76,7 @@ fn whose_year(user: &AuthUser, q: &RecapQuery) -> Result<(Option<String>, bool),
         Some("server") => return Err(ApiError::forbidden()),
         Some(_) => return Err(ApiError::bad_request(crate::i18n::t("server.recap.bad_scope", &[]))),
     };
-    let requested_user = q.user_id.as_deref().map(db::norm_id).filter(|s| !s.is_empty());
+    let requested_user = q.user_id.as_deref().map(crate::ids::asked).filter(|s| !s.is_empty());
     let scope_user = (!server).then(|| match requested_user {
         Some(other) if user.admin_of_everyone() => other,
         _ => user.id.clone(),
@@ -1056,12 +1056,12 @@ pub(crate) mod tests {
     #[test]
     fn an_administrators_key_for_their_own_data_opens_their_own_year_alone() {
         use crate::auth::Perms;
-        let boss = AuthUser { id: "ua".into(), name: "alice".into(), is_admin: true, perms: Perms::ALL, credential: Default::default(), ip: None };
+        let boss = AuthUser { id: "1:ua".into(), name: "alice".into(), is_admin: true, perms: Perms::ALL, credential: Default::default(), ip: None };
         let own = AuthUser { perms: Perms { see_everyone: false, ..Perms::ALL }, ..boss.clone() };
         let q = |scope: Option<&str>, user_id: Option<&str>| RecapQuery { year: None, user_id: user_id.map(str::to_string), scope: scope.map(str::to_string) };
-        assert_eq!(whose_year(&boss, &q(None, Some("ub"))).unwrap(), (Some("ub".into()), false));
+        assert_eq!(whose_year(&boss, &q(None, Some("ub"))).unwrap(), (Some("1:ub".into()), false));
         assert_eq!(whose_year(&boss, &q(Some("server"), None)).unwrap(), (None, true));
-        assert_eq!(whose_year(&own, &q(None, Some("ub"))).unwrap(), (Some("ua".into()), false));
+        assert_eq!(whose_year(&own, &q(None, Some("ub"))).unwrap(), (Some("1:ua".into()), false));
         assert!(whose_year(&own, &q(Some("server"), None)).is_err());
     }
 

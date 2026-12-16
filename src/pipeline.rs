@@ -725,7 +725,7 @@ mod tests {
         let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'sonarr', 'Sonarr', 'http://nas:8989', 'k', 1), (2, 'sonarr', 'Sonarr anime', 'http://nas:8990', 'k', 1), (3, 'radarr', 'Radarr', 'http://nas:7878', 'k', 1), (4, 'radarr', 'Radarr 4K', 'http://nas:7879', 'k', 1);
-             INSERT INTO users(id, name, is_admin, updated_at) VALUES ('ua', 'alice', 1, 1), ('ub', 'bob', 0, 1);
+             INSERT INTO users(id, name, is_admin, updated_at) VALUES ('1:ua', 'alice', 1, 1), ('1:ub', 'bob', 0, 1);
              INSERT INTO items(id, type, name, provider_ids, removed, updated_at) VALUES
                 ('s-hd', 'Series', 'Low Orbit', '{\"Tvdb\":\"370001\",\"Imdb\":\"tt9900001\"}', 0, 1),
                 ('s-4k', 'Series', 'Low Orbit', '{\"Tvdb\":\"370001\"}', 0, 1),
@@ -805,14 +805,14 @@ mod tests {
         link(&c).unwrap();
         c.execute_batch(&format!(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, series_id, started_at, ended_at, duration_s) VALUES
-               ('live', 'ua', 'alice', 'e-1', 'Pilot', 'Episode', 's-hd', {0}, {1}, 1500)", crate::db::now() - 4000, crate::db::now() - 2500)).unwrap();
-        let alice = entries_for(&c, 14, "ua", false, &crate::access::Access::everything()).unwrap();
+               ('live', '1:ua', 'alice', 'e-1', 'Pilot', 'Episode', 's-hd', {0}, {1}, 1500)", crate::db::now() - 4000, crate::db::now() - 2500)).unwrap();
+        let alice = entries_for(&c, 14, "1:ua", false, &crate::access::Access::everything()).unwrap();
         assert_eq!(alice.len(), 1);
         assert!(alice[0].1, "alice played an episode lately");
         assert_eq!(alice[0].0.external_id, 5);
-        let bob = entries_for(&c, 14, "ub", false, &crate::access::Access::everything()).unwrap();
+        let bob = entries_for(&c, 14, "1:ub", false, &crate::access::Access::everything()).unwrap();
         assert!(!bob[0].1);
-        assert!(entries_for(&c, 14, "ub", true, &crate::access::Access::everything()).unwrap().is_empty(), "only what bob follows: nothing");
+        assert!(entries_for(&c, 14, "1:ub", true, &crate::access::Access::everything()).unwrap().is_empty(), "only what bob follows: nothing");
     }
 
     #[test]
@@ -912,7 +912,7 @@ mod tests {
         add(&c, 1, "episode", 5, "air", 2, Some(370001), None, false);
         add(&c, 3, "movie", 7, "digital", 3, None, Some(990001), false);
         link(&c).unwrap();
-        let list = upcoming_json(&c, 14, "ua", false, false, &crate::access::Access::everything()).unwrap();
+        let list = upcoming_json(&c, 14, "1:ua", false, false, &crate::access::Access::everything()).unwrap();
         assert_eq!((list[0]["tvdb_id"].clone(), list[1]["tmdb_id"].clone(), list[1]["tvdb_id"].clone()), (json!(370001), json!(990001), Value::Null));
     }
 
@@ -926,25 +926,25 @@ mod tests {
         // alice watches the 4K copy, bob watched the HD one last week; carol's play is from last year.
         c.execute_batch(&format!(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, series_id, started_at, ended_at, duration_s) VALUES
-                ('live', 'ua', 'alice', 'e-9', 'Episode 4', 'Episode', 's-4k', {recent}, {recent}, 1500),
-                ('live', 'ub', 'bob', 'e-8', 'Episode 3', 'Episode', 's-hd', {recent}, {recent}, 1500),
+                ('live', '1:ua', 'alice', 'e-9', 'Episode 4', 'Episode', 's-4k', {recent}, {recent}, 1500),
+                ('live', '1:ub', 'bob', 'e-8', 'Episode 3', 'Episode', 's-hd', {recent}, {recent}, 1500),
                 ('live', 'uc', 'carol', 'e-8', 'Episode 3', 'Episode', 's-hd', {old}, {old}, 1500);",
             recent = now - 7 * 86_400,
             old = now - 400 * 86_400
         ))
         .unwrap();
-        let admin = upcoming_json(&c, 14, "ua", true, false, &crate::access::Access::everything()).unwrap();
+        let admin = upcoming_json(&c, 14, "1:ua", true, false, &crate::access::Access::everything()).unwrap();
         assert_eq!((admin[0]["you_follow"].clone(), admin[0]["followers"].clone(), admin[0]["follower_names"].clone()), (json!(true), json!(2), json!(["alice", "bob"])));
         assert_eq!(admin[1]["followers"], json!(0), "nobody follows a film");
 
-        let plain = upcoming_json(&c, 14, "ub", false, false, &crate::access::Access::everything()).unwrap();
+        let plain = upcoming_json(&c, 14, "1:ub", false, false, &crate::access::Access::everything()).unwrap();
         assert_eq!(plain[0]["you_follow"], json!(true));
         for e in &plain {
             assert!(e.get("followers").is_none() && e.get("follower_names").is_none(), "a count is a name on a small server: {e}");
             assert!(!e.to_string().contains("alice"));
         }
         assert_eq!(upcoming_json(&c, 14, "uc", false, true, &crate::access::Access::everything()).unwrap().len(), 0, "carol stopped watching long ago");
-        assert_eq!(upcoming_json(&c, 14, "ub", false, true, &crate::access::Access::everything()).unwrap().len(), 1, "only what bob follows: no films");
+        assert_eq!(upcoming_json(&c, 14, "1:ub", false, true, &crate::access::Access::everything()).unwrap().len(), 1, "only what bob follows: no films");
 
         // The show's own page: its episodes through either copy, and never a word about people.
         let page = upcoming_for_item(&c, "s-hd").unwrap();
@@ -967,7 +967,7 @@ mod tests {
     fn only_listed_posters_are_served() {
         let c = conn();
         add(&c, 1, "episode", 5, "air", 2, Some(370001), None, false);
-        let bob = plain("ub");
+        let bob = plain("1:ub");
         let all = crate::access::Access::everything();
         assert!(poster_is_listed(&c, 1, 12, &bob, &all).unwrap());
         assert!(!poster_is_listed(&c, 1, 13, &bob, &all).unwrap() && !poster_is_listed(&c, 2, 12, &bob, &all).unwrap());
@@ -987,7 +987,7 @@ mod tests {
         .unwrap();
         let kid = crate::access::Access::of(&c, "kid", false).unwrap();
         assert!(!poster_is_listed(&c, 1, 12, &plain("kid"), &kid).unwrap());
-        assert!(poster_is_listed(&c, 1, 12, &plain("ub"), &crate::access::Access::everything()).unwrap());
+        assert!(poster_is_listed(&c, 1, 12, &plain("1:ub"), &crate::access::Access::everything()).unwrap());
     }
 
     fn plain(id: &str) -> AuthUser {
@@ -1005,16 +1005,16 @@ mod tests {
             "INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (9, 'seerr', 'Seerr', 'http://nas:5055', 'k', 1);
              INSERT INTO items(id, type, name, provider_ids, removed, updated_at) VALUES ('m-2', 'Movie', 'Glasshouse', '{{\"Tmdb\":\"370001\"}}', 0, 1);
              INSERT INTO requests(service_id, request_id, media_type, tmdb_id, tvdb_id, title, seasons, is_4k, status, media_status, requested_at, updated_at, media_added_at, jellyfin_user_id, seerr_user_name) VALUES
-                (9, 1, 'movie', 990001, NULL, 'Winterline', '[]', 0, 2, 5, {t0}, {t0}, {t0} + 7200, 'ua', 'alice'),
-                (9, 2, 'movie', 990001, NULL, 'Winterline', '[]', 1, 2, 5, {t0}, {t0}, {t0} + 9000, 'ua', 'alice'),
-                (9, 3, 'tv', 370001, 370001, 'Low Orbit', '[2]', 0, 2, 5, {t0}, {t0}, {t0} + 3600, 'ua', 'alice'),
-                (9, 4, 'movie', 370001, NULL, 'Glasshouse', '[]', 0, 2, 5, {t0}, {t0}, {t0} + 600, 'ub', 'bob'),
+                (9, 1, 'movie', 990001, NULL, 'Winterline', '[]', 0, 2, 5, {t0}, {t0}, {t0} + 7200, '1:ua', 'alice'),
+                (9, 2, 'movie', 990001, NULL, 'Winterline', '[]', 1, 2, 5, {t0}, {t0}, {t0} + 9000, '1:ua', 'alice'),
+                (9, 3, 'tv', 370001, 370001, 'Low Orbit', '[2]', 0, 2, 5, {t0}, {t0}, {t0} + 3600, '1:ua', 'alice'),
+                (9, 4, 'movie', 370001, NULL, 'Glasshouse', '[]', 0, 2, 5, {t0}, {t0}, {t0} + 600, '1:ub', 'bob'),
                 (9, 5, 'movie', 555, NULL, 'Nobody Knows Who', '[]', 0, 1, 1, {t0}, {t0}, NULL, NULL, 'a stranger');
              INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, series_id, season_number, started_at, ended_at, duration_s) VALUES
-                ('live', 'ub', 'bob', 'm-1', 'Winterline', 'Movie', NULL, NULL, {t0} + 90000, {t0} + 95000, 5000),
-                ('live', 'ua', 'alice', 'e-1', 'S1 episode', 'Episode', 's-hd', 1, {t0} + 90000, {t0} + 92000, 2000),
-                ('live', 'ua', 'alice', 'e-2', 'S2 before asking', 'Episode', 's-4k', 2, {t0} - 5000, {t0} - 3000, 2000),
-                ('live', 'ua', 'alice', 'm-2', 'Glasshouse', 'Movie', NULL, NULL, {t0} + 90000, {t0} + 90030, 30);",
+                ('live', '1:ub', 'bob', 'm-1', 'Winterline', 'Movie', NULL, NULL, {t0} + 90000, {t0} + 95000, 5000),
+                ('live', '1:ua', 'alice', 'e-1', 'S1 episode', 'Episode', 's-hd', 1, {t0} + 90000, {t0} + 92000, 2000),
+                ('live', '1:ua', 'alice', 'e-2', 'S2 before asking', 'Episode', 's-4k', 2, {t0} - 5000, {t0} - 3000, 2000),
+                ('live', '1:ua', 'alice', 'm-2', 'Glasshouse', 'Movie', NULL, NULL, {t0} + 90000, {t0} + 90030, 30);",
             t0 = now - 40 * 86_400
         ))
         .unwrap();
@@ -1034,9 +1034,9 @@ mod tests {
                 ('m-i', 'Movie', 'Glasshouse', '{\"Imdb\":\"tt7700001\"}', 0, 1), ('s-t', 'Series', 'Tiny Giants', '{\"Tmdb\":\"880002\"}', 0, 1),
                 ('s-m', 'Series', 'Not A Film', '{\"Tmdb\":\"990001\",\"Imdb\":\"tt7700001\"}', 0, 1), ('m-s', 'Movie', 'Not A Show', '{\"Tmdb\":\"880002\",\"Tvdb\":\"370001\"}', 0, 1);
              INSERT INTO requests(service_id, request_id, media_type, tmdb_id, tvdb_id, imdb_id, seasons, status, media_status, requested_at, updated_at, jellyfin_user_id) VALUES
-                (9, 1, 'movie', 990001, NULL, NULL, '[]', 2, 5, 100, 100, 'ua'), (9, 2, 'movie', 1, NULL, 'tt7700001', '[]', 2, 5, 100, 100, 'ua'),
-                (9, 3, 'tv', 2, 370001, NULL, '[]', 2, 5, 100, 100, 'ua'), (9, 4, 'tv', 880002, NULL, NULL, '[]', 2, 5, 100, 100, 'ua'),
-                (9, 5, 'movie', 3, 370001, NULL, '[]', 2, 5, 100, 100, 'ua');",
+                (9, 1, 'movie', 990001, NULL, NULL, '[]', 2, 5, 100, 100, '1:ua'), (9, 2, 'movie', 1, NULL, 'tt7700001', '[]', 2, 5, 100, 100, '1:ua'),
+                (9, 3, 'tv', 2, 370001, NULL, '[]', 2, 5, 100, 100, '1:ua'), (9, 4, 'tv', 880002, NULL, NULL, '[]', 2, 5, 100, 100, '1:ua'),
+                (9, 5, 'movie', 3, 370001, NULL, '[]', 2, 5, 100, 100, '1:ua');",
         )
         .unwrap();
         link(&c).unwrap();
@@ -1044,7 +1044,7 @@ mod tests {
         let to = |id: &str| Some(id.to_string());
         assert_eq!(linked, [(1, to("m-1")), (2, to("m-i")), (3, to("s-4k")), (4, to("s-t")), (5, None)], "each by its own id, a film never to a show; a film is not found by a TVDB number");
         for (request, item) in linked.into_iter().filter_map(|(request, item)| Some((request, item?))) {
-            let shown = request_for_item(&c, &item, true, "ua", 120).unwrap().unwrap_or_else(|| panic!("request {request} links to {item}, and no play of {item} would count for it"));
+            let shown = request_for_item(&c, &item, true, "1:ua", 120).unwrap().unwrap_or_else(|| panic!("request {request} links to {item}, and no play of {item} would count for it"));
             assert_eq!(shown["id"], json!(format!("9:{request}")));
         }
     }
@@ -1057,11 +1057,11 @@ mod tests {
         add(&c, 3, "movie", 7, "digital", 3, None, Some(990001), false);
         add(&c, 3, "movie", 8, "digital", 4, None, Some(123), false);
         link(&c).unwrap();
-        let agenda = upcoming_json(&c, 14, "ua", false, false, &crate::access::Access::everything()).unwrap();
+        let agenda = upcoming_json(&c, 14, "1:ua", false, false, &crate::access::Access::everything()).unwrap();
         assert_eq!((&agenda[0]["poster"], &agenda[1]["poster"]), (&json!({ "item_id": "m-1" }), &json!({ "service_id": 3, "media_id": 12 })));
 
         let poster = |title: &str| {
-            let all = requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { per_page: Some(100), ..query() }, 120).unwrap();
+            let all = requests_page(&c, &Seen::of(&everyone("1:ua"), None), &RequestsQuery { per_page: Some(100), ..query() }, 120).unwrap();
             all["rows"].as_array().unwrap().iter().find(|r| r["title"] == title && r["is_4k"] == false).unwrap()["poster"].clone()
         };
         assert_eq!((poster("Winterline"), poster("Nobody Knows Who")), (json!({ "item_id": "m-1" }), Value::Null));
@@ -1078,8 +1078,8 @@ mod tests {
     #[test]
     fn a_plain_user_sees_their_own_requests_and_not_a_trace_of_anyone_elses() {
         let c = with_requests();
-        let bob = Seen::of(&plain("ub"), Some("ua"));
-        assert_eq!(bob.who.as_deref(), Some("ub"), "asking about alice gets bob");
+        let bob = Seen::of(&plain("1:ub"), Some("ua"));
+        assert_eq!(bob.who.as_deref(), Some("1:ub"), "asking about alice gets bob");
         let page = requests_page(&c, &bob, &query(), 120).unwrap();
         assert_eq!((page["total"].clone(), page["rows"][0]["title"].clone()), (json!(1), json!("Glasshouse")));
         let text = page.to_string() + &summary(&c, &bob, 0, 120).unwrap().to_string();
@@ -1089,20 +1089,20 @@ mod tests {
         assert_eq!(summary(&c, &bob, 0, 120).unwrap()["totals"]["requests"], json!(1));
 
         // The title's page: bob's own request is there, alice's is not, for him. For someone who may see everyone it is.
-        assert_eq!(request_for_item(&c, "m-2", false, "ub", 120).unwrap().unwrap()["user_name"], json!("bob"));
-        assert!(request_for_item(&c, "m-1", false, "ub", 120).unwrap().is_none(), "somebody else's request shows on a title page");
-        assert_eq!(request_for_item(&c, "m-1", true, "ub", 120).unwrap().unwrap()["user_name"], json!("alice"));
+        assert_eq!(request_for_item(&c, "m-2", false, "1:ub", 120).unwrap().unwrap()["user_name"], json!("bob"));
+        assert!(request_for_item(&c, "m-1", false, "1:ub", 120).unwrap().is_none(), "somebody else's request shows on a title page");
+        assert_eq!(request_for_item(&c, "m-1", true, "1:ub", 120).unwrap().unwrap()["user_name"], json!("alice"));
 
         // A request nobody could be linked to belongs to nobody's page, and only shows where everyone does.
-        let all = requests_page(&c, &Seen::of(&everyone("ua"), None), &query(), 120).unwrap();
+        let all = requests_page(&c, &Seen::of(&everyone("1:ua"), None), &query(), 120).unwrap();
         assert_eq!(all["total"], json!(5));
-        assert_eq!(requests_page(&c, &Seen::of(&everyone("ua"), Some("ub")), &query(), 120).unwrap()["total"], json!(1));
+        assert_eq!(requests_page(&c, &Seen::of(&everyone("1:ua"), Some("ub")), &query(), 120).unwrap()["total"], json!(1));
     }
 
     #[test]
     fn watched_means_by_the_requester_after_asking_the_seasons_asked_for_and_more_than_a_click() {
         let c = with_requests();
-        let all = requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { sort: Some("when".into()), per_page: Some(100), ..query() }, 120).unwrap();
+        let all = requests_page(&c, &Seen::of(&everyone("1:ua"), None), &RequestsQuery { sort: Some("when".into()), per_page: Some(100), ..query() }, 120).unwrap();
         let row = |title: &str, is_4k: bool| all["rows"].as_array().unwrap().iter().find(|r| r["title"] == title && r["is_4k"] == is_4k).unwrap().clone();
         // bob watched alice's film; she did not.
         assert_eq!((row("Winterline", false)["watched"].clone(), row("Winterline", false)["watched_by_anyone"].clone()), (json!(false), json!(true)));
@@ -1112,21 +1112,21 @@ mod tests {
         assert_eq!((row("Glasshouse", false)["watched"].clone(), row("Glasshouse", false)["plays_by_anyone"].clone()), (json!(false), json!(0)));
         assert_eq!(row("Glasshouse", false)["arrived_after_s"], json!(600));
 
-        let s = summary(&c, &Seen::of(&everyone("ua"), None), 0, 120).unwrap();
+        let s = summary(&c, &Seen::of(&everyone("1:ua"), None), 0, 120).unwrap();
         assert_eq!(s["totals"], json!({ "requests": 5, "titles": 4, "open": 1, "arrived": 3, "watched": 0, "watched_by_anyone": 1 }), "HD and 4K of one film are one wish");
         assert_eq!(s["median_arrive_s"], json!(5400), "600, 3600, 7200 and 9000 seconds");
-        assert_eq!(s["people"][0], json!({ "user_id": "ua", "user_name": "alice", "requests": 2, "arrived": 2, "watched": 0 }));
+        assert_eq!(s["people"][0], json!({ "user_id": "1:ua", "user_name": "alice", "requests": 2, "arrived": 2, "watched": 0 }));
         let never: Vec<&str> = s["never_played"].as_array().unwrap().iter().map(|r| r["title"].as_str().unwrap()).collect();
         assert!(never.contains(&"Low Orbit") && never.contains(&"Glasshouse") && !never.contains(&"Winterline"), "{never:?}");
         // Deleted since, it arrived all the same, as the recap counts it; it is not listed as waiting to be watched.
         c.execute("UPDATE requests SET media_status = 7 WHERE title = 'Glasshouse'", []).unwrap();
-        let s = summary(&c, &Seen::of(&everyone("ua"), None), 0, 120).unwrap();
+        let s = summary(&c, &Seen::of(&everyone("1:ua"), None), 0, 120).unwrap();
         assert_eq!((&s["totals"]["arrived"], &s["totals"]["open"]), (&json!(3), &json!(1)));
         assert!(s["never_played"].as_array().unwrap().iter().all(|r| r["title"] != "Glasshouse"));
         // Sorting only by known columns; anything else falls back to newest first.
-        assert!(requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { sort: Some("r.secret; DROP TABLE requests".into()), ..query() }, 120).is_ok());
-        assert_eq!(requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { status: Some("open".into()), ..query() }, 120).unwrap()["total"], json!(1));
-        let of = |status: &str| requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { status: Some(status.into()), ..query() }, 120).unwrap()["total"].clone();
+        assert!(requests_page(&c, &Seen::of(&everyone("1:ua"), None), &RequestsQuery { sort: Some("r.secret; DROP TABLE requests".into()), ..query() }, 120).is_ok());
+        assert_eq!(requests_page(&c, &Seen::of(&everyone("1:ua"), None), &RequestsQuery { status: Some("open".into()), ..query() }, 120).unwrap()["total"], json!(1));
+        let of = |status: &str| requests_page(&c, &Seen::of(&everyone("1:ua"), None), &RequestsQuery { status: Some(status.into()), ..query() }, 120).unwrap()["total"].clone();
         assert_eq!((REQUEST_STATUSES.map(of), of("anything else")), ([json!(1), json!(3), json!(1)], json!(5)), "the words offered are the words read");
     }
 
@@ -1138,26 +1138,26 @@ mod tests {
         let t0: i64 = c.query_row("SELECT requested_at FROM requests WHERE request_id = 4", [], |r| r.get(0)).unwrap();
         let glasshouse = json!({
             "id": "9:4", "media_type": "movie", "title": "Glasshouse", "year": null, "tmdb_id": 370001, "tvdb_id": null, "seasons": [], "is_4k": false,
-            "state": "available", "requested_at": t0, "available_at": t0 + 600, "arrived_after_s": 600, "user_id": "ub", "user_name": "bob", "has_image": false,
+            "state": "available", "requested_at": t0, "available_at": t0 + 600, "arrived_after_s": 600, "user_id": "1:ub", "user_name": "bob", "has_image": false,
             "item_id": "m-2", "poster": { "item_id": "m-2" }, "watched": false, "plays": 0, "first_play_at": null,
         });
         let with_everyone = { let mut row = glasshouse.clone(); row["watched_by_anyone"] = json!(false); row["plays_by_anyone"] = json!(0); row };
-        for (seen, row) in [(Seen::of(&plain("ub"), None), &glasshouse), (Seen::of(&everyone("ua"), Some("ub")), &with_everyone)] {
+        for (seen, row) in [(Seen::of(&plain("1:ub"), None), &glasshouse), (Seen::of(&everyone("1:ua"), Some("ub")), &with_everyone)] {
             assert_eq!(&requests_page(&c, &seen, &query(), 120).unwrap()["rows"][0], row);
             assert_eq!(&summary(&c, &seen, 0, 120).unwrap()["never_played"], &json!([row]));
-            assert_eq!(request_for_item(&c, "m-2", seen.everyone, "ub", 120).unwrap().as_ref(), Some(row));
+            assert_eq!(request_for_item(&c, "m-2", seen.everyone, "1:ub", 120).unwrap().as_ref(), Some(row));
         }
         // The figures above the list, whole: for one person, and who asks and who watches for everybody.
         assert_eq!(
-            summary(&c, &Seen::of(&plain("ub"), None), 0, 120).unwrap(),
+            summary(&c, &Seen::of(&plain("1:ub"), None), 0, 120).unwrap(),
             json!({ "days": 0, "totals": { "requests": 1, "titles": 1, "open": 0, "arrived": 1, "watched": 0 }, "median_arrive_s": 600,
                     "trend": [{ "month": crate::dates::month_key(crate::dates::local_date(t0, &crate::dates::zone()).unwrap()), "arrived": 1, "median_s": 600 }], "never_played": [glasshouse] })
         );
-        let all = summary(&c, &Seen::of(&everyone("ua"), None), 0, 120).unwrap();
+        let all = summary(&c, &Seen::of(&everyone("1:ua"), None), 0, 120).unwrap();
         assert_eq!(all["people"], json!([
-            { "user_id": "ua", "user_name": "alice", "requests": 2, "arrived": 2, "watched": 0 },
+            { "user_id": "1:ua", "user_name": "alice", "requests": 2, "arrived": 2, "watched": 0 },
             { "user_id": null, "user_name": "a stranger", "requests": 1, "arrived": 0, "watched": 0 },
-            { "user_id": "ub", "user_name": "bob", "requests": 1, "arrived": 1, "watched": 0 },
+            { "user_id": "1:ub", "user_name": "bob", "requests": 1, "arrived": 1, "watched": 0 },
         ]), "most requests first, then by name");
         let mut never: Vec<(&str, &Value)> = all["never_played"].as_array().unwrap().iter().map(|r| (r["title"].as_str().unwrap(), &r["watched_by_anyone"])).collect();
         never.sort_by_key(|(title, _)| *title);
@@ -1169,7 +1169,7 @@ mod tests {
         let c = with_requests();
         c.execute("UPDATE requests SET arr_service_id = 3, arr_media_id = 77 WHERE request_id = 1", []).unwrap();
         let all = crate::access::Access::everything();
-        assert!(poster_is_listed(&c, 3, 77, &plain("ua"), &all).unwrap() && poster_is_listed(&c, 3, 77, &everyone("ub"), &all).unwrap());
-        assert!(!poster_is_listed(&c, 3, 77, &plain("ub"), &all).unwrap(), "bob would learn what alice asked for");
+        assert!(poster_is_listed(&c, 3, 77, &plain("1:ua"), &all).unwrap() && poster_is_listed(&c, 3, 77, &everyone("1:ub"), &all).unwrap());
+        assert!(!poster_is_listed(&c, 3, 77, &plain("1:ub"), &all).unwrap(), "bob would learn what alice asked for");
     }
 }

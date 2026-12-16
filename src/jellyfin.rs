@@ -49,7 +49,7 @@ pub fn remote_access(user: &Value) -> bool {
 fn signed_in_as(v: &Value, typed: &str) -> Option<AuthResult> {
     let user = &v["User"];
     Some(AuthResult {
-        user_id: user["Id"].as_str().map(crate::db::norm_id).filter(|id| !id.is_empty())?,
+        user_id: user["Id"].as_str().map(crate::ids::from_first).filter(|id| !id.is_empty())?,
         user_name: user["Name"].as_str().unwrap_or(typed).to_string(),
         is_admin: user["Policy"]["IsAdministrator"].as_bool().unwrap_or(false),
         policy: crate::access::policy(user),
@@ -449,7 +449,7 @@ impl Jellyfin {
     pub async fn visible_page(&self, library_id: &str, user_id: &str, start: usize, limit: usize) -> Result<Vec<String>> {
         let v = self.get_json_within("/Items", &visible_query(library_id, user_id, start, limit), page_of(limit)).await?;
         let Some(items) = v["Items"].as_array() else { bail!("unexpected /Items response") };
-        Ok(items.iter().filter_map(|i| i["Id"].as_str()).map(crate::db::norm_id).collect())
+        Ok(items.iter().filter_map(|i| i["Id"].as_str()).map(crate::ids::from_first).collect())
     }
 
     /// One page of the people Jellyfin saved since a moment (`people_changed_query`).
@@ -482,7 +482,7 @@ impl Jellyfin {
     /// before it is called removed.
     pub async fn items_by_ids(&self, library_id: &str, ids: &[String]) -> Result<Vec<Value>> {
         let mut q: Vec<(&'static str, String)> = library_query(library_id, 0, ids.len()).into_iter().filter(|(k, _)| !matches!(*k, "StartIndex" | "EnableTotalRecordCount")).collect();
-        q.push(("Ids", ids.join(",")));
+        q.push(("Ids", bare_list(ids)));
         let resp = self.get("/Items").query(&q).timeout(Duration::from_secs(180)).send().await?;
         if !resp.status().is_success() {
             bail!(i18n::t("server.jellyfin.answered_for", &[("status", resp.status().to_string().into()), ("path", "/Items".into())]));
@@ -498,7 +498,7 @@ impl Jellyfin {
     /// separately from `items_page`: people on every episode would multiply that read for no gain.
     pub async fn people_page(&self, library_id: &str, start: usize, limit: usize) -> Result<Vec<Value>> {
         let q = [
-            ("ParentId", library_id.to_string()),
+            ("ParentId", crate::ids::bare(library_id).to_string()),
             ("Recursive", "true".into()),
             ("IncludeItemTypes", "Movie,Series".into()),
             ("Fields", "People".into()),
@@ -560,7 +560,7 @@ impl Jellyfin {
     /// One page of a user's items matching a Jellyfin filter (`IsPlayed`, `IsFavorite`), with their UserData.
     pub async fn user_items_page(&self, user_id: &str, filter: &str, types: &str, start: usize, limit: usize) -> Result<Vec<Value>> {
         let q = [
-            ("userId", user_id.to_string()),
+            ("userId", crate::ids::bare(user_id).to_string()),
             ("Recursive", "true".into()),
             ("Filters", filter.to_string()),
             ("IncludeItemTypes", types.to_string()),
@@ -623,7 +623,7 @@ impl Jellyfin {
     /// A title's theme song, as it is stored (`static`, never transcoded): `(bytes, content type)`, or `Ok(None)` when it
     /// has none. The recap's story plays it (`GET /api/theme/item/{id}`).
     pub async fn theme_song(&self, item_id: &str) -> Result<Option<(Vec<u8>, String)>> {
-        let resp = self.get(&format!("/Items/{item_id}/ThemeSongs")).timeout(Duration::from_secs(20)).send().await?;
+        let resp = self.get(&format!("/Items/{}/ThemeSongs", crate::ids::bare(item_id))).timeout(Duration::from_secs(20)).send().await?;
         if resp.status() == StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -646,23 +646,23 @@ impl Jellyfin {
     /// when they offer none. A read: the download is `download_portrait`.
     pub async fn remote_portrait(&self, person_id: &str) -> Result<Option<String>> {
         let q = [("Type", "Primary".to_string()), ("Limit", "5".into()), ("IncludeAllLanguages", "true".into())];
-        let answer = self.get_json(&format!("/Items/{person_id}/RemoteImages"), &q).await?;
+        let answer = self.get_json(&format!("/Items/{}/RemoteImages", crate::ids::bare(person_id)), &q).await?;
         Ok(crate::portraits::first_remote_image(&answer))
     }
 
     /// **A write** (2.4.0, one of the two FinStats makes; see `crate::portraits`): Jellyfin downloads `url` as the
     /// person's portrait.
     pub async fn download_portrait(&self, person_id: &str, url: &str) -> Result<()> {
-        let path = format!("/Items/{person_id}/RemoteImages/Download");
+        let path = format!("/Items/{}/RemoteImages/Download", crate::ids::bare(person_id));
         self.post_empty(&path, &portrait_download_query(url)).await
     }
 
-    /// The provider ids (`ProviderIds`) of these people, by normalised id. A read.
+    /// The provider ids (`ProviderIds`) of these people, by their id as FinStats keeps it. A read.
     pub async fn provider_ids(&self, ids: &[String]) -> Result<std::collections::HashMap<String, Value>> {
-        let q = [("Ids", ids.join(",")), ("Fields", "ProviderIds".into()), ("EnableImages", "false".into()), ("EnableUserData", "false".into())];
+        let q = [("Ids", bare_list(ids)), ("Fields", "ProviderIds".into()), ("EnableImages", "false".into()), ("EnableUserData", "false".into())];
         let mut v = self.get_json_within("/Items", &q, page_of(ids.len())).await?;
         Ok(match v["Items"].take() {
-            Value::Array(a) => a.into_iter().filter_map(|mut it| Some((crate::db::norm_id(it["Id"].as_str()?), it["ProviderIds"].take()))).collect(),
+            Value::Array(a) => a.into_iter().filter_map(|mut it| Some((crate::ids::from_first(it["Id"].as_str()?), it["ProviderIds"].take()))).collect(),
             _ => Default::default(),
         })
     }
@@ -711,18 +711,19 @@ fn portrait_download_query(url: &str) -> Vec<(&'static str, String)> {
 
 /// `search_person`'s question: this name, for this person.
 fn person_search_body(person_id: &str, name: &str) -> Value {
-    serde_json::json!({ "SearchInfo": { "Name": name }, "ItemId": person_id })
+    serde_json::json!({ "SearchInfo": { "Name": name }, "ItemId": crate::ids::bare(person_id) })
 }
 
-/// The first of a title's theme songs (`/Items/{id}/ThemeSongs`) whose id is an id, normalised; never a path.
+/// The first of a title's theme songs (`/Items/{id}/ThemeSongs`) whose id is an id, normalised; never a path. It is
+/// Jellyfin's own id and goes straight back to it, so it is never given a server.
 pub fn theme_song_id(answer: &Value) -> Option<String> {
-    answer["Items"].as_array()?.iter().filter_map(|it| it["Id"].as_str()).map(crate::db::norm_id).find(|id| id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()))
+    answer["Items"].as_array()?.iter().filter_map(|it| it["Id"].as_str()).map(crate::ids::plain).find(|id| id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// The library read's question: every real item of one library, with what FinStats keeps of it.
 fn library_query(library_id: &str, start: usize, limit: usize) -> Vec<(&'static str, String)> {
     vec![
-        ("ParentId", library_id.to_string()),
+        ("ParentId", crate::ids::bare(library_id).to_string()),
         ("Recursive", "true".into()),
         ("IncludeItemTypes", ITEM_TYPES.into()),
         ("Fields", "Genres,DateCreated,MediaSources,Path,Overview,OriginalTitle,ProviderIds,Studios".into()),
@@ -764,7 +765,7 @@ pub fn visible_query(library_id: &str, user_id: &str, start: usize, limit: usize
         .into_iter()
         .filter(|(k, _)| !matches!(*k, "Fields" | "EnableImageTypes" | "ImageTypeLimit" | "EnableTotalRecordCount"))
         .collect();
-    q.extend([("UserId", user_id.to_string()), ("EnableImages", "false".into()), ("EnableTotalRecordCount", "false".into())]);
+    q.extend([("UserId", crate::ids::bare(user_id).to_string()), ("EnableImages", "false".into()), ("EnableTotalRecordCount", "false".into())]);
     q
 }
 
@@ -797,9 +798,15 @@ pub fn scan_status(tasks: &[Value]) -> Option<(bool, Option<i64>)> {
     })
 }
 
-/// A title's own page in Jellyfin's web app, at `base` (the address people use, or FinStats' own).
+/// A title's own page in Jellyfin's web app, at `base` (the address people use, or FinStats' own). Jellyfin knows the
+/// title by its own id, without the server FinStats keeps in front of it.
 pub fn web_link(base: &str, item_id: &str) -> String {
-    format!("{}/web/#/details?id={item_id}", base.trim().trim_end_matches('/'))
+    format!("{}/web/#/details?id={}", base.trim().trim_end_matches('/'), crate::ids::bare(item_id))
+}
+
+/// Ids as Jellyfin takes a list of them: its own, with commas between.
+fn bare_list(ids: &[String]) -> String {
+    ids.iter().map(|id| crate::ids::bare(id)).collect::<Vec<_>>().join(",")
 }
 
 #[cfg(test)]

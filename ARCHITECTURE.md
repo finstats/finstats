@@ -9,7 +9,7 @@ the measured reason behind it, every owner's decision) are in [`DECISIONS.md`](D
 number ("Collector" 4). [`CONTEXT.md`](CONTEXT.md) is the short map (layout, tables, routes, commands, known gaps); the
 user-facing manual and the HTTP contract are in the docs repository (`../docs`, <https://finstats.no/>).
 
-**Contents.** §1 The process · §2 Data flow · §3 The database · §4 Reading Jellyfin (§4.1 the client, §4.2 library
+**Contents.** §1 The process · §2 Data flow · §3 The database (§3.1 ids that carry their server, §3.2 the update to 2.5.0 and its screen) · §4 Reading Jellyfin (§4.1 the client, §4.2 library
 reads, §4.3 scheduling, §4.4 Jellyfin's jobs) · §5 Collecting plays (§5.1 two transports, §5.2 modes, §5.3 play rows) ·
 §6 History from elsewhere (§6.1 the four producers, §6.2 one duplicate rule, §6.3 relink and locate) · §7 Answering
 questions (§7.1 Scope, §7.2 library access, §7.3 insights, §7.4 groups, §7.5 search, §7.6 a person's pages, §7.7 recap,
@@ -23,7 +23,7 @@ welcome) · §16 Shipping · §17 Idle comparison tooling
 
 One binary, `finstats`, serving by default and taking subcommands that run once and exit (`import-jellystat`,
 `import-streamystats`, `relink`, `restore`, `backup`). `main.rs` checks the data folder (`ensure_writable`,
-`as_root_over`), opens the database (§3), builds `AppState` (`AppState::new`) and starts the loops, each through `main::keep`, which logs a
+`as_root_over`), listens, opens the database (§3; behind the update's screen when the update is a long one, §3.2), builds `AppState` (`AppState::new`) and starts the loops, each through `main::keep`, which logs a
 loop that panicked and starts it again after five seconds:
 
 | Loop | Module | Wakes on |
@@ -61,9 +61,11 @@ init makes every `transaction()` IMMEDIATE and sets `journal_size_limit`. `Db::o
 
 1. `preflight`: one look at the file before the pool touches it.
 2. `refuse_downgrade`: the settings key `app_version` against this binary and its migration count.
-3. `back_up_before_update`: a `VACUUM INTO` copy in `<data>/pre-update-backups/` when a different version or pending
-   migrations open a populated database.
-4. `migrate`: the `MIGRATIONS` array in `db.rs`, by index against `PRAGMA user_version`.
+3. `back_up_before_update`: a copy of the database's own file in `<data>/pre-update-backups/` when a different version
+   or pending migrations open a populated database (`copy_as_it_stands`; `VACUUM INTO` when the file cannot be had whole).
+   An update that rewrites the history is first asked for the room it needs (`enough_room`).
+4. `migrate`: the `MIGRATIONS` array in `db.rs`, by index against `PRAGMA user_version`, each followed in its own
+   transaction by whatever code it needs (`AFTER`, `apply`).
 5. Upgrade steps (`upgrade.rs`): one-time work a version needs that is not a table change, recorded by name in
    `upgrade_steps`.
 
@@ -71,11 +73,52 @@ History lives in `playbacks` (one row per play, from any of four producers, §6.
 plays FinStats saw itself). Every reading of history goes through the view `visible_playbacks` (`deleted_at IS NULL`);
 the table is read directly only for identity (§12.2). Contracts: "Database".
 
+### 3.1 Ids that carry their server
+
+Every id Jellyfin gives FinStats (a user, a title, a library, somebody credited) is kept with the number of its server
+in front: `1:c41d77aa…`. The number is a row of `servers`; there is one row, and FinStats follows one Jellyfin. The id
+in that form is the id everywhere inside FinStats: in every table, in the collector's memory, in the API's answers, in a
+page's address. Three functions in `ids.rs` are the only places the form changes:
+
+| Where | Function | What it does |
+|---|---|---|
+| an id arrives: a Jellyfin answer or socket message, an import file, Seerr, a backup from before 2.5.0 | `stored`, `from_first` | normalises it and puts the server it arrived from in front; only that server's own number counts as already there, another number in front is part of the sender's id ("Servers" 10) |
+| somebody asks about an id: a path, a query, a body, an MCP argument | `asked` | normalises it; a server it names is kept as written (one that is not followed has nothing under it), and an id without a server is the first server's, so what was written against 2.4 still works |
+| FinStats talks to Jellyfin: a request, a picture, a link to its web UI | `bare` | takes the server off |
+
+A stand-in for an imported Plex title has colons of its own (`plex:12:<mark>`), so "has a server" is digits and a colon
+at the start, nothing looser. Some strings hold an id as a part (a restored play's import id, an alert's and a
+notification's key, a finding's key, an audit entry's target); `servers.rs` has one rule for each, used by the update
+(next) and, row by row, by a restore of a backup from before 2.5.0 (§12.1). Contracts: "Servers".
+
+### 3.2 The update to 2.5.0, and its screen
+
+Migration 47 makes `servers` and then runs `servers::file_under` in the same transaction: every id written before gets
+`1:` in front. It is unconditional and all or nothing. In order:
+
+1. The plays, which are nearly all of a database. The six indexes over their ids are dropped, the rows are rewritten a
+   stretch of 20,000 at a time (so there is something to report), and the indexes are built again as their migrations
+   wrote them. Before that the file is read through once in order when it fits in memory, since dropping an index reads
+   it page by page in no order a disk likes; an index is sorted in memory when that fits and beside the database when
+   it does not.
+2. Every other plain id column (`ID_COLUMNS`), a table at a time, and the strings with an id inside (`PARTS`).
+3. A last look: as many plays as before, as many rewritten as there are, and no id outside its server's.
+
+Four million plays (5 GB) took about a minute on a fast disk with nothing in memory, read the file once and wrote a
+little over twice its size ("Database" 17 to 23 have each measurement).
+
+`main::serve` listens before it opens the database. When `db::pending_rewrite` says this rewrite is due, `update.rs`
+serves on that listener while `Db::open_reporting` runs on a blocking thread: every address answers with `update.html`,
+`/api/update` says where the update is (`Screen`, fed by the same reports that are logged), and the rest of the API is
+503. The page (`js/update.js`) asks twice a second and loads its address again when FinStats itself answers
+`/api/status`; `serve` stops the screen only when the real router is about to take the listener. An update that stops
+keeps the screen up with why and a *Try again*. Contracts: "Update screen".
+
 ## 4. Reading Jellyfin
 
 ### 4.1 The client
 
-`jellyfin.rs` asks every request in PascalCase and with compression; ids are normalised by `db::norm_id`. Jellyfin's
+`jellyfin.rs` asks every request in PascalCase and with compression; an id it is handed loses its server on the way out (`ids::bare`), and one it hands back gets it (`ids::from_first`, §3.1). Jellyfin's
 WebSocket (`socket.rs`) cannot ask for PascalCase and re-cases keys itself. Contracts: "Jellyfin client".
 
 ### 4.2 Library reads
@@ -296,8 +339,9 @@ socket the pages poll as before (`follow`). Contracts: "Live channel".
 ### 12.1 Backups
 
 `backup.rs`: gzip JSON Lines, one row per line tagged with its table, matched by column name both ways, of the tables in
-`backup::TABLES`. A restore reads the whole file, then merges a batch at a time. Pre-update snapshots (§3) are a separate,
-whole-database copy. Export reserves an exclusive part under a free UTC name, searching the current second and up to 1,023 earlier seconds
+`backup::TABLES`. A restore reads the whole file, then merges a batch at a time. The first line says the format: 2 since
+2.5.0, whose ids carry their server; a row of a format 1 file gets the first server as it is read (§3.1). Pre-update
+snapshots (§3) are a separate, whole-database copy. Export reserves an exclusive part under a free UTC name, searching the current second and up to 1,023 earlier seconds
 on collisions; cleanup touches only the reserved part until placement takes ownership. Placement and
 undo-delete use atomic no-replace hard links, failing safely if the filesystem does not support them. Contracts: "Backups".
 

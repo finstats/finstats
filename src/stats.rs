@@ -191,7 +191,7 @@ pub fn pinned_users(user: &AuthUser, asked: &[String]) -> Vec<String> {
         return vec![user.id.clone()];
     }
     let mut out: Vec<String> = vec![];
-    for id in asked.iter().map(|s| db::norm_id(s)).filter(|s| !s.is_empty()) {
+    for id in asked.iter().map(|s| crate::ids::asked(s)).filter(|s| !s.is_empty()) {
         if !out.contains(&id) {
             out.push(id);
         }
@@ -207,7 +207,7 @@ pub fn pinned_user(user: &AuthUser, asked: Option<&str>) -> Option<String> {
 
 impl Scope {
     pub fn new(app: &App, user: &AuthUser, q: &FilterQuery) -> Self {
-        let clean = |s: &Option<String>| s.as_deref().map(db::norm_id).filter(|s| !s.is_empty());
+        let clean = |s: &Option<String>| s.as_deref().map(crate::ids::asked).filter(|s| !s.is_empty());
         Scope {
             days: q.days.unwrap_or(0).clamp(0, 36_500),
             since: None,
@@ -912,10 +912,10 @@ fn activity_page(c: &Connection, scope: &Scope, q: ActivityQuery) -> Result<Valu
         }
     }
     if let Some(id) = q.item_id.filter(|s| !s.is_empty()) {
-        cond.add("p.item_id = ?", db::norm_id(&id));
+        cond.add("p.item_id = ?", crate::ids::asked(&id));
     }
     if let Some(id) = q.series_id.filter(|s| !s.is_empty()) {
-        cond.add("p.series_id = ?", db::norm_id(&id));
+        cond.add("p.series_id = ?", crate::ids::asked(&id));
     }
     let sources: Vec<String> = many(q.source.as_deref()).iter().filter_map(|s| source_filter(Some(s))).map(str::to_string).collect();
     cond.add_in("p.source", &sources);
@@ -1231,7 +1231,7 @@ fn user_devices(c: &Connection, cond: &Cond, see_network: bool) -> Result<Vec<Ma
 }
 
 pub async fn user_detail(State(app): State<App>, user: AuthUser, Path(id): Path<String>, Query(q): Query<FilterQuery>) -> ApiResult {
-    let id = db::norm_id(&id);
+    let id = crate::ids::asked(&id);
     if !user.perms.see_everyone && user.id != id {
         return Err(ApiError::not_permitted("see other people's statistics"));
     }
@@ -1364,7 +1364,7 @@ pub async fn libraries(State(app): State<App>, user: AuthUser, Query(q): Query<F
 }
 
 pub async fn library_detail(State(app): State<App>, user: AuthUser, Path(id): Path<String>, Query(q): Query<FilterQuery>) -> ApiResult {
-    let id = db::norm_id(&id);
+    let id = crate::ids::asked(&id);
     let q = FilterQuery { library_id: Some(id.clone()), ..q };
     let out = scoped(&app, &user, &q, move |c, scope| {
         let list_scope = Scope { library_id: None, ..scope.clone() };
@@ -1437,7 +1437,7 @@ fn played_by(c: &Connection, id: &str, only: Option<&str>) -> Result<Vec<Map<Str
 }
 
 pub async fn item_detail(State(app): State<App>, user: AuthUser, Path(id): Path<String>, Query(q): Query<FilterQuery>) -> ApiResult {
-    let id = db::norm_id(&id);
+    let id = crate::ids::asked(&id);
     let (caller, min_play) = (user.id.clone(), app.settings().min_play_s.max(120));
     let jellyfin_base = jellyfin_base(&app, user.sees_connections());
     let out = scoped(&app, &user, &q, move |c, scope| {
@@ -1769,7 +1769,7 @@ fn file_signals_for(c: &Connection, scope: &Scope) -> Result<Value> {
 
 /// One actor or director: what they are in, and how much of it was watched (within the caller's scope).
 pub async fn person_detail(State(app): State<App>, user: AuthUser, Path(id): Path<String>, Query(q): Query<FilterQuery>) -> ApiResult {
-    let id = db::norm_id(&id);
+    let id = crate::ids::asked(&id);
     let out = scoped(&app, &user, &q, move |c, scope| {
         // Only the titles the caller may see (`access.rs`); somebody in none of them is not there. A title the library no
         // longer holds at all has nothing of it to hide, as on its own page.
@@ -2663,7 +2663,7 @@ fn lib_buckets(conn: &Connection, expr: &str, from: &str, wh: &str, args: &[SqlV
 /// The libraries `library_id=a,b` names, as stored ids; none named is all of them.
 fn make_up_libraries(asked: Option<&str>) -> Vec<String> {
     let mut out: Vec<String> = vec![];
-    for id in many(asked).iter().map(|s| db::norm_id(s)).filter(|s| !s.is_empty()) {
+    for id in many(asked).iter().map(|s| crate::ids::asked(s)).filter(|s| !s.is_empty()) {
         if !out.contains(&id) {
             out.push(id);
         }
@@ -3014,7 +3014,7 @@ mod tests {
     /// The address names libraries as a comma list, the way every filter here does; one id still means that one.
     #[test]
     fn the_make_up_reads_libraries_from_a_comma_list() {
-        assert_eq!(make_up_libraries(Some("A-1, b2,a-1")), vec!["a1".to_string(), "b2".to_string()]);
+        assert_eq!(make_up_libraries(Some("A-1, b2,a-1")), vec!["1:a1".to_string(), "1:b2".to_string()]);
         assert!(make_up_libraries(Some("")).is_empty());
         assert!(make_up_libraries(None).is_empty());
     }
@@ -3182,9 +3182,9 @@ mod tests {
     fn whose_plays_a_request_may_be_about_is_decided_in_one_place() {
         // With "see everyone": the people asked for, or everybody when nobody is named.
         assert_eq!(pinned_users(&caller("me", true), &[]), Vec::<String>::new());
-        assert_eq!(pinned_users(&caller("me", true), &["a".into(), "b".into()]), ["a", "b"]);
+        assert_eq!(pinned_users(&caller("me", true), &["a".into(), "b".into()]), ["1:a", "1:b"]);
         // Ids are normalised and repeats collapse, so the SQL cannot be padded out.
-        assert_eq!(pinned_users(&caller("me", true), &["A-B".into(), "ab".into(), "".into()]), ["ab"]);
+        assert_eq!(pinned_users(&caller("me", true), &["A-B".into(), "ab".into(), "".into()]), ["1:ab"]);
         // Without it: always exactly themselves, whoever the URL names, however many.
         assert_eq!(pinned_users(&caller("me", false), &[]), ["me"]);
         assert_eq!(pinned_users(&caller("me", false), &["someone".into()]), ["me"]);
@@ -3867,23 +3867,23 @@ mod tests {
         let mut c = conn();
         c.execute_batch(
             r#"INSERT INTO items(id, library_id, type, name, series_id, season_id, parent_index_number, index_number, size_bytes, audio_languages, updated_at) VALUES
-                 ('s1', 'l', 'Series', 'Low Orbit', NULL, NULL, NULL, NULL, NULL, NULL, 1),
-                 ('e1', 'l', 'Episode', 'One', 's1', 'sn', 1, 1, 100, '["eng"]', 1), ('e2', 'l', 'Episode', 'Two', 's1', 'sn', 1, 2, 10, '["eng","nor"]', 1);
+                 ('1:s1', '1:l', 'Series', 'Low Orbit', NULL, NULL, NULL, NULL, NULL, NULL, 1),
+                 ('1:e1', '1:l', 'Episode', 'One', '1:s1', '1:sn', 1, 1, 100, '["eng"]', 1), ('1:e2', '1:l', 'Episode', 'Two', '1:s1', '1:sn', 1, 2, 10, '["eng","nor"]', 1);
                INSERT INTO users(id, name, is_admin, updated_at) VALUES ('kid', 'kid', 0, 0);"#,
         )
         .unwrap();
         crate::access::store(&c, "kid", &crate::access::Policy { all: true, libraries: vec![], hides: Some("r".into()) }).unwrap();
         crate::access::store_visible(&mut c, "kid", "r", &["s1".into(), "e1".into()]).unwrap();
         let kid = crate::access::Access::of(&c, "kid", false).unwrap();
-        let cond = everyone().cond().with("p.series_id = ?", "s1".to_string());
+        let cond = everyone().cond().with("p.series_id = ?", "1:s1".to_string());
         let names = |access: &crate::access::Access| -> Vec<String> {
-            series_seasons(&c, &cond, access, "s1", false).unwrap().iter().flat_map(|s| s["episodes"].as_array().unwrap().clone()).map(|e| e["name"].as_str().unwrap().to_string()).collect()
+            series_seasons(&c, &cond, access, "1:s1", false).unwrap().iter().flat_map(|s| s["episodes"].as_array().unwrap().clone()).map(|e| e["name"].as_str().unwrap().to_string()).collect()
         };
         assert_eq!(names(&crate::access::Access::everything()), ["One", "Two"]);
         assert_eq!(names(&kid), ["One"]);
-        assert_eq!(language_coverage(&c, "Series", "s1", &kid).unwrap(), Some(json!({ "episodes": 1, "audio": [{ "code": "eng", "episodes": 1 }], "subtitles": [] })));
-        assert_eq!(language_coverage(&c, "Season", "sn", &kid).unwrap().unwrap()["episodes"], 1);
-        assert_eq!(library_make_up(&c, &["l".into()], None, &kid).unwrap()["largest"][0]["size_bytes"], 100, "nor does the show weigh what they cannot see");
+        assert_eq!(language_coverage(&c, "Series", "1:s1", &kid).unwrap(), Some(json!({ "episodes": 1, "audio": [{ "code": "eng", "episodes": 1 }], "subtitles": [] })));
+        assert_eq!(language_coverage(&c, "Season", "1:sn", &kid).unwrap().unwrap()["episodes"], 1);
+        assert_eq!(library_make_up(&c, &["1:l".into()], None, &kid).unwrap()["largest"][0]["size_bytes"], 100, "nor does the show weigh what they cannot see");
     }
 
     /// A Streamystats play keeps where it stopped when the row also has its runtime, and the activity list, the
@@ -4582,13 +4582,13 @@ mod tests {
         app.db
             .call(|c| {
                 c.execute_batch(
-                    "INSERT INTO libraries(id, name, updated_at) VALUES ('films', 'Films', 0), ('adult', 'Late films', 0);
+                    "INSERT INTO libraries(id, name, updated_at) VALUES ('1:films', 'Films', 0), ('1:adult', 'Late films', 0);
                      INSERT INTO items(id, library_id, type, name, removed, updated_at, size_bytes) VALUES
-                       ('bbb', 'films', 'Movie', 'Big Buck Bunny', 0, 0, 100), ('late', 'adult', 'Movie', 'Elephants Dream', 0, 0, 900);
-                     INSERT INTO item_people(item_id, person_id, kind, name, sort) VALUES ('late', 'p1', 'Actor', 'Proog', 0), ('bbb', 'p2', 'Actor', 'Bunny', 0);
-                     INSERT INTO users(id, name, is_admin, updated_at, access_all, access_libraries) VALUES ('bob', 'bob', 0, 0, 0, '[\"films\"]');
+                       ('1:bbb', '1:films', 'Movie', 'Big Buck Bunny', 0, 0, 100), ('1:late', '1:adult', 'Movie', 'Elephants Dream', 0, 0, 900);
+                     INSERT INTO item_people(item_id, person_id, kind, name, sort) VALUES ('1:late', '1:p1', 'Actor', 'Proog', 0), ('1:bbb', '1:p2', 'Actor', 'Bunny', 0);
+                     INSERT INTO users(id, name, is_admin, updated_at, access_all, access_libraries) VALUES ('bob', 'bob', 0, 0, 0, '[\"1:films\"]');
                      INSERT INTO playbacks(user_id, user_name, item_id, item_name, item_type, library_id, started_at, ended_at, duration_s, source)
-                       VALUES ('bob', 'bob', 'late', 'Elephants Dream', 'Movie', 'adult', 1000, 2000, 1000, 'live');",
+                       VALUES ('bob', 'bob', '1:late', 'Elephants Dream', 'Movie', '1:adult', 1000, 2000, 1000, 'live');",
                 )?;
                 Ok(())
             })
@@ -4601,7 +4601,7 @@ mod tests {
         let status = |r: ApiResult| r.err().map(|e| e.0);
         let libs = libraries(State(app.clone()), bob.clone(), Query(FilterQuery::default())).await.unwrap().0;
         let ids: Vec<&str> = libs["libraries"].as_array().unwrap().iter().filter_map(|l| l["id"].as_str()).collect();
-        assert_eq!(ids, ["films"]);
+        assert_eq!(ids, ["1:films"]);
         assert_eq!(status(library_detail(State(app.clone()), bob.clone(), Path("adult".into()), Query(FilterQuery::default())).await), Some(axum::http::StatusCode::NOT_FOUND));
         assert!(library_detail(State(app.clone()), bob.clone(), Path("films".into()), Query(FilterQuery::default())).await.is_ok());
         assert_eq!(status(item_detail(State(app.clone()), bob.clone(), Path("late".into()), Query(FilterQuery::default())).await), Some(axum::http::StatusCode::NOT_FOUND), "the same 404 as a title that does not exist");

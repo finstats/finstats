@@ -15,7 +15,7 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::db::{Db, norm_id, parse_ts, rusqlite::Connection, rusqlite::OptionalExtension, rusqlite::params};
+use crate::db::{Db, parse_ts, rusqlite::Connection, rusqlite::OptionalExtension, rusqlite::params};
 use crate::media::{self, Streams, int, ticks_to_s, opt_str};
 use crate::playback::PlayRecord;
 use crate::state::{Settings, Tasks};
@@ -483,7 +483,7 @@ fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult,
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
                 )?
                 .execute(params![
-                    norm_id(id),
+                    crate::ids::from_first(id),
                     d["Name"].as_str().unwrap_or("Unknown"),
                     d["IsAdministrator"].as_bool().unwrap_or(false),
                     opt_str(&d["PrimaryImageTag"]),
@@ -500,7 +500,7 @@ fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult,
                      VALUES (?1, ?2, ?3, ?4, ?5, 0)",
                 )?
                 .execute(params![
-                    norm_id(id),
+                    crate::ids::from_first(id),
                     d["Name"].as_str().unwrap_or("Library"),
                     opt_str(&d["CollectionType"]),
                     opt_str(&d["ImageTagsPrimary"]),
@@ -519,8 +519,8 @@ fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult,
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 OR EXISTS (SELECT 1 FROM items WHERE library_id = ?2 AND updated_at > 0), 0)",
                 )?
                 .execute(params![
-                    norm_id(id),
-                    d["ParentId"].as_str().map(norm_id),
+                    crate::ids::from_first(id),
+                    d["ParentId"].as_str().map(crate::ids::from_first),
                     d["Type"].as_str().unwrap_or("Unknown"),
                     d["Name"].as_str().unwrap_or("Unknown"),
                     ticks_to_s(&d["RunTimeTicks"]),
@@ -544,9 +544,9 @@ fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult,
                      VALUES (?1, 'Season', ?2, ?3, ?4, ?5, ?6 OR {SHOW_WAS_READ}, 0)"),
                 )?
                 .execute(params![
-                    norm_id(id),
+                    crate::ids::from_first(id),
                     d["Name"].as_str().unwrap_or("Season"),
-                    d["SeriesId"].as_str().map(norm_id),
+                    d["SeriesId"].as_str().map(crate::ids::from_first),
                     opt_str(&d["SeriesName"]),
                     crate::playback::index_number(&d["IndexNumber"]),
                     d["archived"].as_bool().unwrap_or(false),
@@ -564,10 +564,10 @@ fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult,
                      VALUES (?1, 'Episode', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14 OR {SHOW_WAS_READ}, ?15, 0)"),
                 )?
                 .execute(params![
-                    norm_id(id),
+                    crate::ids::from_first(id),
                     d["Name"].as_str().unwrap_or("Episode"),
-                    d["SeriesId"].as_str().map(norm_id),
-                    d["SeasonId"].as_str().map(norm_id),
+                    d["SeriesId"].as_str().map(crate::ids::from_first),
+                    d["SeasonId"].as_str().map(crate::ids::from_first),
                     opt_str(&d["SeriesName"]),
                     crate::playback::index_number(&d["IndexNumber"]),
                     crate::playback::index_number(&d["ParentIndexNumber"]),
@@ -596,7 +596,7 @@ fn import_row(conn: &Connection, table: &str, d: &Value, res: &mut ImportResult,
                      WHERE id = ?1 AND size_bytes IS NULL",
                 )?
                 .execute(params![
-                    norm_id(id),
+                    crate::ids::from_first(id),
                     path,
                     media::size(&d["Size"]),
                     int(&d["Bitrate"]),
@@ -652,8 +652,8 @@ fn record(conn: &Connection, d: &Value) -> Result<Option<PlayRecord>> {
 
     let episode_id = d["EpisodeId"].as_str().filter(|s| !s.is_empty());
     let (item_id, series_id) = match episode_id {
-        Some(ep) => (norm_id(ep), Some(norm_id(np_id))),
-        None => (norm_id(np_id), None),
+        Some(ep) => (crate::ids::from_first(ep), Some(crate::ids::from_first(np_id))),
+        None => (crate::ids::from_first(np_id), None),
     };
     let item_type = if episode_id.is_some() {
         "Episode".to_string()
@@ -677,14 +677,14 @@ fn record(conn: &Connection, d: &Value) -> Result<Option<PlayRecord>> {
         source: SOURCE,
         source_id: Some(format!("jellystat:{source_id}")),
         active: false,
-        user_id: norm_id(user_id),
+        user_id: crate::ids::from_first(user_id),
         user_name: d["UserName"].as_str().unwrap_or("Unknown").to_string(),
         item_id,
         item_name: d["NowPlayingItemName"].as_str().unwrap_or("Unknown").to_string(),
         item_type,
         series_id,
         series_name: opt_str(&d["SeriesName"]),
-        season_id: d["SeasonId"].as_str().map(norm_id),
+        season_id: d["SeasonId"].as_str().map(crate::ids::from_first),
         season_number: None,
         episode_number: None,
         started_at: ended_at.saturating_sub(duration_s),
@@ -798,13 +798,13 @@ mod tests {
             .map(Result::unwrap)
             .collect();
         let (film, episode) = (&rows[0], &rows[1]);
-        assert_eq!((film.0.as_str(), film.1.as_str(), film.3.as_str()), ("aaaa1111", "film1", "Movie"), "ids as Jellyfin's, without dashes");
+        assert_eq!((film.0.as_str(), film.1.as_str(), film.3.as_str()), ("1:aaaa1111", "1:film1", "Movie"), "ids as Jellyfin's, without dashes");
         assert_eq!((film.4, film.5), (at("2026-03-01T21:00:00Z") - 5400, at("2026-03-01T21:00:00Z")), "the date is the end; the start is worked back");
         assert_eq!(film.6, None, "Jellystat's position is where it first noticed the play, not where it stopped");
-        assert_eq!((film.7, film.8.as_deref()), (Some(600), Some("lib1")), "the library says how long it runs and where it lives");
-        assert_eq!((episode.1.as_str(), episode.2.as_deref(), episode.3.as_str()), ("ep1", Some("show1"), "Episode"), "for an episode the item is the series");
+        assert_eq!((film.7, film.8.as_deref()), (Some(600), Some("1:lib1")), "the library says how long it runs and where it lives");
+        assert_eq!((episode.1.as_str(), episode.2.as_deref(), episode.3.as_str()), ("1:ep1", Some("1:show1"), "Episode"), "for an episode the item is the series");
         assert_eq!((episode.4, episode.9, episode.10), (at("2026-03-02T20:30:00Z") - 1500, Some(1), Some(1)));
-        assert_eq!(episode.8.as_deref(), Some("lib1"), "an episode lives where its show does");
+        assert_eq!(episode.8.as_deref(), Some("1:lib1"), "an episode lives where its show does");
 
         let again = run(&db, &file, None).unwrap();
         assert_eq!((again.plays_imported, again.plays_skipped), (0, 2), "the same backup twice is once");
@@ -865,15 +865,15 @@ mod tests {
         {
             let c = db.conn().unwrap();
             for n in 0..50 {
-                c.execute("INSERT INTO items(id, library_id, type, name, removed, updated_at) VALUES (?1, 'lib1', 'Movie', 'Big Buck Bunny', 0, 1000)", [format!("real{n}")]).unwrap();
+                c.execute("INSERT INTO items(id, library_id, type, name, removed, updated_at) VALUES (?1, '1:lib1', 'Movie', 'Big Buck Bunny', 0, 1000)", [format!("1:real{n}")]).unwrap();
             }
         }
         run(&db, &file, None).unwrap();
         let c = db.conn().unwrap();
-        let current = crate::sync::held_by_reads(&c, "lib1").unwrap();
+        let current = crate::sync::held_by_reads(&c, "1:lib1").unwrap();
         assert_eq!(current, 50, "titles only a backup brought were counted as the read's");
         assert!(crate::sync::trustworthy_removal(50, current));
-        let live: i64 = c.query_row("SELECT COUNT(*) FROM items WHERE library_id = 'lib1' AND removed = 0", [], |r| r.get(0)).unwrap();
+        let live: i64 = c.query_row("SELECT COUNT(*) FROM items WHERE library_id = '1:lib1' AND removed = 0", [], |r| r.get(0)).unwrap();
         assert_eq!(live, 50, "a backup planted live titles in a library a read had filled");
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -890,7 +890,7 @@ mod tests {
         }
         let (db, file, dir) = backup("sittings", &text);
         db.conn().unwrap().execute(
-            "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('live', 'aaaa1111', 'alice', 'item1', 'Big Buck Bunny', 'Movie', ?1, ?1 + 7200, 6600)",
+            "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('live', '1:aaaa1111', 'alice', '1:item1', 'Big Buck Bunny', 'Movie', ?1, ?1 + 7200, 6600)",
             [t0],
         ).unwrap();
         let res = run(&db, &file, None).unwrap();
@@ -923,14 +923,14 @@ mod tests {
 "#;
         let (db, file, dir) = backup("old-episode", text);
         db.conn().unwrap().execute_batch(
-            "INSERT INTO items(id, library_id, type, name, updated_at) VALUES ('orb', 'lib1', 'Series', 'Low Orbit', 1000);
-             INSERT INTO items(id, library_id, type, name, series_id, parent_index_number, index_number, updated_at) VALUES ('orb15', 'lib1', 'Episode', 'Fifth', 'orb', 1, 5, 1000);",
+            "INSERT INTO items(id, library_id, type, name, updated_at) VALUES ('1:orb', '1:lib1', 'Series', 'Low Orbit', 1000);
+             INSERT INTO items(id, library_id, type, name, series_id, parent_index_number, index_number, updated_at) VALUES ('1:orb15', '1:lib1', 'Episode', 'Fifth', '1:orb', 1, 5, 1000);",
         ).unwrap();
         run(&db, &file, None).unwrap();
         let c = db.conn().unwrap();
-        let live: i64 = c.query_row("SELECT COUNT(*) FROM items WHERE series_id = 'orb' AND removed = 0", [], |r| r.get(0)).unwrap();
+        let live: i64 = c.query_row("SELECT COUNT(*) FROM items WHERE series_id = '1:orb' AND removed = 0", [], |r| r.get(0)).unwrap();
         assert_eq!(live, 1, "the old episode or season came in as a live one");
-        assert_eq!(c.query_row("SELECT item_id FROM playbacks", [], |r| r.get::<_, String>(0)).unwrap(), "orb15");
+        assert_eq!(c.query_row("SELECT item_id FROM playbacks", [], |r| r.get::<_, String>(0)).unwrap(), "1:orb15");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -941,7 +941,7 @@ mod tests {
         let c = db.conn().unwrap();
         let many: Vec<Value> = (0..1_000).map(|n| json!(format!("Genre {n}"))).chain([json!(5)]).collect();
         import_row(&c, "jf_library_items", &json!({ "Id": "FILM-1", "Type": "Movie", "Name": "Sintel", "Genres": many }), &mut ImportResult::default(), 300).unwrap();
-        let kept: i64 = c.query_row("SELECT json_array_length(genres) FROM items WHERE id = 'film1'", [], |r| r.get(0)).unwrap();
+        let kept: i64 = c.query_row("SELECT json_array_length(genres) FROM items WHERE id = '1:film1'", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, 32);
     }
 
@@ -985,8 +985,8 @@ mod tests {
             .map(Result::unwrap)
             .collect();
         assert_eq!(seasons, vec![
-            ("season0".into(), "Season".into(), "Specials".into(), Some("show1".into()), Some(0), true),
-            ("season1".into(), "Season".into(), "Season 1".into(), Some("show1".into()), Some(1), false),
+            ("1:season0".into(), "Season".into(), "Specials".into(), Some("1:show1".into()), Some(0), true),
+            ("1:season1".into(), "Season".into(), "Season 1".into(), Some("1:show1".into()), Some(1), false),
         ]);
         // Twice is once.
         import_row(&c, "jf_library_seasons", &json!({ "Id": "SEASON-1", "Name": "Season 1", "SeriesId": "SHOW-1", "IndexNumber": 1 }), &mut res, 300).unwrap();
@@ -1001,7 +1001,7 @@ mod tests {
         let mut res = ImportResult::default();
         let row = json!({ "EpisodeId": "EP-1", "Name": "Pilot", "SeriesId": "SHOW-1", "IndexNumber": 1, "IndexNumberEnd": 2, "ParentIndexNumber": 1 });
         import_row(&c, "jf_library_episodes", &row, &mut res, 300).unwrap();
-        let end: Option<i64> = c.query_row("SELECT index_number_end FROM items WHERE id = 'ep1'", [], |r| r.get(0)).unwrap();
+        let end: Option<i64> = c.query_row("SELECT index_number_end FROM items WHERE id = '1:ep1'", [], |r| r.get(0)).unwrap();
         assert_eq!(end, Some(2));
     }
 
@@ -1016,9 +1016,9 @@ mod tests {
         import_row(&c, "jf_library_episodes", &row, &mut res, 300).unwrap();
         import_row(&c, "jf_library_seasons", &json!({ "Id": "SEASON-1", "Name": "Season 1", "SeriesId": "SHOW-1", "IndexNumber": 1i64 << 40 }), &mut res, 300).unwrap();
         let numbers: (Option<i64>, Option<i64>, Option<i64>) =
-            c.query_row("SELECT index_number, parent_index_number, index_number_end FROM items WHERE id = 'ep1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            c.query_row("SELECT index_number, parent_index_number, index_number_end FROM items WHERE id = '1:ep1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
         assert_eq!(numbers, (None, None, None));
-        let season: Option<i64> = c.query_row("SELECT index_number FROM items WHERE id = 'season1'", [], |r| r.get(0)).unwrap();
+        let season: Option<i64> = c.query_row("SELECT index_number FROM items WHERE id = '1:season1'", [], |r| r.get(0)).unwrap();
         assert_eq!(season, None);
     }
 
@@ -1034,7 +1034,7 @@ mod tests {
 
     fn library() -> Db {
         let db = Db::open_in_memory().unwrap();
-        db.conn().unwrap().execute_batch("INSERT INTO items(id, type, name, updated_at) VALUES ('item1', 'MusicVideo', 'Big Buck Bunny', 1)").unwrap();
+        db.conn().unwrap().execute_batch("INSERT INTO items(id, type, name, updated_at) VALUES ('1:item1', 'MusicVideo', 'Big Buck Bunny', 1)").unwrap();
         db
     }
 
@@ -1173,14 +1173,14 @@ mod tests {
 {"type":"row","data":{"Id":"SHOW-1","Path":"/media/shows/Low Orbit","Size":"1"}}
 "#;
         let (db, file, dir) = backup("info", &format!("{JSONL}{info}"));
-        db.conn().unwrap().execute_batch("INSERT INTO items(id, type, name, size_bytes, updated_at) VALUES ('show1', 'Series', 'Low Orbit', 999, 1)").unwrap();
+        db.conn().unwrap().execute_batch("INSERT INTO items(id, type, name, size_bytes, updated_at) VALUES ('1:show1', 'Series', 'Low Orbit', 999, 1)").unwrap();
         let res = run(&db, &file, None).unwrap();
         assert_eq!(res.item_info, 1, "only the film had a gap to fill");
         let c = db.conn().unwrap();
         let film: (Option<String>, i64, Option<String>, Option<String>) =
-            c.query_row("SELECT container, size_bytes, video_codec, audio_languages FROM items WHERE id = 'film1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
+            c.query_row("SELECT container, size_bytes, video_codec, audio_languages FROM items WHERE id = '1:film1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
         assert_eq!(film, (Some("mkv".into()), 1_048_576, Some("h264".into()), Some(r#"["eng"]"#.into())));
-        let kept: i64 = c.query_row("SELECT size_bytes FROM items WHERE id = 'show1'", [], |r| r.get(0)).unwrap();
+        let kept: i64 = c.query_row("SELECT size_bytes FROM items WHERE id = '1:show1'", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, 999, "what FinStats read from Jellyfin itself is fresher than an old backup");
         let _ = std::fs::remove_dir_all(dir);
     }

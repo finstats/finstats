@@ -221,8 +221,15 @@ pub(crate) fn title_mark(item_type: &str, item_name: &str, series_name: Option<&
 
 /// The key's own part of a made-up id: `plex:12` of `plex:12:0f3a…`. `None` for an id that is not one.
 pub(crate) fn stand_in_key(id: &str) -> Option<&str> {
-    let rest = id.strip_prefix(STAND_IN)?;
-    Some(&id[..STAND_IN.len() + rest.find(':').unwrap_or(rest.len())])
+    // Kept, it has its server in front (`1:plex:12:0f3a…`), and its key has it too (`1:plex:12`).
+    let server = id.len() - crate::ids::bare(id).len();
+    let rest = id[server..].strip_prefix(STAND_IN)?;
+    Some(&id[..server + STAND_IN.len() + rest.find(':').unwrap_or(rest.len())])
+}
+
+/// Whether an id is one an import made up, with or without its server in front.
+pub(crate) fn is_stand_in(id: &str) -> bool {
+    crate::ids::bare(id).starts_with(STAND_IN)
 }
 
 /// The plays something is done to: every play of an id, or the ones named.
@@ -268,7 +275,7 @@ pub(crate) struct StandIn {
 /// The titles under those of `ids` an import made up, each with its own plays, trash included: one key may have been two
 /// titles ([`STAND_IN`]), and everything that moves or lists plays by their title must tell them apart.
 pub(crate) fn stand_ins(conn: &Connection, ids: &[String]) -> Result<Vec<StandIn>> {
-    let ids: Vec<&String> = ids.iter().filter(|id| id.starts_with(STAND_IN)).collect();
+    let ids: Vec<&String> = ids.iter().filter(|id| is_stand_in(id)).collect();
     if ids.is_empty() {
         return Ok(vec![]);
     }
@@ -369,7 +376,7 @@ pub fn relink_orphans(conn: &Connection, merge_window_s: i64) -> Result<Relinked
     }
     // Titles under a made-up id come apart by what they are; every other id is one title.
     let stand_ins = stand_ins(conn, &orphaned)?;
-    let orphaned: Vec<String> = orphaned.into_iter().filter(|id| !id.starts_with(STAND_IN)).collect();
+    let orphaned: Vec<String> = orphaned.into_iter().filter(|id| !is_stand_in(id)).collect();
     // Only the plays of those titles are read from here on, through the title index.
     let orphaned = serde_json::to_string(&orphaned)?;
     let mut keys = Keys::default();

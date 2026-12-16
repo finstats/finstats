@@ -25,6 +25,7 @@ mod groups;
 mod health;
 mod i18n;
 mod ical;
+mod ids;
 mod import;
 mod jellyfin;
 mod jobs;
@@ -54,6 +55,7 @@ mod relink;
 mod schedule;
 mod security;
 mod seerr;
+mod servers;
 mod services;
 mod socket;
 mod state;
@@ -64,6 +66,7 @@ mod sync;
 mod tautulli;
 mod timeline;
 mod trash;
+mod update;
 mod upgrade;
 mod watchlist;
 mod welcome;
@@ -220,8 +223,14 @@ fn main() -> Result<()> {
         tracing::warn!("could not make {} private to the user FinStats runs as ({e}); other accounts on this machine may read it", data_dir.display());
     }
     ensure_writable(&data_dir)?;
-    let db = db::Db::open(&data_dir.join("finstats.db"))?;
-    db::private_file(&data_dir.join("finstats.db"));
+    let db_path = data_dir.join("finstats.db");
+    // Serving, the database is opened once FinStats listens: an update that takes long is then shown, not waited out
+    // behind a refused connection (`update.rs`).
+    if matches!(command, Command::Serve) {
+        return tokio::runtime::Builder::new_multi_thread().worker_threads(2).max_blocking_threads(8).enable_all().build()?.block_on(serve(db_path, data_dir));
+    }
+    let db = db::Db::open_reporting(&db_path, &update::logged)?;
+    db::private_file(&db_path);
 
     match command {
         Command::Serve => {}
@@ -264,15 +273,61 @@ fn main() -> Result<()> {
         }
     }
 
-    tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .max_blocking_threads(8)
-        .enable_all()
-        .build()?
-        .block_on(serve(db, data_dir))
+    Ok(())
 }
 
-async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
+/// Ctrl-C or SIGTERM: somebody asked FinStats to stop.
+async fn asked_to_stop() {
+    let ctrl_c = tokio::signal::ctrl_c();
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = term.recv() => {}
+    }
+}
+
+async fn serve(db_path: PathBuf, data_dir: PathBuf) -> Result<()> {
+    let env = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let trust_proxy = auth::Proxies::parse(&env("FINSTATS_TRUST_PROXY").unwrap_or_default())?;
+    if let Some(said) = trust_proxy.describe() {
+        tracing::info!("{said}");
+    }
+    let bind = env("FINSTATS_BIND").unwrap_or_else(|| "0.0.0.0:8080".into());
+    let listener = Arc::new(tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("listening on {bind}"))?);
+    // The share per address is for strangers on the internet. A household's devices, and a proxy in front of FinStats
+    // (believed or not), are on this machine or a private network: one address there carries everybody's connections.
+    let proxies = trust_proxy.clone();
+    let not_a_stranger = move |ip: std::net::IpAddr| proxies.trusts(ip) || db::is_local_ip(&ip.to_string()).unwrap_or(false);
+
+    // An update that rewrites the whole history is shown while it runs: every address answers with where it is, until
+    // FinStats itself is ready to answer (`update.rs`).
+    let mut screen = None;
+    let db = match db::pending_rewrite(&db_path) {
+        Some(pending) => {
+            tracing::info!("this start brings the database up to date with FinStats {}; http://{bind} shows where the update is until it is done", env!("CARGO_PKG_VERSION"));
+            let shown = Arc::new(update::Screen::new(&db_path, &pending));
+            let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+            let server = tokio::spawn(serve_http(listener.clone(), update::router(shown.clone()), Limits::default(), not_a_stranger.clone(), async move {
+                let _ = stopped.await;
+            }));
+            let db = tokio::select! {
+                db = update::open(&db_path, shown) => db,
+                _ = asked_to_stop() => {
+                    // Whatever the update had written is in a transaction that never ended: the database is as it was.
+                    tracing::info!("stopped during the update; nothing of it was kept, and it starts again at the next start");
+                    std::process::exit(0);
+                }
+            };
+            screen = Some((stop, server));
+            db
+        }
+        None => {
+            let at = db_path.clone();
+            tokio::task::spawn_blocking(move || db::Db::open_reporting(&at, &update::logged)).await.context("opening the database")??
+        }
+    };
+    db::private_file(&db_path);
+
     // A Tautulli backup waits for its wires only while somebody is drawing them: it holds every Plex user's tokens.
     if tautulli::sweep(&data_dir, std::time::Duration::ZERO) {
         tracing::info!("removed a Tautulli backup left waiting for its wires before this start");
@@ -292,14 +347,9 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
                     id
                 }
             };
+            let (server_name, server_version) = servers::named(c, ids::FIRST)?.unwrap_or_else(|| ("Jellyfin".into(), String::new()));
             let stored = match (db::get_setting(c, "jellyfin_url")?, db::get_setting(c, "jellyfin_api_key")?) {
-                (Some(url), Some(api_key)) => Some(JfConfig {
-                    url,
-                    api_key,
-                    server_name: db::get_setting(c, "server_name")?.unwrap_or_else(|| "Jellyfin".into()),
-                    server_version: db::get_setting(c, "server_version")?.unwrap_or_default(),
-                    from_env: false,
-                }),
+                (Some(url), Some(api_key)) => Some(JfConfig { url, api_key, server_name, server_version, from_env: false }),
                 _ => None,
             };
             c.execute("DELETE FROM sessions WHERE expires_at <= ?1", [db::now()])?;
@@ -317,7 +367,6 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
         .await?;
 
     // Environment wins over the wizard, so a compose file stays the source of truth.
-    let env = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let config = match (env("JELLYFIN_URL"), env("JELLYFIN_API_KEY")) {
         (Some(url), Some(api_key)) => Some(JfConfig {
             url: jellyfin::normalize_url(&url)?,
@@ -331,10 +380,6 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
     };
 
     let setup_code = config.is_none().then(auth::new_setup_code);
-    let trust_proxy = auth::Proxies::parse(&env("FINSTATS_TRUST_PROXY").unwrap_or_default())?;
-    if let Some(said) = trust_proxy.describe() {
-        tracing::info!("{said}");
-    }
     let app = Arc::new(AppState::new(db, data_dir, device_id, trust_proxy, config, settings, setup_code.clone()));
 
     services::reload(&app).await?;
@@ -360,8 +405,6 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
     keep("Jellyfin jobs", &app, jobs::run, AGAIN_AFTER);
     keep("image cache", &app, api::prune_image_cache, AGAIN_AFTER);
 
-    let bind = env("FINSTATS_BIND").unwrap_or_else(|| "0.0.0.0:8080".into());
-    let listener = tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("listening on {bind}"))?;
     match app.config.read().unwrap().as_ref() {
         Some(c) => tracing::info!("FinStats {} on http://{bind}, connected to {}", env!("CARGO_PKG_VERSION"), c.url),
         None => tracing::info!(
@@ -372,18 +415,16 @@ async fn serve(db: db::Db, data_dir: PathBuf) -> Result<()> {
     }
 
     let serve_app = app.clone();
-    // The share per address is for strangers on the internet. A household's devices, and a proxy in front of FinStats
-    // (believed or not), are on this machine or a private network: one address there carries everybody's connections.
-    let proxies = app.trust_proxy.clone();
-    let not_a_stranger = move |ip: std::net::IpAddr| proxies.trusts(ip) || db::is_local_ip(&ip.to_string()).unwrap_or(false);
+    // FinStats itself is ready: the update's screen stops answering, and the page it showed finds FinStats there.
+    if let Some((stop, server)) = screen {
+        let _ = stop.send(());
+        let _ = server.await;
+    }
     serve_http(listener, api::router(app.clone()), Limits::default(), not_a_stranger, async move {
-        let ctrl_c = tokio::signal::ctrl_c();
-        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
         // A fail-closed halt (`request_halt`) is a third way out, next to Ctrl-C and SIGTERM: FinStats
         // refused to apply something from Jellyfin and is stopping so the operator can look.
         tokio::select! {
-            _ = ctrl_c => tracing::info!("shutting down"),
-            _ = term.recv() => tracing::info!("shutting down"),
+            _ = asked_to_stop() => tracing::info!("shutting down"),
             _ = serve_app.halt.notified() => {}
         }
     })
@@ -722,7 +763,7 @@ const DRAIN_WITHIN: std::time::Duration = std::time::Duration::from_secs(20);
 /// Serve `app` on `listener` until `shutdown`, then let the requests under way finish (at most [`DRAIN_WITHIN`]).
 /// `axum::serve` sets no timer, so a connection that never finished its request head, or sat idle after one, was kept for
 /// good, and enough of them left no file to open: FinStats stopped answering, reading Jellyfin and writing its database.
-async fn serve_http(listener: tokio::net::TcpListener, app: axum::Router, limits: Limits, trusted: impl Fn(std::net::IpAddr) -> bool, shutdown: impl std::future::Future<Output = ()>) {
+async fn serve_http(listener: impl std::borrow::Borrow<tokio::net::TcpListener>, app: axum::Router, limits: Limits, trusted: impl Fn(std::net::IpAddr) -> bool, shutdown: impl std::future::Future<Output = ()>) {
     use hyper_util::rt::{TokioIo, TokioTimer};
     let permits = Arc::new(tokio::sync::Semaphore::new(limits.connections));
     let shares: Shares = Default::default();
@@ -733,7 +774,7 @@ async fn serve_http(listener: tokio::net::TcpListener, app: axum::Router, limits
     tokio::pin!(shutdown);
     loop {
         let (stream, peer) = tokio::select! {
-            accepted = listener.accept() => match accepted {
+            accepted = listener.borrow().accept() => match accepted {
                 Ok(a) => a,
                 Err(e) => {
                     // Out of files, most likely: wait a moment rather than spin on it.

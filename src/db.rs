@@ -790,7 +790,46 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         UNIQUE (user_id, name)
     );
     "#,
+    // user_version 47: Servers (2.5.0). Jellyfin makes an item's id from its type and path, so two servers that mount
+    //      the same folders give one id to two titles, and nothing said where a play had happened. Every Jellyfin
+    //      FinStats follows gets a row here, and its number stands in front of every id of that server (`ids.rs`):
+    //      `c41d77aa…` of the first server is kept as `1:c41d77aa…`. This makes the first server from what the settings
+    //      called it; `servers::file_under` then gives every id written before its server, in this same transaction
+    //      (`AFTER`). A play says where it was from its own ids, so nothing can make it say otherwise; an activity log
+    //      line names no id of its own, so it carries the number.
+    r#"
+    CREATE TABLE servers (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,   -- FinStats' own number for it, never given twice
+        jellyfin_id TEXT,                                 -- what the server calls itself; NULL until it has answered
+        name        TEXT NOT NULL,                        -- as Jellyfin names it
+        custom_name TEXT,                                 -- the owner's own name for it; NULL = Jellyfin's
+        version     TEXT,
+        sign_in     INTEGER NOT NULL DEFAULT 1,           -- its accounts may sign in to FinStats
+        play_links  INTEGER NOT NULL DEFAULT 1,           -- offered where a title is opened in Jellyfin
+        added_at    INTEGER NOT NULL
+    );
+    INSERT INTO servers(id, name, version, added_at)
+      VALUES (1, COALESCE((SELECT value FROM settings WHERE key = 'server_name'), 'Jellyfin'), (SELECT value FROM settings WHERE key = 'server_version'), CAST(strftime('%s', 'now') AS INTEGER));
+    DELETE FROM settings WHERE key IN ('server_name', 'server_version');
+    ALTER TABLE playbacks ADD COLUMN server_id INTEGER GENERATED ALWAYS AS (CAST(substr(user_id, 1, instr(user_id, ':') - 1) AS INTEGER)) VIRTUAL;
+    ALTER TABLE server_events ADD COLUMN server_id INTEGER NOT NULL DEFAULT 1;
+    "#,
 ];
+
+/// What a migration needs done that SQL alone cannot say, by the schema version it brings: run right after its SQL, in
+/// the same transaction, so the two happen together or not at all.
+type After = fn(&Connection, crate::servers::Report) -> Result<()>;
+const AFTER: &[(usize, After)] = &[(47, |tx, report| crate::servers::file_under(tx, crate::ids::FIRST, report))];
+
+/// Apply migration `index` (the one that brings schema version `index + 1`) to a transaction or a connection: its SQL,
+/// then what it needs done besides. Does not record the version.
+pub(crate) fn apply(conn: &Connection, index: usize, report: crate::servers::Report) -> Result<()> {
+    conn.execute_batch(MIGRATIONS[index])?;
+    if let Some((_, after)) = AFTER.iter().find(|(version, _)| *version == index + 1) {
+        after(conn, report)?;
+    }
+    Ok(())
+}
 
 /// One look at the file before anything opens it for real. The pool retries a connection that fails for its whole
 /// 30-second timeout and then says only "timed out waiting for connection", and its first connection switches the
@@ -830,12 +869,24 @@ fn preflight(path: &Path) -> Result<()> {
 }
 
 impl Db {
+    #[cfg(test)]
     pub fn open(path: &Path) -> Result<Self> {
-        Self::open_with(path, crate::upgrade::STEPS)
+        Self::open_reporting(path, &crate::servers::silent)
+    }
+
+    /// `open`, saying where an update is as it goes (`servers::Step`): the copy taken first, then what the migrations
+    /// rewrite. For the screen shown while a large database is brought up to date (`update.rs`).
+    pub fn open_reporting(path: &Path, report: crate::servers::Report) -> Result<Self> {
+        Self::open_all(path, crate::upgrade::STEPS, report)
     }
 
     /// `open`, with the upgrade steps to apply named (a test names its own).
+    #[cfg(test)]
     pub(crate) fn open_with(path: &Path, steps: &[crate::upgrade::Step]) -> Result<Self> {
+        Self::open_all(path, steps, &crate::servers::silent)
+    }
+
+    fn open_all(path: &Path, steps: &[crate::upgrade::Step], report: crate::servers::Report) -> Result<Self> {
         preflight(path)?;
         let manager = SqliteConnectionManager::file(path).with_init(|c| {
             c.execute_batch(&format!(
@@ -844,7 +895,7 @@ impl Db {
                  PRAGMA foreign_keys = ON;
                  PRAGMA busy_timeout = 15000;
                  PRAGMA temp_store = MEMORY;
-                 PRAGMA cache_size = -8000;
+                 PRAGMA cache_size = -{PAGE_CACHE_KB};
                  PRAGMA journal_size_limit = {JOURNAL_LIMIT};"
             ))?;
             // Every transaction takes the write lock as it begins, waiting its turn under busy_timeout, so one that reads
@@ -861,10 +912,10 @@ impl Db {
         let db = Db { pool };
         let running = env!("CARGO_PKG_VERSION");
         refuse_downgrade(&*db.conn()?, running)?;
-        back_up_before_update(&*db.conn()?, path, running)?;
+        back_up_before_update(&*db.conn()?, path, running, report)?;
         // No schema yet: a database made just now, which needs none of the steps that bring an older one up to date.
         let fresh = db.conn()?.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 0;
-        db.migrate()?;
+        db.migrate(report)?;
         crate::upgrade::run(&mut *db.conn()?, steps, fresh, running)?;
         record_version(&*db.conn()?, running)?;
         Ok(db)
@@ -876,19 +927,48 @@ impl Db {
         let manager = SqliteConnectionManager::memory().with_init(|c| c.execute_batch("PRAGMA foreign_keys = ON;"));
         // One connection: every caller must see the same in-memory database.
         let db = Db { pool: r2d2::Pool::builder().max_size(1).build(manager)? };
-        db.migrate()?;
+        db.migrate(&crate::servers::silent)?;
         Ok(db)
     }
 
-    fn migrate(&self) -> Result<()> {
+    fn migrate(&self, report: crate::servers::Report) -> Result<()> {
         let mut conn = self.pool.get()?;
         let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
+        // A migration may rewrite every row there is (47 does): with the pages' own small cache, a million plays took
+        // 41 s, and 25 s with this one. Given back below, since the connection goes on to serve pages.
+        let roomy = (current as usize) < MIGRATIONS.len();
+        if roomy {
+            conn.execute_batch(&format!("PRAGMA cache_size = -{MIGRATING_CACHE_KB}"))?;
+        }
+        if current < SERVERS_AT && current > 0 {
+            let available = mem_available();
+            let path = conn.path().filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
+            if let Some(path) = &path {
+                read_through(path, available, report);
+            }
+            // The indexes of history are built again, each by a sort of every play. In memory that is the fewest
+            // bytes written; a sort too large for the memory there is to spare is written out as it goes, beside the
+            // database, where the room was asked for (never under /tmp, which in a container is another, smaller disk).
+            let plays: i64 = conn.query_row("SELECT COUNT(*) FROM playbacks", [], |r| r.get(0)).unwrap_or(0);
+            if !sort_fits_in_memory(plays.max(0) as u64, available) {
+                let beside = path.as_deref().and_then(Path::parent).and_then(Path::to_str).map(|dir| dir.replace('\'', "''"));
+                conn.execute_batch("PRAGMA temp_store = FILE")?;
+                // A folder SQLite will not write a sort in is not a reason to stop: it then uses the system's own.
+                if let Some(dir) = beside {
+                    let _ = conn.execute_batch(&format!("PRAGMA temp_store_directory = '{dir}'"));
+                }
+            }
+        }
+        for i in (current as usize)..MIGRATIONS.len() {
             let tx = conn.transaction()?;
-            tx.execute_batch(sql)?;
+            apply(&tx, i, report)?;
             tx.pragma_update(None, "user_version", (i + 1) as i64)?;
             tx.commit()?;
             tracing::info!("applied database migration {}", i + 1);
+        }
+        if roomy {
+            conn.execute_batch(&format!("PRAGMA cache_size = -{PAGE_CACHE_KB}; PRAGMA temp_store = MEMORY;"))?;
+            let _ = conn.execute_batch("PRAGMA temp_store_directory = ''");
         }
         Ok(())
     }
@@ -948,6 +1028,166 @@ pub fn private_new_file() -> std::fs::OpenOptions {
 }
 
 /// Settings key: the newest FinStats version that has opened this database.
+/// The page cache of a connection that serves pages, and of the one that migrates while it does, in KB.
+const PAGE_CACHE_KB: i64 = 8000;
+const MIGRATING_CACHE_KB: i64 = 64_000;
+
+/// The schema version that files everything under its server (migration 47): a database below it has its whole history
+/// rewritten when it is opened.
+const SERVERS_AT: i64 = 47;
+
+/// What opening this database is about to rewrite, read without changing anything: the version that last opened it and
+/// how large it is. `None` when no history will be rewritten: a new database, one already there, or one that cannot be
+/// read (`open` says why).
+pub struct Pending {
+    pub from: Option<String>,
+    pub bytes: u64,
+}
+
+pub fn pending_rewrite(path: &Path) -> Option<Pending> {
+    let bytes = std::fs::metadata(path).ok().filter(|m| m.is_file() && m.len() > 0)?.len();
+    let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()?;
+    let schema: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).ok()?;
+    if !(1..SERVERS_AT).contains(&schema) {
+        return None;
+    }
+    let from = c.query_row("SELECT value FROM settings WHERE key = ?1", [VERSION_KEY], |r| r.get::<_, String>(0)).ok();
+    Some(Pending { from, bytes })
+}
+
+/// What a rewrite of the whole history keeps beside the database until it is done, in tenths of the database's size.
+/// Measured on four million plays (5.07 GB): the journal grew to 3.99 GB before the update ended, eight tenths, and
+/// the sort of an index is written beside it for a moment. Asked for as the whole size.
+pub const REWRITE_KEEPS_TENTHS: u64 = 10;
+/// The least room asked for on top of that.
+pub const HEADROOM_MIN: u64 = 256 << 20;
+
+/// The free room an update that rewrites the history is asked to have, for a database of this size: what it keeps
+/// until it is done, and room to spare (a tenth of that, `HEADROOM_MIN` at the least), since a disk that fills while
+/// FinStats runs stops more than the update.
+pub fn room_for_a_rewrite(db_bytes: u64) -> u64 {
+    let keeps = db_bytes.saturating_mul(REWRITE_KEEPS_TENTHS) / 10;
+    keeps.saturating_add((keeps / 10).max(HEADROOM_MIN))
+}
+
+/// The update was not begun: the data folder has less room than it needs.
+#[derive(Debug)]
+pub struct NoRoom {
+    pub needs: u64,
+    pub free: u64,
+}
+
+impl std::fmt::Display for NoRoom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let gb = |n: u64| format!("{:.1} GB", n as f64 / (1u64 << 30) as f64);
+        write!(f, "this update needs about {} free in the data folder while it runs, and {} is free. Nothing was changed. Free some room and start again.", gb(self.needs), gb(self.free))
+    }
+}
+
+impl std::error::Error for NoRoom {}
+
+/// Whether a folder with `free` bytes has the room a rewrite of a database of `db_bytes` needs. A folder whose room
+/// cannot be read is let through: the update is all or nothing, so a disk that does fill costs time and nothing else.
+pub fn enough_room(db_bytes: u64, free: Option<u64>) -> std::result::Result<(), NoRoom> {
+    let needs = room_for_a_rewrite(db_bytes);
+    match free {
+        Some(free) if free < needs => Err(NoRoom { needs, free }),
+        _ => Ok(()),
+    }
+}
+
+/// The room an update asked for and what there was, when that is why it stopped.
+pub fn room_of(e: &anyhow::Error) -> Option<(u64, u64)> {
+    e.chain().find_map(|cause| cause.downcast_ref::<NoRoom>()).map(|r| (r.needs, r.free))
+}
+
+/// The free room of the disk a folder is on, for the user FinStats runs as. `None` where it cannot be read.
+pub fn free_bytes(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut said = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `path` is a NUL-terminated string that outlives the call, and `said` is room for one `statvfs`, which the
+    // call fills when it answers 0 and which is read only then.
+    let said = unsafe {
+        if libc::statvfs(path.as_ptr(), said.as_mut_ptr()) != 0 {
+            return None;
+        }
+        said.assume_init()
+    };
+    Some((said.f_bavail as u64).saturating_mul(said.f_frsize as u64))
+}
+
+/// Read the database's file through once, from its first byte to its last, so that it is in the system's memory before
+/// a rewrite of the whole history reads it table by table and index by index. Those reads follow each tree's own
+/// order, which is no order on the disk: dropping six indexes of four million plays took 73 s on a fast disk with
+/// nothing in memory, and on a hard disk every one of those reads is a turn of the platter. In order, the same file
+/// is read as fast as the disk can hand it over. Not done when the file would not fit in the memory there is to spare
+/// (`available`, `None` where that cannot be told): it would be read and dropped again. Never an error: it only saves time.
+fn read_through(path: &Path, available: Option<u64>, report: crate::servers::Report) {
+    use std::io::Read;
+    let Ok(meta) = std::fs::metadata(path) else { return };
+    let whole = meta.len();
+    if !available.is_some_and(|free| whole <= free / 2) {
+        return;
+    }
+    let Ok(mut file) = std::fs::File::open(path) else { return };
+    let mut buf = vec![0u8; 4 << 20];
+    let (mut read, mut said) = (0u64, std::time::Instant::now());
+    report(crate::servers::Step::Server, 0, whole);
+    while let Ok(n) = file.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        read += n as u64;
+        if said.elapsed() >= std::time::Duration::from_millis(200) {
+            said = std::time::Instant::now();
+            report(crate::servers::Step::Server, read.min(whole), whole);
+        }
+    }
+}
+
+/// What the sort of one index of history holds in memory, a play: four million plays took 572 MB at the most, of which
+/// 64 MB was the page cache (measured 2026-12-16).
+const SORT_BYTES_A_PLAY: u64 = 128;
+
+/// Whether an index of this many plays can be sorted in memory: when the sort is no more than a quarter of the memory
+/// the system has to spare. Where that cannot be told, it cannot.
+fn sort_fits_in_memory(plays: u64, available: Option<u64>) -> bool {
+    available.is_some_and(|free| plays.saturating_mul(SORT_BYTES_A_PLAY) <= free / 4)
+}
+
+/// The memory the system could give a program just now (`MemAvailable`), in bytes.
+fn mem_available() -> Option<u64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    mem_available_in(&info)
+}
+
+fn mem_available_in(meminfo: &str) -> Option<u64> {
+    let line = meminfo.lines().find(|l| l.starts_with("MemAvailable:"))?;
+    line.split_whitespace().nth(1)?.parse::<u64>().ok()?.checked_mul(1024)
+}
+
+/// The size of the database as it stands on the disk: its file and what is written beside it and not yet in it.
+fn size_on_disk(path: &Path) -> u64 {
+    let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    let wal = path.with_file_name(format!("{}-wal", path.file_name().and_then(|n| n.to_str()).unwrap_or("finstats.db")));
+    len(path).saturating_add(len(&wal))
+}
+
+/// Whether an update stopped because the disk ran out of room: it was refused for it before it began (`NoRoom`), or
+/// SQLite or the system said so half way (no space left, or a file larger than it may be).
+pub fn out_of_room(e: &anyhow::Error) -> bool {
+    e.chain().any(|cause| {
+        if cause.downcast_ref::<NoRoom>().is_some() {
+            return true;
+        }
+        if let Some(rusqlite::Error::SqliteFailure(code, _)) = cause.downcast_ref::<rusqlite::Error>() {
+            return code.code == rusqlite::ErrorCode::DiskFull;
+        }
+        cause.downcast_ref::<std::io::Error>().is_some_and(|io| matches!(io.raw_os_error(), Some(27 | 28)))
+    })
+}
+
 const VERSION_KEY: &str = "app_version";
 /// Settings key: the copy an update took before it changed anything, while that update is not done.
 const UPDATE_COPY_KEY: &str = "update_copy";
@@ -1018,7 +1258,7 @@ const JOURNAL_LIMIT: i64 = 64 * 1024 * 1024;
 /// data beyond recovery. They can go back to the copy and report the bug without having lost anything.
 /// The copy is a consistent full snapshot (`VACUUM INTO`), taken before any migration runs. Missing the
 /// copy is only fatal when migrations are pending (the risky case); a plain version bump warns and goes on.
-fn back_up_before_update(conn: &Connection, path: &Path, running: &str) -> Result<()> {
+fn back_up_before_update(conn: &Connection, path: &Path, running: &str, report: crate::servers::Report) -> Result<()> {
     let schema: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if schema == 0 {
         return Ok(()); // brand new: no settings table yet, and no data to protect
@@ -1035,17 +1275,23 @@ fn back_up_before_update(conn: &Connection, path: &Path, running: &str) -> Resul
     }
     let dir = path.parent().unwrap_or_else(|| Path::new(".")).join(PRE_UPDATE_DIR);
     let tag = snapshot_tag(stored.as_deref());
+    // An update that rewrites the history needs room while it runs: asked for here, before the copy and again after
+    // it, since a copy takes its own room on a disk that cannot share blocks between two files and none where it can.
+    let rewrites = schema < SERVERS_AT;
+    let room = || if rewrites { enough_room(size_on_disk(path), free_bytes(path.parent().unwrap_or_else(|| Path::new(".")))) } else { Ok(()) };
+    room()?;
     // The version is recorded only once an update is done, so one that failed after a migration is an update again at
     // the next start, which a supervisor makes at once. A copy of that half-updated database is no use to the version
     // before, and three of them pruned the one that was. The copy this update took is noted in the database itself: a
     // folder cannot tell it from the copy of an earlier update from the same version that finished.
     if let Some(kept) = get_setting(conn, UPDATE_COPY_KEY)?.map(|name| dir.join(name)).filter(|p| p.exists()) {
         tracing::warn!("this update ({from} -> {running}) stopped part way at an earlier start; the copy from before it, {}, is kept as it is", kept.display());
+        report(crate::servers::Step::Copy, 1, 1);
         return Ok(());
     }
     let stamp = crate::dates::said(now(), &crate::dates::zone(), "%Y%m%d-%H%M%S").unwrap_or_default();
     let dst = dir.join(format!("finstats-{tag}-{stamp}.db"));
-    match snapshot_into(conn, &dir, &dst) {
+    match snapshot_into(conn, &dir, &dst, report) {
         Ok(()) => {
             // After the copy, so the copy has no note of itself; `record_version` takes it away when the update is done.
             set_setting(conn, UPDATE_COPY_KEY, &dst.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())?;
@@ -1055,6 +1301,8 @@ fn back_up_before_update(conn: &Connection, path: &Path, running: &str) -> Resul
                 path.display()
             );
             prune_snapshots(&dir, PRE_UPDATE_KEEP);
+            // The copy is kept either way: at the next start it is there already, and the room is asked for again.
+            room()?;
             Ok(())
         }
         Err(e) if pending => bail!(
@@ -1085,7 +1333,7 @@ fn snapshot_tag(stored: Option<&str>) -> String {
 /// Written to `<dst>.part` and renamed only once complete: VACUUM INTO writes straight into the file it is given, so a
 /// start killed while copying used to leave an empty file under a snapshot's own name, which counted toward the
 /// three kept. Whatever such a start left behind is removed first.
-fn snapshot_into(conn: &Connection, dir: &Path, dst: &Path) -> Result<()> {
+fn snapshot_into(conn: &Connection, dir: &Path, dst: &Path, report: crate::servers::Report) -> Result<()> {
     private_dir(dir).with_context(|| format!("creating {}", dir.display()))?;
     if let Ok(entries) = std::fs::read_dir(dir) {
         for e in entries.flatten() {
@@ -1096,18 +1344,63 @@ fn snapshot_into(conn: &Connection, dir: &Path, dst: &Path) -> Result<()> {
     }
     let part = dst.with_file_name(format!("{}.part", dst.file_name().and_then(|n| n.to_str()).context("backup path is not valid UTF-8")?));
     let written = part.to_str().context("backup path is not valid UTF-8")?;
-    let copied = conn.execute_batch(&format!("VACUUM INTO '{}'", written.replace('\'', "''")));
+    // How far the copy is, said while it is written: the size of what is there, of the size of what is copied.
+    let whole = conn.query_row("SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()", [], |r| r.get::<_, i64>(0)).unwrap_or(0).max(1) as u64;
+    let copying = std::sync::atomic::AtomicBool::new(true);
+    let copied = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while copying.load(std::sync::atomic::Ordering::Relaxed) {
+                let so_far = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0).min(whole);
+                report(crate::servers::Step::Copy, so_far, whole);
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        });
+        // The file as it stands, when it can be had whole; else written out by SQLite, which reads through whatever
+        // is still beside the file.
+        let copied = match copy_as_it_stands(conn, &part) {
+            Ok(true) => Ok(()),
+            Ok(false) => conn.execute_batch(&format!("VACUUM INTO '{}'", written.replace('\'', "''"))).map_err(anyhow::Error::from),
+            Err(e) => Err(e),
+        };
+        copying.store(false, std::sync::atomic::Ordering::Relaxed);
+        copied
+    });
     if let Err(e) = copied {
         let _ = std::fs::remove_file(&part);
-        return Err(e.into());
+        return Err(e);
     }
+    // On the disk before the update begins: a copy still in memory when the power goes is no copy.
+    std::fs::File::open(&part).and_then(|f| f.sync_all()).with_context(|| format!("writing {}", part.display()))?;
     // SQLite makes the file as the umask allows; the copy holds the Jellyfin key and every secret.
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o600)).with_context(|| format!("protecting {}", part.display()))?;
     }
     std::fs::rename(&part, dst).with_context(|| format!("naming {}", dst.display()))?;
+    report(crate::servers::Step::Copy, whole, whole);
     Ok(())
+}
+
+/// The database's own file copied to `part`, once everything written is in it. One read of the file and one write, in
+/// the order they lie on the disk, and where the filesystem can share blocks between two files (Btrfs, XFS, ZFS) no
+/// copy at all: `VACUUM INTO` walked every table and index in its own order and built each again, which on a hard disk
+/// is the slowest way there is to read a file. `false` when the file cannot be had whole just now (somebody else is
+/// reading the database, or it is not a file): the caller has SQLite write the copy out instead.
+fn copy_as_it_stands(conn: &Connection, part: &Path) -> Result<bool> {
+    let Some(db) = conn.path().filter(|p| !p.is_empty()).map(std::path::PathBuf::from) else { return Ok(false) };
+    // Everything written, into the file itself, and what stood beside it emptied. Busy (1) when a reader still needs it.
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+    if busy != 0 {
+        return Ok(false);
+    }
+    // The write lock, so that nothing is written while the file is read; readers go on.
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let beside = db.with_file_name(format!("{}-wal", db.file_name().and_then(|n| n.to_str()).unwrap_or_default()));
+    let whole = std::fs::metadata(&beside).map(|m| m.len()).unwrap_or(0) == 0;
+    let copied = if whole { std::fs::copy(&db, part).map(|_| ()) } else { Ok(()) };
+    conn.execute_batch("ROLLBACK")?;
+    copied.with_context(|| format!("copying {} to {}", db.display(), part.display()))?;
+    Ok(whole)
 }
 
 /// Keep only the newest `keep` snapshots; a full copy is large, and the point is recovery from the last
@@ -1194,11 +1487,6 @@ pub fn now() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
-/// Jellyfin ids show up with and without dashes depending on the endpoint.
-pub fn norm_id(id: &str) -> String {
-    id.chars().filter(|c| *c != '-').map(|c| c.to_ascii_lowercase()).collect()
-}
-
 /// The outcome of work that only derives something from what was just committed (who watched together, `PRAGMA
 /// optimize`). Its failure is logged and is not the failure of what was committed, which is `what`: returned as one, a
 /// regrouping that could not have the write lock in time made an import read, and be audited, as one that wrote nothing,
@@ -1215,8 +1503,8 @@ pub fn after_commit<T, E: std::fmt::Display>(what: &str, derived: std::result::R
 pub(crate) fn test_conn() -> Connection {
     let c = Connection::open_in_memory().unwrap();
     c.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
-    for m in MIGRATIONS {
-        c.execute_batch(m).unwrap();
+    for i in 0..MIGRATIONS.len() {
+        apply(&c, i, &crate::servers::silent).unwrap();
     }
     c
 }
@@ -1279,7 +1567,10 @@ mod tests {
 
     /// The reads of `playbacks` that are about identity, not history, and so see the trash. Each is the table on
     /// purpose; everything else reads `visible_playbacks`, or says `deleted_at` itself. (file, a phrase of the SQL, why)
-    const IDENTITY_READS: [(&str, &str, &str); 26] = [
+    const IDENTITY_READS: [(&str, &str, &str); 29] = [
+        ("db.rs", "SELECT COUNT(*) FROM playbacks", "how many plays an update's index sorts must hold, the trash too"),
+        ("servers.rs", "SELECT EXISTS(SELECT 1 FROM playbacks WHERE {column} < ?1 AND {column} <> '') OR EXISTS", "the update's last look for a play left without its server, the trash too"),
+        ("servers.rs", "SELECT MAX(id) FROM (SELECT id FROM playbacks WHERE id >= ?1", "every play gets its server, the trash too, or an undo would bring back an id without one"),
         ("playback.rs", "SELECT 1 FROM playbacks WHERE source_id = ?1", "a file imported again is recognised by its id, trash included, or it comes back"),
         ("playback.rs", "SELECT 1 FROM playbacks WHERE user_id = ?1 AND item_id = ?2 AND started_at = ?3", "the same play from another tracker is that play, trash included"),
         ("playback.rs", "SELECT 1 FROM playbacks WHERE user_id = ?1 AND item_id = ?2 AND started_at BETWEEN ?3 - ?6", "a sitting of a play that is here is that play, trash included"),
@@ -1391,7 +1682,7 @@ mod tests {
         // A copy taken before an update is the whole database, the key included.
         let c = db_at(1, Some("1.0.0"));
         let dst = tmp.join("snaps").join("finstats-1.0.0-x.db");
-        snapshot_into(&c, &tmp.join("snaps"), &dst).unwrap();
+        snapshot_into(&c, &tmp.join("snaps"), &dst, &crate::servers::silent).unwrap();
         assert_eq!((mode(&tmp.join("snaps")), mode(&dst) & 0o077), (0o700, 0));
         let db = tmp.join("finstats.db");
         std::fs::write(&db, b"").unwrap();
@@ -1908,6 +2199,121 @@ mod tests {
         assert_eq!(get_setting(&snap, "marker").unwrap().as_deref(), Some("keep-me"), "the snapshot kept does not hold the database");
         drop(snap);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The copy taken before an update is the database's own file, copied as it stands once everything written is in
+    /// it: one read of the file and one write, in order, which is what a hard disk does fastest, and no copy at all
+    /// where the filesystem can share the blocks. Rewriting the database into the copy (`VACUUM INTO`) read it in the
+    /// order of its tables, back and forth across a disk, and built every index again.
+    #[test]
+    fn the_safety_copy_is_the_databases_own_file_as_it_stands() {
+        let tmp = std::env::temp_dir().join(format!("finstats-copy-as-it-stands-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let path = tmp.join("finstats.db");
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;
+             CREATE TABLE plays(id INTEGER PRIMARY KEY, title TEXT);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000) INSERT INTO plays SELECT i, 'Big Buck Bunny ' || i FROM n;
+             DELETE FROM plays WHERE id % 10 <> 0;",
+        )
+        .unwrap();
+        assert!(std::fs::metadata(tmp.join("finstats.db-wal")).unwrap().len() > 0, "what was written is still beside the file, not in it");
+        let dst = tmp.join("snaps").join("finstats-2.4.1-20261216-120000.db");
+        snapshot_into(&c, &tmp.join("snaps"), &dst, &crate::servers::silent).unwrap();
+        let copy = Connection::open(&dst).unwrap();
+        assert_eq!(copy.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
+        assert_eq!(copy.query_row("SELECT COUNT(*) || ' ' || MAX(id) FROM plays", [], |r| r.get::<_, String>(0)).unwrap(), "2000 20000", "everything written is in the copy");
+        assert_eq!(std::fs::metadata(&dst).unwrap().len(), std::fs::metadata(&path).unwrap().len(), "the file as it stands, room it no longer uses included: nothing was rewritten");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM plays", [], |r| r.get::<_, i64>(0)).unwrap(), 2000, "and the database goes on as it was");
+        assert!(c.execute("INSERT INTO plays VALUES (20001, 'Sintel')", []).is_ok(), "nothing is left locked");
+
+        // Somebody is reading while the copy is taken (another FinStats on the same folder, a tool): what was written
+        // cannot all be moved into the file, so the copy is written out by SQLite instead, and is as whole.
+        let reader = Connection::open(&path).unwrap();
+        reader.execute_batch("BEGIN; SELECT COUNT(*) FROM plays;").unwrap();
+        c.execute("INSERT INTO plays VALUES (20002, 'Elephants Dream')", []).unwrap();
+        let second = tmp.join("snaps").join("finstats-2.4.1-20261216-120001.db");
+        snapshot_into(&c, &tmp.join("snaps"), &second, &crate::servers::silent).unwrap();
+        let copy = Connection::open(&second).unwrap();
+        assert_eq!(copy.query_row("SELECT COUNT(*) FROM plays", [], |r| r.get::<_, i64>(0)).unwrap(), 2002);
+        assert_eq!(copy.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
+        drop((reader, copy));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Before the history is rewritten the file is read through in order, when it fits in the memory to spare, and
+    /// only then: a file larger than that would be read and forgotten again.
+    #[test]
+    fn the_database_is_read_through_first_only_when_it_fits_in_memory() {
+        let tmp = std::env::temp_dir().join(format!("finstats-read-through-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let path = tmp.join("finstats.db");
+        std::fs::write(&path, vec![7u8; 10 << 20]).unwrap();
+        let said: std::sync::Mutex<Vec<(crate::servers::Step, u64, u64)>> = std::sync::Mutex::new(vec![]);
+        let report = |step, done, of| said.lock().unwrap().push((step, done, of));
+        read_through(&path, Some(100 << 20), &report);
+        let heard = std::mem::take(&mut *said.lock().unwrap());
+        assert_eq!(heard.first(), Some(&(crate::servers::Step::Server, 0, 10 << 20)), "it is part of preparing, and says how much there is");
+        read_through(&path, Some(15 << 20), &report);
+        assert!(said.lock().unwrap().is_empty(), "twice the file must fit: with less to spare it is left alone");
+        read_through(&path, None, &report);
+        assert!(said.lock().unwrap().is_empty(), "and where the memory cannot be told");
+        read_through(&tmp.join("missing.db"), Some(100 << 20), &report);
+        assert!(said.lock().unwrap().is_empty(), "a file that is not there is nothing to read, and no error");
+        assert_eq!(mem_available_in("MemTotal:       32000000 kB\nMemFree:  100 kB\nMemAvailable:   20480000 kB\n"), Some(20_480_000 * 1024));
+        assert_eq!(mem_available_in("MemTotal: 1 kB\n"), None);
+        assert!(mem_available().is_some_and(|m| m > 0));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// An index is sorted in memory when that takes no more than a quarter of what the machine has to spare: written to
+    /// the disk and read back, the sorts of four million plays were 4.4 GB more to write, and held in memory on a small
+    /// machine ten million would be all the memory it has.
+    #[test]
+    fn an_index_is_sorted_in_memory_only_when_it_fits() {
+        const GB: u64 = 1 << 30;
+        assert!(sort_fits_in_memory(4_000_000, Some(6 * GB)), "four million plays, 512 MB, on a machine with 6 GB to spare");
+        assert!(sort_fits_in_memory(0, Some(1)));
+        assert!(!sort_fits_in_memory(4_000_000, Some(GB)), "the same on a machine with 1 GB to spare is half of it");
+        assert!(sort_fits_in_memory(1_000_000, Some(GB)));
+        assert!(!sort_fits_in_memory(1, None), "where the memory cannot be told, the sort goes to the disk");
+        assert!(!sort_fits_in_memory(u64::MAX, Some(u64::MAX)), "a number too large to multiply is too large");
+        // The folder a sort is written in can be named: beside the database, where the room for it was asked for.
+        let c = test_conn();
+        let dir = std::env::temp_dir();
+        c.execute_batch(&format!("PRAGMA temp_store = FILE; PRAGMA temp_store_directory = '{}';", dir.display())).unwrap();
+        assert_eq!(c.query_row("PRAGMA temp_store_directory", [], |r| r.get::<_, String>(0)).unwrap(), dir.display().to_string());
+        assert!(c.execute_batch("PRAGMA temp_store_directory = '/nonexistent/finstats'").is_err(), "a folder that cannot be written is refused, and the update goes on without");
+        c.execute_batch("PRAGMA temp_store_directory = '';").unwrap();
+        assert_eq!(c.query_row("PRAGMA temp_store_directory", [], |r| r.get::<_, String>(0)).unwrap_or_default(), "");
+    }
+
+    /// An update that rewrites the history keeps what it writes beside the database until it is done, about as much as
+    /// the database itself (measured), and it is asked for with room to spare: a tenth more, a quarter of a gigabyte
+    /// at the least. Said with both numbers before the database is touched, never found out half way.
+    #[test]
+    fn an_update_is_refused_room_it_does_not_have_before_anything_is_touched() {
+        const GB: u64 = 1 << 30;
+        assert_eq!(room_for_a_rewrite(0), HEADROOM_MIN, "an empty database needs only the room to spare");
+        assert_eq!(room_for_a_rewrite(GB), GB * REWRITE_KEEPS_TENTHS / 10 + HEADROOM_MIN);
+        assert_eq!(room_for_a_rewrite(100 * GB), 100 * GB * REWRITE_KEEPS_TENTHS / 10 + 100 * GB * REWRITE_KEEPS_TENTHS / 100, "a tenth on top once that is more than the least");
+        assert!(room_for_a_rewrite(GB) > GB, "more than the database's own size: there is headroom in it");
+        assert_eq!(room_for_a_rewrite(4 * GB), 4 * GB + 4 * GB / 10, "a 4 GB database is asked for 4.4 GB");
+        assert!(enough_room(GB, Some(room_for_a_rewrite(GB))).is_ok());
+        let e = enough_room(GB, Some(GB)).unwrap_err();
+        assert_eq!((e.needs, e.free), (room_for_a_rewrite(GB), GB));
+        let said = anyhow::Error::from(e).context("before the update");
+        assert!(out_of_room(&said), "it is the disk, and the page says so");
+        assert_eq!(room_of(&said), Some((room_for_a_rewrite(GB), GB)));
+        assert!(format!("{said:#}").contains("Nothing was changed"), "{said:#}");
+        assert!(enough_room(GB, None).is_ok(), "where the room cannot be read, the update is tried: it is all or nothing anyway");
+        assert!(free_bytes(&std::env::temp_dir()).is_some_and(|free| free > 0), "the room a folder has can be read");
+        assert_eq!(free_bytes(Path::new("/nonexistent/finstats")), None);
     }
 
     #[test]

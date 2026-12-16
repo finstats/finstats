@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use serde_json::{Value, json};
 
-use crate::db::{self, norm_id, rusqlite::OptionalExtension, rusqlite::params};
+use crate::db::{self, rusqlite::OptionalExtension, rusqlite::params};
 use crate::jellyfin::Jellyfin;
 use crate::media::{self, Streams, ticks_to_s, opt_str};
 use crate::playback::{PlayEvent, PlayRecord, SEEN_LIVE, insert_events};
@@ -321,8 +321,8 @@ struct Tracked {
 /// Build a record from one Jellyfin session. `None` when nothing is playing.
 fn record_from_session(s: &Value, now: i64) -> Option<PlayRecord> {
     let item = &s["NowPlayingItem"];
-    let item_id = norm_id(item["Id"].as_str()?);
-    let user_id = norm_id(s["UserId"].as_str()?);
+    let item_id = crate::ids::from_first(item["Id"].as_str()?);
+    let user_id = crate::ids::from_first(s["UserId"].as_str()?);
     let play_state = &s["PlayState"];
     let transcode = media::compact_transcode(&s["TranscodingInfo"]);
     let play_method = media::effective_play_method(play_state["PlayMethod"].as_str(), transcode.as_ref());
@@ -338,9 +338,9 @@ fn record_from_session(s: &Value, now: i64) -> Option<PlayRecord> {
         item_id,
         item_name: item["Name"].as_str().unwrap_or("Unknown").to_string(),
         item_type,
-        series_id: item["SeriesId"].as_str().map(norm_id),
+        series_id: item["SeriesId"].as_str().map(crate::ids::from_first),
         series_name: opt_str(&item["SeriesName"]).or_else(|| if is_episode { None } else { opt_str(&item["Album"]) }),
-        season_id: item["SeasonId"].as_str().map(norm_id),
+        season_id: item["SeasonId"].as_str().map(crate::ids::from_first),
         season_number: crate::playback::index_number(&item["ParentIndexNumber"]).filter(|_| is_episode),
         episode_number: crate::playback::index_number(&item["IndexNumber"]).filter(|_| is_episode),
         started_at: now,
@@ -499,7 +499,7 @@ pub fn activity(sessions: &[Value]) -> (usize, usize) {
 /// What a play is known by from one list to the next: its session and its title. `None` for a session no row could be
 /// made of (`record_from_session`: nothing loaded, or nobody it belongs to).
 fn session_key(s: &Value) -> Option<String> {
-    let item_id = norm_id(s["NowPlayingItem"]["Id"].as_str()?);
+    let item_id = crate::ids::from_first(s["NowPlayingItem"]["Id"].as_str()?);
     s["UserId"].as_str()?;
     let device_id = opt_str(&s["DeviceId"]);
     Some(format!("{}:{}", s["Id"].as_str().unwrap_or(device_id.as_deref().unwrap_or("?")), item_id))
@@ -1447,7 +1447,7 @@ async fn record(
     for s in sessions {
         // Remember every device that talks to the server, playing or not.
         if let (Some(dev), Some(uid)) = (s["DeviceId"].as_str(), s["UserId"].as_str()) {
-            let k = (dev.to_string(), norm_id(uid));
+            let k = (dev.to_string(), crate::ids::from_first(uid));
             if devices_seen.get(&k).is_none_or(|t| t.elapsed() > DEVICE_REFRESH) && devices_due.insert(k.clone()) {
                 device_rows.push((k.0, k.1, opt_str(&s["DeviceName"]), opt_str(&s["Client"]), opt_str(&s["ApplicationVersion"]), opt_str(&s["RemoteEndPoint"])));
             }
@@ -1747,9 +1747,9 @@ mod tests {
     #[test]
     fn a_session_has_a_key_when_a_row_can_be_made_of_it() {
         let mut s = film(false, "12:00", "a");
-        assert_eq!(session_key(&s).as_deref(), Some("s1:m1"));
+        assert_eq!(session_key(&s).as_deref(), Some("s1:1:m1"));
         s["Id"] = Value::Null;
-        assert_eq!(session_key(&s).as_deref(), Some("d1:m1"));
+        assert_eq!(session_key(&s).as_deref(), Some("d1:1:m1"));
         for missing in ["UserId", "NowPlayingItem"] {
             let mut s = film(false, "12:00", "a");
             s[missing] = Value::Null;

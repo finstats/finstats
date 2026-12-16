@@ -90,6 +90,126 @@ Contents:
     written.
 15. `released_migrations_are_never_edited` pins the migrations of the newest published release (44, 2.4.1); the release
     commit of the next one moves the pin. It stood at 37 through four releases.
+16. **A migration may be followed by code** (`db::AFTER`, `db::apply`): what SQL alone cannot say of a change, run right
+    after the migration's SQL and in its transaction, so the two happen together or not at all. 47 is the first: its SQL
+    makes `servers`, and `servers::file_under` then gives every id its server ("Servers" 6). `test_conn` and
+    `open_in_memory` go through `apply` too, so a test's database is made the way the server's is.
+17. **The copy taken before an update is the database's own file, copied** (`copy_as_it_stands`, 2.5.0): everything
+    written is first moved into the file (`wal_checkpoint(TRUNCATE)`), the write lock is taken so nothing is written
+    meanwhile, and the file is copied and synced. That is one read and one write in the order the bytes lie on the disk,
+    and no copy at all where the filesystem shares blocks between two files (Btrfs, XFS). `VACUUM INTO`, which 8 and
+    11 name, walks every table and index in its own order and builds each again: the slowest way there is to read a file
+    from a hard disk. It is still what is done when the file cannot be had whole (somebody else is reading the database).
+18. **Before a rewrite of the whole history the file is read through once, in order** (`read_through`), when it is no
+    more than half the memory the system has to spare. Dropping an index reads its every page, one at a time, in the
+    tree's order: with nothing in memory the six indexes of four million plays took 73 s on a fast disk, and a hard disk
+    gives about a hundred such reads a second. Read in order first, the same pages come from memory. A file that would
+    not fit is left alone: it would be read and dropped again.
+19. **The plays are rewritten a stretch at a time, each asked for by plain bounds** (`id >= ? AND id <= ?`,
+    `servers::STRETCH_END`). Asked for as "nothing yet, or after this one", SQLite could not go to a stretch and walked
+    the table from its first play for every one: four million plays took five minutes where they take fifteen seconds. A
+    test counts SQLite's steps for a stretch at the start of the table and one far into it.
+20. **An index that covers the plays' ids is dropped before they are rewritten and built again after** (the six in
+    `servers::PLAY_INDEXES`, as their migrations wrote them, so `sqlite_master` holds the same text). Left in place, a
+    million plays took 2 min 16 s; dropped and rebuilt, 41 s. The plays' import id is in a unique index and is not named
+    in the rewrite of the ids for the same reason: naming it made SQLite take every play's entry out of that index and
+    put it back. The few import ids that hold a user's id are rewritten by one statement of their own.
+21. **A rebuilt index is sorted in memory when the sort is no more than a quarter of the memory to spare**
+    (`sort_fits_in_memory`, 128 bytes a play), else on disk beside the database (`temp_store_directory`: in a container
+    `/tmp` is another, smaller disk, and the room is asked for in the data folder). On disk, the sorts of four million
+    plays were 4.4 GB more to write; in memory on a small machine, ten million plays would be all it has.
+22. **An update that rewrites the history asks for room first** (`room_for_a_rewrite`, `enough_room`, `NoRoom`): what it
+    keeps beside the database until it is done, asked for as the database's own size (the journal grew to eight tenths
+    of it, measured), and a tenth of that on top, a quarter of a gigabyte at the least (the owner, 2026-12-16: "have
+    extra room for the free disk headroom"). Asked before the copy and again after it, since a copy takes its own room
+    only where blocks are not shared. Refused, nothing was touched and the error says both numbers. The room is read
+    with `statvfs` (`free_bytes`, the one other `unsafe` here beside the location database's map); where it cannot be
+    read the update is tried, since it is all or nothing anyway.
+23. **The update's last look at the plays asks their indexes** (`plays_outside`): there are as many plays as before, as
+    many were rewritten as there are, and no id sorts outside its server's. Walking the table for it read the whole
+    history once more. Every other table is walked in full (`without_a_server_in`).
+
+## Servers (`ids.rs`, `servers.rs`, migration 47, 2.5.0)
+
+1. **Every id Jellyfin gave FinStats is kept with its server's number in front** (`1:c41d77aa…`; the owner chose this
+   of three structures on 2026-12-16). Jellyfin makes an item's id from its type and its path, so two servers that
+   mount the same folders give one id to two different titles, and nothing said where a play had happened. With the
+   server in the id itself no join has to remember it: every query that joined two tables on an id still does, and
+   cannot mix two servers up. A server column beside every id (the alternative) is wrong silently wherever one join
+   forgets it.
+2. **This is future-proofing, not a feature** (the owner, 2026-12-16: "they dont need to know about the future multiple
+   servers. Maybe it will be scrapped"). FinStats follows one Jellyfin, and nothing a person reads says otherwise: the
+   update's screen, the patch notes and the docs say what the update does ("a new, future-proof structure"), never what
+   it could be for. These files may say it.
+3. **The three edges are in `ids.rs` and nowhere else.** An id that arrives (a Jellyfin answer, a socket message, an
+   import file, Seerr, a backup from before 2.5.0) gets its server with `stored` / `from_first`; an id somebody asks
+   about (a path, a query, a body, an MCP argument) is read with `asked`, where one without a server is the first
+   server's, so an address or a script from before 2.5.0 still works; an id sent to Jellyfin loses it with `bare`.
+   `db::norm_id`, which every edge used to call, is gone on purpose: each call site had to be given one of the three.
+4. **"Carries a server" is digits, then a colon, at the start** (`server_end`), never "has a colon": the stand-in of an
+   imported Plex title is `plex:12` or `plex:12:<mark>`, and is kept as `1:plex:12`. `relink::stand_in_key` and
+   `is_stand_in` read one with or without its server.
+5. **Which ids:** users, titles (films, shows, seasons, episodes, tracks, albums), libraries and people. Not a device's
+   id (the app's own), not an image tag, not anything FinStats numbers itself, and not a tracker's own row id
+   (`jellystat:…`, `streamystats:…`, `tautulli:<n>`), by which an import is recognised again and which is therefore the
+   same before and after. `ID_COLUMNS` lists every column that holds one, `PARTS` every column an id is only a part of
+   (a restored play's import id, an alert's key, a notification's key and link, a finding's key and evidence, an audit
+   entry's target and detail, a person's list of libraries), each with its rule in `servers.rs`; a test holds both lists
+   to the schema, so a text column added tomorrow has to be said to hold an id or not.
+6. **The update is all or nothing** (`servers::file_under`, run by migration 47 in its transaction): stopped anywhere,
+   the database is as the version before left it, and the next start does it whole. A test stops it at every step and
+   compares every row of every table. The rewrite is unconditional, in SQL for the plain columns and row by row for
+   the strings, and ends by looking for anything left ("Database" 23).
+7. **A play says which server it was on from its own ids** (`playbacks.server_id`, a generated column read from
+   `user_id`): nothing writes it, so nothing can make it disagree. It has no index until something reads by it.
+   `server_events` has no id of its own to say it with, so it carries the number.
+8. **`servers` holds what a server is called, not how it is reached.** Row 1 is made by the migration from what the
+   settings called the server; its name, version and the id Jellyfin gives itself are kept there (`heard`), and `named`
+   answers the owner's own name for it when they gave one. The address and the key stay in the settings, where the
+   environment can stand in for them. The rest of what the owner decided for a second server (its sign-in switch, its
+   place among play links, "(2)" behind a name already taken, "-2" behind the id of a copied server, keeping or
+   throwing away its data when it goes, a command that lets somebody back in) has its columns or its note here and no
+   code: 2.5.0 does the database and nothing else.
+9. **What still names one server**, for whoever adds the second: `ids::FIRST` at every edge without a server to ask
+   (search for it), the one `JfConfig`, the single settings rows (`jellyfin_url`, `jellyfin_api_key`,
+   `library_synced_at`, `changes_checked_at`, `portraits_read`, `events_read_from`, `server_info`), `task_runs` by job
+   alone, `home_addresses` by address alone, `server_events.id` (Jellyfin's own counter, the table's key), the picture
+   cache's names for server 1, and `capacity`, which matches growth by a library's name.
+10. **Which server an id is from is FinStats' to say, never the sender's** (`ids::stored`). An id that arrives with a
+    number and a colon already in front (a row of an import file, a session a server reports, `2:c41d77aa…`) is that
+    sender's own odd id and is kept under the server it arrived from (`1:2:c41d77aa…`), like any other text a server may
+    call something. Believed, it put history under a server FinStats does not follow: plays that are nobody's, a second
+    person of the same name in the list, and rows the second server would inherit the day it is added. Only the
+    arriving server's own number is taken as already there, so an id may pass an edge twice. Somebody asking
+    (`ids::asked`) does name the server, and one that is not followed has nothing under it; the number is read from the
+    id as written, before a dash is taken out of it (`-1:…` is not server 1).
+
+## Update screen (`update.rs`, `web/update.html`, `js/update.js`, `update.css`, 2.5.0)
+
+1. **While an update rewrites the history, FinStats listens and every address answers with one page** that says where
+   the update is; nothing answered until now, a browser showed a refused connection, and whatever watches the container
+   saw it unhealthy and might restart it half way. `main::serve` binds first and opens the database behind
+   `update::open` when `db::pending_rewrite` says a rewrite is due; any other start opens it as before, with the same
+   steps said in the log (`update::logged`).
+2. **The page opens FinStats by itself when it is done** (the owner, 2026-12-16: "auto redirect the user after its
+   done. no need to manually click"): it stays up while FinStats starts behind it, asks `/api/status` until FinStats
+   itself answers, and loads the address it was opened on again. `main::serve` stops the screen only when the real
+   router is about to be served, on the same listener, so no request meets a closed port.
+3. **What it answers is small:** the page and the UI's own files (FinUI's stylesheet as it ships: nobody's own look can
+   be read from a database being rewritten), `GET /api/update`, `POST /api/update/retry`, and `GET /api/status` so a
+   health check finds a server that is up. The rest of the API is 503 with `Retry-After`.
+4. **Nobody can sign in during an update, so the page is shown to anyone, and counts are not.** How many plays there
+   are, how large the database is and how much room it wanted are told only to a browser holding a session, read from
+   the database as it was before the update (a reader sees that until the update commits; `Screen::viewer`, each session
+   asked once). What the error said, which may name a folder, is told to an administrator's session alone.
+5. **An update that stops keeps the screen up and says so** ("The update stopped. Nothing was lost."): the disk, with
+   what it needs and has, or anything else, with a pointer to the log. *Try again* runs it again and anyone may press
+   it: it is what a restart would do. `/api/status` answers 503 meanwhile, so a watcher sees it. A stop asked for
+   (SIGTERM) during an update ends the process at once: what the update had written was never committed.
+6. **Its words say what the update does and never why** ("Servers" 2): "a new, future-proof structure", then what is
+   being moved. The steps are the update's own (`servers::Step`), and the bar's parts are as wide as each step's
+   measured share of the work (`WEIGHTS`). The time left comes from how fast the whole has moved since the plays began,
+   and is not said before there is a rate.
 
 ## HTTP server (`main.rs`, `api.rs`)
 
@@ -319,6 +439,10 @@ Contents:
    person in one of those); anything else is the same 404 as an unknown id.
 5. A picture missing from the cache is fetched by one request while the others wait for the file it writes (`Fetches`);
    one the source failed to give is not asked for again for `FAILED_TTL` (30 s), a stale copy served meanwhile.
+6. **A picture's file is named by the id Jellyfin knows it by, for the first server** (`cache_name`), and with `s2-` and
+   so on in front for another. So the update to ids that carry their server throws no cache away, two servers' pictures
+   never share a name, and no file name holds a colon, which a data folder on a Windows disk cannot have. Jellyfin is
+   asked for a picture by its own id (`api::fetch_picture`).
 
 ## Track languages (`media.rs`)
 
@@ -1054,6 +1178,9 @@ Learned from real exports; also documented at the top of `import.rs`.
    again.
 9. Reading needs `see_server`; dismissing needs `manage` **and** `see_server` (`may_dismiss`), and is audited. Nothing in an
    answer is about plays or people. It is the whole library for `see_server`, not narrowed by library access.
+10. **A fingerprint hashes a title's id as Jellyfin gave it, without its server** (`ids::bare`). A finding's key names
+    the server (`gap:1:<show>:2`), so nothing is lost by it, and a finding set aside before ids carried their server
+    stays set aside: its fingerprint is of files that have not changed. A hash cannot be rewritten by an update.
 
 ## Capacity (`capacity.rs`, Server → Capacity, `/server/capacity`, 2.3.0)
 
@@ -1769,6 +1896,16 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     own timeline.
 19. A restored play's season and episode numbers go through `playback::bounded_index`, like every other play's, and the
     timeline count is held for one play at a time (`Restoring::timeline`).
+20. **A backup says whether its ids carry their server** (`FORMAT` 2 since 2.5.0, with `servers` in its first line: each
+    number, what Jellyfin calls that server and the id it gives itself, never its address or its key). A file of format 1
+    names everybody and every title as the one server there was did, and each of its rows gets that server as it is read
+    (`each_line`, `servers::file_row`), by the same rules the update applies to the tables: a test restores an old backup
+    into an empty FinStats and holds the result against the update of the database it was taken from. An older FinStats
+    refuses format 2 (`newer_format`): it would restore it beside its own history, every play a second time.
+21. **A file that says its ids carry their server is held to it before anything is restored** (`servers::not_of`, in
+    the pass that reads the whole file first): a row whose id has no server, or one FinStats does not follow, is not
+    something FinStats wrote, and the file is refused as no backup of FinStats'. Kept as written, such a row was history
+    that belonged to nobody ("Servers" 10).
 
 ## Trash (`trash.rs`, migration 37, 2.2.0)
 
@@ -1913,6 +2050,14 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 13. A paged list that comes back empty past its last page goes to the last page (`leaveEmptyPage`). A view is drawn
     through `keepFocus`, so a control drawn again by its own answer keeps the keyboard. Each history entry keeps the
     page behind it (`from`), and Esc goes back only when that is where it leads.
+14. **An id in an address is read as FinStats keeps it** (`ids.js`, `router.js`): a `:id` segment and the id-carrying
+    query names (`ID_QUERIES`) get the first server when they name none, and the address is rewritten once, in place, to
+    the one the page has now. Pages compare addresses and ids as text (which page the menu marks, whether a page is
+    one's own), so one spelling it is: `idPath` keeps the colon a colon. A route without an id is never rewritten, and a
+    rewrite is never repeated: on the first try every address without an id was rewritten for ever (`/` to `/`).
+15. **Jellyfin is sent its own id** (`bareId`): the one link the browser builds itself is "Open in Jellyfin" in the
+    context menu. Pages pinned to the menu are kept by address, and one's own profile pinned before 2.5.0 is read as the
+    same page (`state.js`).
 
 ## Tables (`tables.js`)
 

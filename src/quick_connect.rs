@@ -632,7 +632,7 @@ mod tests {
         assert_eq!(poll(&app, "192.168.1.10", &h, &id).await.1["state"], "waiting");
         jf.approved.store(true, Ordering::SeqCst);
         // Approved, and then disabled; the browser asks only now.
-        let uid = crate::db::norm_id("a1b2c3d4-0000-0000-0000-000000000001");
+        let uid = crate::ids::asked("a1b2c3d4-0000-0000-0000-000000000001");
         app.db.call({ let uid = uid.clone(); move |c| Ok(c.execute("INSERT INTO users(id, name, is_admin, is_disabled, updated_at) VALUES (?1, 'alice', 1, 1, ?2)", crate::db::rusqlite::params![uid, crate::db::now()])?) }).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
         poll(&app, "192.168.1.10", &h, &id).await;

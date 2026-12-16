@@ -33,13 +33,25 @@ use crate::db::rusqlite::{Connection, OptionalExtension, params_from_iter};
 use crate::db::{self, Db, SqlValue};
 use crate::state::{Settings, Tasks};
 
-pub const FORMAT: i64 = 1;
+/// What a backup's first line says it is. 2 since 2.5.0: its ids carry their server (`ids.rs`). A file of format 1 names
+/// everybody and every title as the one server there was did, and gets that server as it is read (`each_line`); an older
+/// FinStats refuses a file of format 2, which it would otherwise restore beside the history it has, every play twice.
+pub const FORMAT: i64 = 2;
+/// The last format whose ids carry no server.
+const BEFORE_SERVERS: i64 = 1;
 const PREFIX: &str = "finstats-backup-";
 const SUFFIX: &str = ".jsonl.gz";
 
 /// In the order they are written, which is also the order they must be read in: a timeline row
 /// needs its play to exist.
-const TABLES: [&str; 15] = ["playbacks", "playback_events", "manual_seen", "user_permissions", "home_addresses", "server_events", "devices", "security_alerts", "audit", "watchlist", "located", "health_dismissed", "appearance", "welcomed", "key_templates"];
+pub(crate) const TABLES: [&str; 15] = ["playbacks", "playback_events", "manual_seen", "user_permissions", "home_addresses", "server_events", "devices", "security_alerts", "audit", "watchlist", "located", "health_dismissed", "appearance", "welcomed", "key_templates"];
+
+/// The servers a backup's ids are counted from, for its first line.
+fn servers(conn: &Connection) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare("SELECT id, COALESCE(NULLIF(TRIM(custom_name), ''), name), jellyfin_id FROM servers ORDER BY id")?;
+    let rows = stmt.query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "jellyfin_id": r.get::<_, Option<String>>(2)? })))?;
+    Ok(rows.collect::<db::rusqlite::Result<_>>()?)
+}
 
 pub fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join("backups")
@@ -185,7 +197,10 @@ fn export_named(db: &Db, dir: &Path, tasks: Option<(&Tasks, &'static str)>, name
         let mut out = GzEncoder::new(BufWriter::with_capacity(1 << 20, file), Compression::new(6));
         let header = json!({
             "finstats_backup": FORMAT, "app_version": env!("CARGO_PKG_VERSION"), "created_at": db::now(),
-            "server_name": db::get_setting(&tx, "server_name")?, "counts": counts.clone(),
+            "server_name": crate::servers::named(&tx, crate::ids::FIRST)?.map(|(name, _)| name), "counts": counts.clone(),
+            // Which server each number in front of an id is, by what Jellyfin calls it and the id it gives itself: never
+            // its address or its key.
+            "servers": servers(&tx)?,
         });
         writeln!(out, "{header}")?;
         if let Some(raw) = db::get_setting(&tx, "settings")? {
@@ -568,7 +583,7 @@ fn open_backup(path: &Path) -> Result<(Box<dyn BufRead>, std::sync::Arc<std::syn
 fn each_line(path: &Path, limits: Limits, mut f: impl FnMut(u64, Value, usize, f64) -> Result<()>) -> Result<Option<String>> {
     let (mut reader, counter, total_bytes) = open_backup(path)?;
     let most = total_bytes.saturating_mul(limits.ratio).max(limits.floor).min(limits.cap);
-    let (mut line, mut unpacked, mut from_version, mut saw_header) = (String::new(), 0u64, None, false);
+    let (mut line, mut unpacked, mut from_version, mut saw_header, mut format) = (String::new(), 0u64, None, false, FORMAT);
     for n in 0u64.. {
         line.clear();
         let got = crate::import::read_line_at_most(&mut reader, &mut line, crate::import::LINE_MAX).with_context(|| crate::i18n::t("server.backup.unreadable", &[]))?;
@@ -582,17 +597,27 @@ fn each_line(path: &Path, limits: Limits, mut f: impl FnMut(u64, Value, usize, f
         if line.trim().is_empty() {
             continue;
         }
-        let v: Value = serde_json::from_str(&line).with_context(|| crate::i18n::t("server.backup.not_json", &[("line", (n + 1).to_string().into())]))?;
+        let mut v: Value = serde_json::from_str(&line).with_context(|| crate::i18n::t("server.backup.not_json", &[("line", (n + 1).to_string().into())]))?;
         if !saw_header {
-            let Some(format) = v["finstats_backup"].as_i64() else {
+            let Some(said) = v["finstats_backup"].as_i64() else {
                 bail!(crate::i18n::t("server.backup.not_finstats", &[]));
             };
-            if format > FORMAT {
-                bail!(crate::i18n::t("server.backup.newer_format", &[("format", format.to_string().into())]));
+            if said > FORMAT {
+                bail!(crate::i18n::t("server.backup.newer_format", &[("format", said.to_string().into())]));
             }
+            format = said;
             from_version = Some(v["app_version"].as_str().map(str::to_string));
             saw_header = true;
             continue;
+        }
+        // A file from before ids carried their server is the first server's: until a second can be added, there is no
+        // other it could be from.
+        if format <= BEFORE_SERVERS {
+            crate::servers::file_row(crate::ids::FIRST, &mut v);
+        } else if crate::servers::not_of(crate::ids::FIRST, &v).is_some() {
+            // A file that says its ids carry their server, with one that does not or that names a server FinStats does
+            // not follow: FinStats did not write that, and kept as written it would be history that is nobody's.
+            bail!(crate::i18n::t("server.backup.not_finstats", &[]));
         }
         let done = counter.load(std::sync::atomic::Ordering::Relaxed) as f64 / total_bytes as f64;
         f(n, v, line.len(), done)?;
@@ -1249,15 +1274,15 @@ mod tests {
         let source = Db::open(&tmp.join("source.db")).unwrap();
         source.conn().unwrap().execute_batch(
             "INSERT INTO playbacks(id, source, source_id, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s, deleted_at) VALUES
-               (1, 'jellystat', 'jellystat:kept',    'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 1700001000, 1700001600, 600, NULL),
-               (2, 'jellystat', 'jellystat:trashed', 'u1', 'alice', 'i2', 'Sintel',         'Movie', 1700005000, 1700005600, 600, 1700007000);",
+               (1, 'jellystat', 'jellystat:kept',    '1:u1', 'alice', '1:i1', 'Big Buck Bunny', 'Movie', 1700001000, 1700001600, 600, NULL),
+               (2, 'jellystat', 'jellystat:trashed', '1:u1', 'alice', '1:i2', 'Sintel',         'Movie', 1700005000, 1700005600, 600, 1700007000);",
         ).unwrap();
         let file = dir(&tmp).join(export(&source, &dir(&tmp), None).unwrap().name);
         // Here, the first play is in the trash already, and the backup has it in history.
         let target = Db::open(&tmp.join("target.db")).unwrap();
         target.conn().unwrap().execute_batch(
             "INSERT INTO playbacks(id, source, source_id, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s, deleted_at) VALUES
-               (40, 'jellystat', 'jellystat:kept', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 1700001000, 1700001600, 600, 1700009000);",
+               (40, 'jellystat', 'jellystat:kept', '1:u1', 'alice', '1:i1', 'Big Buck Bunny', 'Movie', 1700001000, 1700001600, 600, 1700009000);",
         ).unwrap();
         let r = restore(&target, &file, false, None).unwrap();
         assert_eq!((r.plays_imported, r.plays_skipped), (1, 1));
@@ -1282,10 +1307,10 @@ mod tests {
         let db = Db::open(&tmp.join("finstats.db")).unwrap();
         db.conn().unwrap().execute_batch(
             "INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s)
-               VALUES (1, 'live', 'u1', 'alice', 'old', 'Big Buck Bunny', 'Movie', 1700001000, 1700001600, 600);",
+               VALUES (1, 'live', '1:u1', 'alice', '1:old', 'Big Buck Bunny', 'Movie', 1700001000, 1700001600, 600);",
         ).unwrap();
         let file = dir(&tmp).join(export(&db, &dir(&tmp), None).unwrap().name);
-        db.conn().unwrap().execute("UPDATE playbacks SET item_id = 'new' WHERE id = 1", []).unwrap(); // what re-linking does
+        db.conn().unwrap().execute("UPDATE playbacks SET item_id = '1:new' WHERE id = 1", []).unwrap(); // what re-linking does
         let r = restore(&db, &file, false, None).unwrap();
         assert_eq!((r.plays_imported, r.plays_skipped), (0, 1));
         assert_eq!(db.conn().unwrap().query_row("SELECT COUNT(*) FROM playbacks", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
@@ -1303,17 +1328,17 @@ mod tests {
             let c = source.conn().unwrap();
             c.execute_batch(
                 "INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s, remote_ip, active, group_id)
-                   VALUES (7, 'live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 1700001000, 1700001600, 600, '192.168.1.10', 1, 7),
-                          (9, 'jellystat', 'u2', 'bob', 'i1', 'Big Buck Bunny', 'Movie', 1700001005, 1700001600, 590, '203.0.113.7', 0, 7);
+                   VALUES (7, 'live', '1:u1', 'alice', '1:i1', 'Big Buck Bunny', 'Movie', 1700001000, 1700001600, 600, '192.168.1.10', 1, 7),
+                          (9, 'jellystat', '1:u2', 'bob', '1:i1', 'Big Buck Bunny', 'Movie', 1700001005, 1700001600, 590, '203.0.113.7', 0, 7);
                  UPDATE playbacks SET source_id = 'jellystat:abc' WHERE id = 9;
                  INSERT INTO playback_events(playback_id, at, kind, position_s) VALUES (7, 1000, 'start', 0), (7, 1300, 'pause', 300);
-                 INSERT INTO manual_seen(user_id, item_id, created_at) VALUES ('u1', 'e1', 5);
-                 INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('u2', '[\"see_everyone\"]', 5);
+                 INSERT INTO manual_seen(user_id, item_id, created_at) VALUES ('1:u1', '1:e1', 5);
+                 INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('1:u2', '[\"see_everyone\"]', 5);
                  INSERT INTO settings(key, value) VALUES ('settings', '{\"min_play_s\": 42, \"home_addresses\": [\"203.0.113.7\"]}'), ('jellyfin_api_key', 'secret-key'), ('jellyfin_url', 'http://jellyfin.internal:8096'), ('device_id', 'secret-device');
-                 INSERT INTO sessions(token_hash, user_id, user_name, is_admin, created_at, expires_at) VALUES ('secret-session-hash', 'u1', 'alice', 1, 1, 9999999999);
+                 INSERT INTO sessions(token_hash, user_id, user_name, is_admin, created_at, expires_at) VALUES ('secret-session-hash', '1:u1', 'alice', 1, 1, 9999999999);
                  INSERT INTO services(kind, name, url, username, secret, created_at) VALUES ('sonarr', 'Sonarr', 'http://sonarr.internal:8989', 'secret-service-user', 'secret-service-key', 1);
-                 INSERT INTO api_keys(token_hash, user_id, name, permissions, created_at) VALUES ('secret-key-hash', 'u1', 'laptop', '[\"activity:read\"]', 1);
-                 INSERT INTO audit(at, kind, user_id, user_name, target, detail) VALUES (5, 'setting_changed', 'u1', 'alice', NULL, '{\"changed\":[{\"key\":\"min_play_s\"}]}');",
+                 INSERT INTO api_keys(token_hash, user_id, name, permissions, created_at) VALUES ('secret-key-hash', '1:u1', 'laptop', '[\"activity:read\"]', 1);
+                 INSERT INTO audit(at, kind, user_id, user_name, target, detail) VALUES (5, 'setting_changed', '1:u1', 'alice', NULL, '{\"changed\":[{\"key\":\"min_play_s\"}]}');",
             )
             .unwrap();
         }
@@ -1336,22 +1361,22 @@ mod tests {
         let n = |sql: &str| -> i64 { c.query_row(sql, [], |r| r.get(0)).unwrap() };
         assert_eq!(n("SELECT COUNT(*) FROM playbacks WHERE active = 1"), 0);
         // The timeline followed its play to the new id, and the home address made bob's play local.
-        assert_eq!(n("SELECT COUNT(*) FROM playback_events e JOIN playbacks p ON p.id = e.playback_id WHERE p.user_id = 'u1'"), 2);
-        assert_eq!(n("SELECT is_local FROM playbacks WHERE user_id = 'u2'"), 1);
+        assert_eq!(n("SELECT COUNT(*) FROM playback_events e JOIN playbacks p ON p.id = e.playback_id WHERE p.user_id = '1:u1'"), 2);
+        assert_eq!(n("SELECT is_local FROM playbacks WHERE user_id = '1:u2'"), 1);
         assert_eq!(n("SELECT COUNT(DISTINCT group_id) FROM playbacks WHERE group_id IS NOT NULL"), 1);
         assert_eq!(n("SELECT COUNT(*) FROM audit WHERE kind = 'setting_changed'"), 1, "restoring twice adds no audit rows");
         assert_eq!(n("SELECT COUNT(*) FROM api_keys"), 0, "a key never arrives with a backup");
         assert_eq!(n("SELECT COUNT(*) FROM user_permissions"), 0, "a grant past what everyone has here came with the backup");
         assert_eq!(Settings::load(&c).unwrap().min_play_s, 42);
         // A grant taken away since the backup was made stays taken away: last month's backup gave every one back.
-        c.execute("INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('u2', '[]', 6)", []).unwrap();
+        c.execute("INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('1:u2', '[]', 6)", []).unwrap();
         restore(&target, &file, true, None).unwrap();
-        let grants: String = c.query_row("SELECT permissions FROM user_permissions WHERE user_id = 'u2'", [], |r| r.get(0)).unwrap();
+        let grants: String = c.query_row("SELECT permissions FROM user_permissions WHERE user_id = '1:u2'", [], |r| r.get(0)).unwrap();
         assert_eq!(grants, "[]", "a restore gave back a grant taken away");
         // It may still take one away, as a change in Settings would: a grant given since is not in the backup.
-        c.execute("UPDATE user_permissions SET permissions = '[\"see_everyone\",\"manage\"]' WHERE user_id = 'u2'", []).unwrap();
+        c.execute("UPDATE user_permissions SET permissions = '[\"see_everyone\",\"manage\"]' WHERE user_id = '1:u2'", []).unwrap();
         restore(&target, &file, true, None).unwrap();
-        let grants: String = c.query_row("SELECT permissions FROM user_permissions WHERE user_id = 'u2'", [], |r| r.get(0)).unwrap();
+        let grants: String = c.query_row("SELECT permissions FROM user_permissions WHERE user_id = '1:u2'", [], |r| r.get(0)).unwrap();
         assert_eq!(grants, "[\"see_everyone\"]", "a restore narrows to what both say");
 
         // Without settings: history only.
@@ -1373,22 +1398,22 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
         let source = Db::open(&tmp.join("source.db")).unwrap();
         source.conn().unwrap().execute_batch(
-            "INSERT INTO watchlist(id, user_id, kind, item_id, tmdb_id, title, year, added_at) VALUES (1, 'u1', 'Movie', 'i1', '10378', 'Big Buck Bunny', 2008, 50);
-             INSERT INTO watchlist(id, user_id, kind, tvdb_id, title, added_at) VALUES (2, 'u1', 'Series', '380002', 'Nightfall Bay', 60);
-             INSERT INTO watchlist(id, user_id, kind, imdb_id, title, added_at) VALUES (3, 'u2', 'Movie', 'tt1727587', 'Sintel', 70);",
+            "INSERT INTO watchlist(id, user_id, kind, item_id, tmdb_id, title, year, added_at) VALUES (1, '1:u1', 'Movie', '1:i1', '10378', 'Big Buck Bunny', 2008, 50);
+             INSERT INTO watchlist(id, user_id, kind, tvdb_id, title, added_at) VALUES (2, '1:u1', 'Series', '380002', 'Nightfall Bay', 60);
+             INSERT INTO watchlist(id, user_id, kind, imdb_id, title, added_at) VALUES (3, '1:u2', 'Movie', 'tt1727587', 'Sintel', 70);",
         ).unwrap();
         let made = export(&source, &dir(&tmp), None).unwrap();
         let file = dir(&tmp).join(&made.name);
 
         let target = Db::open(&tmp.join("target.db")).unwrap();
         // Here already: the same film, put on the list later, by its id alone.
-        target.conn().unwrap().execute_batch("INSERT INTO watchlist(id, user_id, kind, tmdb_id, title, added_at) VALUES (1, 'u1', 'Movie', '10378', 'Big Buck Bunny', 80);").unwrap();
+        target.conn().unwrap().execute_batch("INSERT INTO watchlist(id, user_id, kind, tmdb_id, title, added_at) VALUES (1, '1:u1', 'Movie', '10378', 'Big Buck Bunny', 80);").unwrap();
         restore(&target, &file, false, None).unwrap();
         restore(&target, &file, false, None).unwrap();
         let c = target.conn().unwrap();
         let rows: Vec<(String, String, i64)> = c.prepare("SELECT user_id, title, added_at FROM watchlist ORDER BY user_id, added_at").unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
-        assert_eq!(rows, [("u1".into(), "Big Buck Bunny".into(), 50), ("u1".into(), "Nightfall Bay".into(), 60), ("u2".into(), "Sintel".into(), 70)],
+        assert_eq!(rows, [("1:u1".into(), "Big Buck Bunny".into(), 50), ("1:u1".into(), "Nightfall Bay".into(), 60), ("1:u2".into(), "Sintel".into(), 70)],
             "one entry per title and person, with the older date; twice is once");
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1402,18 +1427,18 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
         let source = Db::open(&tmp.join("source.db")).unwrap();
         source.conn().unwrap().execute_batch(
-            "INSERT INTO located(from_id, to_id, at, by) VALUES ('plex:5', 'empire', 100, 'u1');
+            "INSERT INTO located(from_id, to_id, at, by) VALUES ('1:plex:5', '1:empire', 100, '1:u1');
              INSERT INTO playbacks(source, source_id, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s)
-               VALUES ('tautulli', 'tautulli:1', 'u1', 'alice', 'plex:5', 'Star Wars: Episode V - The Empire Strikes Back (1980)', 'Movie', 1700001000, 1700002000, 1000);",
+               VALUES ('tautulli', 'tautulli:1', '1:u1', 'alice', '1:plex:5', 'Star Wars: Episode V - The Empire Strikes Back (1980)', 'Movie', 1700001000, 1700002000, 1000);",
         ).unwrap();
         let made = export(&source, &dir(&tmp), None).unwrap();
         let target = Db::open(&tmp.join("target.db")).unwrap();
-        target.conn().unwrap().execute_batch("INSERT INTO items(id, type, name, production_year, updated_at) VALUES ('empire', 'Movie', 'The Empire Strikes Back', 1980, 1)").unwrap();
+        target.conn().unwrap().execute_batch("INSERT INTO items(id, type, name, production_year, updated_at) VALUES ('1:empire', 'Movie', 'The Empire Strikes Back', 1980, 1)").unwrap();
         restore(&target, &dir(&tmp).join(&made.name), false, None).unwrap();
         let c = target.conn().unwrap();
-        let to: String = c.query_row("SELECT to_id FROM located WHERE from_id = 'plex:5'", [], |r| r.get(0)).unwrap();
+        let to: String = c.query_row("SELECT to_id FROM located WHERE from_id = '1:plex:5'", [], |r| r.get(0)).unwrap();
         let at: String = c.query_row("SELECT item_id FROM playbacks WHERE source_id = 'tautulli:1'", [], |r| r.get(0)).unwrap();
-        assert_eq!((to.as_str(), at.as_str()), ("empire", "empire"));
+        assert_eq!((to.as_str(), at.as_str()), ("1:empire", "1:empire"));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -1426,17 +1451,17 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
         let source = Db::open(&tmp.join("source.db")).unwrap();
         source.conn().unwrap().execute_batch(
-            "INSERT INTO health_dismissed(key, fingerprint, note, at, by) VALUES ('copies:bbb', 'f1', 'the 4K one stays', 100, 'alice'), ('gap:lo:1', 'f2', NULL, 100, 'alice');
-             INSERT INTO health_findings(key, kind, item_id, title, evidence, fingerprint, found_at) VALUES ('copies:bbb', 'copies', 'bbb', 'Big Buck Bunny', '{}', 'f1', 100);",
+            "INSERT INTO health_dismissed(key, fingerprint, note, at, by) VALUES ('copies:1:bbb', 'f1', 'the 4K one stays', 100, 'alice'), ('gap:1:lo:1', 'f2', NULL, 100, 'alice');
+             INSERT INTO health_findings(key, kind, item_id, title, evidence, fingerprint, found_at) VALUES ('copies:1:bbb', 'copies', '1:bbb', 'Big Buck Bunny', '{}', 'f1', 100);",
         ).unwrap();
         let made = export(&source, &dir(&tmp), None).unwrap();
         let target = Db::open(&tmp.join("target.db")).unwrap();
-        target.conn().unwrap().execute_batch("INSERT INTO health_dismissed(key, fingerprint, note, at, by) VALUES ('gap:lo:1', 'f9', 'mine', 200, 'bob')").unwrap();
+        target.conn().unwrap().execute_batch("INSERT INTO health_dismissed(key, fingerprint, note, at, by) VALUES ('gap:1:lo:1', 'f9', 'mine', 200, 'bob')").unwrap();
         restore(&target, &dir(&tmp).join(&made.name), false, None).unwrap();
         let c = target.conn().unwrap();
         let rows: Vec<(String, String, Option<String>)> =
             c.prepare("SELECT key, fingerprint, note FROM health_dismissed ORDER BY key").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
-        assert_eq!(rows, [("copies:bbb".into(), "f1".into(), Some("the 4K one stays".into())), ("gap:lo:1".into(), "f9".into(), Some("mine".into()))]);
+        assert_eq!(rows, [("copies:1:bbb".into(), "f1".into(), Some("the 4K one stays".into())), ("gap:1:lo:1".into(), "f9".into(), Some("mine".into()))]);
         let findings: i64 = c.query_row("SELECT COUNT(*) FROM health_findings", [], |r| r.get(0)).unwrap();
         assert_eq!(findings, 0, "findings come from the library, not from a file");
         let _ = std::fs::remove_dir_all(&tmp);
@@ -1450,14 +1475,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let source = Db::open(&tmp.join("source.db")).unwrap();
-        source.conn().unwrap().execute_batch("INSERT INTO appearance(user_id, finui_preset, updated_at) VALUES ('alice', '0101', 100), ('bob', '02', 100);").unwrap();
+        source.conn().unwrap().execute_batch("INSERT INTO appearance(user_id, finui_preset, updated_at) VALUES ('1:alice', '0101', 100), ('1:bob', '02', 100);").unwrap();
         let made = export(&source, &dir(&tmp), None).unwrap();
         let target = Db::open(&tmp.join("target.db")).unwrap();
-        target.conn().unwrap().execute_batch("INSERT INTO appearance(user_id, finui_preset, updated_at) VALUES ('bob', '0001', 200)").unwrap();
+        target.conn().unwrap().execute_batch("INSERT INTO appearance(user_id, finui_preset, updated_at) VALUES ('1:bob', '0001', 200)").unwrap();
         restore(&target, &dir(&tmp).join(&made.name), false, None).unwrap();
         let c = target.conn().unwrap();
         let rows: Vec<(String, String)> = c.prepare("SELECT user_id, finui_preset FROM appearance ORDER BY user_id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
-        assert_eq!(rows, [("alice".into(), "0101".into()), ("bob".into(), "0001".into())]);
+        assert_eq!(rows, [("1:alice".into(), "0101".into()), ("1:bob".into(), "0001".into())]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -1470,17 +1495,17 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
         let source = Db::open(&tmp.join("source.db")).unwrap();
         source.conn().unwrap().execute_batch(
-            r#"INSERT INTO key_templates(id, user_id, name, permissions, everyone, created_at) VALUES (1, 'alice', 'Dashboards', '["activity:read"]', 1, 100), (2, 'bob', 'Scripts', '["tasks:edit"]', 0, 100);"#,
+            r#"INSERT INTO key_templates(id, user_id, name, permissions, everyone, created_at) VALUES (1, '1:alice', 'Dashboards', '["activity:read"]', 1, 100), (2, '1:bob', 'Scripts', '["tasks:edit"]', 0, 100);"#,
         ).unwrap();
         let made = export(&source, &dir(&tmp), None).unwrap();
         let target = Db::open(&tmp.join("target.db")).unwrap();
-        target.conn().unwrap().execute_batch(r#"INSERT INTO key_templates(id, user_id, name, permissions, everyone, created_at) VALUES (1, 'bob', 'Scripts', '["recap:read"]', 0, 200), (2, 'carol', 'Mine', '[]', 0, 200)"#).unwrap();
+        target.conn().unwrap().execute_batch(r#"INSERT INTO key_templates(id, user_id, name, permissions, everyone, created_at) VALUES (1, '1:bob', 'Scripts', '["recap:read"]', 0, 200), (2, '1:carol', 'Mine', '[]', 0, 200)"#).unwrap();
         for _ in 0..2 {
             restore(&target, &dir(&tmp).join(&made.name), false, None).unwrap();
         }
         let c = target.conn().unwrap();
         let rows: Vec<(String, String, String)> = c.prepare("SELECT user_id, name, permissions FROM key_templates ORDER BY user_id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
-        assert_eq!(rows, [("alice".into(), "Dashboards".into(), r#"["activity:read"]"#.into()), ("bob".into(), "Scripts".into(), r#"["recap:read"]"#.into()), ("carol".into(), "Mine".into(), "[]".into())]);
+        assert_eq!(rows, [("1:alice".into(), "Dashboards".into(), r#"["activity:read"]"#.into()), ("1:bob".into(), "Scripts".into(), r#"["recap:read"]"#.into()), ("1:carol".into(), "Mine".into(), "[]".into())]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -1492,14 +1517,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let source = Db::open(&tmp.join("source.db")).unwrap();
-        source.conn().unwrap().execute_batch("INSERT INTO welcomed(user_id, at) VALUES ('alice', 100), ('bob', 100);").unwrap();
+        source.conn().unwrap().execute_batch("INSERT INTO welcomed(user_id, at) VALUES ('1:alice', 100), ('1:bob', 100);").unwrap();
         let made = export(&source, &dir(&tmp), None).unwrap();
         let target = Db::open(&tmp.join("target.db")).unwrap();
-        target.conn().unwrap().execute_batch("INSERT INTO welcomed(user_id, at) VALUES ('bob', 50)").unwrap();
+        target.conn().unwrap().execute_batch("INSERT INTO welcomed(user_id, at) VALUES ('1:bob', 50)").unwrap();
         restore(&target, &dir(&tmp).join(&made.name), false, None).unwrap();
         let c = target.conn().unwrap();
         let rows: Vec<(String, i64)> = c.prepare("SELECT user_id, at FROM welcomed ORDER BY user_id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
-        assert_eq!(rows, [("alice".into(), 100), ("bob".into(), 50)]);
+        assert_eq!(rows, [("1:alice".into(), 100), ("1:bob".into(), 50)]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -1535,8 +1560,125 @@ mod tests {
         std::fs::write(&file, lines.iter().map(|l| l.to_string() + "\n").collect::<String>()).unwrap();
         (tmp, target, file)
     }
+    /// A backup written before ids carried their server (format 1) names everybody and every title as the first server
+    /// did. Restored, its rows are the first server's: they meet what is here already, and nothing comes in twice.
+    #[test]
+    fn a_backup_from_before_ids_carried_their_server_is_restored_under_the_first() {
+        let now = db::now();
+        let play = |id: i64, source: &str, source_id: Value, user: &str, item: &str, at: i64| json!({ "t": "playbacks", "r": { "id": id, "source": source, "source_id": source_id,
+            "user_id": user, "user_name": "alice", "item_id": item, "item_name": "Big Buck Bunny", "item_type": "Movie", "series_id": Value::Null, "library_id": "films",
+            "started_at": now - 90_000 + at, "ended_at": now - 89_400 + at, "duration_s": 600, "active": 0 } });
+        let lines = [
+            json!({ "finstats_backup": 1, "app_version": "2.4.1" }),
+            play(1, "live", Value::Null, "9a3f0c52", "c41d77aa", 0),
+            play(2, "jellystat", json!("jellystat:0004d0b5"), "9a3f0c52", "c41d77aa", 3600),
+            play(3, "tautulli", json!("tautulli:482:9a3f0c52:17"), "9a3f0c52", "plex:12", 7200),
+            json!({ "t": "manual_seen", "r": { "user_id": "9a3f0c52", "item_id": "e101", "created_at": 5 } }),
+            json!({ "t": "devices", "r": { "device_id": "tv-1", "user_id": "9a3f0c52", "device_name": "TV", "first_seen": now - 100, "last_seen": now - 50 } }),
+            json!({ "t": "server_events", "r": { "id": 8841, "date": now - 100, "name": "alice signed in", "user_id": "9a3f0c52", "item_id": Value::Null } }),
+            json!({ "t": "security_alerts", "r": { "id": 3, "kind": "new_country", "severity": "medium", "user_id": "9a3f0c52", "user_name": "alice", "at": now - 100,
+                "dedupe": "country:9a3f0c52:FR", "details": "{}", "created_at": now - 100, "muted": 0 } }),
+            json!({ "t": "audit", "r": { "id": 9, "at": now - 100, "kind": "permissions_changed", "user_id": "9a3f0c52", "target": "e07b91d4", "detail": "{\"permissions\":[]}", "outcome": "ok" } }),
+            json!({ "t": "watchlist", "r": { "id": 4, "user_id": "9a3f0c52", "kind": "Movie", "item_id": "c41d77aa", "title": "Big Buck Bunny", "added_at": now - 100, "missing": 0 } }),
+            json!({ "t": "located", "r": { "from_id": "plex:12", "to_id": "c41d77aa", "at": now - 100, "by": "9a3f0c52" } }),
+            json!({ "t": "health_dismissed", "r": { "key": "gap:5e01:2", "fingerprint": "f1", "at": now - 100, "by": "alice" } }),
+            json!({ "t": "appearance", "r": { "user_id": "9a3f0c52", "finui_preset": "preset", "updated_at": now - 100 } }),
+            json!({ "t": "welcomed", "r": { "user_id": "9a3f0c52", "at": now - 100 } }),
+            json!({ "t": "key_templates", "r": { "id": 2, "user_id": "9a3f0c52", "name": "Reader", "permissions": "[]", "everyone": 0, "created_at": now - 100 } }),
+        ];
+        let (tmp, target, file) = restoring("backup-before-servers", &lines);
+        // The library has the title the owner's choice points at, and one play of the backup is here already, as 2.5 keeps it.
+        target.conn().unwrap().execute_batch(&format!(
+            "INSERT INTO items(id, type, name, updated_at) VALUES ('1:c41d77aa', 'Movie', 'Big Buck Bunny', 1);
+             INSERT INTO playbacks(source, source_id, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s)
+               VALUES ('jellystat', 'jellystat:0004d0b5', '1:9a3f0c52', 'alice', '1:c41d77aa', 'Big Buck Bunny', 'Movie', {}, {}, 600);",
+            now - 90_000 + 3600, now - 89_400 + 3600
+        )).unwrap();
+        let r = restore(&target, &file, false, None).unwrap();
+        assert_eq!((r.plays_imported, r.plays_skipped), (2, 1), "the play that was here is met, not doubled");
+        let c = target.conn().unwrap();
+        let all = |sql: &str| -> Vec<String> { c.prepare(sql).unwrap().query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect() };
+        assert_eq!(all("SELECT user_id || '|' || item_id || '|' || COALESCE(library_id, '-') || '|' || source_id FROM playbacks ORDER BY started_at"), [
+            format!("1:9a3f0c52|1:c41d77aa|1:films|restored:1:9a3f0c52:{}:{}", now - 90_000, now - 89_400),
+            "1:9a3f0c52|1:c41d77aa|-|jellystat:0004d0b5".to_string(),
+            // The Plex play is on the title the same file says its stand-in is (`located`, below), found under its new id.
+            "1:9a3f0c52|1:c41d77aa|1:films|tautulli:482:1:9a3f0c52:17".to_string(),
+        ]);
+        assert_eq!(all("SELECT user_id || '|' || item_id FROM manual_seen"), ["1:9a3f0c52|1:e101"]);
+        assert_eq!(all("SELECT device_id || '|' || user_id FROM devices"), ["tv-1|1:9a3f0c52"]);
+        assert_eq!(all("SELECT user_id FROM server_events"), ["1:9a3f0c52"]);
+        assert_eq!(all("SELECT user_id || '|' || dedupe FROM security_alerts"), ["1:9a3f0c52|country:1:9a3f0c52:FR"]);
+        assert_eq!(all("SELECT user_id || '|' || target FROM audit WHERE kind = 'permissions_changed'"), ["1:9a3f0c52|1:e07b91d4"]);
+        assert_eq!(all("SELECT user_id || '|' || item_id FROM watchlist"), ["1:9a3f0c52|1:c41d77aa"]);
+        assert_eq!(all("SELECT from_id || '|' || to_id || '|' || by FROM located"), ["1:plex:12|1:c41d77aa|1:9a3f0c52"]);
+        assert_eq!(all("SELECT key || '|' || by FROM health_dismissed"), ["gap:1:5e01:2|alice"]);
+        assert_eq!(all("SELECT user_id FROM appearance UNION ALL SELECT user_id FROM welcomed UNION ALL SELECT user_id FROM key_templates"), ["1:9a3f0c52"; 3]);
+        // The same file again: everything is here, under the same ids.
+        let again = restore(&target, &file, false, None).unwrap();
+        assert_eq!((again.plays_imported, again.other_rows), (0, 0), "a second restore of an old backup brought {again:?}");
+        assert_eq!(crate::servers::without_a_server(&c, 1).unwrap(), vec![]);
+        drop(c);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A backup this version writes says its ids carry their server (format 2), and they are taken as they are: read as
+    /// an old one, every id would get a second server in front.
+    #[test]
+    fn a_backup_says_its_ids_carry_their_server_and_they_are_kept_as_written() {
+        assert_eq!(FORMAT, 2);
+        let now = db::now();
+        let (tmp, target, file) = restoring("backup-with-servers", &[
+            json!({ "finstats_backup": 2, "app_version": "2.5.0" }),
+            json!({ "t": "playbacks", "r": { "id": 1, "source": "jellystat", "source_id": "jellystat:1", "user_id": "1:9a3f0c52", "user_name": "alice", "item_id": "1:c41d77aa", "item_name": "Big Buck Bunny",
+                "item_type": "Movie", "started_at": now - 9000, "ended_at": now - 8400, "duration_s": 600, "active": 0, "server_id": 1 } }),
+            json!({ "t": "security_alerts", "r": { "id": 3, "kind": "new_country", "severity": "medium", "user_id": "1:9a3f0c52", "user_name": "alice", "at": now - 100,
+                "dedupe": "country:1:9a3f0c52:FR", "details": "{}", "created_at": now - 100, "muted": 0 } }),
+        ]);
+        assert_eq!(restore(&target, &file, false, None).unwrap().plays_imported, 1, "a play's server is worked out from its ids, never written");
+        let c = target.conn().unwrap();
+        let row: (String, String, i64) = c.query_row("SELECT user_id, item_id, server_id FROM playbacks", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        assert_eq!(row, ("1:9a3f0c52".into(), "1:c41d77aa".into(), 1));
+        assert_eq!(c.query_row("SELECT dedupe FROM security_alerts", [], |r| r.get::<_, String>(0)).unwrap(), "country:1:9a3f0c52:FR");
+        drop(c);
+        // What this version exports says so in its first line, with the server its ids are counted from.
+        let made = export(&target, &tmp.join("out"), None).unwrap();
+        let mut first = String::new();
+        std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(std::fs::File::open(tmp.join("out").join(&made.name)).unwrap()), &mut first).unwrap();
+        let header: Value = serde_json::from_str(first.lines().next().unwrap()).unwrap();
+        assert_eq!((header["finstats_backup"].as_i64(), header["servers"][0]["id"].as_i64(), header["servers"][0]["name"].as_str()), (Some(2), Some(1), Some("Jellyfin")));
+        assert!(header["servers"][0].get("url").is_none() && !first.lines().next().unwrap().contains("192.168"), "a server's address is never in a backup");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A file that says its ids carry their server is held to it before anything is restored: an id with no server, or
+    /// with one FinStats does not follow, is not something FinStats wrote, and kept as written it would be history
+    /// that belongs to nobody.
+    #[test]
+    fn a_backup_whose_ids_are_not_the_servers_it_says_is_refused_whole() {
+        let now = db::now();
+        let play = |user: &str, item: &str, n: i64| {
+            json!({ "t": "playbacks", "r": { "id": n, "source": "jellystat", "source_id": format!("jellystat:{n}"), "user_id": user, "user_name": "alice", "item_id": item,
+                "item_name": "Big Buck Bunny", "item_type": "Movie", "started_at": now - 9000 - n, "ended_at": now - 8400 - n, "duration_s": 600, "active": 0 } })
+        };
+        for (what, rows) in [
+            ("an id without a server", vec![play("1:9a3f0c52", "1:c41d77aa", 1), play("9a3f0c52", "1:c41d77aa", 2)]),
+            ("an id of a server that is not followed", vec![play("1:9a3f0c52", "1:c41d77aa", 1), play("1:9a3f0c52", "2:c41d77aa", 2)]),
+            ("a mark on a title without a server", vec![play("1:9a3f0c52", "1:c41d77aa", 1), json!({ "t": "manual_seen", "r": { "user_id": "9a3f0c52", "item_id": "c41d77aa", "seen": 1, "at": now } })]),
+        ] {
+            let mut lines = vec![json!({ "finstats_backup": 2, "app_version": "2.5.0" })];
+            lines.extend(rows);
+            let (tmp, target, file) = restoring("backup-odd-ids", &lines);
+            assert!(restore(&target, &file, false, None).is_err(), "{what}: the file was restored");
+            let c = target.conn().unwrap();
+            assert_eq!(c.query_row("SELECT COUNT(*) FROM playbacks", [], |r| r.get::<_, i64>(0)).unwrap(), 0, "{what}: a play before it was kept");
+            assert_eq!(c.query_row("SELECT COUNT(*) FROM manual_seen", [], |r| r.get::<_, i64>(0)).unwrap(), 0, "{what}");
+            drop(c);
+            let _ = std::fs::remove_dir_all(&tmp);
+        }
+    }
+
     fn a_play() -> Value {
-        json!({ "t": "playbacks", "r": { "id": 1, "source": "live", "user_id": "u1", "user_name": "alice", "item_id": "i1", "item_name": "Big Buck Bunny",
+        json!({ "t": "playbacks", "r": { "id": 1, "source": "live", "user_id": "1:u1", "user_name": "alice", "item_id": "1:i1", "item_name": "Big Buck Bunny",
             "item_type": "Movie", "started_at": 1_700_001_000i64, "ended_at": 1_700_001_600i64, "duration_s": 600, "active": 0 } })
     }
     fn plays(db: &Db) -> i64 {
@@ -1611,16 +1753,16 @@ mod tests {
         let (tmp, target, file) = restoring("backup-grants", &[
             json!({ "finstats_backup": FORMAT, "app_version": "2.3.1" }),
             json!({ "t": "settings", "r": { "key": "settings", "value": serde_json::to_string(&backup_settings).unwrap() } }),
-            grant("u-row", r#"["see_everyone","manage"]"#),
-            grant("u-none", r#"["sign_in","manage","see_everyone","root"]"#),
+            grant("1:u-row", r#"["see_everyone","manage"]"#),
+            grant("1:u-none", r#"["sign_in","manage","see_everyone","root"]"#),
         ]);
         let c = target.conn().unwrap();
         db::set_setting(&c, "settings", &serde_json::to_string(&Settings { default_permissions: vec!["sign_in".into()], ..Settings::default() }).unwrap()).unwrap();
-        c.execute("INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('u-row', '[\"see_everyone\",\"see_network\"]', 1)", []).unwrap();
+        c.execute("INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('1:u-row', '[\"see_everyone\",\"see_network\"]', 1)", []).unwrap();
         restore(&target, &file, true, None).unwrap();
         let grants: Vec<(String, String)> = c.prepare("SELECT user_id, permissions FROM user_permissions ORDER BY user_id").unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
-        assert_eq!(grants, [("u-none".to_string(), r#"["sign_in"]"#.to_string()), ("u-row".to_string(), r#"["see_everyone"]"#.to_string())]);
+        assert_eq!(grants, [("1:u-none".to_string(), r#"["sign_in"]"#.to_string()), ("1:u-row".to_string(), r#"["see_everyone"]"#.to_string())]);
         assert_eq!(Settings::load(&c).unwrap().default_permissions, ["sign_in"]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1632,15 +1774,15 @@ mod tests {
     fn a_restore_of_the_history_alone_leaves_what_watches_over_it_alone() {
         let now = db::now();
         let play = |id: i64, started: i64, ended: i64| json!({ "t": "playbacks", "r": { "id": id, "source": "jellystat", "source_id": format!("jellystat:{id}"),
-            "user_id": "u1", "user_name": "alice", "item_id": "i1", "item_name": "Big Buck Bunny", "item_type": "Movie", "started_at": started, "ended_at": ended, "duration_s": 600 } });
+            "user_id": "1:u1", "user_name": "alice", "item_id": "1:i1", "item_name": "Big Buck Bunny", "item_type": "Movie", "started_at": started, "ended_at": ended, "duration_s": 600 } });
         let mut lines = vec![
             json!({ "finstats_backup": FORMAT, "app_version": "2.3.1" }),
             json!({ "t": "home_addresses", "r": { "ip": "203.0.113.7", "source": "lookup", "first_seen": now - 60, "last_seen": now - 60 } }),
-            json!({ "t": "security_alerts", "r": { "id": 1, "kind": "impossible_travel", "severity": "high", "user_id": "u1", "user_name": "alice", "at": now - 60,
-                "dedupe": "travel:u1:1", "details": "{}", "created_at": now - 60, "muted": 1 } }),
-            json!({ "t": "audit", "r": { "id": 1, "at": now - 60, "kind": "permissions_changed", "user_id": "u1", "user_name": "alice", "target": "u2", "detail": "{\"granted\":[\"manage\"]}" } }),
-            json!({ "t": "located", "r": { "from_id": "plex:1", "to_id": "not-in-the-library", "at": now - 60, "by": "u1" } }),
-            json!({ "t": "located", "r": { "from_id": "plex:2", "to_id": "empire", "at": now - 60, "by": "u1" } }),
+            json!({ "t": "security_alerts", "r": { "id": 1, "kind": "impossible_travel", "severity": "high", "user_id": "1:u1", "user_name": "alice", "at": now - 60,
+                "dedupe": "travel:1:u1:1", "details": "{}", "created_at": now - 60, "muted": 1 } }),
+            json!({ "t": "audit", "r": { "id": 1, "at": now - 60, "kind": "permissions_changed", "user_id": "1:u1", "user_name": "alice", "target": "1:u2", "detail": "{\"granted\":[\"manage\"]}" } }),
+            json!({ "t": "located", "r": { "from_id": "1:plex:1", "to_id": "1:not-in-the-library", "at": now - 60, "by": "1:u1" } }),
+            json!({ "t": "located", "r": { "from_id": "1:plex:2", "to_id": "1:empire", "at": now - 60, "by": "1:u1" } }),
             play(1, now - 7200, now - 6600),
             play(2, 0, 600),
             play(3, now - 600, 4_102_444_800),
@@ -1649,7 +1791,7 @@ mod tests {
         lines.extend((0..crate::playback::EVENTS_PER_PLAY as i64 + 5).map(|i| json!({ "t": "playback_events", "r": { "playback_id": 1, "at": now - 7200 + i, "kind": "pause", "position_s": i } })));
         let (tmp, target, file) = restoring("backup-security-state", &lines);
         let c = target.conn().unwrap();
-        c.execute("INSERT INTO items(id, type, name, updated_at) VALUES ('empire', 'Movie', 'The Empire Strikes Back', 1)", []).unwrap();
+        c.execute("INSERT INTO items(id, type, name, updated_at) VALUES ('1:empire', 'Movie', 'The Empire Strikes Back', 1)", []).unwrap();
         restore(&target, &file, false, None).unwrap();
         let n = |sql: &str| -> i64 { c.query_row(sql, [], |r| r.get(0)).unwrap() };
         assert_eq!(n("SELECT COUNT(*) FROM home_addresses"), 0, "a home address came with the history");
@@ -1657,7 +1799,7 @@ mod tests {
         assert_eq!(n("SELECT COUNT(*) FROM security_alerts"), 1, "the alert itself is history");
         assert_eq!(n("SELECT COUNT(*) FROM audit WHERE json_extract(detail, '$.restored_from') = '2.3.1' AND json_extract(detail, '$.granted[0]') = 'manage'"), 1, "an audit entry reads as this install's own");
         assert_eq!(n("SELECT COUNT(*) FROM located"), 1);
-        assert_eq!(n("SELECT COUNT(*) FROM located WHERE to_id = 'empire'"), 1);
+        assert_eq!(n("SELECT COUNT(*) FROM located WHERE to_id = '1:empire'"), 1);
         assert_eq!(n("SELECT COUNT(*) FROM playbacks"), 1, "a play from no real time came back");
         assert_eq!(n("SELECT COUNT(*) FROM playback_events"), crate::playback::EVENTS_PER_PLAY as i64);
         // Nor past it when the file is restored again: what the play has here counts.
@@ -1684,7 +1826,7 @@ mod tests {
         // The second play is one this install recorded itself, with the timeline it kept of it.
         c.execute_batch(
             "INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s)
-               VALUES (50, 'live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 1700009000, 1700009600, 600);
+               VALUES (50, 'live', '1:u1', 'alice', '1:i1', 'Big Buck Bunny', 'Movie', 1700009000, 1700009600, 600);
              INSERT INTO playback_events(playback_id, at, kind, position_s) VALUES (50, 1700009300, 'seek', 300);",
         )
         .unwrap();
@@ -1715,7 +1857,7 @@ mod tests {
         let most = crate::playback::EVENTS_PER_PLAY as i64;
         let mut second = a_play();
         second["r"]["id"] = json!(2);
-        second["r"]["user_id"] = json!("u2");
+        second["r"]["user_id"] = json!("1:u2");
         let mut lines = vec![json!({ "finstats_backup": FORMAT, "app_version": "2.4.1" }), a_play(), second];
         lines.extend((0..2 * (most + 3)).map(|i| json!({ "t": "playback_events", "r": { "playback_id": 1 + i % 2, "at": 1_700_001_000 + i / 2 % 600, "kind": "pause", "position_s": i / 2 } })));
         let (tmp, target, file) = restoring("backup-row-about", &lines);
@@ -1743,24 +1885,24 @@ mod tests {
     #[test]
     fn a_restored_play_counts_as_imported_however_it_says_it_was_seen() {
         let now = db::now();
-        let unknown = "0badc0de0badc0de0badc0de0badc0de";
+        let unknown = "1:0badc0de0badc0de0badc0de0badc0de";
         let (tmp, target, file) = restoring("backup-restored-live", &[
             json!({ "finstats_backup": FORMAT, "app_version": "2.3.1" }),
-            json!({ "t": "playbacks", "r": { "id": 1, "source": "live", "user_id": "u1", "user_name": "alice", "item_id": unknown, "item_name": "Anything",
+            json!({ "t": "playbacks", "r": { "id": 1, "source": "live", "user_id": "1:u1", "user_name": "alice", "item_id": unknown, "item_name": "Anything",
                 "item_type": "Movie", "started_at": now - 7200, "ended_at": now - 6600, "duration_s": 600 } }),
-            json!({ "t": "playbacks", "r": { "id": 2, "source": "live", "user_id": "u1", "user_name": "alice", "item_id": "i1", "item_name": "Big Buck Bunny",
+            json!({ "t": "playbacks", "r": { "id": 2, "source": "live", "user_id": "1:u1", "user_name": "alice", "item_id": "1:i1", "item_name": "Big Buck Bunny",
                 "item_type": "Movie", "started_at": now - 3600, "ended_at": now - 3000, "duration_s": 600 } }),
         ]);
         let c = target.conn().unwrap();
         // An import that holds the second play already, under the title it was renamed to.
-        c.execute("INSERT INTO playbacks(source, source_id, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('jellystat', 'jellystat:1', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', ?1, ?2, 600)",
+        c.execute("INSERT INTO playbacks(source, source_id, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES ('jellystat', 'jellystat:1', '1:u1', 'alice', '1:i1', 'Big Buck Bunny', 'Movie', ?1, ?2, 600)",
             [now - 3590, now - 3000]).unwrap();
-        c.execute("UPDATE playbacks SET item_id = 'i0' WHERE source_id = 'jellystat:1'", []).unwrap();
+        c.execute("UPDATE playbacks SET item_id = '1:i0' WHERE source_id = 'jellystat:1'", []).unwrap();
         assert_eq!(restore(&target, &file, false, None).unwrap().plays_imported, 2);
         assert!(!crate::artwork::known(&c, crate::artwork::Picture::Primary, unknown).unwrap(), "a restored play opened the picture proxy");
-        c.execute("UPDATE playbacks SET item_id = 'i1' WHERE source_id = 'jellystat:1'", []).unwrap();
-        assert_eq!(crate::playback::drop_relinked_duplicates(&c, 600, "i1").unwrap(), 1);
-        let left: String = c.query_row("SELECT COALESCE(source_id, 'live') FROM playbacks WHERE item_id = 'i1'", [], |r| r.get(0)).unwrap();
+        c.execute("UPDATE playbacks SET item_id = '1:i1' WHERE source_id = 'jellystat:1'", []).unwrap();
+        assert_eq!(crate::playback::drop_relinked_duplicates(&c, 600, "1:i1").unwrap(), 1);
+        let left: String = c.query_row("SELECT COALESCE(source_id, 'live') FROM playbacks WHERE item_id = '1:i1'", [], |r| r.get(0)).unwrap();
         assert_eq!(left, "jellystat:1", "the older import stands for the evening, not the restored row");
         assert_eq!(restore(&target, &file, false, None).unwrap().plays_imported, 0, "restoring again doubled a play");
         let _ = std::fs::remove_dir_all(&tmp);
@@ -1773,7 +1915,7 @@ mod tests {
         let now = db::now();
         let (tmp, target, file) = restoring("backup-numbers", &[
             json!({ "finstats_backup": FORMAT, "app_version": "2.3.1" }),
-            json!({ "t": "playbacks", "r": { "id": 1, "source": "jellystat", "source_id": "jellystat:1", "user_id": "u1", "user_name": "alice", "item_id": "i1",
+            json!({ "t": "playbacks", "r": { "id": 1, "source": "jellystat", "source_id": "jellystat:1", "user_id": "1:u1", "user_name": "alice", "item_id": "1:i1",
                 "item_name": "Big Buck Bunny", "item_type": "Movie", "started_at": now - 7200, "ended_at": now - 6600, "duration_s": i64::MAX, "paused_s": -5,
                 "position_s": i64::MAX, "runtime_s": i64::MIN, "start_position_s": i64::MAX, "pause_count": i64::MAX, "seek_count": -1, "deleted_at": i64::MAX } }),
         ]);
@@ -1793,7 +1935,7 @@ mod tests {
     fn a_restored_play_s_season_and_episode_are_numbers_a_show_can_have() {
         let now = db::now();
         let episode = |id: i64, season: Value, number: Value| json!({ "t": "playbacks", "r": { "id": id, "source": "jellystat", "source_id": format!("jellystat:{id}"),
-            "user_id": "u1", "user_name": "alice", "item_id": format!("e{id}"), "item_name": "Pilot", "item_type": "Episode", "series_id": "s1", "series_name": "Low Orbit",
+            "user_id": "1:u1", "user_name": "alice", "item_id": format!("1:e{id}"), "item_name": "Pilot", "item_type": "Episode", "series_id": "1:s1", "series_name": "Low Orbit",
             "started_at": now - 7200 + id * 600, "ended_at": now - 6600 + id * 600, "duration_s": 600, "season_number": season, "episode_number": number } });
         let (tmp, target, file) = restoring("backup-episode-numbers", &[
             json!({ "finstats_backup": FORMAT, "app_version": "2.4.1" }),
@@ -1883,9 +2025,9 @@ mod tests {
         assert!(plan.contains("idx_audit_double (at=? AND kind=? AND <expr>=? AND <expr>=? AND detail=? AND rowid<?)"), "{plan}");
         let (tmp, target, file) = restoring("backup-audit-doubles", &[
             json!({ "finstats_backup": FORMAT, "app_version": "2.3.1" }),
-            json!({ "t": "audit", "r": { "id": 1, "at": 1_700_000_000i64, "kind": "sign_in", "user_id": "u1", "target": "a", "detail": "{}" } }),
-            json!({ "t": "audit", "r": { "id": 2, "at": 1_700_000_000i64, "kind": "sign_in", "user_id": "u1", "target": "a", "detail": "{}" } }),
-            json!({ "t": "audit", "r": { "id": 3, "at": 1_700_000_000i64, "kind": "sign_in", "user_id": "u1", "target": "b", "detail": "{}" } }),
+            json!({ "t": "audit", "r": { "id": 1, "at": 1_700_000_000i64, "kind": "sign_in", "user_id": "1:u1", "target": "a", "detail": "{}" } }),
+            json!({ "t": "audit", "r": { "id": 2, "at": 1_700_000_000i64, "kind": "sign_in", "user_id": "1:u1", "target": "a", "detail": "{}" } }),
+            json!({ "t": "audit", "r": { "id": 3, "at": 1_700_000_000i64, "kind": "sign_in", "user_id": "1:u1", "target": "b", "detail": "{}" } }),
         ]);
         restore(&target, &file, false, None).unwrap();
         restore(&target, &file, false, None).unwrap();
@@ -1921,8 +2063,8 @@ mod tests {
             json!({ "t": "server_events", "r": { "id": 1, "date": now - 3600, "name": "a sign-in", "remote_ip": "" } }),
             json!({ "t": "server_events", "r": { "id": 2, "date": 4_102_444_800i64, "name": "from the future", "remote_ip": "" } }),
             json!({ "t": "server_events", "r": { "id": 3, "date": 0, "name": "from 1970", "remote_ip": "" } }),
-            json!({ "t": "devices", "r": { "device_id": "tv", "user_id": "u1", "first_seen": now - 3600, "last_seen": now - 60 } }),
-            json!({ "t": "devices", "r": { "device_id": "phone", "user_id": "u1", "first_seen": now - 3600, "last_seen": 4_102_444_800i64 } }),
+            json!({ "t": "devices", "r": { "device_id": "tv", "user_id": "1:u1", "first_seen": now - 3600, "last_seen": now - 60 } }),
+            json!({ "t": "devices", "r": { "device_id": "phone", "user_id": "1:u1", "first_seen": now - 3600, "last_seen": 4_102_444_800i64 } }),
         ]);
         restore(&target, &file, false, None).unwrap();
         let c = target.conn().unwrap();
@@ -2005,7 +2147,7 @@ mod tests {
             .unwrap()
             .execute_batch(
                 "INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s)
-                   VALUES (7, 'live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 1700001000, 1700001600, 600);
+                   VALUES (7, 'live', '1:u1', 'alice', '1:i1', 'Big Buck Bunny', 'Movie', 1700001000, 1700001600, 600);
                  INSERT INTO playback_events(playback_id, at, kind, position_s, from_s, detail) VALUES
                    (7, 1000, 'start', 0, NULL, NULL), (7, 1100, 'seek', 900, NULL, '1:45 → 15:00'), (7, 1200, 'seek', 30, NULL, '16:40 → 0:30');",
             )
@@ -2032,8 +2174,8 @@ mod tests {
             .unwrap()
             .execute_batch(
                 "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s, device_id)
-                   VALUES ('live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 1700100000, 1700100600, 600, 'tv'),
-                          ('live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 1700100180, 1700100900, 600, 'phone');",
+                   VALUES ('live', '1:u1', 'alice', '1:i1', 'Big Buck Bunny', 'Movie', 1700100000, 1700100600, 600, 'tv'),
+                          ('live', '1:u1', 'alice', '1:i1', 'Big Buck Bunny', 'Movie', 1700100180, 1700100900, 600, 'phone');",
             )
             .unwrap();
         let made = export(&source, &dir(&tmp), None).unwrap();
@@ -2051,7 +2193,7 @@ mod tests {
             .unwrap()
             .execute_batch(
                 "INSERT INTO playbacks(source, source_id, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s)
-                   VALUES ('streamystats', 'streamystats:1', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 1700100045, 1700100650, 600);",
+                   VALUES ('streamystats', 'streamystats:1', '1:u1', 'alice', '1:i1', 'Big Buck Bunny', 'Movie', 1700100045, 1700100650, 600);",
             )
             .unwrap();
         let r = restore(&imported, &file, false, None).unwrap();
