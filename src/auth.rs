@@ -492,13 +492,15 @@ async fn resolve(presented: Presented, from: Whence, door: Door, app: &App) -> R
     Ok(AuthUser { ip: from.ip, ..user })
 }
 
-/// Write a key's last use down, once a minute at most; its first use is an audit entry.
+/// Write a key's last use down, once a minute at most; its first use is an audit entry. `last` is the last use as this
+/// request read it, and only the request that finds it still so writes: of a burst that all read the same, one does, so a
+/// new key's first use is one entry however many requests it began with.
 fn touch_key(c: &Connection, id: i64, last: Option<i64>, actor: Actor, now: i64) -> anyhow::Result<()> {
     if !touch_due(last, now) {
         return Ok(());
     }
-    c.execute("UPDATE api_keys SET last_used_at = ?2, last_used_ip = ?3 WHERE id = ?1", params![id, now, actor.ip.map(|i| i.to_string())])?;
-    if last.is_none() {
+    let wrote = c.execute("UPDATE api_keys SET last_used_at = ?2, last_used_ip = ?3 WHERE id = ?1 AND last_used_at IS ?4", params![id, now, actor.ip.map(|i| i.to_string()), last])?;
+    if wrote == 1 && last.is_none() {
         audit::record_quietly(c, &audit::Entry::new("key_used", actor).at(now).target(id.to_string()));
     }
     Ok(())
@@ -972,17 +974,23 @@ fn room(map: &HashMap<IpAddr, Bucket>, key: IpAddr, max: u32, now: i64) -> Resul
     }
 }
 
+/// The sign-in limiter, held. A panic while it was held is no reason to refuse every sign-in after it: what it holds is
+/// counts, as good after as before.
+fn attempts(app: &App) -> std::sync::MutexGuard<'_, Attempts> {
+    app.login_attempts.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Sliding-window limiter against password guessing through FinStats: per address (an IPv6 /64) and per IPv6 /48. The whole
 /// server's minute is looked at where a name is put to Jellyfin (`forward`), never here: only real names fill it, so a
 /// refusal of everybody once it is full said that the names tried were real.
 fn check_rate_limit(app: &App, ip: IpAddr) -> Result<(), ApiError> {
-    app.login_attempts.lock().unwrap().take(ip, db::now())
+    attempts(app).take(ip, db::now())
 }
 
 /// A sign-in that worked is not a guess: it gives back its own attempt and nothing more. Clearing the address's count
 /// here let anybody allowed in guess at any account without a limit, a sign-in of their own between every nine.
 fn signed_in(app: &App, ip: IpAddr) {
-    app.login_attempts.lock().unwrap().give_back(ip);
+    attempts(app).give_back(ip);
 }
 
 /// A place in the server's minute for one attempt put to Jellyfin, taken in the same step as the look at whether there is
@@ -995,7 +1003,7 @@ pub(crate) struct Forwarded {
 /// Room in the server's minute for one more attempt put to Jellyfin, or the refusal to give it.
 fn forward(app: &App) -> Result<Forwarded, ApiError> {
     let now = db::now();
-    let mut a = app.login_attempts.lock().unwrap();
+    let mut a = attempts(app);
     a.forget_old(now);
     if a.failures.len() + a.forwarded >= FAILURES_PER_MINUTE {
         return Err(too_many(60 - (now - a.failures.front().copied().unwrap_or(now))));
@@ -1007,13 +1015,13 @@ fn forward(app: &App) -> Result<Forwarded, ApiError> {
 impl Forwarded {
     /// Jellyfin turned it down: one of the minute's failures.
     fn refused(self) {
-        self.app.login_attempts.lock().unwrap().failures.push_back(db::now());
+        attempts(&self.app).failures.push_back(db::now());
     }
 }
 
 impl Drop for Forwarded {
     fn drop(&mut self) {
-        let mut a = self.app.login_attempts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut a = attempts(&self.app);
         a.forwarded = a.forwarded.saturating_sub(1);
     }
 }
@@ -1021,7 +1029,7 @@ impl Drop for Forwarded {
 /// A sign-in refused, here or by Jellyfin. Answers whether it is this address's first failure of its window, the one
 /// written to the audit log.
 fn failed(app: &App, ip: IpAddr) -> bool {
-    let mut a = app.login_attempts.lock().unwrap();
+    let mut a = attempts(app);
     match a.buckets.get_mut(&attempt_bucket(ip)) {
         Some(b) if !b.audited => {
             b.audited = true;
@@ -1110,15 +1118,29 @@ fn kept_home(remote_access: bool, local: Option<bool>) -> bool {
     !remote_access && local != Some(true)
 }
 
+/// How much more than `typical` a refusal waits: 5 to 35%, drawn for each.
+const REFUSAL_JITTER: std::ops::Range<f64> = 1.05..1.35;
+
+/// When a refusal of a request that `began` then is answered: `typical` and a little more (`jitter`) after its start,
+/// whatever has been spent since.
+fn refusal_deadline(began: tokio::time::Instant, typical: std::time::Duration, jitter: f64) -> tokio::time::Instant {
+    began + typical.mul_f64(jitter)
+}
+
 /// Wait until `typical` and a little more (5 to 35%) has passed since `began`, and no longer if it has: every refusal, of a
 /// name refused here or one Jellyfin turned down, is answered at one deadline from the start of the request, or how soon
 /// it came would tell which names are somebody.
 async fn refuse_no_sooner(began: tokio::time::Instant, typical: std::time::Duration) {
-    let jitter = rand::RngExt::random_range(&mut rand::rng(), 1.05..1.35);
-    tokio::time::sleep_until(began + typical.mul_f64(jitter)).await;
+    let jitter = rand::RngExt::random_range(&mut rand::rng(), REFUSAL_JITTER);
+    tokio::time::sleep_until(refusal_deadline(began, typical, jitter)).await;
 }
 
 static FAILURE_TIME: std::sync::Mutex<FailureTime> = std::sync::Mutex::new(FailureTime(FailureTime::FIRST_GUESS));
+
+/// How long Jellyfin takes to turn a password down, held; after a panic too, as the limiter is ([`attempts`]).
+fn failure_time() -> std::sync::MutexGuard<'static, FailureTime> {
+    FAILURE_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// The Jellyfin addresses whose last sign-in question could not be answered, each with how long finding that out took.
 /// While one is here, a name refused without asking is told what a name put to it is told, as late: a name put to a
@@ -1126,14 +1148,19 @@ static FAILURE_TIME: std::sync::Mutex<FailureTime> = std::sync::Mutex::new(Failu
 /// answer said which names were somebody. Jellyfin's next answer to a sign-in takes its address out again.
 static UNANSWERED: std::sync::Mutex<Vec<(String, std::time::Duration)>> = std::sync::Mutex::new(Vec::new());
 
+/// That list, held; after a panic too.
+fn not_answering() -> std::sync::MutexGuard<'static, Vec<(String, std::time::Duration)>> {
+    UNANSWERED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// How long the last sign-in put to this Jellyfin took to fail, while it cannot answer.
 fn unanswered(base: &str) -> Option<std::time::Duration> {
-    UNANSWERED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().find(|(b, _)| b == base).map(|(_, took)| *took)
+    not_answering().iter().find(|(b, _)| b == base).map(|(_, took)| *took)
 }
 
 /// What the last sign-in put to this Jellyfin found: `Some(took)` when it could not answer, `None` when it did.
 fn saw_jellyfin(base: &str, could_not_answer: Option<std::time::Duration>) {
-    let mut list = UNANSWERED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut list = not_answering();
     list.retain(|(b, _)| b != base);
     if let Some(took) = could_not_answer {
         list.push((base.to_string(), took.min(FailureTime::LONGEST)));
@@ -1186,7 +1213,7 @@ pub async fn login(
     let (settings, typed) = (app.settings(), username.to_string());
     let tried = app.db.call(move |c| may_try(c, &settings, &typed)).await? != Some(false);
     let Some(place) = tried.then(|| forward(&app).ok()).flatten() else {
-        let typical = FAILURE_TIME.lock().unwrap().typical();
+        let typical = failure_time().typical();
         // While Jellyfin cannot answer, what a name put to it is told, and no sooner than that took.
         if let Some(took) = unanswered(jf.base()) {
             refuse_no_sooner(began, typical.max(took)).await;
@@ -1207,7 +1234,7 @@ pub async fn login(
         Err(AuthError::InvalidCredentials) => {
             saw_jellyfin(&base, None);
             let typical = {
-                let mut seen = FAILURE_TIME.lock().unwrap();
+                let mut seen = failure_time();
                 seen.saw(asked.elapsed());
                 seen.typical()
             };
@@ -1219,7 +1246,7 @@ pub async fn login(
             saw_jellyfin(&base, Some(began.elapsed()));
             tracing::warn!("login could not be checked against Jellyfin: {e:#}");
             // No sooner than a name refused here is told the same.
-            let typical = FAILURE_TIME.lock().unwrap().typical();
+            let typical = failure_time().typical();
             refuse_no_sooner(began, typical).await;
             return Err(jellyfin_unreachable());
         }
@@ -1680,10 +1707,10 @@ mod tests {
                 (err.0, began.elapsed())
             }
         };
-        let soonest = FAILURE_TIME.lock().unwrap().typical().mul_f64(0.8);
+        let soonest = failure_time().typical().mul_f64(0.8);
         let (alice, took) = try_as("alice", 1).await;
         assert_eq!(alice, StatusCode::BAD_GATEWAY, "Jellyfin could not be asked");
-        assert!(took >= soonest.min(FAILURE_TIME.lock().unwrap().typical().mul_f64(0.8)), "answered after {took:?}, sooner than a refusal");
+        assert!(took >= soonest.min(failure_time().typical().mul_f64(0.8)), "answered after {took:?}, sooner than a refusal");
         assert_eq!(try_as("mallory", 2).await.0, StatusCode::BAD_GATEWAY, "a name refused here is told what a name put to Jellyfin is");
         up.store(true, Ordering::SeqCst);
         assert_eq!(try_as("alice", 3).await.0, StatusCode::UNAUTHORIZED, "Jellyfin answers again");
@@ -1801,7 +1828,7 @@ mod tests {
         for n in 0..ATTEMPTS_REMEMBERED as u32 {
             let _ = check_rate_limit(&app, IpAddr::V4(std::net::Ipv4Addr::from(0x0a00_0000 + n)));
         }
-        assert!(app.login_attempts.lock().unwrap().remembered() <= ATTEMPTS_REMEMBERED, "it grew without end");
+        assert!(attempts(&app).remembered() <= ATTEMPTS_REMEMBERED, "it grew without end");
         assert!(check_rate_limit(&app, spent).is_err(), "an address that spent its tries was forgotten");
         assert!(check_rate_limit(&app, "198.51.100.1".parse().unwrap()).is_err(), "a newcomer was let in by forgetting another");
     }
@@ -1873,6 +1900,33 @@ mod tests {
         let other: IpAddr = "192.0.2.8".parse().unwrap();
         check_rate_limit(&app, other).unwrap();
         assert!(failed(&app, other), "another address's first");
+    }
+
+    /// A panic while the limiter or the failure time is held leaves its lock poisoned. Taken with `unwrap`, every sign-in,
+    /// the wizard and every Quick Connect code after it panicked until a restart; what the lock holds is counts, as good
+    /// after a panic as before it.
+    #[test]
+    fn a_poisoned_limiter_still_limits() {
+        fn poison<T>(m: &std::sync::Mutex<T>) {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _held = m.lock();
+                panic!("poisoned for the test");
+            }));
+            assert!(m.is_poisoned());
+        }
+        let app = crate::state::test_app();
+        let ip: IpAddr = "192.0.2.7".parse().unwrap();
+        poison(&app.login_attempts);
+        for _ in 0..MAX_ATTEMPTS {
+            check_rate_limit(&app, ip).unwrap();
+        }
+        assert!(check_rate_limit(&app, ip).is_err(), "and it still counts");
+        assert!(failed(&app, ip), "the window's first failure");
+        signed_in(&app, ip);
+        forward(&app).unwrap().refused();
+        poison(&FAILURE_TIME);
+        assert!(failure_time().typical() <= FailureTime::LONGEST);
+        FAILURE_TIME.clear_poison();
     }
 
     /// A session cookie is Secure whenever the page signing in is on https. A proxy says so with `X-Forwarded-Proto`, but
@@ -2474,20 +2528,33 @@ mod key_tests {
     /// Every refusal is answered no sooner than one deadline counted from when the request began, whether FinStats or
     /// Jellyfin turned the name down: a name refused here waited the typical time after its own lookups, a forwarded one
     /// answered at Jellyfin's own speed, and the difference told which names were somebody.
+    ///
+    /// The deadline is arithmetic and is held as that; what is left to the clock is a wait that is never too short, and an
+    /// order (who is answered first), neither of which a slow machine can fail.
     #[tokio::test]
     async fn every_refusal_is_answered_at_one_deadline_from_the_start() {
-        let typical = std::time::Duration::from_millis(100);
-        for already in [std::time::Duration::from_millis(1), std::time::Duration::from_millis(60)] {
+        let ms = std::time::Duration::from_millis;
+        let (typical, began) = (ms(100), tokio::time::Instant::now());
+        assert_eq!(refusal_deadline(began, typical, REFUSAL_JITTER.start), began + ms(105), "from the start, and a little more than typical");
+        assert_eq!(refusal_deadline(began, typical, REFUSAL_JITTER.end), began + ms(135));
+        assert_eq!(refusal_deadline(began - ms(250), typical, REFUSAL_JITTER.end), began - ms(115), "already late: nothing is added for the time spent");
+        for already in [ms(1), ms(90)] {
             let began = tokio::time::Instant::now();
             tokio::time::sleep(already).await;
-            refuse_no_sooner(began, typical).await;
-            let took = began.elapsed();
-            assert!(took >= typical && took <= typical.mul_f64(1.8), "{already:?} in, answered after {took:?}: sooner than Jellyfin ever is means nobody");
+            // Counted from now it would be answered 195 ms in at the soonest, and the timer would be first.
+            tokio::select! {
+                biased;
+                _ = refuse_no_sooner(began, typical) => {}
+                _ = tokio::time::sleep_until(began + ms(160)) => panic!("{already:?} in, the wait began again from there"),
+            }
+            assert!(began.elapsed() >= typical, "{already:?} in, answered after {:?}: sooner than Jellyfin ever is means nobody", began.elapsed());
         }
-        let began = tokio::time::Instant::now();
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        refuse_no_sooner(began, typical).await;
-        assert!(began.elapsed() < std::time::Duration::from_millis(330), "a refusal already late waits no longer");
+        // A refusal already late waits no longer: it is answered before a timer begun now for half the typical time.
+        tokio::select! {
+            biased;
+            _ = refuse_no_sooner(tokio::time::Instant::now() - ms(250), typical) => {}
+            _ = tokio::time::sleep(typical / 2) => panic!("a refusal already late waited again"),
+        }
     }
 
     /// A name refused without asking Jellyfin waits about as long as one Jellyfin turned down, or how fast the answer came
@@ -2514,6 +2581,27 @@ mod key_tests {
         assert!(touch_due(None, 1000));
         assert!(!touch_due(Some(1000 - 30), 1000));
         assert!(touch_due(Some(1000 - 61), 1000));
+    }
+
+    /// A burst of first requests with a new key all read it as never used, before any of them has written its use down:
+    /// each wrote a first use, and "its first use is an audit entry" was as many entries as there were requests. The same
+    /// burst at a minute's end is one write now.
+    #[test]
+    fn a_burst_of_first_requests_is_one_first_use() {
+        let c = conn();
+        let (id, _) = key_for(&c, "u2", &["activity:read"], false);
+        let by = |ip: &str| Actor { user_id: Some("u2".into()), user_name: Some("bob".into()), ip: ip.parse().ok(), key_id: Some(id) };
+        let first_uses = || c.query_row("SELECT COUNT(*) FROM audit WHERE kind = 'key_used' AND key_id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap();
+        let last = || c.query_row("SELECT last_used_at, last_used_ip FROM api_keys WHERE id = ?1", [id], |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<String>>(1)?))).unwrap();
+        // Both read `last_used_at` as empty.
+        touch_key(&c, id, None, by("192.168.1.10"), 2000).unwrap();
+        touch_key(&c, id, None, by("192.168.1.11"), 2000).unwrap();
+        assert_eq!(first_uses(), 1);
+        assert_eq!(last(), (Some(2000), Some("192.168.1.10".into())), "the one that wrote it");
+        // A minute on, two that both read the same last use: one writes, and neither is a first use.
+        touch_key(&c, id, Some(2000), by("192.168.1.12"), 2060).unwrap();
+        touch_key(&c, id, Some(2000), by("192.168.1.13"), 2061).unwrap();
+        assert_eq!((last(), first_uses()), ((Some(2060), Some("192.168.1.12".into())), 1));
     }
 
     #[test]

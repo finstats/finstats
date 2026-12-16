@@ -393,6 +393,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::db::rusqlite::OptionalExtension;
 
     const SECRET: &str = "5ECRE70F0NEA77EMP7";
 
@@ -408,6 +409,8 @@ mod tests {
         user: Mutex<Value>,
         /// Takes a moment over its answers.
         slow: AtomicBool,
+        /// Keeps its answer to whether it offers Quick Connect until let go.
+        held: AtomicBool,
     }
 
     impl Pretend {
@@ -427,6 +430,7 @@ mod tests {
             codes: AtomicU16::new(0),
             user: Mutex::new(json!({ "Id": "a1b2c3d4-0000-0000-0000-000000000001", "Name": "alice", "Policy": { "IsAdministrator": true, "EnableAllFolders": true } })),
             slow: AtomicBool::new(false),
+            held: AtomicBool::new(false),
         });
         let answer = |jf: &Jf, v: Value| match jf.broken.load(Ordering::SeqCst) {
             0 if !jf.on.load(Ordering::SeqCst) => (StatusCode::UNAUTHORIZED, Json(json!("Quick connect is disabled"))),
@@ -438,6 +442,9 @@ mod tests {
                 let on = jf.on.load(Ordering::SeqCst);
                 if jf.slow.load(Ordering::SeqCst) {
                     tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                }
+                while jf.held.load(Ordering::SeqCst) {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
                 }
                 match jf.broken.load(Ordering::SeqCst) {
                     0 => (StatusCode::OK, Json(json!(on))),
@@ -502,6 +509,18 @@ mod tests {
         read(ask(State(app.clone()), at(ip), h.clone(), Path(id.to_string())).await).await
     }
 
+    /// Wait for what a task nobody waits for does (an audit row, Jellyfin's session ended): looked at every 10 ms, and
+    /// given up on after five seconds. A fixed sleep before the look failed whenever the task took longer than the sleep.
+    async fn eventually(what: &str, mut holds: impl AsyncFnMut() -> bool) {
+        for _ in 0..500 {
+            if holds().await {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("not within five seconds: {what}");
+    }
+
     /// The next question to Jellyfin about an attempt may be put at once, without a test waiting a second for it.
     fn let_a_second_pass(app: &App) {
         app.quick_connect.forget_when_asked();
@@ -528,10 +547,11 @@ mod tests {
         assert!(set.iter().any(|c| c.starts_with("finstats_session=p")), "{set:?}");
         assert!(set.iter().any(|c| c.starts_with("finstats_quick=;") && c.contains("Max-Age=0")), "the attempt's cookie goes with it: {set:?}");
         assert_eq!(poll(&app, "192.168.1.10", &h, &id).await.0, 404, "used once");
-        let said = app.db.call(|c| Ok(c.query_row("SELECT kind, detail, user_name FROM audit WHERE kind = 'sign_in'", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?));
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        assert_eq!(said.await.unwrap(), ("sign_in".into(), r#"{"via":"quick_connect"}"#.into(), "alice".into()));
-        assert_eq!(jf.count("/Sessions/Logout"), 1, "Jellyfin's own session is ended at once");
+        // Both are written by tasks nobody waits for.
+        let said = async || app.db.call(|c| Ok(c.query_row("SELECT kind, detail, user_name FROM audit WHERE kind = 'sign_in'", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))).optional()?)).await.unwrap();
+        eventually("the sign-in is in the audit log", async || said().await.is_some()).await;
+        assert_eq!(said().await, Some(("sign_in".into(), r#"{"via":"quick_connect"}"#.into(), "alice".into())));
+        eventually("Jellyfin's own session is ended at once", async || jf.count("/Sessions/Logout") == 1).await;
         let ids: std::collections::HashSet<String> = jf.asked.lock().unwrap().iter().map(|(_, a)| a.split("DeviceId=\"").nth(1).unwrap().split('"').next().unwrap().to_string()).collect();
         assert_eq!(ids, ["test-quick-connect".to_string()].into(), "a device of its own: ending it never ends FinStats' own sessions");
     }
@@ -600,8 +620,7 @@ mod tests {
         assert_eq!(poll(&app, "203.0.113.7", &h, &id).await.0, 403);
         let (id, h) = begin(&app, "192.168.1.10").await;
         assert_eq!(poll(&app, "192.168.1.10", &h, &id).await.0, 200, "and at home");
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        assert_eq!(jf.count("/Sessions/Logout"), 3, "whatever FinStats says, Jellyfin's session ends");
+        eventually("whatever FinStats says, Jellyfin's session ends", async || jf.count("/Sessions/Logout") == 3).await;
     }
 
     /// Jellyfin makes the session when the code is approved and hands out what it knew of the person then: a users read
@@ -669,12 +688,19 @@ mod tests {
     async fn a_crowd_at_the_sign_in_page_is_one_question_to_jellyfin() {
         for broken in [0, 500] {
             let (app, jf) = jellyfin().await;
-            jf.slow.store(true, Ordering::SeqCst);
+            jf.held.store(true, Ordering::SeqCst);
             jf.broken.store(broken, Ordering::SeqCst);
-            let all: Vec<_> = (0..40).map(|_| tokio::spawn(offered(State(app.clone())))).collect();
-            // Somebody who hung up does not take the question with them.
-            all[0].abort();
-            for one in all.into_iter().skip(1) {
+            // The first one's question is with Jellyfin, which has not answered, when the rest arrive.
+            let first = tokio::spawn(offered(State(app.clone())));
+            eventually("Jellyfin is asked", async || jf.count("/QuickConnect/Enabled") == 1).await;
+            let rest: Vec<_> = (0..39).map(|_| tokio::spawn(offered(State(app.clone())))).collect();
+            tokio::task::yield_now().await;
+            // Somebody who hung up does not take the question with them: asked as part of their request, it ended with it,
+            // and the next in line asked Jellyfin again.
+            first.abort();
+            assert!(first.await.unwrap_err().is_cancelled(), "the first had its answer before it hung up");
+            jf.held.store(false, Ordering::SeqCst);
+            for one in rest {
                 assert_eq!(one.await.unwrap().unwrap().0, json!({ "enabled": broken == 0 }));
             }
             let _ = offered(State(app.clone())).await.unwrap();

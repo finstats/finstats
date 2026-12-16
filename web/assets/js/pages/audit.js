@@ -22,7 +22,7 @@ const KINDS = [
   'alert_resolved', 'alert_reopened',
   'finding_dismissed', 'finding_undismissed',
   'profile_published', 'profile_changed', 'profile_unpublished',
-  'profile_link_reset', 'appearance_changed',
+  'profile_link_reset', 'appearance_changed', 'welcomed',
 ];
 const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k, t(`pages.audit.kind.${k}`)]));
 const OUTCOME = { failed: ['sev-critical', 'alert', t('pages.audit.outcome.failed')], refused: ['sev-warning', 'alert', t('pages.audit.outcome.refused')] };

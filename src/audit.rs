@@ -25,8 +25,10 @@ use crate::stats::{like_words, order_by, rows_json};
 /// How long an entry is kept.
 pub const KEEP_S: i64 = 365 * 86_400;
 
-/// Every kind an entry can be. A kind the list is asked for that is not one of these is an empty
-/// list, not an error.
+/// Every kind an entry can be, for the tests that hold the code to it: nothing asks it at run time, and the list is
+/// asked for a kind as given, so a kind missing here is still found (`list`). A new kind is added here and to the page's
+/// own list (`pages/audit.js`), which has its words.
+#[cfg(test)]
 pub const KINDS: [&str; 43] = [
     "sign_in", "sign_in_failed", "sign_in_refused", "sign_out", "setup_completed",
     "key_created", "key_changed", "key_rolled", "key_revoked", "key_used", "key_refused",
@@ -157,9 +159,10 @@ pub fn list(conn: &Connection, q: &AuditQuery) -> Result<Value> {
     let mut clauses: Vec<String> = vec![];
     let mut args: Vec<SqlValue> = vec![];
     if let Some(k) = q.kind.as_deref().filter(|k| !k.is_empty()) {
-        // Not one of ours: nothing matches, and nothing is read.
+        // As given, and bound: a kind nobody recorded matches no row, and one that was recorded is found whether or not
+        // a list here knows of it.
         clauses.push("a.kind = ?".into());
-        args.push(if KINDS.contains(&k) { k.to_string() } else { String::new() }.into());
+        args.push(k.to_string().into());
     }
     if let Some(u) = q.user_id.as_deref().filter(|u| !u.is_empty()) {
         clauses.push("a.user_id = ?".into());
@@ -280,6 +283,46 @@ mod tests {
         assert_eq!(asc["rows"][0]["kind"], "sign_in");
         let bogus = list(&c, &AuditQuery { sort: Some("detail".into()), ..Default::default() }).unwrap();
         assert_eq!(bogus["rows"][0]["kind"], "sign_in_failed", "an unknown column falls back to the default order");
+    }
+
+    /// The list is asked for a kind as it was given. Held against a list kept by hand, a kind that was written down but
+    /// missing from that list stood on every row's chip and answered nothing when the chip was pressed.
+    #[test]
+    fn a_kind_that_was_recorded_is_one_the_list_can_be_asked_for() {
+        let c = conn();
+        assert!(!KINDS.contains(&"kind_of_tomorrow"));
+        record_in(&c, &Entry::new("kind_of_tomorrow", by("alice"))).unwrap();
+        record_in(&c, &Entry::new("sign_in", by("alice"))).unwrap();
+        let offered = list(&c, &AuditQuery::default()).unwrap();
+        assert_eq!(offered["kinds"], json!(["kind_of_tomorrow", "sign_in"]));
+        let asked = list(&c, &AuditQuery { kind: Some("kind_of_tomorrow".into()), ..Default::default() }).unwrap();
+        assert_eq!((asked["total"].as_i64(), asked["rows"][0]["kind"].as_str()), (Some(1), Some("kind_of_tomorrow")));
+        assert_eq!(list(&c, &AuditQuery { kind: Some("nonsense".into()), ..Default::default() }).unwrap()["total"], 0, "one nobody recorded is still an empty list");
+    }
+
+    /// Every kind written down anywhere in `src/` (tests left out) is on the list. The three places that choose between
+    /// kinds as they write (a play deleted or brought back, a profile's save, a backup deleted or brought back) name
+    /// theirs outside `Entry::new`, and are held here by name.
+    #[test]
+    fn every_kind_that_is_written_down_is_on_the_list() {
+        let needle = concat!("Entry::new(", "\"");
+        let mut written = vec![];
+        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "rs")) {
+            let text = std::fs::read_to_string(entry.path()).unwrap();
+            let code = text.split("\n#[cfg(test)]\nmod ").next().unwrap();
+            written.extend(code.split(needle).skip(1).map(|after| (entry.file_name().to_string_lossy().into_owned(), after.split('"').next().unwrap().to_string())));
+        }
+        assert!(written.len() > 30, "the scan found only {} entries: has `Entry::new` been renamed?", written.len());
+        for (file, kind) in &written {
+            assert!(KINDS.contains(&kind.as_str()), "{file} writes `{kind}`, which is not in audit::KINDS");
+        }
+        for chosen in ["play_deleted", "play_undeleted", "profile_published", "profile_changed", "profile_unpublished", "backup_deleted", "backup_undeleted"] {
+            assert!(KINDS.contains(&chosen), "{chosen}");
+        }
+        let mut once = KINDS.to_vec();
+        once.sort_unstable();
+        once.dedup();
+        assert_eq!(once.len(), KINDS.len(), "a kind is listed twice");
     }
 
     #[test]
