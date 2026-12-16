@@ -22,7 +22,8 @@ export function createStore(ctx) {
     settings: null,
     tasks: null,
     loadSettings() {
-      if (!settingsP) settingsP = api.get('/settings', null, { signal: ctx.signal }).then((d) => (store.settings = d));
+      // A read that failed is not kept: the next one asks again.
+      if (!settingsP) settingsP = api.get('/settings', null, { signal: ctx.signal }).then((d) => (store.settings = d), (e) => { settingsP = null; throw e; });
       return settingsP;
     },
     reloadSettings() { settingsP = null; return store.loadSettings(); },

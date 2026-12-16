@@ -112,7 +112,9 @@ export default function settings(ctx) {
   const slot = h('div', { class: 'fui-sections__body stack' });
   ctx.root.append(pageHeader(t('nav.settings'), section.sub, finder(visible, section.key, ctx)),
     sectionLayout(sectionNav('/settings', visible, section.key, t('settings.sections_label')), slot));
-  section.render(slot, store)
+  // The first draw and every Try again go this one way, so a second failure is said as the first was.
+  const open = () => section.render(slot, store)
     .then(() => { const id = location.hash.slice(1); if (id && !ctx.signal.aborted) reveal(id); })
-    .catch((e) => { if (!ctx.signal.aborted && e.name !== 'AbortError' && e.status !== 401) mount(slot, errorState(e, () => section.render(slot, store))); });
+    .catch((e) => { if (!ctx.signal.aborted && e.name !== 'AbortError' && e.status !== 401) mount(slot, errorState(e, () => { mount(slot); return open(); })); });
+  open();
 }

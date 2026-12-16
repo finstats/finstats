@@ -3,8 +3,8 @@
 // is, and Locate to say where it is. The choice moves the plays (`POST /library/locate`) and is kept, so the same history
 // imported again attaches by itself. The card is there only while something is missing.
 import { h, icon, mount, debounce, episodeCode, TRACKERS } from '../dom.js';
-import { api } from '../api.js';
-import { openModal, poster } from '../components.js';
+import { api, isAbort } from '../api.js';
+import { openModal, poster, errorState } from '../components.js';
 import { button } from '../../finui/components/button/button.js';
 import { t, tParts, lang } from '../i18n.js';
 
@@ -24,7 +24,13 @@ const fromWhere = (m) => {
 export function missingCard(slot, card, { empty = null } = {}) {
   async function refresh() {
     let list;
-    try { list = (await api.get('/library/missing')).missing || []; } catch { list = []; }
+    try { list = (await api.get('/library/missing')).missing || []; } catch (e) {
+      // What could not be read is not "nothing": said where there is a page for it, left hidden where this is a pointer.
+      if (isAbort(e) || e.status === 401) return;
+      card.hidden = !empty;
+      mount(slot, empty ? errorState(e, refresh) : null);
+      return;
+    }
     card.hidden = !list.length && !empty;
     if (!list.length) { mount(slot, empty ? h('p', { class: 'locate-done' }, icon('check', 14), empty) : null); return; }
     const films = list.filter((m) => m.item_type !== 'Episode');
