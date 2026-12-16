@@ -39,9 +39,26 @@ pub(crate) struct Window {
 }
 
 impl Window {
+    /// The plays of a scope that began in `[from, to)`.
+    fn of(scope_wh: String, scope_args: Vec<SqlValue>, from: i64, to: i64) -> Window {
+        let mut args = scope_args.clone();
+        args.extend([from.into(), to.into()]);
+        Window { wh: format!("{scope_wh} AND p.started_at >= ? AND p.started_at < ?"), args, scope_wh, scope_args, from, to }
+    }
+
+    /// The same scope over another period: the year before, or one of the years the story goes back to.
+    pub(crate) fn period(&self, from: i64, to: i64) -> Window {
+        Window::of(self.scope_wh.clone(), self.scope_args.clone(), from, to)
+    }
+
     pub(crate) fn with(&self, extra: &str) -> String {
         format!("{} AND {extra}", self.wh)
     }
+}
+
+/// When a calendar year begins: its local midnight, in UTC seconds. A period's bounds are these, wherever one is read.
+pub(crate) fn year_start(c: &Connection, year: i64) -> Result<i64> {
+    Ok(c.query_row("SELECT CAST(strftime('%s', ?1, 'utc') AS INTEGER)", [format!("{year:04}-01-01")], |r| r.get(0))?)
 }
 
 pub(crate) const TITLE_ID: &str = "COALESCE(p.series_id, p.item_id)";
@@ -146,9 +163,9 @@ pub(crate) fn window(c: &Connection, scope_user: Option<&str>, min_play_s: i64, 
     .collect();
 
     // Period boundaries are local midnights, expressed in UTC seconds.
-    let local_midnight = |expr: &str| -> Result<i64> { Ok(c.query_row(&format!("SELECT CAST(strftime('%s', {expr}, 'utc') AS INTEGER)"), [], |r| r.get(0))?) };
     let (year_json, from, to) = if requested == "last12" {
-        (json!("last12"), local_midnight("date('now', 'localtime', 'start of month', '-12 months')")?, db::now() + 1)
+        let from = c.query_row("SELECT CAST(strftime('%s', date('now', 'localtime', 'start of month', '-12 months'), 'utc') AS INTEGER)", [], |r| r.get(0))?;
+        (json!("last12"), from, db::now() + 1)
     } else {
         let (this_year, month): (i64, i64) = c.query_row(
             "SELECT CAST(strftime('%Y', 'now', 'localtime') AS INTEGER), CAST(strftime('%m', 'now', 'localtime') AS INTEGER)",
@@ -157,14 +174,10 @@ pub(crate) fn window(c: &Connection, scope_user: Option<&str>, min_play_s: i64, 
         )?;
         // The year ends at midnight of the next one, which SQLite has to read: it reads four-digit years only.
         let y = requested.parse::<i64>().ok().filter(|y| (1990..=9998).contains(y)).unwrap_or_else(|| default_year(this_year, month, &years));
-        (json!(y), local_midnight(&format!("'{y:04}-01-01'"))?, local_midnight(&format!("'{:04}-01-01'", y + 1))?)
+        (json!(y), year_start(c, y)?, year_start(c, y + 1)?)
     };
 
-    let mut args = scope_args.clone();
-    args.extend([from.into(), to.into()]);
-    let w = Window { wh: format!("{scope_wh} AND p.started_at >= ? AND p.started_at < ?"), args, scope_wh, scope_args, from, to };
-
-    Ok((years, year_json, w))
+    Ok((years, year_json, Window::of(scope_wh, scope_args, from, to)))
 }
 
 /// `until`: count only plays that had ended by then, for a published recap, which must not move while
@@ -176,7 +189,6 @@ pub(crate) fn build(c: &Connection, scope_user: Option<String>, min_play_s: i64,
 /// `build`, with the year it said back and the window it read in, for what is read beside it (`year_in`).
 fn build_in(c: &Connection, scope_user: Option<String>, min_play_s: i64, server_name: &str, requested: &str, until: Option<i64>) -> Result<(Value, Value, Window)> {
     let (years, year_json, w) = window(c, scope_user.as_deref(), min_play_s, requested, until)?;
-    let local_midnight = |expr: &str| -> Result<i64> { Ok(c.query_row(&format!("SELECT CAST(strftime('%s', {expr}, 'utc') AS INTEGER)"), [], |r| r.get(0))?) };
     let (from, to) = (w.from, w.to);
 
     let user_name: Option<String> = match &scope_user {
@@ -255,7 +267,7 @@ fn build_in(c: &Connection, scope_user: Option<String>, min_play_s: i64, server_
         None => Value::Null,
     };
     out["versus"] = match year_json.as_i64() {
-        Some(y) => versus(c, &w, y, &local_midnight(&format!("'{:04}-01-01'", y - 1))?)?,
+        Some(y) => versus(c, &w, y)?,
         None => Value::Null,
     };
     Ok((out, year_json, w))
@@ -370,8 +382,7 @@ pub fn announce_ready(c: &Connection, bus: &crate::notify::Fanout, today: Date, 
         return Ok(0);
     }
     let year = today.year();
-    let from: i64 = c.query_row("SELECT CAST(strftime('%s', ?1, 'utc') AS INTEGER)", [format!("{year:04}-01-01")], |r| r.get(0))?;
-    let to: i64 = c.query_row("SELECT CAST(strftime('%s', ?1, 'utc') AS INTEGER)", [format!("{:04}-01-01", year + 1)], |r| r.get(0))?;
+    let (from, to) = (year_start(c, i64::from(year))?, year_start(c, i64::from(year) + 1)?);
     let people: Vec<(String, String)> = c
         .prepare(&format!(
             "SELECT p.user_id, COALESCE(u.name, MAX(p.user_name)) FROM visible_playbacks p LEFT JOIN users u ON u.id = p.user_id
@@ -428,7 +439,7 @@ fn finished(c: &Connection, w: &Window, user: &str, until: Option<i64>) -> Resul
     for show in eps.chunk_by(|a, b| a.series_id == b.series_id) {
         let first = &show[0];
         let total = show.len() as i64;
-        let seen = show.iter().filter(|e| e.state == "seen").count() as i64;
+        let seen = show.iter().filter(|e| e.progress.is_seen()).count() as i64;
         let seen_last = show.iter().map(|e| e.seen_at).collect::<Option<Vec<i64>>>().and_then(|v| v.into_iter().max());
         if seen == total {
             if let Some(t) = seen_last.filter(|t| within(*t)) {
@@ -455,10 +466,9 @@ fn finished(c: &Connection, w: &Window, user: &str, until: Option<i64>) -> Resul
 }
 
 /// The same headline numbers for the calendar year before, when there was one.
-fn versus(c: &Connection, w: &Window, year: i64, from: &i64) -> Result<Value> {
-    let mut args = w.scope_args.clone();
-    args.extend([(*from).into(), w.from.into()]);
-    let t = totals_in(c, &format!("{} AND p.started_at >= ? AND p.started_at < ?", w.scope_wh), &args)?;
+fn versus(c: &Connection, w: &Window, year: i64) -> Result<Value> {
+    let before = w.period(year_start(c, year - 1)?, w.from);
+    let t = totals_in(c, &before.wh, &before.args)?;
     if t.get("plays").and_then(Value::as_i64).unwrap_or(0) == 0 {
         return Ok(Value::Null);
     }
@@ -809,16 +819,24 @@ fn records(c: &Connection, w: &Window) -> Result<Value> {
     )?;
 
     // Longest run of consecutive local days with at least one play.
-    let days: BTreeSet<Date> = rows_json(c, &format!("SELECT DISTINCT {day} AS d FROM visible_playbacks p {}", w.wh), &w.args)?
-        .iter()
-        .filter_map(|r| dates::day(r["d"].as_str()?))
-        .collect();
-    let longest_streak = longest_run(&days).filter(|(len, _, _)| *len >= 2).map(|(len, from, to)| json!({ "days": len, "from": from.to_string(), "to": to.to_string() }));
+    let longest_streak = longest_run(&play_days(c, &w.wh, &w.args)?).filter(|(len, _, _)| *len >= 2).map(|(len, from, to)| json!({ "days": len, "from": from.to_string(), "to": to.to_string() }));
 
     Ok(json!({
         "biggest_day": biggest_day, "biggest_binge": biggest_binge, "longest_streak": longest_streak,
         "longest_play": longest_play, "most_rewatched": most_rewatched, "first_play": first_play, "oldest_title": oldest_title,
     }))
+}
+
+/// The local days with a play among `visible_playbacks p {wh}`: what a streak is counted from.
+pub(crate) fn play_days(c: &Connection, wh: &str, args: &[SqlValue]) -> Result<BTreeSet<Date>> {
+    let mut stmt = c.prepare(&format!("SELECT DISTINCT date(p.started_at, 'unixepoch', 'localtime') FROM visible_playbacks p {wh}"))?;
+    let mut rows = stmt.query(params_from_iter(args.iter()))?;
+    let mut days = BTreeSet::new();
+    // A read that fails is an error, not a shorter streak. A time SQLite has no day for is no day.
+    while let Some(r) = rows.next()? {
+        days.extend(r.get::<_, Option<String>>(0)?.as_deref().and_then(dates::day));
+    }
+    Ok(days)
 }
 
 /// The longest run of consecutive days in a set: (length, first day, last day).
@@ -971,7 +989,7 @@ pub(crate) mod tests {
         play(&c, "ua", "m1", "Movie", "2024-06-01", 600, None);
 
         let y = StoryYear::from_recap(&year_of(&c, Some("ua"), "2025"), "Alice").expect("a year with plays has a story");
-        assert_eq!(y.label, "2025");
+        assert_eq!((y.label.as_str(), y.year), ("2025", Some(2025)));
         assert_eq!(y.totals, Totals { plays: 8, watch_s: 6100, active_days: 5, titles: 7, movies: 3, episodes: 4, tracks: 1 });
         let title = |name: &str, sub: Option<&str>, plays: i64, watch_s: i64, image: Option<&str>| Title { name: name.into(), sub: sub.map(str::to_string), plays, watch_s, image: image.map(str::to_string) };
         assert_eq!(y.top_series, [title("Low Orbit", None, 3, 2850, Some("s1")), title("Dropped Tales", None, 1, 950, Some("s2"))]);
@@ -994,6 +1012,47 @@ pub(crate) mod tests {
         assert_eq!(y.asked, Some(Asked { made: 1, available: 1, watched: 1 }));
         assert_eq!(y.versus, Some(Versus { year: 2024, plays: 1, watch_s: 600 }));
         assert_eq!(y.chapters(), Chapter::ALL, "every chapter has something to say");
+    }
+
+    /// The year before and the years of the time machine are read in the window's own scope, over another period:
+    /// whose plays, the minimum and the cut-off stay, and the bounds are said, where a window put together by hand for
+    /// a past year said 0 and 0. A year begins at its local midnight, read in one place.
+    #[test]
+    fn a_window_for_another_period_keeps_its_scope_and_says_its_bounds() {
+        let c = year_db();
+        play(&c, "ua", "m1", "Movie", "2024-06-01", 600, None);
+        play(&c, "ua", "m2", "Movie", "2025-06-01", 900, None);
+        play(&c, "ub", "m2", "Movie", "2024-06-01", 900, None);
+        play(&c, "ua", "m2", "Movie", "2024-07-01", 30, None);
+        let (_, _, w) = window(&c, Some("ua"), 60, "2025", Some(at(&c, "2026-06-01"))).unwrap();
+        assert_eq!((w.from, w.to), (year_start(&c, 2025).unwrap(), year_start(&c, 2026).unwrap()));
+        assert_eq!(year_start(&c, 2025).unwrap(), at(&c, "2025-01-01") - 43_200, "local midnight, as SQLite reads it");
+        let then = w.period(year_start(&c, 2024).unwrap(), w.from);
+        assert_eq!((then.from, then.to), (year_start(&c, 2024).unwrap(), w.from));
+        assert_eq!((&then.wh, &then.scope_wh, &then.scope_args), (&w.wh, &w.scope_wh, &w.scope_args));
+        assert_eq!(then.args, [w.scope_args.clone(), vec![then.from.into(), then.to.into()]].concat());
+        let plays = |w: &Window| totals_in(&c, &w.wh, &w.args).unwrap()["plays"].as_i64();
+        assert_eq!((plays(&w), plays(&then)), (Some(1), Some(1)), "alice's own play of the year before, not bob's and not the click");
+    }
+
+    /// The days somebody played on, for the streaks of the recap, the profile and a published page: each day once, a
+    /// play at a time SQLite has no day for left out, and a read that fails is an error, where two of the three copies
+    /// went on with the days read so far and called a shorter run the longest.
+    #[test]
+    fn the_days_played_are_each_read_once_and_a_failed_read_is_an_error() {
+        let c = year_db();
+        for day in ["2025-03-01", "2025-03-01", "2025-03-02", "2025-03-05"] {
+            play(&c, "ua", "m1", "Movie", day, 600, None);
+        }
+        let lost = play(&c, "ua", "m1", "Movie", "2025-03-03", 600, None);
+        c.execute("UPDATE playbacks SET started_at = 900000000000000000 WHERE id = ?1", [lost]).unwrap();
+        play(&c, "ub", "m1", "Movie", "2025-04-01", 600, None);
+        let days = play_days(&c, "WHERE p.user_id = ?", &["ua".to_string().into()]).unwrap();
+        assert_eq!(days.iter().map(|d| d.to_string()).collect::<Vec<_>>(), ["2025-03-01", "2025-03-02", "2025-03-05"]);
+        assert_eq!(longest_run(&days).map(|(len, _, _)| len), Some(2));
+        // A length SQLite cannot take the size of stops the read at its row.
+        c.execute("UPDATE playbacks SET duration_s = ?1 WHERE user_id = 'ub'", [i64::MIN]).unwrap();
+        assert!(play_days(&c, "WHERE abs(p.duration_s) >= 0", &[]).is_err(), "a read that stopped half way is no answer");
     }
 
     /// Somebody else's year and the server's are an administrator's, and through a key only when it is for everybody.
@@ -1081,9 +1140,7 @@ pub(crate) mod tests {
             }
         }
         tx.commit().unwrap();
-        let (from, to) = (at(&c, "2025-01-01") - 43_200, at(&c, "2026-01-01") - 43_200);
-        let wh = format!("WHERE {NOT_LIVE_TV}");
-        let w = Window { wh: format!("{wh} AND p.started_at >= ? AND p.started_at < ?"), args: vec![from.into(), to.into()], scope_wh: wh, scope_args: vec![], from, to };
+        let (_, _, w) = window(&c, None, 0, "2025", None).unwrap();
         let (sql, args) = people_sql(&w, "Actor");
         let (five, work) = steps(&c, &sql, &args);
         assert_eq!(five, people(&c, &w, "Actor").unwrap());

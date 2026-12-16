@@ -301,6 +301,15 @@ fn profile(lang: &str, c: &mut Canvas, a: &PublicProfile, posters: &Posters) {
     }
 }
 
+/// The colour of a cell holding `v` on a scale that tops out at `max`: the empty tile for nothing, else one of the
+/// ramp's steps, the last for `max` and anything past it. The profile's grid and the year's calendar both ask here.
+pub(crate) fn heat_fill(v: i64, max: i64) -> &'static str {
+    if v <= 0 || max <= 0 {
+        return HEAT_EMPTY;
+    }
+    HEAT_RAMP[((v as f64 / max as f64 * HEAT_RAMP.len() as f64 - 1e-9).floor() as usize).min(HEAT_RAMP.len() - 1)]
+}
+
 /// The weekday × hour grid, the way the page draws it: day labels on the left, 24 columns of cells.
 fn heat(lang: &str, c: &mut Canvas, x: f64, y: f64, w: f64, row: f64, grid: &[Vec<i64>]) {
     let (label, gap) = (40.0, 2.0);
@@ -311,7 +320,7 @@ fn heat(lang: &str, c: &mut Canvas, x: f64, y: f64, w: f64, row: f64, grid: &[Ve
         c.text(x, cy + row * 0.5 + 5.0, Style(13.0, 400, FAINT), &weekday_short(lang, d));
         for hr in 0..24 {
             let v = grid.get(d).and_then(|r| r.get(hr)).copied().unwrap_or(0);
-            let fill = if v <= 0 || max <= 0 { HEAT_EMPTY } else { HEAT_RAMP[((v as f64 / max as f64 * HEAT_RAMP.len() as f64 - 1e-9).floor() as usize).min(HEAT_RAMP.len() - 1)] };
+            let fill = heat_fill(v, max);
             c.push(format!(r#"<rect x="{:.1}" y="{cy:.1}" width="{:.1}" height="{row}" rx="3" fill="{fill}"/>"#, x + label + hr as f64 * (cw + gap), cw.max(1.0)));
         }
     }
@@ -515,6 +524,15 @@ mod tests {
         a.name = "Al\u{1}ice".into();
         let png = render_png(&svg(Kind::Profile, &a, &Posters::new()));
         assert!(png.is_ok(), "{:?}", png.err());
+    }
+
+    /// The grid on the profile card and the year's calendar colour a cell by one rule: nothing is the empty tile, the
+    /// most is the brightest step, and what lies between is spread over the six.
+    #[test]
+    fn a_cell_is_coloured_from_empty_to_the_brightest_step() {
+        assert_eq!((heat_fill(0, 600), heat_fill(-5, 600), heat_fill(600, 0)), (HEAT_EMPTY, HEAT_EMPTY, HEAT_EMPTY));
+        assert_eq!((heat_fill(1, 600), heat_fill(100, 600), heat_fill(101, 600)), (HEAT_RAMP[0], HEAT_RAMP[0], HEAT_RAMP[1]));
+        assert_eq!((heat_fill(600, 600), heat_fill(9000, 600)), (HEAT_RAMP[5], HEAT_RAMP[5]), "past the top of the scale is the top");
     }
 
     #[test]

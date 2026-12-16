@@ -253,9 +253,10 @@ pub struct Listing {
     pub page: i64,
 }
 
-/// The WHERE of a list or a count over `health_findings f` joined to its dismissal `d`.
-fn listing_where(l: &Listing) -> (String, Vec<SqlValue>) {
-    let mut clauses = vec![if l.dismissed { "d.key IS NOT NULL" } else { "d.key IS NULL" }.to_string()];
+/// The WHERE of a list or a count over `health_findings f` joined to its dismissal `d`: the kind and the library `l`
+/// asks for, and of those the ones set aside (`Some(true)`), the ones still to look at, or both (`None`).
+fn listing_where(l: &Listing, dismissed: Option<bool>) -> (String, Vec<SqlValue>) {
+    let mut clauses: Vec<String> = dismissed.map(|d| if d { "d.key IS NOT NULL" } else { "d.key IS NULL" }.to_string()).into_iter().collect();
     let mut args: Vec<SqlValue> = vec![];
     if let Some(k) = l.kind.as_deref().filter(|k| !k.is_empty()) {
         clauses.push("f.kind = ?".into());
@@ -265,7 +266,7 @@ fn listing_where(l: &Listing) -> (String, Vec<SqlValue>) {
         clauses.push("f.key IN (SELECT key FROM health_libraries WHERE library_id = ?)".into());
         args.push(crate::db::norm_id(lib).into());
     }
-    (clauses.join(" AND "), args)
+    (if clauses.is_empty() { "1".into() } else { clauses.join(" AND ") }, args)
 }
 
 /// The findings, each with its dismissal when the owner set it aside as it is now.
@@ -273,7 +274,7 @@ const FINDINGS_FROM: &str = "FROM health_findings f LEFT JOIN health_dismissed d
 
 /// One page of findings, in `order`.
 fn listing_sql(l: &Listing, order: &str) -> (String, Vec<SqlValue>) {
-    let (wh, mut args) = listing_where(l);
+    let (wh, mut args) = listing_where(l, Some(l.dismissed));
     args.push(PAGE_SIZE.into());
     args.push(((crate::stats::page_number(Some(l.page)) - 1) * PAGE_SIZE).into());
     let sql = format!(
@@ -289,7 +290,7 @@ fn listing_sql(l: &Listing, order: &str) -> (String, Vec<SqlValue>) {
 /// A page of findings, with the evidence as JSON and an "Open in Jellyfin" link when `jellyfin` is where people open it.
 /// Nothing in it is about plays or people: who dismissed a finding is the only name.
 pub fn list(conn: &Connection, l: &Listing, jellyfin: Option<&str>) -> Result<Value> {
-    let (wh, args) = listing_where(l);
+    let (wh, args) = listing_where(l, Some(l.dismissed));
     let total: i64 = conn.query_row(&format!("SELECT COUNT(*) {FINDINGS_FROM} WHERE {wh}"), params_from_iter(args.iter()), |r| r.get(0))?;
     let order = crate::stats::order_by(&SORTS, l.sort.as_deref(), l.dir.as_deref(), "f.title, f.key");
     let (sql, args) = listing_sql(l, &order);
@@ -315,8 +316,7 @@ pub fn list(conn: &Connection, l: &Listing, jellyfin: Option<&str>) -> Result<Va
 /// How many findings of each kind there are to look at, how many are set aside, and the space copies spend twice.
 pub fn summary(conn: &Connection, library_id: Option<&str>) -> Result<Value> {
     let all = Listing { library_id: library_id.map(String::from), ..Default::default() };
-    let (mut wh, args) = listing_where(&all);
-    wh = wh.replacen("d.key IS NULL", "1", 1);
+    let (wh, args) = listing_where(&all, None);
     let mut counts: BTreeMap<String, (i64, i64, i64)> = BTreeMap::new();
     let sql = format!(
         "SELECT f.kind, COALESCE(SUM(d.key IS NULL), 0), COALESCE(SUM(d.key IS NOT NULL), 0), CAST(MIN(TOTAL(CASE WHEN d.key IS NULL THEN f.wasted_bytes END), 9223372036854775807) AS INTEGER)
@@ -846,14 +846,14 @@ const P720_HEIGHT: i64 = 700;
 /// A season whose numbers span more than this is numbered by date (S2024E0315) or from the show's first episode, and
 /// the numbers between two of its files are not missing files. The longest real seasons run to a few hundred.
 const GAP_SPAN_MAX: i64 = 1000;
+/// An episode number past this is a date (20240315), not a count: nothing between two dates is a missing file.
+const EPISODE_NUMBER_MAX: i64 = 5000;
 /// How many of a show's doubled episodes a finding lists by name; the count says the rest.
 const COPY_EXAMPLES: usize = 20;
 /// A file is odd one out only in a season of at least this many files with a look…
 const EPISODE_DRIFT_MIN_FILES: usize = 4;
 /// …that at least this share of them have (in percent): in a season split four to two, nobody is the odd one.
 const EPISODE_DRIFT_SHARE_PCT: usize = 75;
-/// …and a number past this is a date (20240315), not a count: nothing between two dates is missing.
-const EPISODE_NUMBER_MAX: i64 = 5000;
 
 impl Class {
     pub fn label(self) -> &'static str {
@@ -1540,6 +1540,25 @@ mod tests {
         dismiss(&c, "copies:bbb-a", None, "alice", 110).unwrap();
         let after = summary(&c, None).unwrap();
         assert_eq!((kind(&after, "copies")["count"].as_i64(), kind(&after, "copies")["dismissed"].as_i64(), after["wasted_bytes"].as_i64()), (Some(0), Some(1), Some(0)));
+    }
+
+    /// The summary counts every finding of a library, the ones set aside beside the ones to look at: it asks for both by
+    /// name, where it took the list's own clause and rewrote its words, which a rewording of the clause would have left
+    /// counting nothing as set aside.
+    #[test]
+    fn a_listing_is_of_the_ones_to_look_at_the_ones_set_aside_or_both() {
+        let of = |kind: Option<&str>, dismissed: Option<bool>| listing_where(&Listing { kind: kind.map(String::from), ..Default::default() }, dismissed).0;
+        assert_eq!(of(Some("gap"), Some(false)), "d.key IS NULL AND f.kind = ?");
+        assert_eq!(of(Some("gap"), Some(true)), "d.key IS NOT NULL AND f.kind = ?");
+        assert_eq!(of(Some("gap"), None), "f.kind = ?");
+        assert_eq!(of(None, None), "1", "everything there is");
+        let mut c = stocked();
+        recompute(&mut c, 100).unwrap();
+        let gap = list(&c, &Listing { kind: Some("gap".into()), ..Default::default() }, None).unwrap()["items"][0]["key"].as_str().unwrap().to_string();
+        dismiss(&c, &gap, None, "alice", 110).unwrap();
+        let shows = summary(&c, Some("shows")).unwrap();
+        let gaps = shows["kinds"].as_array().unwrap().iter().find(|k| k["kind"] == "gap").unwrap();
+        assert_eq!((gaps["count"].as_i64(), gaps["dismissed"].as_i64()), (Some(0), Some(1)), "{shows}");
     }
 
     #[test]

@@ -22,6 +22,7 @@ use crate::access::Access;
 use crate::auth::AuthUser;
 use crate::db::rusqlite::{Connection, OptionalExtension, params};
 use crate::db;
+use crate::profile::Progress;
 use crate::state::{ApiError, ApiResult, App};
 
 /// The most one person may keep. An abuse bound, like the limits on keys and sessions.
@@ -76,15 +77,29 @@ pub fn add(conn: &Connection, user_id: &str, access: &Access, wanted: Wanted, no
     if let Some((id, _)) = already(conn, user_id, item_id.as_deref(), &t, None)? {
         return Ok(Ok((id, false)));
     }
+    Ok(match insert_entry(conn, user_id, item_id.as_deref(), &t, now, Some(item_id.is_none()))? {
+        Some(id) => Ok((id, true)),
+        None => Err(Refused::Full),
+    })
+}
+
+/// A new entry on `user_id`'s list: its id, or `None` when the list holds `MAX_ENTRIES` already. `missing`: whether its
+/// title is away, as whoever found it knows, or `None` for the library to say (`GONE`): an entry out of a backup names
+/// an item of another day, perhaps of another server.
+fn insert_entry(conn: &Connection, user_id: &str, item_id: Option<&str>, t: &Title, added_at: i64, missing: Option<bool>) -> Result<Option<i64>> {
     let held: i64 = conn.query_row("SELECT COUNT(*) FROM watchlist WHERE user_id = ?1", [user_id], |r| r.get(0))?;
     if held >= MAX_ENTRIES {
-        return Ok(Err(Refused::Full));
+        return Ok(None);
     }
     conn.execute(
         "INSERT INTO watchlist(user_id, kind, item_id, tmdb_id, tvdb_id, imdb_id, title, year, added_at, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![user_id, t.kind, item_id, t.tmdb_id, t.tvdb_id, t.imdb_id, t.title, t.year, now, item_id.is_none()],
+        params![user_id, t.kind, item_id, t.tmdb_id, t.tvdb_id, t.imdb_id, t.title, t.year, added_at, missing.unwrap_or(false)],
     )?;
-    Ok(Ok((conn.last_insert_rowid(), true)))
+    let id = conn.last_insert_rowid();
+    if missing.is_none() {
+        conn.execute(&format!("UPDATE watchlist SET missing = {GONE} WHERE id = ?1"), [id])?;
+    }
+    Ok(Some(id))
 }
 
 /// Whether somebody with `access` may add this (`access.rs`): a title Jellyfin hides from them is not one they can name by
@@ -313,17 +328,8 @@ pub fn restore_row(conn: &Connection, row: &serde_json::Map<String, Value>) -> R
     if let Some((id, here)) = already(conn, &user_id, item_id.as_deref(), &t, None)? {
         return Ok(added_at < here && conn.execute("UPDATE watchlist SET added_at = ?2 WHERE id = ?1", params![id, added_at])? > 0);
     }
-    let held: i64 = conn.query_row("SELECT COUNT(*) FROM watchlist WHERE user_id = ?1", [&user_id], |r| r.get(0))?;
-    if held >= MAX_ENTRIES {
-        return Ok(false);
-    }
-    conn.execute(
-        "INSERT INTO watchlist(user_id, kind, item_id, tmdb_id, tvdb_id, imdb_id, title, year, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        params![user_id, t.kind, item_id, t.tmdb_id, t.tvdb_id, t.imdb_id, t.title, t.year, added_at],
-    )?;
     // Whether it is here is this library's to say, not the backup's.
-    conn.execute(&format!("UPDATE watchlist SET missing = {GONE} WHERE id = ?1"), [conn.last_insert_rowid()])?;
-    Ok(true)
+    Ok(insert_entry(conn, &user_id, item_id.as_deref(), &t, added_at, None)?.is_some())
 }
 
 /// What of the library the owner of a list may see, for the work that is done for them and not asked by them.
@@ -485,6 +491,22 @@ pub fn resolve(conn: &Connection) -> Result<usize> {
     Ok(attached)
 }
 
+/// An entry as it was kept: the item it names, if any, and what it calls its title.
+struct Kept {
+    item_id: Option<String>,
+    title: String,
+    year: Option<i64>,
+    added_at: i64,
+}
+
+/// How far somebody is through a show: its episodes on disk, and of those the ones seen and the ones begun.
+#[derive(Clone, Copy, Default)]
+struct ShowProgress {
+    seen: i64,
+    started: i64,
+    on_disk: i64,
+}
+
 /// `keys`, with only the items somebody with `access` may see (`access.rs`).
 pub fn keys_seen(conn: &Connection, user_id: &str, access: &Access) -> Result<Vec<Key>> {
     let mut out = keys(conn, user_id)?;
@@ -511,16 +533,16 @@ pub fn keys_seen(conn: &Connection, user_id: &str, access: &Access) -> Result<Ve
 /// Radarr has a date), `left_library` (it was here and is not any more), `not_on_server`.
 pub fn listing(conn: &Connection, user_id: &str, everyone: bool, access: &Access) -> Result<Vec<Value>> {
     let keys = keys_seen(conn, user_id, access)?;
-    let mut snapshot: HashMap<i64, (Option<String>, String, Option<i64>, i64)> = conn
+    let mut snapshot: HashMap<i64, Kept> = conn
         .prepare_cached("SELECT id, item_id, title, year, added_at FROM watchlist WHERE user_id = ?1")?
-        .query_map([user_id], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))?
+        .query_map([user_id], |r| Ok((r.get(0)?, Kept { item_id: r.get(1)?, title: r.get(2)?, year: r.get(3)?, added_at: r.get(4)? })))?
         .collect::<Result<_, _>>()?;
     // A title Jellyfin hides from them was never here as far as they are told.
-    for (item_id, ..) in snapshot.values_mut() {
-        if let Some(id) = item_id.as_deref()
+    for kept in snapshot.values_mut() {
+        if let Some(id) = kept.item_id.as_deref()
             && !access.may_see_item(conn, id)?
         {
-            *item_id = None;
+            kept.item_id = None;
         }
     }
     let every_item: Vec<String> = keys.iter().flat_map(|k| k.item_ids.iter().cloned()).collect();
@@ -531,13 +553,13 @@ pub fn listing(conn: &Connection, user_id: &str, everyone: bool, access: &Access
 
     // How far the caller got: films by the profile's rule, shows as the profile counts them (files only, no specials).
     let film_items: Vec<String> = keys.iter().filter(|k| k.kind == "Movie").flat_map(|k| k.item_ids.iter().cloned()).collect();
-    let films: HashMap<String, &str> = crate::profile::films(conn, user_id, &film_items)?.into_iter().map(|(id, state, _)| (id, state)).collect();
-    let mut shows: HashMap<String, (i64, i64, i64)> = HashMap::new(); // series → (seen, started, on disk)
+    let films: HashMap<String, Progress> = crate::profile::films(conn, user_id, &film_items)?.into_iter().collect();
+    let mut shows: HashMap<String, ShowProgress> = HashMap::new();
     for e in crate::profile::episodes(conn, user_id, None)? {
         let s = shows.entry(e.series_id).or_default();
-        s.0 += i64::from(e.state == "seen");
-        s.1 += i64::from(e.state == "started");
-        s.2 += 1;
+        s.seen += i64::from(e.progress.is_seen());
+        s.started += i64::from(e.progress == Progress::Started);
+        s.on_disk += 1;
     }
     let requests = open_requests(conn, user_id, everyone)?;
     // What the calendar keeps from them, their list does not tell either: a hidden show's next episode is its day.
@@ -550,16 +572,16 @@ pub fn listing(conn: &Connection, user_id: &str, everyone: bool, access: &Access
 
     let mut out = vec![];
     for k in &keys {
-        let Some((item_id, title, year, added_at)) = snapshot.get(&k.id) else { continue };
+        let Some(Kept { item_id, title, year, added_at }) = snapshot.get(&k.id) else { continue };
         let here = k.item_ids.iter().find(|i| live.contains(*i));
         // Of several copies, the one furthest along speaks for the title.
         let (seen, begun, progress) = if k.kind == "Movie" {
-            let rank = |i: &String| match films.get(i).copied() { Some("seen") => 2, Some("started") => 1, _ => 0 };
+            let rank = |i: &String| match films.get(i) { Some(Progress::Seen(_)) => 2, Some(Progress::Started) => 1, _ => 0 };
             let best = k.item_ids.iter().map(rank).max().unwrap_or(0);
             (best == 2, best == 1, Value::Null)
         } else {
-            match k.item_ids.iter().filter_map(|i| shows.get(i)).max_by_key(|s| (s.0, s.2)) {
-                Some(&(seen, started, total)) => (total > 0 && seen == total, seen + started > 0, json!({ "seen": seen, "total": total })),
+            match k.item_ids.iter().filter_map(|i| shows.get(i)).max_by_key(|s| (s.seen, s.on_disk)) {
+                Some(&ShowProgress { seen, started, on_disk }) => (on_disk > 0 && seen == on_disk, seen + started > 0, json!({ "seen": seen, "total": on_disk })),
                 None => (false, false, Value::Null),
             }
         };
@@ -815,6 +837,32 @@ mod tests {
         assert_eq!(add(&c, "alice", Wanted::Item("sintel".into()), 2).unwrap(), Err(Refused::Full));
         assert_eq!(add(&c, "alice", Wanted::Item("bbb".into()), 2).unwrap(), Ok((kept, false)), "asking for one already there is not adding");
         assert!(add(&c, "bob", Wanted::Item("sintel".into()), 2).unwrap().is_ok(), "the bound is per person");
+    }
+
+    /// An entry out of a backup is added as one put there by hand is: within the bound, and saying whether its title is
+    /// here, which is this library's to say and not the backup's.
+    #[test]
+    fn an_entry_out_of_a_backup_is_added_within_the_bound_and_says_whether_its_title_is_here() {
+        let c = conn();
+        let entry = |user: &str, item: Option<&str>, tmdb: &str, title: &str| json!({ "user_id": user, "kind": "Movie", "item_id": item, "tmdb_id": tmdb, "title": title, "added_at": 50, "missing": 0 }).as_object().unwrap().clone();
+        let missing = |title: &str| -> bool { c.query_row("SELECT missing FROM watchlist WHERE title = ?1", [title], |r| r.get(0)).unwrap() };
+        c.execute("UPDATE items SET removed = 1 WHERE id = 'sintel'", []).unwrap();
+        for (item, tmdb, title, away) in [(Some("bbb"), "10378", "Big Buck Bunny", false), (Some("sintel"), "45745", "Sintel", true), (Some("another-servers"), "990001", "Winterline", true), (None, "990002", "Glass Garden", true)] {
+            assert!(restore_row(&c, &entry("alice", item, tmdb, title)).unwrap(), "{title}");
+            assert_eq!(missing(title), away, "{title}");
+        }
+        // Put there by hand, the same two columns.
+        let (here, _) = add(&c, "bob", Wanted::Item("bbb".into()), 60).unwrap().unwrap();
+        let (away, _) = add(&c, "bob", Wanted::Title(film(Some("990003"), None, "Tears of Steel")), 60).unwrap().unwrap();
+        let said = |id: i64| -> bool { c.query_row("SELECT missing FROM watchlist WHERE id = ?1", [id], |r| r.get(0)).unwrap() };
+        assert_eq!((said(here), said(away)), (false, true));
+        // A full list takes no more from a backup either, and one already there still takes the older date.
+        for n in 2..MAX_ENTRIES {
+            c.execute("INSERT INTO watchlist(user_id, kind, tmdb_id, title, added_at) VALUES ('bob', 'Movie', ?1, 'Filler', 1)", [(1_000_000 + n).to_string()]).unwrap();
+        }
+        assert!(!restore_row(&c, &entry("bob", None, "990004", "Cosmos Laundromat")).unwrap(), "the bound holds for a restore");
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM watchlist WHERE user_id = 'bob'", [], |r| r.get::<_, i64>(0)).unwrap(), MAX_ENTRIES);
+        assert!(restore_row(&c, &entry("bob", None, "990003", "Tears of Steel")).unwrap(), "an older date for one already there");
     }
 
     #[test]

@@ -212,20 +212,24 @@ fn text(v: &Value, k: &str) -> Option<String> {
     v.get(k).and_then(Value::as_str).map(str::to_string)
 }
 
-fn title(v: &Value) -> Title {
-    Title {
-        name: text(v, "name").unwrap_or_default(),
-        sub: text(v, "sub"),
-        plays: int(v, "plays"),
-        watch_s: int(v, "watch_s"),
-        // A title the library lacks (an imported play's id is whatever the file said) has no poster to show.
-        // A title the library lacks (an imported play's id is whatever the file said) has no poster to show.
-        image: if v["item_exists"] == false { None } else { text(v, "image_item_id") },
+impl Title {
+    /// A title from a ranked row, the page's totals (`stats::top`) and the year's lists (`recap::build`) alike: nothing
+    /// without a name, a text with nothing in it is no text, and its poster only while the library has it (an imported
+    /// play's id is whatever the file said).
+    pub(crate) fn from_row(v: &Value) -> Option<Title> {
+        let said = |k: &str| text(v, k).filter(|s| !s.is_empty());
+        Some(Title {
+            name: said("name")?,
+            sub: said("sub"),
+            plays: int(v, "plays"),
+            watch_s: int(v, "watch_s"),
+            image: if v["item_exists"] == false { None } else { said("image_item_id") },
+        })
     }
 }
 
 fn titles(c: &Connection, cond: &Cond, kind: &str) -> Result<Vec<Title>> {
-    Ok(stats::top(c, cond, kind, 5, stats::Rank::Watch)?.iter().map(title).collect())
+    Ok(stats::top(c, cond, kind, 5, stats::Rank::Watch)?.iter().filter_map(Title::from_row).collect())
 }
 
 fn totals(c: &Connection, cond: &Cond) -> Result<Totals> {
@@ -253,11 +257,7 @@ fn totals(c: &Connection, cond: &Cond) -> Result<Totals> {
 
 fn habits(c: &Connection, cond: &Cond) -> Result<Habits> {
     // The longest run and the days active; never the current streak, which is about today.
-    let mut stmt = c.prepare(&format!("SELECT DISTINCT date(p.started_at, 'unixepoch', 'localtime') FROM visible_playbacks p {}", cond.sql()))?;
-    let days: std::collections::BTreeSet<crate::dates::Date> = stmt
-        .query_map(params_from_iter(cond.args.iter()), |r| r.get::<_, String>(0))?
-        .filter_map(|d| d.ok().and_then(|d| crate::dates::day(&d)))
-        .collect();
+    let days = crate::recap::play_days(c, &cond.sql(), &cond.args)?;
     let longest = crate::recap::longest_run(&days).map_or(0, |(len, _, _)| len);
     let heatmap = serde_json::from_value(stats::heatmap(c, cond)?).unwrap_or_default();
     let genres = stats::genre_buckets(c, cond)?
@@ -604,6 +604,13 @@ fn prints() -> &'static Prints {
     PRINTS.get_or_init(Prints::default)
 }
 
+/// What a kept answer was worked out for: whose it is and every choice of theirs, the least a play counts from, and the
+/// plays it counts. Said field by field, so none of it hangs on how a type happens to print, and as JSON, so no name can
+/// be written to read as another choice.
+fn shown_key(p: &Published, min_play_s: i64, plays: Print) -> String {
+    json!([p.user_id, p.display_name, p.show_avatar, p.sections, min_play_s, plays]).to_string()
+}
+
 /// A token to its profile and the answer. Whether the link opens anything is asked every time; what it shows comes from
 /// `answers` when it was worked out a moment ago, and is worked out by one request while the others wait.
 pub async fn resolve(app: &App, token: String) -> Result<(Published, PublicProfile), ApiError> {
@@ -628,7 +635,7 @@ pub async fn resolve(app: &App, token: String) -> Result<(Published, PublicProfi
         })
         .await?
         .ok_or_else(not_found)?;
-    let shows = format!("{p:?} {min_play_s} {plays:?}");
+    let shows = shown_key(&p, min_play_s, plays);
     let owner = p.clone();
     let a = answers()
         .get_or(&token, crate::i18n::current(), &shows, db::now(), || app.db.call(move |c| answer(c, &owner, min_play_s, db::now())))
@@ -991,6 +998,52 @@ mod tests {
         assert!(!listed_images(&a).contains(ghost), "{:?}", listed_images(&a));
         let served = servable_images(&c, &a).unwrap();
         assert!(!served.contains(ghost) && served.contains("m1"), "{served:?}");
+    }
+
+    /// One reading of a ranked row, for the page's totals and the year's lists alike: a row without a name is no title
+    /// (it was a blank line on the page and left out of the year), a text with nothing in it is no text, and the poster is
+    /// named only while the library has the title.
+    #[test]
+    fn a_title_row_without_a_name_or_gone_from_the_library() {
+        let row = |name: Value, exists: bool| json!({ "id": "m1", "name": name, "sub": "", "plays": 2, "watch_s": 600, "image_item_id": "m1", "item_exists": exists });
+        assert_eq!(Title::from_row(&row(json!("Big Buck Bunny"), true)), Some(Title { name: "Big Buck Bunny".into(), sub: None, plays: 2, watch_s: 600, image: Some("m1".into()) }));
+        assert_eq!(Title::from_row(&row(json!("Big Buck Bunny"), false)).map(|t| t.image), Some(None), "gone from the library: no poster to ask for");
+        assert_eq!(Title::from_row(&row(Value::Null, true)), None, "no name");
+        assert_eq!(Title::from_row(&row(json!(""), true)), None, "an empty name");
+        // A published total reads its rows through it: a play whose file gave no title is not a blank line there.
+        let c = conn();
+        c.execute(
+            "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s)
+             VALUES ('jellystat', 'u-alice-0001', 'alice.login', '0badc0de0badc0de0badc0de0badc0de', '', 'Movie', ?1, ?1 + 9000, 9000)",
+            [NOW - 5 * DAY],
+        )
+        .unwrap();
+        let films = answer(&c, &published(&c, &all()), 0, NOW).unwrap().totals.unwrap().top_movies;
+        assert_eq!(films.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["Big Buck Bunny"]);
+    }
+
+    /// An answer is kept for what its owner shows. That is said field by field: every choice, the minimum and the plays
+    /// counted change it, and no name can be written so that it reads as another choice.
+    #[test]
+    fn an_answer_is_kept_for_exactly_what_its_owner_shows() {
+        let c = conn();
+        let p = published(&c, &all());
+        let key = |p: &Published, min: i64, plays: Print| shown_key(p, min, plays);
+        let base = key(&p, 60, (3, 9, 1800.0));
+        assert_eq!(base, key(&p.clone(), 60, (3, 9, 1800.0)));
+        let changed = [
+            key(&Published { display_name: "Al".into(), ..p.clone() }, 60, (3, 9, 1800.0)),
+            key(&Published { show_avatar: false, ..p.clone() }, 60, (3, 9, 1800.0)),
+            key(&Published { sections: Sections { recent: false, ..p.sections }, ..p.clone() }, 60, (3, 9, 1800.0)),
+            key(&p, 0, (3, 9, 1800.0)),
+            key(&p, 60, (4, 10, 2400.0)),
+        ];
+        for (i, k) in changed.iter().enumerate() {
+            assert_ne!(*k, base, "change {i}");
+        }
+        let sly = Published { display_name: "Alice\",true,{".into(), show_avatar: false, ..p.clone() };
+        assert_ne!(key(&sly, 60, (3, 9, 1800.0)), base);
+        assert!(!base.contains("Published"), "not the shape a type happens to print in: {base}");
     }
 
     #[test]

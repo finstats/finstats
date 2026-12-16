@@ -1,12 +1,10 @@
 //! What belongs on a person's profile beyond the numbers: how far they are through each show,
 //! the episodes they marked as seen by hand, and their day streaks.
 
-use std::collections::BTreeSet;
-
 use anyhow::{Context, Result};
 use axum::Json;
 use axum::extract::{Path, State};
-use crate::dates::{self, Date};
+use crate::dates;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -14,30 +12,74 @@ use crate::auth::AuthUser;
 use crate::db::rusqlite::{Connection, params};
 use crate::db::{self};
 use crate::playback::{PLAY_FRAC, SEEN_AT};
-use crate::recap::longest_run;
+use crate::recap::{longest_run, play_days};
 use crate::state::{ApiError, ApiResult, App};
 
+/// Which of the three sources said an episode or a film is seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Source {
+    Played,
+    Jellyfin,
+    Manual,
+}
+
+impl Source {
+    /// As a page reads it.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Source::Played => "played",
+            Source::Jellyfin => "jellyfin",
+            Source::Manual => "manual",
+        }
+    }
+}
+
+/// How far somebody got with an episode or a film: seen, and by which source (the first that applies), begun, or not
+/// touched. The profile, the recap and the watchlist all read this, never a word to compare.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Progress {
+    Seen(Source),
+    Started,
+    None,
+}
+
+impl Progress {
+    /// As a page reads it: "seen", "started" or "none".
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Progress::Seen(_) => "seen",
+            Progress::Started => "started",
+            Progress::None => "none",
+        }
+    }
+
+    pub(crate) fn source(self) -> Option<Source> {
+        match self {
+            Progress::Seen(by) => Some(by),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_seen(self) -> bool {
+        matches!(self, Progress::Seen(_))
+    }
+}
+
 /// The one reading of "seen", for an episode and a film alike: a play that went far enough, then Jellyfin's played
-/// flag, then a mark by hand; otherwise begun if it was ever played. (state, which source said seen).
-fn verdict(frac: Option<f64>, jellyfin: bool, manual: bool) -> (&'static str, Option<&'static str>) {
+/// flag, then a mark by hand; otherwise begun if it was ever played.
+fn verdict(frac: Option<f64>, jellyfin: bool, manual: bool) -> Progress {
     match (frac.is_some_and(|f| f >= SEEN_AT), jellyfin, manual, frac) {
-        (true, _, _, _) => ("seen", Some("played")),
-        (_, true, _, _) => ("seen", Some("jellyfin")),
-        (_, _, true, _) => ("seen", Some("manual")),
-        (_, _, _, Some(_)) => ("started", None),
-        _ => ("none", None),
+        (true, _, _, _) => Progress::Seen(Source::Played),
+        (_, true, _, _) => Progress::Seen(Source::Jellyfin),
+        (_, _, true, _) => Progress::Seen(Source::Manual),
+        (_, _, _, Some(_)) => Progress::Started,
+        _ => Progress::None,
     }
 }
 
 /// Longest and current run of consecutive local days with at least one play, over all time.
 pub fn streaks(conn: &Connection, user_id: &str, min_play_s: i64) -> Result<Value> {
-    let mut stmt = conn.prepare(
-        "SELECT DISTINCT date(started_at, 'unixepoch', 'localtime') FROM visible_playbacks WHERE user_id = ?1 AND duration_s >= ?2",
-    )?;
-    let days: BTreeSet<Date> = stmt
-        .query_map(params![user_id, min_play_s], |r| r.get::<_, String>(0))?
-        .filter_map(|d| d.ok().and_then(|d| dates::day(&d)))
-        .collect();
+    let days = play_days(conn, "WHERE p.user_id = ? AND p.duration_s >= ?", &[user_id.to_string().into(), min_play_s.into()])?;
     let today: String = conn.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?;
     let today = dates::day(&today).context("today")?;
 
@@ -70,10 +112,8 @@ pub(crate) struct Episode {
     pub season: i64,
     pub number: Option<i64>,
     pub name: String,
-    /// "seen", "started" or "none"
-    pub state: &'static str,
-    /// For a seen episode: "played", "jellyfin" or "manual", the first that applies.
-    pub source: Option<&'static str>,
+    /// How far they got with it, and for a seen episode which source said so.
+    pub progress: Progress,
     pub last_at: Option<i64>,
     /// When it became seen, by whichever source says so: the first play that went far enough, the
     /// date Jellyfin keeps with its flag, or the manual mark. `None` when that source keeps no date.
@@ -118,15 +158,15 @@ pub(crate) fn episodes(conn: &Connection, user_id: &str, until: Option<i64>) -> 
     while let Some(r) = rows.next()? {
         let frac: Option<f64> = r.get(8)?;
         let (jellyfin, manual): (bool, bool) = (r.get::<_, i64>(10)? != 0, r.get(11)?);
-        let (state, source) = verdict(frac, jellyfin, manual);
+        let progress = verdict(frac, jellyfin, manual);
         out.push(Episode {
             series_id: r.get(0)?, series_name: r.get(1)?, series_year: r.get(2)?, series_removed: r.get::<_, i64>(3)? != 0,
-            id: r.get(4)?, season: r.get(5)?, number: r.get(6)?, name: r.get(7)?, state, source, last_at: r.get(9)?,
-            seen_at: match source {
-                Some("played") => r.get(12)?,
-                Some("jellyfin") => r.get(14)?,
-                Some("manual") => r.get(15)?,
-                _ => None,
+            id: r.get(4)?, season: r.get(5)?, number: r.get(6)?, name: r.get(7)?, progress, last_at: r.get(9)?,
+            seen_at: match progress.source() {
+                Some(Source::Played) => r.get(12)?,
+                Some(Source::Jellyfin) => r.get(14)?,
+                Some(Source::Manual) => r.get(15)?,
+                None => None,
             },
             first_at: r.get(13)?,
         });
@@ -135,8 +175,8 @@ pub(crate) fn episodes(conn: &Connection, user_id: &str, until: Option<i64>) -> 
 }
 
 /// How far one person got with each of these films (or any title that stands alone), by the same three sources and
-/// the same 80% as an episode: (item id, "seen" | "started" | "none", which source said seen).
-pub(crate) fn films(conn: &Connection, user_id: &str, item_ids: &[String]) -> Result<Vec<(String, &'static str, Option<&'static str>)>> {
+/// the same 80% as an episode: (item id, how far).
+pub(crate) fn films(conn: &Connection, user_id: &str, item_ids: &[String]) -> Result<Vec<(String, Progress)>> {
     let mut stmt = conn.prepare_cached(&format!(
         "WITH wanted(id) AS (SELECT value FROM json_each(?2)),
          mine AS (
@@ -149,8 +189,7 @@ pub(crate) fn films(conn: &Connection, user_id: &str, item_ids: &[String]) -> Re
          LEFT JOIN manual_seen ms ON ms.user_id = ?1 AND ms.item_id = w.id"
     ))?;
     let rows = stmt.query_map(params![user_id, serde_json::to_string(item_ids)?], |r| {
-        let (state, source) = verdict(r.get(1)?, r.get::<_, i64>(2)? != 0, r.get(3)?);
-        Ok((r.get::<_, String>(0)?, state, source))
+        Ok((r.get::<_, String>(0)?, verdict(r.get(1)?, r.get::<_, i64>(2)? != 0, r.get(3)?)))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
@@ -170,15 +209,19 @@ fn user_shows(conn: &Connection, user_id: &str) -> Result<Vec<Value>> {
         }
         let bump = |v: &mut Value, key: &str| v[key] = json!(v[key].as_i64().unwrap_or(0) + 1);
         bump(show, "total");
-        if e.state == "seen" { bump(show, "seen") } else if e.state == "started" { bump(show, "started") }
+        match e.progress {
+            Progress::Seen(_) => bump(show, "seen"),
+            Progress::Started => bump(show, "started"),
+            Progress::None => {}
+        }
         if e.last_at > show["last_played_at"].as_i64() {
             show["last_played_at"] = json!(e.last_at);
         }
         let s = show["seasons"].as_array_mut().unwrap().last_mut().unwrap();
         bump(s, "total");
-        if e.state == "seen" { bump(s, "seen") }
+        if e.progress.is_seen() { bump(s, "seen") }
         s["episodes"].as_array_mut().unwrap().push(json!({
-            "id": e.id, "episode_number": e.number, "name": e.name, "state": e.state, "source": e.source,
+            "id": e.id, "episode_number": e.number, "name": e.name, "state": e.progress.as_str(), "source": e.progress.source().map(Source::as_str),
         }));
     }
     // Shows where nothing is seen or started would only be noise (a Jellyfin flag on a since-removed episode, say).
@@ -327,7 +370,7 @@ mod tests {
         )
         .unwrap();
         let ids: Vec<String> = ["m1", "m2", "m3", "m4", "m5", "m6"].map(String::from).to_vec();
-        let mut got = films(&c, "u", &ids).unwrap();
+        let mut got: Vec<(String, &str, Option<&str>)> = films(&c, "u", &ids).unwrap().into_iter().map(|(id, p)| (id, p.as_str(), p.source().map(Source::as_str))).collect();
         got.sort();
         assert_eq!(got, vec![
             ("m1".into(), "seen", Some("played")), ("m2".into(), "started", None), ("m3".into(), "seen", Some("jellyfin")),

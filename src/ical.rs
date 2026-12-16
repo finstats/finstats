@@ -193,12 +193,18 @@ async fn agenda(app: &App, days: i64, subject: String, mine: bool, own: bool, re
 pub async fn feed(State(app): State<App>, CalendarKey(user): CalendarKey, Query(q): Query<FeedQuery>) -> ApiResult<Response> {
     let days = q.days.unwrap_or(90).clamp(1, 90);
     let body = agenda(&app, days, user.id.clone(), truthy(q.mine.as_deref()), true, &user).await?;
-    Ok(Response::builder()
+    Ok(ics(body, "inline; filename=\"finstats.ics\""))
+}
+
+/// A calendar as it is sent: for this reader alone, kept by nothing between, and under `disposition` (shown in place
+/// for a subscription, a file to save for an export).
+fn ics(body: String, disposition: &'static str) -> Response {
+    Response::builder()
         .header(CONTENT_TYPE, "text/calendar; charset=utf-8")
         .header(CACHE_CONTROL, "private, no-store")
-        .header("content-disposition", "inline; filename=\"finstats.ics\"")
+        .header("content-disposition", disposition)
         .body(Body::from(body))
-        .unwrap())
+        .unwrap()
 }
 
 /// `GET /api/upcoming.ics?days=&mine=&user_id=`: what Pipeline → Upcoming shows, as a file to import once. Its own route
@@ -209,12 +215,7 @@ pub async fn export(State(app): State<App>, user: AuthUser, Query(q): Query<crat
     let subject = crate::stats::pinned_user(&user, q.user_id.as_deref()).unwrap_or_else(|| user.id.clone());
     let own = subject == user.id;
     let body = agenda(&app, days, subject, q.mine.unwrap_or(false), own, &user).await?;
-    Ok(Response::builder()
-        .header(CONTENT_TYPE, "text/calendar; charset=utf-8")
-        .header(CACHE_CONTROL, "private, no-store")
-        .header("content-disposition", "attachment; filename=\"finstats-upcoming.ics\"")
-        .body(Body::from(body))
-        .unwrap())
+    Ok(ics(body, "attachment; filename=\"finstats-upcoming.ics\""))
 }
 
 #[cfg(test)]
@@ -300,6 +301,18 @@ mod tests {
         for yes in ["1", "true", "TRUE", "yes", "on"] { assert!(truthy(Some(yes)), "{yes}"); }
         for no in ["0", "false", "no", "off", ""] { assert!(!truthy(Some(no)), "{no}"); }
         assert!(!truthy(None));
+    }
+
+    /// The feed and the export send a calendar the same way: as one, to this reader alone and kept by nothing between,
+    /// each under its own file name.
+    #[test]
+    fn a_calendar_is_sent_as_one_and_kept_by_nobody() {
+        let r = ics(calendar(&[]), "inline; filename=\"finstats.ics\"");
+        let header = |name: &str| r.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
+        assert_eq!(header("content-type").as_deref(), Some("text/calendar; charset=utf-8"));
+        assert_eq!(header("cache-control").as_deref(), Some("private, no-store"));
+        assert_eq!(header("content-disposition").as_deref(), Some("inline; filename=\"finstats.ics\""));
+        assert_eq!(r.status(), axum::http::StatusCode::OK);
     }
 
     #[test]

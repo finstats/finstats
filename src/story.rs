@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::card::{ACCENT, ACCENT_HI, BG, Canvas, FAINT, HEAT_EMPTY, HEAT_RAMP, MUTED, Posters, Style, TEXT, TILE, number};
+use crate::card::{ACCENT, ACCENT_HI, BG, Canvas, FAINT, MUTED, Posters, Style, TEXT, TILE, heat_fill, number};
 use crate::i18n::Arg;
 use crate::public::{Persona, Title};
 
@@ -81,6 +81,10 @@ pub struct Versus {
 pub struct StoryYear {
     /// "2025", or "The last 12 months".
     pub label: String,
+    /// The calendar year it is, none for the last twelve months: what its days are laid out by. Never in an answer,
+    /// which says the label.
+    #[serde(default, skip_serializing)]
+    pub year: Option<i32>,
     /// Whose year it is, as the card says it: set by the caller: a published profile's chosen name,
     /// the server's name for the server's year, empty in the app (a login name never goes on a card).
     pub whose: String,
@@ -157,19 +161,9 @@ fn text(v: &Value) -> Option<String> {
     v.as_str().filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// A title from the recap's lists: its poster only while the library still has it.
-fn title(v: &Value) -> Option<Title> {
-    Some(Title {
-        name: text(&v["name"])?,
-        sub: text(&v["sub"]),
-        plays: int(&v["plays"]),
-        watch_s: int(&v["watch_s"]),
-        image: if v["item_exists"] == false { None } else { text(&v["image_item_id"]) },
-    })
-}
-
+/// The titles of one of the recap's lists, each read as the page's totals read theirs (`Title::from_row`).
 fn titles(v: &Value) -> Vec<Title> {
-    v.as_array().map(|a| a.iter().filter_map(title).take(5).collect()).unwrap_or_default()
+    v.as_array().map(|a| a.iter().filter_map(Title::from_row).take(5).collect()).unwrap_or_default()
 }
 
 impl StoryYear {
@@ -190,6 +184,7 @@ impl StoryYear {
                 Some(y) => y.to_string(),
                 None => crate::i18n::say(crate::i18n::drawable(crate::i18n::current()), "server.story.last_12_months", &[]),
             },
+            year: r["year"].as_i64().and_then(|y| i32::try_from(y).ok()),
             whose: whose.trim().to_string(),
             totals: Totals {
                 plays: int(&t["plays"]), watch_s: int(&t["watch_s"]), active_days: int(&t["active_days"]), titles: int(&t["distinct_items"]),
@@ -463,7 +458,7 @@ fn svg_in(lang: &str, ch: Chapter, y: &StoryYear, posters: &Posters) -> String {
         }
         Chapter::Days => {
             headline(&mut c, 560.0, &count(lang, "server.story.with_something_on", y.totals.active_days));
-            calendar(&mut c, &y.days, y.label.parse().ok(), 820.0);
+            calendar(&mut c, &y.days, y.year, 820.0);
             if let Some(d) = y.records.longest_streak_days {
                 c.text_fit(X, 1560.0, Style(46.0, 600, TEXT), &count(lang, "server.story.longest_streak", d), Some(WIDE));
             }
@@ -570,7 +565,7 @@ fn calendar(c: &mut Canvas, days: &[(String, i64)], year: Option<i32>, top: f64)
         }
         let x = X + week as f64 * (cell + gap);
         let y = top + f64::from(d.weekday().to_monday_zero_offset()) * (cell + gap) * 2.0;
-        let fill = if secs <= 0 { HEAT_EMPTY } else { HEAT_RAMP[((secs.min(cap) as f64 / cap as f64 * HEAT_RAMP.len() as f64 - 1e-9).floor() as usize).min(HEAT_RAMP.len() - 1)] };
+        let fill = heat_fill(secs, cap);
         c.push(format!(r#"<rect x="{x:.1}" y="{y:.1}" width="{cell}" height="{:.1}" rx="3" fill="{fill}"/>"#, cell * 2.0 + gap));
     }
 }
@@ -597,6 +592,23 @@ mod tests {
         let rightmost = format!(r#"<rect x="{:.1}" y="0.0""#, X + 52.0 * 18.0);
         assert!(svg.contains(&rightmost), "the newest Monday is not in the last column");
         assert_eq!(svg.matches(r#"width="15""#).count(), 52 * 7 + 1, "53 weeks up to and including the newest day");
+    }
+
+    /// The year's calendar is laid out for its year: every day of it, the empty January too. Which year is kept as a
+    /// number, where the card read it back off the words of its heading and drew a few weeks if they were not one.
+    #[test]
+    fn the_days_card_draws_its_whole_year_whatever_the_heading_says() {
+        let mut s = story();
+        assert_eq!(s.year, Some(2025));
+        let cells = |s: &StoryYear| svg_in("en-GB", Chapter::Days, s, &Posters::new()).matches(r#"width="15""#).count();
+        assert_eq!(cells(&s), 365);
+        s.label = "Twenty twenty-five".into();
+        assert_eq!(cells(&s), 365, "the heading is words for a reader");
+        let mut months = recap();
+        months["year"] = json!("last12");
+        assert_eq!(StoryYear::from_recap(&months, "").unwrap().year, None, "the last twelve months are no calendar year");
+        // Not said to a stranger: what a published year answers is as it was.
+        assert!(serde_json::to_value(story()).unwrap().get("year").is_none());
     }
 
     /// A recap as `recap::build` answers it, with everything the story must leave out filled in.

@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::db::SqlValue;
 use crate::db::rusqlite::{Connection, params_from_iter};
-use crate::recap::{NOT_LIVE_TV, TITLE_ID, Window, titles_sql};
+use crate::recap::{NOT_LIVE_TV, TITLE_ID, Window, titles_sql, year_start};
 use crate::stats::{REAL_GENRE, one_json, rows_json};
 
 /// Shows on the story's list, and the ones whose months and weeks are told.
@@ -374,13 +374,10 @@ fn past(c: &Connection, w: &Window, year: i64) -> Result<Vec<Value>> {
         ),
         &w.scope_args,
     )?;
-    let midnight = |y: i64| -> Result<i64> { Ok(c.query_row(&format!("SELECT CAST(strftime('%s', '{y:04}-01-01', 'utc') AS INTEGER)"), [], |r| r.get(0))?) };
     let mut out = vec![];
     for r in years.iter().filter(|r| r["y"].as_i64().is_some_and(|y| y < year && y >= 1000)).take(PAST_YEARS) {
         let y = r["y"].as_i64().unwrap_or_default();
-        let mut args = w.scope_args.clone();
-        args.extend([midnight(y)?.into(), midnight(y + 1)?.into()]);
-        let then = Window { wh: format!("{} AND p.started_at >= ? AND p.started_at < ?", w.scope_wh), args, scope_wh: w.scope_wh.clone(), scope_args: w.scope_args.clone(), from: 0, to: 0 };
+        let then = w.period(year_start(c, y)?, year_start(c, y + 1)?);
         out.push(json!({
             "year": y, "watch_s": r["watch_s"],
             "show": show_list(c, &then, 1)?.into_iter().next().map_or(Value::Null, |mut s| { s.retain(|k, _| ["id", "name", "image_item_id", "watch_s", "episodes"].contains(&k.as_str())); Value::Object(s) }),
