@@ -428,7 +428,7 @@ in `openapi.rs`, and its permission in the docs' table.
 - **A manager is not an administrator** (`api::Changer`): settings whose value changes are judged key by key, so a form may
   send what it may not change, unchanged. Work started by hand (a job, the public-address lookup, a regroup, the location
   database) goes through `api::by_hand`: a manager once a minute, an administrator not held.
-- **Audit:** `audit.rs` records FinStats' own write paths (`KINDS`). A new write path gets a kind and one `record`.
+- **Audit:** `audit.rs` records FinStats' own write paths (`KINDS` is the tests' list of them, held to the code). A new write path gets a kind and one `record`.
 
 ---
 
@@ -455,7 +455,7 @@ sources either end within `merge_window_s`. Importers call `insert_imported`, ne
 `YYYY-MM-DD`, moments as unix seconds, the zone from `TZ` and the image's tzdata.
 
 **Library sync and scheduling (`sync.rs`, `schedule.rs`).** Every paged Jellyfin read stops on a short page or a page
-with no new id (`page_adds_ids`, a fresh set per query). Jobs: `sync_users`, `sync_libraries`, `sync_events`,
+with no new id (`sync::Pages`, a fresh one per query). Jobs: `sync_users`, `sync_libraries`, `sync_events`,
 `sync_server`, `sync_userdata`, `sync_changes`, `backup`, `geoip`, Pipeline syncs; `people_images` (`portraits.rs`) is
 run by hand only, by an administrator, and is the one job that writes to Jellyfin ("Jellyfin client" 8). Triggers per job (daily, weekly,
 interval, start-up, after Jellyfin's library scan), chosen by the pure `schedule::due`; last runs in `task_runs`.
@@ -475,7 +475,7 @@ Jellyfin users; titles get stand-in `plex:` ids that relink attaches later). All
 `insert_imported`, `import::finalize`, `groups::detect`; one history writer at a time, its slot held by `api::Running` (given
 back as "interrupted" if the request is dropped); a row at most `import::ROW_MAX` (8 MB, `RowBudget`); no play before 1990 or
 past tomorrow. Uploads stop at `api::UPLOAD_MAX`
-(4 GB), every line at `import::LINE_MAX` (64 MB), the older Jellystat document is streamed (`legacy_rows`). A Tautulli
+(4 GB), every line at `import::LINE_MAX` (8 MB, the most a row may be), the older Jellystat document is streamed (`legacy_rows`). A Tautulli
 backup is opened defensively (`SQLITE_DBCONFIG_DEFENSIVE`, no trusted schema) and every table it reads must be a plain
 table (`tautulli::READ`) without a generated or hidden column, it is read whole before the write lock is taken, its zip entry
 is inflated no further than its size (`inflate`), and one upload arrives at a time, each in a part of its own, swept by prefix.
@@ -797,6 +797,8 @@ checking `/api/status`, the log and the health state. A command inside the conta
   for `#[tokio::test]` handler tests). Some tests run `MIGRATIONS` on a raw in-memory connection. Fixtures are local
   helpers inserting rows with SQL literals and invented data.
 - **Recurring patterns:**
+  - Work counted, never a clock: pairs compared (`groups::COMPARED`), days asked for (`stats::DAYS_ASKED`), SQLite's steps
+    (`recap::tests::steps`), an injected `Instant`. A wall-clock bound in a unit test failed release builds at random.
   - `EXPLAIN QUERY PLAN` assertions pin index use (dedupe ranges, `recent`'s `+i.type`, trash purge, watchlist,
     pipeline, browse, health, stats rows that must not scan `playbacks`).
   - Repository-wide scans: reads of `playbacks` vs the trash; FinUI colour literals, radii, class ownership, token lists;

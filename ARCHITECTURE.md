@@ -85,7 +85,7 @@ runs the derivations that depend on the library, in this order: `sync::backfill_
 season/episode numbers, the imported rows' item types), `relink` (§6.3), `pipeline::link`, `watchlist::resolve`; Library
 health and Capacity recompute beside it, never inside (§7.8). `sync_changes` (metadata changes) reads what Jellyfin saved
 since the last look, items and people, without removing anything. The users read (`sync_users`) stores users, their
-Jellyfin policies (§7.2) and who was removed. All seven paged reads use `sync::page_adds_ids` to stop
+Jellyfin policies (§7.2) and who was removed. All seven paged reads go through `sync::Pages` to stop
 when a page brings no new id, with a fresh set per query. Contracts: "Library reads", "Pictures", "Track languages".
 
 ### 4.3 Scheduling
@@ -202,8 +202,8 @@ Contracts: "Profiles", "Watchlist", "Timeline", "Browse", "Recently added".
 `recap.rs` builds one person's year (or the server's, `server_edition`); `story.rs` draws its cards from a typed copy
 (`StoryYear`); `whose_year` decides whose year a caller may see. Contracts: "Recap".
 
-"Play your year" (2.4.0) plays the same year full screen in the browser. `recap::year_for` adds `play`
-(`recap_play::build`, over the recap's own `Window`, which `recap::window` builds for both) for the app only: a published
+"Play your year" (2.4.0) plays the same year full screen in the browser. `recap::year_in` adds `play`
+(`recap_play::build`, over the window `build_in` read the recap in) when the page asks (`with_play`), for the app only: a published
 profile reads `recap::build`, never `play`. `play_for` blanks an actor card's place among viewers without `see_everyone`,
 as `rank_for` does the rank. The page (`web/assets/js/recap/story.js`) is a list of scenes, each `{ el, enter(api),
 leave() }`, over one WebGL backdrop; nothing advances on a timer. Its sound (`sound.js`) is an `<audio>` element on
@@ -250,7 +250,7 @@ out. Contracts: "API permissions", "Auth".
 
 `AuthUser.perms` (`see_everyone`, `see_network`, `see_server`, `see_downloads`, `notify`, `manage`) is rebuilt every request
 from `user_permissions` ∪ `Settings.default_permissions`; `sign_in` gates access; Jellyfin administrators get `Perms::ALL`.
-Extractors: `AuthUser`, `ServerViewer`, `Manager`, `JellyfinAdmin`, `Changer`. The UI mirrors it with `can('perm')`, which
+Extractors: `AuthUser`, `ServerViewer`, `DownloadsViewer`, `Manager`, `JellyfinAdmin`, `Changer`. The UI mirrors it with `can('perm')`, which
 is cosmetic. `audit.rs` records FinStats' own write paths. Contracts: "Auth", "Permissions", "Audit".
 
 ### 8.4 Public profiles
@@ -325,7 +325,7 @@ nothing that takes an answer) in one of four versions; `answer` dispatches `init
 `mcp_tools.rs` is the table of tools (`TOOLS`): name, description, arguments, and the routes each uses, from which come
 `tools/list`, the JSON schema, the check of what a call was given and who is told of the tool. `Call::answer` asks and
 picks. `mcp_plain::plain` then goes over the whole answer by field name: units, moments, nulls, and text made harmless.
-Adding a tool is a row in `TOOLS` and an arm in `answer`; the QA `mcp` stage fails until it is called there. Contracts: "MCP server".
+Adding a tool is a row in `TOOLS`, an arm in `answer` and a row in `every_tool_answers_on_the_real_api`; the QA `mcp` stage fails until it is called there. Contracts: "MCP server".
 
 ## 14. Languages
 

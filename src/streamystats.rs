@@ -33,7 +33,7 @@ use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 
 use crate::db::{Db, norm_id, parse_ts, rusqlite::Connection, rusqlite::OptionalExtension, rusqlite::params};
-use crate::media::{self, Streams, int, ticks_to_s};
+use crate::media::{self, Streams, int, ticks_to_s, opt_str};
 use crate::playback::PlayRecord;
 use crate::state::Tasks;
 
@@ -52,10 +52,6 @@ pub struct ImportResult {
     pub users: u64,
     /// Rows that should be a play and could not be read as one.
     pub unreadable_rows: u64,
-}
-
-fn opt_str(v: &Value) -> Option<String> {
-    v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 fn lower(v: &Value) -> Option<String> {

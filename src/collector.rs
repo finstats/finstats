@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 
 use crate::db::{self, norm_id, rusqlite::OptionalExtension, rusqlite::params};
 use crate::jellyfin::Jellyfin;
-use crate::media::{self, Streams, ticks_to_s};
+use crate::media::{self, Streams, ticks_to_s, opt_str};
 use crate::playback::{PlayEvent, PlayRecord, SEEN_LIVE, insert_events};
 use crate::state::App;
 
@@ -316,10 +316,6 @@ struct Tracked {
     /// What passes saw that is not written yet. Kept until a write succeeds: the record has already moved on, so a
     /// change seen once is never seen again, and a failed write that took it along lost it.
     unsaved: Vec<PlayEvent>,
-}
-
-fn opt_str(v: &Value) -> Option<String> {
-    v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 /// Build a record from one Jellyfin session. `None` when nothing is playing.

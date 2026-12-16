@@ -206,8 +206,7 @@ fn keys_in(c: &Connection, settings: &Settings, viewer: &str, only: Option<&str>
             let maker = match makers.get(&owner) {
                 Some(m) => *m,
                 None => {
-                    let own = if admin { vec![] } else { auth::stored_grants(c, &owner)? };
-                    let m = auth::effective(admin, &own, settings).filter(|_| !shut_out).map(|p| (admin, p));
+                    let m = auth::perms_now(c, &owner, admin, settings)?.filter(|_| !shut_out).map(|p| (admin, p));
                     makers.insert(owner.clone(), m);
                     m
                 }

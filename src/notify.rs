@@ -521,8 +521,7 @@ impl Fanout {
                 // Disabled or deleted in Jellyfin: signed out everywhere (`auth::resolve_session_in`), and told nothing.
                 conn.query_row("SELECT is_admin FROM users WHERE id = ?1 AND is_disabled = 0 AND removed = 0", [&owner], |r| r.get(0)).optional()?;
             let Some(is_admin) = is_admin else { continue };
-            let grants = crate::auth::stored_grants(conn, &owner)?;
-            if let Some(p) = crate::auth::effective(is_admin, &grants, settings) {
+            if let Some(p) = crate::auth::perms_now(conn, &owner, is_admin, settings)? {
                 perms.insert(owner, p);
             }
         }

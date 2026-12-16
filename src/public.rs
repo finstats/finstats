@@ -160,8 +160,7 @@ pub fn lookup(c: &Connection, settings: &Settings, token: &str) -> Result<Option
     let Some((user_id, display_name, show_avatar, sections, is_admin)) = row else { return Ok(None) };
     // The same live rule as a session or a key: somebody who may not sign in publishes nothing either.
     let is_admin = is_admin != 0;
-    let grants = if is_admin { vec![] } else { crate::auth::stored_grants(c, &user_id)? };
-    if crate::auth::effective(is_admin, &grants, settings).is_none() {
+    if crate::auth::perms_now(c, &user_id, is_admin, settings)?.is_none() {
         return Ok(None);
     }
     Ok(Some(Published { user_id, display_name, show_avatar: show_avatar != 0, sections: serde_json::from_str(&sections).unwrap_or_default() }))

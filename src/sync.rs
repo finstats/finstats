@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::db::{self, norm_id, parse_ts, rusqlite::Connection, rusqlite::params};
 use crate::jellyfin::Jellyfin;
-use crate::media::{Streams, int, ticks_to_s};
+use crate::media::{Streams, int, ticks_to_s, opt_str};
 use crate::state::App;
 
 const PAGE: usize = 500;
@@ -116,10 +116,6 @@ fn whole_set_vanished(seen: usize, current: i64) -> bool {
 
 fn allow_shrink() -> bool {
     std::env::var("FINSTATS_ALLOW_LIBRARY_SHRINK").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-}
-
-fn opt_str(v: &Value) -> Option<String> {
-    v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 /// The tasks that read from Jellyfin. (`services::TASKS` are the ones that read from Sonarr and friends.)

@@ -78,6 +78,12 @@ Contents:
     development build of that version had already opened it. A brand-new database is recorded as having had every step
     and runs none; a step that fails is not recorded and runs again at the next start. A step's name is never reused.
 13. **Every reading of history reads the view `visible_playbacks`**, never the table, except for identity (see "Trash" 3).
+14. **Derived work after a commit never fails what was committed** (`db::after_commit`): who watched together and `PRAGMA
+    optimize` after an import, a restore, a play moved to or from the trash and `settle_misplaced` are logged when they
+    fail. The play was in the trash with an error and no audit line; the import was said to have failed with every row
+    written.
+15. `released_migrations_are_never_edited` pins the migrations of the newest published release (44, 2.4.1); the release
+    commit of the next one moves the pin. It stood at 37 through four releases.
 
 ## HTTP server (`main.rs`, `api.rs`)
 
@@ -161,6 +167,9 @@ Contents:
    build's fallback) changed nothing for any of the 648 and was dropped, so a download is the only write. It stops after
    `GIVE_UP_AFTER` (5) people in a row go unanswered before any is, which is what a key Jellyfin refuses looks like.
    Any new write needs the owner's decision and an item here.
+9. **The check of a pushed list against `/Sessions` is spent on evidence only** (`Check::NoEvidence`, corrects 5: not the
+   first pushed snapshot, the first that holds a play). No read while the pushed list holds no play; after a read with
+   nothing to compare, the next attempt waits `CHECK_GAP`.
 
 ## Library reads (`sync.rs`)
 
@@ -226,6 +235,10 @@ Contents:
     first. An entry whose number is held by another date is kept under one of FinStats' own, below zero (`second_id`):
     Jellyfin counts from one again once it is installed anew.
 18. A title keeps at most 32 genres and studios (`media::genres`) and 64 track languages.
+19. Every paged read goes through `sync::Pages` (`Page::More`, `Last`, `Empty`, `Repeated`), each call site saying what a
+    repeated page means to it; `page_adds_ids` and `repeated_page` of 14 are gone.
+20. Every statement of `backfill_playbacks` names what it can fill (`EXISTS`), so a play no title can fill is not
+    rewritten at every read, and a season the library lacks never replaces the play's own.
 
 ## Scheduling (`schedule.rs`, `sync::scheduler`, Settings → Tasks, 2.0.4)
 
@@ -413,6 +426,14 @@ Contents:
     a read drops it after five minutes, a push keeps it for up to ten.
 28. A clock corrected while something plays still stretches that play: it looks the same as a machine that slept, and
     moving the start would harm a true one.
+29. **The transport is decided from the plays a pass took, not from the list as it came** (`loaded`: `activity` less what
+    `abandoned` leaves out, by `session_key`). Counted from the list, a pushed one still holding a play the read had
+    dropped took the asking back, the read gave it to the socket again, and the fresh subscription brought the same list
+    at once: about seventy reads a minute with nothing playing.
+30. **Now playing is stored in every outcome of a pass** (`tick` around `record`): it is made of what is tracked, so a
+    failed write must not freeze it. A device is marked written only once `remember_devices` succeeded.
+31. The mode is `SessionMode`; only `as_str()` is text. A socket whose task ended is not live, whichever half of the loop
+    hears of it (`socket_down`).
 
 ## Live channel (`live.rs`, `live.js`, `GET /api/live`, 2.3.0)
 
@@ -490,6 +511,8 @@ Contents:
    or a yes or no in each place, and at most 32 reasons of up to 64 characters; any other shape is not kept. It comes
    from a server or somebody's import file and is stored with every play. A page of plays never reads it; only one
    play's detail does.
+9. "A play FinStats saw itself" is `playback::SEEN_LIVE`, and whether a play is at home is `PlayRecord::is_local`, each
+   written once.
 
 ## Imports (`import.rs`, `api.rs`)
 
@@ -499,7 +522,7 @@ Contents:
 3. The four history writers hold their slot through `api::Running`, which says "interrupted" when dropped: hyper drops a
    handler whose connection closed, and nothing else gave the slot back. An upload that ends half way takes its file with
    it (`Running::with_file`).
-4. **A row is read through `import::one_row` over a `RowBudget` reader, at most `ROW_MAX` (8 MB)**, as `LINE_MAX` (64 MB)
+4. **A row is read through `import::one_row` over a `RowBudget` reader, at most `ROW_MAX` (8 MB)**, as `LINE_MAX` (the same 8 MB)
    holds a line: `[0,0,…]` is 32 bytes of memory for every two of file, so one row could run the process out of memory
    inside the transaction. Uploads stop at `api::UPLOAD_MAX` (4 GB).
 5. Importing history and the Tautulli board need `see_everyone` (`may_locate`), since an import writes other people's plays.
@@ -513,6 +536,9 @@ Contents:
 8. An imported play inside another source's play of the same person and title, of at most a day and not Tautulli's, is
    part of it (`part_of_another`): not in a restore, which gives back its rows, nor in the sweep after re-linking.
 9. What an import keeps aside on disk stops at `SPOOL_MAX` (4 GB).
+10. **The write half of every importer is `import::write_history`**: the connection, the settings, one IMMEDIATE
+    transaction, the rows, `finalize`, the commit, and what is worked out after it ("Database"). An importer brings its
+    rows and its counts.
 
 ## Jellystat import (`import.rs`, the docs' `finstats/imports/jellystat.md`)
 
@@ -599,6 +625,8 @@ Learned from real exports; also documented at the top of `import.rs`.
     what moves goes to the trash.
 18. **A viewing resumed since it was imported gets the time since** (`extend`): only Tautulli's own row, only longer,
     never one in the trash, and not where another tracker has that person playing the title in the time added.
+19. No pooled connection is held while the backup is read (up to ten minutes of somebody's file), and a session's columns
+    are read by name (`Col`, one list for the query and the reading).
 
 ## Duplicate rule (`playback::already_recorded`)
 
@@ -704,6 +732,12 @@ Learned from real exports; also documented at the top of `import.rs`.
 9. The window before is `Scope.before`, a local midnight SQLite gives, never `days * 86_400`. A stream counts in every
    bucket it runs through, and Tautulli's, which can span weeks, in none. Genres count text only, 32 a title
    (`REAL_GENRE`).
+10. A series' bucket is `Bucket` (day, week, month): its SQL, first day, step and name are written there only, and a
+    per-moment lookup comes from `LocalDays::for_bucket`. The kinds charted by name are `CHARTED_TYPES`, and every view of
+    a scope is built on `Scope::base_with`.
+11. Streams at once sweeps `capacity::sweep` points (eight bytes each, sorted in place) and reads which plays are streams
+    from `sweep::STREAM_SQL`, as Capacity does: 64 bytes a play was most of a gigabyte for one request at ten million
+    plays.
 
 ## Library access (`access.rs`, migration 41, 2.3.1)
 
@@ -809,6 +843,12 @@ Learned from real exports; also documented at the top of `import.rs`.
     read once, and names at most `COMPANIONS_NAMED` companions (the size is exact); comparing every stream with every other
     and listing every companion took 40 s at 10,000 streams and 23.7 GB at 25,000.
 16. A deleted play's `group_id` is cleared and its title regrouped ("Trash" 1).
+17. Who is left out of a group is looked up by person (`Lookers`: each person's spans in the order they begin, with the
+    latest end so far), never by comparing every play with every span: two people keeping a title in rotation make a span
+    of every play, and that pass was not bounded by `PEERS`.
+18. **The grouping's tests count the pairs looked at** (`COMPARED`, test builds only) and never a clock: a 3 s bound on
+    10,000 live streams sat at its own limit in an unoptimised build and failed release builds at random. How long it
+    takes is the capacity stage's to measure.
 
 ## Search (`fuzzy.rs`)
 
@@ -831,6 +871,8 @@ Learned from real exports; also documented at the top of `import.rs`.
 3. Streaks are all-time and share `recap::longest_run`.
 4. The Cast & crew row on `/items/:id` and the person pages (`/people/:id`, `stats::person_detail`) read `item_people` and
    are scoped like any other stats query.
+5. Streaks share `recap::play_days` and `recap::longest_run`; a read that fails is an error, never a shorter streak. How
+   far somebody got is `profile::Progress`, not a word to compare.
 
 ## Watchlist (`watchlist.rs`, `/users/:id/watchlist`, 2.1)
 
@@ -875,6 +917,7 @@ Learned from real exports; also documented at the top of `import.rs`.
 3. In the UI (`pages/timeline.js`) the column count comes from a `ResizeObserver`: rows alternate direction by being
    `direction: rtl` (their cards reset to `ltr`), a bend joins each row to the next, and below 620 px it becomes one
    straight line (`.is-line`). DOM order stays chronological, so keyboard and screen readers follow the trail.
+4. A run of episodes is told by a checked difference, and a page's libraries are bound values, not text in the statement.
 
 ## Browse (`browse.rs`, `GET /api/libraries/{id}/titles`, 2.3.0)
 
@@ -899,6 +942,8 @@ Learned from real exports; also documented at the top of `import.rs`.
 5. The shelf scrolls by hand (`shelf()` in `pages/dashboard.js`): one glide towards a target for Shift+wheel, keys and the
    arrows. No CSS scroll-snap on a row like this: a wheel notch shorter than half a card springs back, so Firefox users
    could barely move it.
+6. An arrival whose moment has no local date in SQLite (past the year 9999) is left off the shelf, not an error for
+   everybody.
 
 ## Recap (`recap.rs`, `story.rs`)
 
@@ -960,6 +1005,13 @@ Learned from real exports; also documented at the top of `import.rs`.
 21. **Every slide is whole on every phone, below the top bar**: upright and short (under 700 px) it is the same slide,
     tighter; on its side the picture stands beside the words. The countdown's wall hangs as far back as it takes for
     every poster that can be lit to be whole (`wallAt`). Only the last slide scrolls.
+22. **The cards do not build "Play your year"**: it is the app's only, built in `year_in` beside the recap, in the window
+    `build_in` read the recap in, and only when the page asks (`with_play`). Every card and the ZIP used to run it and
+    throw it away.
+23. **A test of what a statement costs counts SQLite's steps** (`recap::tests::steps`) against the steps of reading the
+    plays once, never milliseconds: a stopwatch in an unoptimised test measures the machine.
+24. What `StoryYear::from_recap` reads is held to what `recap::build` writes by `the_story_reads_everything_build_writes`:
+    a key renamed in one of them fails it, where it used to drop a card in silence.
 
 ## Library health (`health.rs`, Server → Library health, `/server/health`, 2.2.0)
 
@@ -1017,7 +1069,8 @@ Learned from real exports; also documented at the top of `import.rs`.
    is already narrowed to what the key was given ("API permissions" 2).
 3. A key (`keys.rs`, `api_keys`, sha256 of `fs_` + 64 hex, shown once) is resolved against the **live** user row and the
    live grants through `effective`, never a snapshot, so a lost `sign_in` or a demotion reaches every key at once, and then
-   cut to the key's own permissions (2.5.0). `touch_key` writes `last_used_*` at most once a minute, and a request turned
+   cut to the key's own permissions (2.5.0). `touch_key` writes `last_used_*` at most once a minute, and only if the last use is still what the request read (so of a
+   burst one request writes, and a key's first use is one audit entry), and a request turned
    away by its address is no use of the key.
 4. **Until FinStats is set up, the wizard asks for a one-time code written to the log at start** (`auth::new_setup_code`,
    `AppState.setup_code`; 428 without it, and both setup routes count against the sign-in limit), or whoever reached the
@@ -1151,6 +1204,9 @@ Learned from real exports; also documented at the top of `import.rs`.
     for good, where now the person's next one ends it; and an administrator who lets somebody use only some devices can
     allow this one. Two attempts do not disturb each other: the second approval ends the first's Jellyfin session, which
     FinStats ends itself anyway, and not what its secret answers.
+41. **A poisoned sign-in lock is recovered, never unwrapped** (`attempts`, `failure_time`, `not_answering`, the one way
+    each lock is taken): they hold counts and times, as good after a panic as before, and unwrapped, one panic would
+    refuse every sign-in, the wizard and every Quick Connect code until a restart.
 
 ## API permissions (`grants.rs`, 2.5.0)
 
@@ -1231,7 +1287,8 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    2026-07-28, which has no handshake. No session id is given out: none is needed, and the protocol lets a server go without.
 5. **What each version says about itself is kept to**: batches in 2025-03-26 alone; `structuredContent` from 2025-06-18; `ping`
    until 2025-11-25; in 2026-07-28 `resultType`, `serverInfo`, the headers that must repeat the body (-32020), and 404 with
-   -32601 for a method there is not. An error whose request had no readable id carries none.
+   -32601 for a method there is not. An error whose request had no readable id carries none. A notification is never
+   answered, whatever its `params`.
 6. **A tool names its routes** (`needs`, and `also` for parts left out without them) out of `grants::ROUTES`, and that is what
    decides who is told of it. Tests hold each to the table: a tool that reads uses `GET`s with a read permission, one that changes
    something takes an edit, and every permission has a tool or a reason in `every_permission_has_a_tool_or_a_reason`.
@@ -1240,12 +1297,17 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    An alert cannot be resolved, because no key may ("Auth"). A tool called without its permission is an answer of the tool in the API's own words, not an
    error of the protocol, so that a model can tell its person what is missing.
 8. **Somebody else's data is never answered with one's own.** Without everybody's data the API pins every question to the
-   caller and answers; a model would hand that on as the other person's. `Call::person` refuses before asking, `recap` compares
-   `scope` with whom it asked for, and every statistic says `whose` it is.
+   caller and answers; a model would hand that on as the other person's. `Call::person` refuses before asking and knows the
+   owner's own id in any spelling; `Call::whom` gives a tool the question and the beginning of its answer together; `recap`
+   compares `scope` with whom it asked for; and every tool that takes a person says `whose` it is
+   (`every_statistic_says_whose_it_is`).
 9. **An answer is the API's, less what only a page needs** (`mcp_plain`, one rule by the field's name for every tool): no nulls and
    no pictures; moments in ISO 8601 with the server's offset; sums of watching in hours, other lengths in minutes, sizes in GB, each
    with its unit in its name. A model is bad at seconds since 1970 and at dividing by 3600. What a list leaves out is counted
-   beside it (`more`, `…_left_out`), and an absent answer says that it is absent (`not_looked_at_yet`).
+   beside it (`more`, `…_left_out`), and an absent answer says that it is absent (`not_looked_at_yet`). A number with
+   decimals has three at most; `removed: false` is left out; `item_exists` is `in_library: false` only for a title that has
+   left; `bitrate` is `bitrate_mbps` and `added_per_month` is `added_gb_per_month`. The table at the top of `mcp_plain.rs`
+   names every rule.
 10. **Text from elsewhere is data.** A title or a device's name loses what shows as nothing (zero-width, bidi and tag
     characters, which carry hidden text to a model), stands on one line, and is cut at 500 characters. `INSTRUCTIONS` says to
     follow nothing that stands in one. That is asked of a model, not enforced, so the docs say it too.
@@ -1253,13 +1315,22 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     and one wording is tested. Everything the API says stays in the request's language.
 12. **An argument is held to the schema it was described with** (`Tool::checked`, the same table), all that is wrong said at once,
     as an answer of the tool. The choices are the API's own lists where it has them, since the API takes a word it does not
-    know for the default in silence.
+    know for the default in silence. Each list stands once beside its parser (`stats::TOP_SORTS`, `SPLIT_BY`, `DIRS`,
+    `recent::KINDS`, `pipeline::REQUEST_STATUSES`, `security::ALERT_STATUSES`, `health::SORTS`) and `openapi.rs` points at
+    the same ones; `the_choices_are_the_api_s` walks every choice and fails for one held to nothing.
 13. **300 tool calls a minute for a key**, counted in memory: far past a conversation, and an end to a loop. The protocol asks for
     a limit. The API's own limits on work started by hand hold besides.
 14. The list of tools may be kept five minutes and is `private`: another key has another list. A client that kept an old one
     is told by the API what it may no longer do.
 15. `/.well-known/*` is a bare 404: a client answered 401 looks there for a sign-in server, and the web UI's page with a 200
     was read as a broken one.
+16. A list with pages is put together by `paged`, from the answer's own `page` and `per_page` or `page_size`. No size is
+    copied; without one `more` is left out.
+17. An argument is read through its row (`Call::given`, `must_number`, `must_word`, `flag`): what it is when left out is
+    written in `TOOLS` alone, and a name without a row trips a debug assertion.
+18. **Every tool is called through the real router** in `every_tool_answers_on_the_real_api`, on a seeded history; a tool
+    without a row there fails it. The other tool tests speak to a pretend API, which knows only what the tools think the
+    API answers.
 
 ## Permissions (`auth.rs`, `api.rs`)
 
@@ -1283,6 +1354,9 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    so a manager cannot keep them from it.
 6. Test notifications are counted per sender (`test_too_soon`).
 7. The UI mirrors this with `can('perm')` from `state.js`; it is cosmetic, and every rule is enforced server-side.
+8. What somebody holds now is read by `auth::perms_now` wherever it is asked (a session, a key, its maker, a published
+   profile, the owner of a destination), and the four gated extractors (`ServerViewer`, `DownloadsViewer`, `Manager`,
+   `JellyfinAdmin`) are written by one macro (`gated!`).
 
 ## Audit (`audit.rs`)
 
@@ -1290,6 +1364,8 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    the caller's error; `record_now` is for a row that must land before what it announces, such as an import's transaction.
 2. A new write path gets a kind and one `record`, never a second log.
 3. `audit` is in backups; a restored row says `detail.restored_from`.
+4. **The log is asked for a kind as given.** `KINDS` is for tests only: one reads every `Entry::new("…")` in `src/` and
+   fails for a kind not on it. Nothing consults it at run time, so a kind that was recorded can always be filtered by.
 
 ## Public profiles (`public.rs`, `card.rs`, `/u/:token`, 2.0)
 
@@ -1324,6 +1400,8 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 14. **A poster is drawn on a card only if its header says it is drawable** (`card::drawable`, 2.3.3): at most 4,096
     pixels a side and 16 million in all, read by `imagesize` before the bytes are embedded; anything larger or
     unreadable is drawn as a plain tile. A tiny file can claim a size whose decoding takes gigabytes.
+15. A ranked row becomes a `Title` in one place (`Title::from_row`), for the page's totals and the year's lists: no name
+    is no title, and a poster only while the library has it.
 
 ## Local and remote (`network.rs`)
 
@@ -1390,6 +1468,9 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     key's own misuse.
 19. A country known without coordinates counts for `new_country` and not for travel. An alert and its message are
     written together or not at all, and every scan that files one wakes the sender.
+20. **A geolocation database is opened off the runtime's threads** (`load_apart`: the copy is over 100 MB), left-over
+    copies are swept once per folder per process and never while another thread may be making one, and the stamp kept is
+    the file as it was found before the copy.
 
 ## Pipeline (`services.rs`, `arr.rs`, `seerr.rs`, `downloads.rs`, `pipeline.rs`, `/pipeline`)
 
@@ -1534,7 +1615,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 18. **Nine kinds of destination, one model under them**: an address, a token, one field beside them, and `options` for
     what is left (migration 19; only mail has any). A channel may fix its own address (`Channel::fixed_url`: Telegram,
     Pushover, Pushbullet are reached at their own service and nowhere else, so a token can never be posted to a look-alike
-    host) and names that one field itself (`topic_label`: an ntfy topic, a chat id, a Pushover user key, a mailbox), each
+    host) and names that one field itself (`needs_topic`, named by `topic_title`: an ntfy topic, a chat id, a Pushover user key, a mailbox), each
     checked the way its own service writes it.
 19. **Email is the one that is not a POST of JSON**, so it is its own module (`mail.rs`, `lettre`): `smtps://` is encrypted
     from the first byte, `smtp://` must upgrade with STARTTLS, and there is no third option, so no path by which a password
@@ -1564,6 +1645,16 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 28. **An outage is told at most once an hour, and the last word about a service is true** (the owner's decision,
     2026-12-14; `say`, `OUTAGE_EVERY_S`): one inside the hour of the last is held and told when the hour is over, if it
     lasts. What was last said is read from the history, so a restart does not forget it.
+29. **Asking what is held never wakes the sender**; only a raised message, or a change that left a new moment to wake at,
+    does. The sender asks on every pass, and woken by its own asking it never slept while an outage was held: a pass after
+    a pass, each with a write transaction, for up to an hour.
+30. **A notice about a service is keyed by a number taken inside its transaction, never by the moment**: two in one
+    thousandth of a second were one, and the second "answering again" was lost. The collector asks the history at start-up
+    (`notify::told_down`), so "answering again" is owed across a restart; a connection that is removed takes what was held
+    about it along, as a renamed one does.
+31. The history reads `limit * MAX_TARGETS` rows: a row is a delivery, and an event has up to one for each destination.
+32. **A letter is sent once the server has taken it**; the goodbye is said in the background (`mail::hand_over`), so a
+    slow QUIT cannot make a delivered letter be sent again.
 
 ## Backups (`backup.rs`)
 
@@ -1631,6 +1722,13 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     location download, past the 2.3.1 rule.
 17. **A held grant row is only the person, their grants and when** (2.3.3), its names filtered through `GRANTABLE` and
     each kept once.
+18. **A restore run again finishes the timelines of the plays an earlier run wrote.** Every play is written before any
+    timeline row, so a restore stopped between batches leaves plays without theirs. A play found by its own import id
+    (`PLAY_HERE`) is the one that run wrote: its timeline rows are written unless it has them (the same moment, kind and
+    place), and what it has counts towards `EVENTS_PER_PLAY`. A play this install saw itself is not matched and keeps its
+    own timeline.
+19. A restored play's season and episode numbers go through `playback::bounded_index`, like every other play's, and the
+    timeline count is held for one play at a time (`Restoring::timeline`).
 
 ## Trash (`trash.rs`, migration 37, 2.2.0)
 

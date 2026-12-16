@@ -19,7 +19,9 @@ pub struct Streams {
     pub subtitle_language: Option<String>,
 }
 
-fn s(v: &Value) -> Option<String> {
+/// A text as Jellyfin, an import file or a backup gives it: trimmed, and nothing at all when it is empty or no text.
+/// The collector, the library read and the importers all read their names and ids through this one.
+pub fn opt_str(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|x| !x.is_empty()).map(str::to_string)
 }
 
@@ -57,24 +59,24 @@ impl Streams {
         let of_type = |t: &'static str| streams.iter().filter(move |x| x["Type"].as_str() == Some(t));
 
         if let Some(v) = of_type("Video").next() {
-            out.video_codec = s(&v["Codec"]).map(|c| c.to_lowercase());
+            out.video_codec = opt_str(&v["Codec"]).map(|c| c.to_lowercase());
             out.width = int(&v["Width"]);
             out.height = int(&v["Height"]);
             out.bit_depth = int(&v["BitDepth"]);
-            out.video_range = s(&v["VideoRangeType"]).or_else(|| s(&v["VideoRange"]));
+            out.video_range = opt_str(&v["VideoRangeType"]).or_else(|| opt_str(&v["VideoRange"]));
         }
         let audio = audio_idx
             .and_then(|i| of_type("Audio").find(|a| a["Index"].as_i64() == Some(i)))
             .or_else(|| of_type("Audio").find(|a| a["IsDefault"].as_bool() == Some(true)))
             .or_else(|| of_type("Audio").next());
         if let Some(a) = audio {
-            out.audio_codec = s(&a["Codec"]).map(|c| c.to_lowercase());
+            out.audio_codec = opt_str(&a["Codec"]).map(|c| c.to_lowercase());
             out.audio_channels = int(&a["Channels"]);
-            out.audio_language = s(&a["Language"]);
+            out.audio_language = opt_str(&a["Language"]);
         }
         if let Some(sub) = sub_idx.and_then(|i| of_type("Subtitle").find(|x| x["Index"].as_i64() == Some(i))) {
-            out.subtitle_codec = s(&sub["Codec"]).map(|c| c.to_lowercase());
-            out.subtitle_language = s(&sub["Language"]).or(Some("und".into()));
+            out.subtitle_codec = opt_str(&sub["Codec"]).map(|c| c.to_lowercase());
+            out.subtitle_language = opt_str(&sub["Language"]).or(Some("und".into()));
         }
         let total = streams.iter().filter_map(|x| int(&x["BitRate"])).fold(0i64, |a, b| a.saturating_add(b.max(0)));
         out.bitrate = (total > 0).then_some(total);
@@ -205,7 +207,7 @@ pub fn compact_transcode(t: &Value) -> Option<Value> {
         "is_video_direct": t["IsVideoDirect"].as_bool().unwrap_or(false),
         "is_audio_direct": t["IsAudioDirect"].as_bool().unwrap_or(false),
         // "none" is Jellyfin saying it used no hardware, which is not the same as saying nothing (an older server).
-        "hw_accel": s(&small(&t["HardwareAccelerationType"])).map(|h| if h.eq_ignore_ascii_case("none") { "none".to_string() } else { h }),
+        "hw_accel": opt_str(&small(&t["HardwareAccelerationType"])).map(|h| if h.eq_ignore_ascii_case("none") { "none".to_string() } else { h }),
         "reasons": normalize_reasons(&t["TranscodeReasons"]),
         "bitrate": small(&t["Bitrate"]),
         "width": small(&t["Width"]),

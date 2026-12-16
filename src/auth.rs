@@ -169,10 +169,9 @@ pub struct CalendarKey(pub AuthUser);
 pub struct Manager(#[allow(dead_code)] pub AuthUser);
 /// May see the server page and the server log.
 pub struct ServerViewer(#[allow(dead_code)] pub AuthUser);
-/// A Jellyfin administrator: the only one who may hand out permissions.
 /// May see what is downloading: the queue, speeds, torrent names and which client.
 pub struct DownloadsViewer(#[allow(dead_code)] pub AuthUser);
-
+/// A Jellyfin administrator: the only one who may hand out permissions. No permission stands in for it.
 pub struct JellyfinAdmin(#[allow(dead_code)] pub AuthUser);
 
 /// A non-admin's own grants, as stored. Administrators never have a row.
@@ -190,6 +189,14 @@ pub(crate) fn effective(is_admin: bool, grants: &[String], settings: &crate::sta
         return None;
     }
     Some(Perms::from_keys(grants.iter().chain(settings.default_permissions.iter()).map(String::as_str)))
+}
+
+/// What this person holds now, read from their grants and the settings as they are: [`effective`] of the row
+/// [`stored_grants`] reads, which an administrator does not have read. `None` = they may not sign in at all. Whether they
+/// are disabled or gone from Jellyfin is the caller's to ask, of the users row it read `is_admin` from.
+pub(crate) fn perms_now(c: &Connection, user_id: &str, is_admin: bool, settings: &crate::state::Settings) -> anyhow::Result<Option<Perms>> {
+    let grants = if is_admin { vec![] } else { stored_grants(c, user_id)? };
+    Ok(effective(is_admin, &grants, settings))
 }
 
 pub(crate) fn hash_token(token: &str) -> String {
@@ -300,8 +307,7 @@ pub(crate) fn resolve_session_in(c: &Connection, settings: &crate::state::Settin
         return Ok(None);
     }
     let mut user = AuthUser { id, name, is_admin, perms: Perms::default(), credential: Credential::Session, ip: None };
-    let grants = if user.is_admin { vec![] } else { stored_grants(c, &user.id)? };
-    let Some(perms) = effective(user.is_admin, &grants, settings) else { return Ok(None) };
+    let Some(perms) = perms_now(c, &user.id, user.is_admin, settings)? else { return Ok(None) };
     user.perms = perms;
     Ok(Some(user))
 }
@@ -399,8 +405,7 @@ pub(crate) fn resolve_key_in(c: &Connection, settings: &crate::state::Settings, 
         )
         .optional()?;
     let Some(k) = row.filter(|k| k.live && !k.shut_out && !kept_home(k.remote_access, from.home)) else { return Ok(Err(Turned::Unknown)) };
-    let grants = if k.is_admin { vec![] } else { stored_grants(c, &k.user_id)? };
-    let Some(maker) = effective(k.is_admin, &grants, settings) else { return Ok(Err(Turned::Unknown)) };
+    let Some(maker) = perms_now(c, &k.user_id, k.is_admin, settings)? else { return Ok(Err(Turned::Unknown)) };
     let actor = Actor { user_id: Some(k.user_id.clone()), user_name: Some(k.name.clone()), ip: from.ip, key_id: Some(k.id) };
     // Before anything is said of what the key may do, and no use of it: a filter that cannot be read lets nobody through.
     if !k.filter.is_some_and(|f| f.admits(from.judged)) {
@@ -655,53 +660,29 @@ impl FromRequestParts<App> for CalendarKey {
     }
 }
 
-impl FromRequestParts<App> for Manager {
-    type Rejection = ApiError;
+/// A gate over [`AuthUser`]: whoever the request is from, and then the one thing `$may` asks of them, turned away with
+/// `$refusal` otherwise. One body for all of them, so how a gate resolves a request cannot differ from one to the next.
+macro_rules! gated {
+    ($name:ident, $may:expr, $refusal:expr) => {
+        impl FromRequestParts<App> for $name {
+            type Rejection = ApiError;
 
-    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Self::Rejection> {
-        let user = AuthUser::from_request_parts(parts, app).await?;
-        if !user.perms.manage {
-            return Err(ApiError::not_permitted("manage FinStats"));
+            async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Self::Rejection> {
+                let user = AuthUser::from_request_parts(parts, app).await?;
+                let may: fn(&AuthUser) -> bool = $may;
+                if !may(&user) {
+                    return Err($refusal);
+                }
+                Ok($name(user))
+            }
         }
-        Ok(Manager(user))
-    }
+    };
 }
 
-impl FromRequestParts<App> for ServerViewer {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Self::Rejection> {
-        let user = AuthUser::from_request_parts(parts, app).await?;
-        if !user.perms.see_server {
-            return Err(ApiError::not_permitted("see the server"));
-        }
-        Ok(ServerViewer(user))
-    }
-}
-
-impl FromRequestParts<App> for DownloadsViewer {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Self::Rejection> {
-        let user = AuthUser::from_request_parts(parts, app).await?;
-        if !user.perms.see_downloads {
-            return Err(ApiError::not_permitted("see what is downloading"));
-        }
-        Ok(DownloadsViewer(user))
-    }
-}
-
-impl FromRequestParts<App> for JellyfinAdmin {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Self::Rejection> {
-        let user = AuthUser::from_request_parts(parts, app).await?;
-        if !user.is_admin {
-            return Err(ApiError::forbidden());
-        }
-        Ok(JellyfinAdmin(user))
-    }
-}
+gated!(Manager, |user| user.perms.manage, ApiError::not_permitted("manage FinStats"));
+gated!(ServerViewer, |user| user.perms.see_server, ApiError::not_permitted("see the server"));
+gated!(DownloadsViewer, |user| user.perms.see_downloads, ApiError::not_permitted("see what is downloading"));
+gated!(JellyfinAdmin, |user| user.is_admin, ApiError::forbidden());
 
 fn session_cookie(token: &str, max_age: i64, secure: bool) -> HeaderValue {
     let name = if secure { HOST_COOKIE_NAME } else { COOKIE_NAME };
@@ -720,10 +701,10 @@ fn set_session(resp: &mut Response, token: &str, max_age: i64, secure: bool) {
     }
 }
 
-/// Whether the page that signs in is on https: its proxy says so, or the browser does in the `Origin` every sign-in (a POST)
-/// carries. Either can only ever make a cookie stricter, so neither needs a trusted proxy.
-/// Whether a session begun by this request is an https one (a Secure `__Host-` cookie, a token marked `h`): its page
-/// is on https, a proxy says so, or it was asked for at FinStats' public address and that is https.
+/// Whether a session begun by this request is an https one (a Secure `__Host-` cookie, a token marked `h`): the page that
+/// signs in is on https, which its proxy says, or the browser does in the `Origin` every sign-in (a POST) carries, or the
+/// request was asked for at FinStats' public address and that is https. A proxy's word and the browser's can only ever
+/// make a cookie stricter, so neither needs a trusted proxy.
 pub(crate) fn is_https(app: &App, headers: &HeaderMap) -> bool {
     let origin = headers.get("origin").and_then(|v| v.to_str().ok()).map(str::to_ascii_lowercase);
     proxy_says_https(headers) || origin.is_some_and(|v| v.starts_with("https://")) || at_public_https(app, headers)
@@ -829,26 +810,18 @@ pub(crate) fn store_session(c: &Connection, hash: &str, user_id: &str, user_name
     )?)
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn start_session(
-    app: &App,
-    headers: &HeaderMap,
-    ip: IpAddr,
-    user_id: &str,
-    user_name: &str,
-    is_admin: bool,
-    policy: crate::access::Policy,
-    remote_access: bool,
-    perms: Perms,
-    asked: i64,
-) -> ApiResult<Response> {
+/// A session for `who`, as Jellyfin has just described them (its sign-in answer, whose own session is ended already):
+/// their users row brought up to that answer, the session written, and the cookie set on the answer the page is given.
+/// `perms` is what they hold here, `asked` a moment Jellyfin's word is no older than ([`remember_sign_in`]).
+async fn start_session(app: &App, headers: &HeaderMap, ip: IpAddr, who: jellyfin::AuthResult, perms: Perms, asked: i64) -> ApiResult<Response> {
+    let jellyfin::AuthResult { user_id, user_name, is_admin, policy, remote_access, .. } = who;
     let mut raw = [0u8; 32];
     rand::rng().fill_bytes(&mut raw);
     let secure = is_https(app, headers);
     let token = format!("{}{}", if secure { BEGUN_ON_HTTPS } else { BEGUN_ON_HTTP }, hex::encode(raw));
     let hash = hash_token(&token);
     let ua =headers.get("user-agent").and_then(|v| v.to_str().ok()).map(|s| s.chars().take(200).collect::<String>());
-    let (uid, uname, ip_s) = (user_id.to_string(), user_name.to_string(), ip.to_string());
+    let (uid, uname, ip_s) = (user_id.clone(), user_name.clone(), ip.to_string());
     let changed = app
         .db
         .call(move |c| {
@@ -862,9 +835,9 @@ async fn start_session(
     // What Jellyfin just said about this person may have changed their row, and their oldest session may have given way to
     // this one: then their own connections look again, and nobody else's. A sign-in that changed nothing asks nothing.
     if changed {
-        app.live_feed.recheck_person(user_id);
+        app.live_feed.recheck_person(&user_id);
     }
-    let body = Json(json!({ "user": user_json(app, user_id, user_name, is_admin, is_admin, perms).await }));
+    let body = Json(json!({ "user": user_json(app, &user_id, &user_name, is_admin, is_admin, perms).await }));
     let mut resp = body.into_response();
     set_session(&mut resp, &token, SESSION_TTL_S, secure);
     Ok(resp)
@@ -942,11 +915,8 @@ impl Attempts {
 /// Whose attempts an address counts as: an IPv4 address, or a whole IPv6 /64, which one machine holds and may
 /// take any address in. An IPv4 address written inside IPv6 is that address.
 pub(crate) fn attempt_bucket(ip: IpAddr) -> IpAddr {
-    match ip {
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => IpAddr::V4(v4),
-            None => IpAddr::V6(std::net::Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1))),
-        },
+    match canonical(ip) {
+        IpAddr::V6(v6) => IpAddr::V6(std::net::Ipv6Addr::from(u128::from(v6) & !((1u128 << 64) - 1))),
         v4 => v4,
     }
 }
@@ -1073,8 +1043,7 @@ pub(crate) fn may_try(c: &Connection, settings: &crate::state::Settings, name: &
         .filter_map(|r| r.map(|(id, admin, n)| (n.to_lowercase() == typed).then_some((id, admin))).transpose())
         .collect::<Result<_, _>>()?;
     for (id, is_admin) in found {
-        let grants = if is_admin { vec![] } else { stored_grants(c, &id)? };
-        if effective(is_admin, &grants, settings).is_some() {
+        if perms_now(c, &id, is_admin, settings)?.is_some() {
             return Ok(Some(true));
         }
     }
@@ -1282,14 +1251,13 @@ pub(crate) async fn let_in(app: &App, headers: &HeaderMap, peer: SocketAddr, jf:
         }
     }
 
-    let uid = auth.user_id.clone();
-    let grants = if auth.is_admin { vec![] } else { app.db.call(move |c| stored_grants(c, &uid)).await? };
-    let Some(perms) = effective(auth.is_admin, &grants, &app.settings()) else {
+    let (uid, is_admin, settings) = (auth.user_id.clone(), auth.is_admin, app.settings());
+    let Some(perms) = app.db.call(move |c| perms_now(c, &uid, is_admin, &settings)).await? else {
         return Err(refused("server.auth.no_access"));
     };
     tracing::info!("{} signed in from {ip}", crate::collector::for_log(&auth.user_name));
     audit::record(app, audit::Entry::new("sign_in", actor).detail(detail));
-    start_session(app, headers, ip, &auth.user_id, &auth.user_name, auth.is_admin, auth.policy, auth.remote_access, perms, asked).await
+    start_session(app, headers, ip, auth, perms, asked).await
 }
 
 /// `POST /api/auth/logout`: ends every session the browser sent, the `__Host-` cookie and each plain one. With two plain
@@ -1491,7 +1459,8 @@ pub async fn setup(
     audit::record(&app, audit::Entry::new("setup_completed", Actor { user_id: Some(auth.user_id.clone()), user_name: Some(auth.user_name.clone()), ip: Some(ip), key_id: None }));
     app.wake.notify_waiters();
 
-    start_session(&app, &headers, ip, &auth.user_id, &auth.user_name, true, auth.policy, auth.remote_access, Perms::ALL, db::now()).await
+    // An administrator: anybody else was turned away above.
+    start_session(&app, &headers, ip, auth, Perms::ALL, db::now()).await
 }
 
 #[cfg(test)]
@@ -1585,6 +1554,12 @@ mod tests {
         assert_eq!(app.live_feed.rechecks(), before, "not everybody's");
     }
 
+    /// What Jellyfin says of somebody it has just let in: alice, no administrator, who may see every library from anywhere.
+    fn alice_let_in() -> jellyfin::AuthResult {
+        let policy = crate::access::policy(&json!({ "Policy": { "EnableAllFolders": true } }));
+        jellyfin::AuthResult { user_id: "u1".into(), user_name: "alice".into(), is_admin: false, policy, remote_access: true, access_token: String::new() }
+    }
+
     /// A session begun on https is marked so in its token, and one begun on http too, so the plain cookie name can refuse
     /// the first.
     #[tokio::test]
@@ -1594,8 +1569,8 @@ mod tests {
         let token = |resp: Response| resp.headers().get(SET_COOKIE).unwrap().to_str().unwrap().split(';').next().unwrap().to_string();
         let mut https = HeaderMap::new();
         https.insert("origin", "https://stats.example.com".parse().unwrap());
-        assert!(token(start_session(&app, &https, ip, "u1", "alice", false, crate::access::policy(&json!({ "Policy": { "EnableAllFolders": true } })), true, Perms::default(), db::now()).await.unwrap()).starts_with("__Host-finstats_session=h"));
-        assert!(token(start_session(&app, &HeaderMap::new(), ip, "u1", "alice", false, crate::access::policy(&json!({ "Policy": { "EnableAllFolders": true } })), true, Perms::default(), db::now()).await.unwrap()).starts_with("finstats_session=p"));
+        assert!(token(start_session(&app, &https, ip, alice_let_in(), Perms::default(), db::now()).await.unwrap()).starts_with("__Host-finstats_session=h"));
+        assert!(token(start_session(&app, &HeaderMap::new(), ip, alice_let_in(), Perms::default(), db::now()).await.unwrap()).starts_with("finstats_session=p"));
     }
 
     /// A sign-out ends every session it was sent, two plain cookies included: answering `ok` while ending none left the
@@ -1768,7 +1743,7 @@ mod tests {
         let (headers, ip): (HeaderMap, IpAddr) = (HeaderMap::new(), "192.0.2.7".parse().unwrap());
         let (alice, bob) = (app.live_feed.seats.take("u1", None), app.live_feed.seats.take("u2", None));
         let everybody = app.live_feed.rechecks();
-        let sign_in = || start_session(&app, &headers, ip, "u1", "alice", false, crate::access::policy(&json!({ "Policy": { "EnableAllFolders": true } })), true, Perms::default(), db::now());
+        let sign_in = || start_session(&app, &headers, ip, alice_let_in(), Perms::default(), db::now());
         sign_in().await.unwrap();
         assert!(asked(&alice).await, "a row written for the first time");
         sign_in().await.unwrap();
@@ -2314,6 +2289,60 @@ mod key_tests {
         assert_eq!((code, &me["permissions"], &me["people"], &me["user"]["name"]), (200, &json!(["activity:read"]), &json!("everyone"), &json!("alice")));
     }
 
+    /// The four gates over a signed-in request ask one thing each, and refuse in their own words: a permission for
+    /// three of them, which an administrator holds with the rest, and being an administrator for the fourth, which no
+    /// permission stands in for.
+    #[tokio::test]
+    async fn each_gate_asks_one_thing_and_refuses_in_its_own_words() {
+        let app = crate::state::test_app();
+        app.db
+            .call(|c| {
+                c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alice', 1, 1), ('u2', 'bob', 0, 1)")?;
+                for (token, id, name) in [("alice-cookie", "u1", "alice"), ("bob-cookie", "u2", "bob")] {
+                    c.execute("INSERT INTO sessions(token_hash, user_id, user_name, is_admin, created_at, expires_at) VALUES (?1, ?2, ?3, 0, 1, 9999999999)", params![hash_token(token), id, name])?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let bob_holds = async |held: Vec<&'static str>| {
+            let stored = json!(held).to_string();
+            app.db.call(move |c| Ok(c.execute("INSERT OR REPLACE INTO user_permissions(user_id, permissions, updated_at) VALUES ('u2', ?1, 1)", [stored])?)).await.unwrap();
+        };
+        let asked_with = |cookie: &str| axum::http::Request::builder().header(COOKIE, format!("{COOKIE_NAME}={cookie}")).body(()).unwrap().into_parts().0;
+        macro_rules! through {
+            ($gate:ident, $cookie:literal) => {
+                $gate::from_request_parts(&mut asked_with($cookie), &app).await.map(|g| g.0.name).map_err(|e| (e.0, e.1))
+            };
+        }
+        let refusal = |e: ApiError| (e.0, e.1);
+        let others = |own: &str| GRANTABLE.into_iter().filter(|g| *g != own).collect::<Vec<_>>();
+
+        bob_holds(others("manage")).await;
+        assert_eq!(through!(Manager, "bob-cookie"), Err(refusal(ApiError::not_permitted("manage FinStats"))));
+        bob_holds(vec![SIGN_IN, "manage"]).await;
+        assert_eq!(through!(Manager, "bob-cookie"), Ok("bob".to_string()));
+
+        bob_holds(others("see_server")).await;
+        assert_eq!(through!(ServerViewer, "bob-cookie"), Err(refusal(ApiError::not_permitted("see the server"))));
+        bob_holds(vec![SIGN_IN, "see_server"]).await;
+        assert_eq!(through!(ServerViewer, "bob-cookie"), Ok("bob".to_string()));
+
+        bob_holds(others("see_downloads")).await;
+        assert_eq!(through!(DownloadsViewer, "bob-cookie"), Err(refusal(ApiError::not_permitted("see what is downloading"))));
+        bob_holds(vec![SIGN_IN, "see_downloads"]).await;
+        assert_eq!(through!(DownloadsViewer, "bob-cookie"), Ok("bob".to_string()));
+
+        bob_holds(GRANTABLE.to_vec()).await;
+        assert_eq!(through!(JellyfinAdmin, "bob-cookie"), Err(refusal(ApiError::forbidden())), "everything there is to grant makes nobody an administrator");
+        for gate in [through!(Manager, "alice-cookie"), through!(ServerViewer, "alice-cookie"), through!(DownloadsViewer, "alice-cookie"), through!(JellyfinAdmin, "alice-cookie")] {
+            assert_eq!(gate, Ok("alice".to_string()));
+        }
+        // Nobody signed in is told to sign in, by every one of them, before anything about what they may do.
+        assert_eq!(through!(Manager, "no-such-session").unwrap_err().0, StatusCode::UNAUTHORIZED);
+        assert_eq!(through!(JellyfinAdmin, "no-such-session").unwrap_err().0, StatusCode::UNAUTHORIZED);
+    }
+
     #[test]
     fn a_session_follows_the_user_as_jellyfin_has_them_now() {
         let c = conn();
@@ -2402,6 +2431,22 @@ mod key_tests {
 
     fn every_library() -> crate::access::Policy {
         crate::access::policy(&json!({ "Policy": { "EnableAllFolders": true } }))
+    }
+
+    /// What somebody holds now, read in one place for a session, a key, a sign-in and the look at a name before it: an
+    /// administrator holds everything and has no row to read, anybody else their own grants and the defaults, and nothing
+    /// at all (`None`) when they may not sign in.
+    #[test]
+    fn what_somebody_holds_now_is_read_in_one_place() {
+        let c = conn();
+        let closed = Settings::default();
+        assert_eq!(perms_now(&c, "u1", true, &closed).unwrap(), Some(Perms::ALL));
+        assert_eq!(perms_now(&c, "u2", false, &closed).unwrap(), None, "bob holds see_everyone, which is no invitation");
+        assert_eq!(perms_now(&c, "u2", false, &open()).unwrap(), Some(Perms { see_everyone: true, ..Perms::default() }));
+        assert_eq!(perms_now(&c, "nobody", false, &open()).unwrap(), Some(Perms::default()), "no row: the defaults alone");
+        // An administrator's row, should one be left from before they were one, is not what they hold.
+        c.execute_batch("INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('u1', '[]', 1)").unwrap();
+        assert_eq!(perms_now(&c, "u1", true, &closed).unwrap(), Some(Perms::ALL));
     }
 
     #[test]
