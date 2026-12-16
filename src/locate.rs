@@ -289,10 +289,7 @@ mod tests {
     use super::*;
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, type, name, original_title, production_year, runtime_s, library_id, updated_at) VALUES
                ('empire', 'Movie', 'The Empire Strikes Back', NULL, 1980, 7440, 'films', 1),

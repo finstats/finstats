@@ -30,8 +30,7 @@ use crate::auth::JellyfinAdmin;
 use crate::db::rusqlite::{Connection, OptionalExtension, params};
 use crate::db;
 use crate::i18n::t;
-use crate::notify::{FormError, FormResult};
-use crate::state::{ApiError, ApiResult, App};
+use crate::state::{ApiError, ApiResult, App, FormError, FormResult};
 
 const MAX_SERVICES: usize = 20;
 
@@ -767,28 +766,15 @@ pub fn spawn(app: &App, id: &str) -> bool {
 /// `spawn`, stopped once it has run for `limit`: the time limit of the trigger that started it.
 pub fn spawn_within(app: &App, id: &str, limit: Option<std::time::Duration>) -> bool {
     let Some(id) = TASKS.into_iter().find(|t| *t == id) else { return false };
-    if !app.tasks.try_start(id, &t("server.services.starting", &[])) {
-        return false;
-    }
-    let app = app.clone();
     // Run by hand, the task reports in the words of whoever pressed the button.
-    tokio::spawn(crate::i18n::carry(async move {
-        let work = app.clone();
-        // `caught` runs it in a task of its own, and carries the language in there.
-        let outcome = crate::schedule::caught(async move { let app = work; crate::schedule::within(limit, async { match id {
+    crate::schedule::start(app, id, &t("server.services.starting", &[]), limit, true, move |app| async move {
+        match id {
             "sync_upcoming" => crate::arr::sync_upcoming(&app).await,
             "sync_requests" => crate::seerr::sync_requests(&app).await,
             "sync_grabs" => crate::arr::sync_grabs(&app).await,
             other => Err(anyhow!("unknown task {other}")),
-        } })
-        .await })
-        .await;
-        if let Err(e) = &outcome {
-            crate::notify::task_failed(&app, id, &format!("{e:#}")).await;
         }
-        app.tasks.finish(id, outcome.map(|m| (m, None)));
-    }));
-    true
+    })
 }
 
 /// With the other small, regular jobs: is every connection still answering? This is what keeps the status
@@ -921,7 +907,7 @@ pub async fn list(State(app): State<App>, JellyfinAdmin(_): JellyfinAdmin) -> Ap
 
 pub async fn test_connection(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Json(body): Json<ServiceBody>) -> FormResult {
     // A connection holds its key for good, and a test sends a stored one: both take a signed-in browser, never a key.
-    crate::keys::needs_a_session(&user)?;
+    user.session_only()?;
     let stored = match body.id {
         Some(id) => Some(find(&app, id)?),
         None => None,
@@ -932,7 +918,7 @@ pub async fn test_connection(State(app): State<App>, JellyfinAdmin(user): Jellyf
 }
 
 pub async fn create(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Json(body): Json<ServiceBody>) -> FormResult {
-    crate::keys::needs_a_session(&user)?;
+    user.session_only()?;
     if all(&app).len() >= MAX_SERVICES {
         return Err(ApiError::bad_request(t("server.services.max", &[("count", MAX_SERVICES.into())])).into());
     }
@@ -985,7 +971,7 @@ fn reconnects(was: &Service, next: &Service) -> bool {
 }
 
 pub async fn update(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Path(id): Path<i64>, Json(body): Json<ServiceBody>) -> FormResult {
-    crate::keys::needs_a_session(&user)?;
+    user.session_only()?;
     let stored = find(&app, id)?;
     let was_called = stored.name.clone();
     let taken: Vec<String> = names(&app).into_iter().filter(|n| *n != stored.name).collect();
@@ -1020,7 +1006,7 @@ pub async fn update(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, 
 }
 
 pub async fn remove(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Path(id): Path<i64>) -> ApiResult {
-    crate::keys::needs_a_session(&user)?;
+    user.session_only()?;
     let stored = find(&app, id)?;
     crate::audit::record(&app, crate::audit::Entry::new("service_removed", crate::audit::Actor::from(&user)).target(id.to_string()).detail(json!({ "kind": stored.kind.key(), "name": stored.name })));
     // Whatever was read from it goes with it (ON DELETE CASCADE).
@@ -1075,10 +1061,7 @@ pub(crate) mod tests {
     /// slower edit wrote back everything it had read before that: on again, under its old name.
     #[test]
     fn a_slow_edit_writes_only_what_it_changed() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'radarr', 'Radarr', 'http://nas:7878', 'k', 1)", []).unwrap();
         let svc = |name: &str, url: &str, secret: &str, enabled: bool| Service { id: 1, kind: Kind::Radarr, name: name.into(), url: url.into(), username: None, secret: secret.into(), accept_invalid_certs: false, enabled };
         let row = || c.query_row("SELECT name, url, secret, enabled FROM services", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, bool>(3)?))).unwrap();

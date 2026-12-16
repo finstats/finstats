@@ -160,8 +160,9 @@ Shutdown is graceful on Ctrl-C / SIGTERM, or on `AppState::request_halt` (data-i
 - **Settings:** one JSON blob (`settings` row `settings`), `#[serde(default)]`. **Every change goes through
   `AppState::update_settings`** (one lock: read, change, validate, then store and publish in a task the caller cannot stop half way, then `live_feed.recheck()`; `update_settings_then` runs what the change brings with it). An
   unreadable blob is an error naming the bad key, never a silent reset.
-- **Background tasks** register in `Tasks` (`try_start`, `try_start_alone`, `update`, `finish`) with ids from `TASK_IDS`;
-  `try_start` panics on an unknown id, and tests hold `RUNNABLE`, `HISTORY_WRITERS` and `schedule::SCHEDULED` to it.
+- **Background tasks** register in `Tasks` (`start`, `start_alone`, `update`) with ids from `TASK_IDS`; a started job is a `TaskRun`,
+  which alone can finish it and ends as a failure when dropped unfinished (runners go through `schedule::start`);
+  `start` panics on an unknown id, and tests hold `RUNNABLE`, `HISTORY_WRITERS` and `schedule::SCHEDULED` to it.
 
 ---
 
@@ -396,12 +397,12 @@ in `openapi.rs`, and its permission in the docs' table.
   60 waiting in all, one question a second to Jellyfin about each. Not offered when it is off in Jellyfin.
 - **Setup:** until configured, `main.rs` writes a one-time code to the log (`auth::new_setup_code`, kept in
   `AppState.setup_code`); `/setup/test` and `/setup` refuse without it (428) and count against the sign-in limit, and
-  `SETUP_FINISHING` holds the last check and the write together.
+  `AppState::sign_ins` (`auth::SignIns`) holds the last check and the write together.
 - **One resolution point:** `auth::resolve`. A `Bearer fs_…` header beats the cookie; a malformed header is 401 and never
   falls back. Sessions and keys are both resolved against the **live** `users` row and live grants (`auth::effective`),
   so a demotion, disable or delete in Jellyfin takes effect immediately. A users read that does not say somebody is enabled
   keeps them out. A non-`Bearer` `Authorization` header beside a cookie (a proxy's Basic sign-in) is ignored.
-- **What outlives a key needs a session** (`keys::needs_a_session` / `only_a_session`, 403 to a key): minting and revoking
+- **What outlives a key needs a session** (`AuthUser::session_only`, 403 to a key): minting and revoking
   keys, permissions, the access settings, a restore, a service's create / update / test, notification destinations. The
   routes that are only that are `Takes::Session` in the table.
 - **API permissions** (`grants.rs`, 2.5.0): a key lists permissions (`activity:read`, `tasks:edit`), whose data (`me` /
@@ -794,7 +795,7 @@ checking `/api/status`, the log and the health state. A command inside the conta
 - Test names are behaviour sentences (`a_play_in_the_trash_is_out_of_history_and_still_there_for_identity`), often with
   a doc comment stating the rule held.
 - **Databases:** `db::Db::open_in_memory()` (pool of 1, all migrations) and `state::test_app()` (a full `AppState` over it,
-  for `#[tokio::test]` handler tests). Some tests run `MIGRATIONS` on a raw in-memory connection. Fixtures are local
+  for `#[tokio::test]` handler tests). A test that wants a bare connection asks `db::test_conn()` (in memory, every migration, opened as the server opens its own). Fixtures are local
   helpers inserting rows with SQL literals and invented data.
 - **Recurring patterns:**
   - Work counted, never a clock: pairs compared (`groups::COMPARED`), days asked for (`stats::DAYS_ASKED`), SQLite's steps

@@ -85,11 +85,7 @@ mod tests {
     }
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
-        c
+        crate::db::test_conn()
     }
 
     // Listed out of order on purpose: 2.4's is first in the list and must still run after 2.3's.

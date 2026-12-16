@@ -475,10 +475,7 @@ mod tests {
     }
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO playbacks(source, source_id, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s)
                VALUES ('live', NULL, 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 10000, 15400, 5400),

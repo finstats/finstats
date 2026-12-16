@@ -318,14 +318,14 @@ fn decoded(header: &str) -> Option<String> {
 // ---------------------------------------------------------------- answering one
 
 /// A request answered, and the status it is answered with.
-async fn answer(a: Asked, api: &Api, door: &Door, who: &Caller) -> (StatusCode, Value) {
+async fn answer(a: Asked, api: &Api, door: &Door, who: &Caller, calls: &Mutex<Calls>) -> (StatusCode, Value) {
     let Asked { version, id, method, params } = a;
     let outcome = match method.as_str() {
         "initialize" if !version.stands_alone() => Ok(hello(&params)),
         "ping" if !version.stands_alone() => Ok(json!({})),
         "server/discover" if version.stands_alone() => Ok(kept(version, json!({ "supportedVersions": VERSIONS, "capabilities": { "tools": {} }, "instructions": INSTRUCTIONS }))),
         "tools/list" => listed(version, &params, who, &id),
-        "tools/call" => called(version, &params, api, door, who, &id).await,
+        "tools/call" => called(version, &params, api, door, who, calls, &id).await,
         // 2026 wants the status to say it as well, so that a client can tell it from an address with nothing behind it.
         _ => Err(Refusal::new(if version.stands_alone() { StatusCode::NOT_FOUND } else { StatusCode::OK }, Some(&id), METHOD_NOT_FOUND, "Method not found")),
     };
@@ -370,7 +370,7 @@ fn listed(version: Version, params: &Map<String, Value>, who: &Caller, id: &Valu
 
 /// `tools/call`. What a model can put right (an argument, a permission, a title that is not there) is an answer of the
 /// tool that says so; what it cannot is an error of the protocol.
-async fn called(version: Version, params: &Map<String, Value>, api: &Api, door: &Door, who: &Caller, id: &Value) -> Result<Value, Refusal> {
+async fn called(version: Version, params: &Map<String, Value>, api: &Api, door: &Door, who: &Caller, calls: &Mutex<Calls>, id: &Value) -> Result<Value, Refusal> {
     let invalid = |why: String| Refusal::new(StatusCode::OK, Some(id), INVALID_PARAMS, why);
     let name = params.get("name").and_then(Value::as_str).ok_or_else(|| invalid("Invalid params: `name` says which tool".into()))?;
     let tool = mcp_tools::find(name).ok_or_else(|| invalid(format!("Unknown tool: {}", text(name))))?;
@@ -380,7 +380,7 @@ async fn called(version: Version, params: &Map<String, Value>, api: &Api, door: 
         Some(Value::Object(a)) => a,
         Some(_) => return Err(invalid("Invalid params: `arguments` must be an object".into())),
     };
-    let outcome = if !CALLS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().one(who.key, Instant::now()) {
+    let outcome = if !calls.lock().unwrap_or_else(|e| e.into_inner()).one(who.key, Instant::now()) {
         Err(format!("This key has made {CALLS_A_MINUTE} calls within a minute. Wait a minute, and ask for more at once rather than more often."))
     } else if let Some(refused) = tool.refused(who) {
         Err(mcp_tools::lacking(&refused))
@@ -403,11 +403,9 @@ async fn called(version: Version, params: &Map<String, Value>, api: &Api, door: 
     })
 }
 
-/// How many calls each key has made in its minute.
-static CALLS: Mutex<Option<Calls>> = Mutex::new(None);
-
+/// How many calls each key has made in its minute (`AppState::mcp_calls`).
 #[derive(Default)]
-struct Calls(HashMap<i64, (Instant, u32)>);
+pub struct Calls(HashMap<i64, (Instant, u32)>);
 
 impl Calls {
     /// One more call by a key, and whether it may be made.
@@ -533,14 +531,14 @@ pub async fn endpoint(State(app): State<App>, Extension(api): Extension<Api>, re
         Err(r) => (r.status, Json(r.message())).into_response(),
         Ok(Post::Quiet) => StatusCode::ACCEPTED.into_response(),
         Ok(Post::One(a)) => {
-            let (status, v) = answer(a, &api, &door, &who).await;
+            let (status, v) = answer(a, &api, &door, &who, &app.mcp_calls).await;
             (status, Json(v)).into_response()
         }
         Ok(Post::Several(all)) => {
             let mut out = Vec::with_capacity(all.len());
             for a in all {
                 out.push(match a {
-                    Ok(a) => answer(a, &api, &door, &who).await.1,
+                    Ok(a) => answer(a, &api, &door, &who, &app.mcp_calls).await.1,
                     Err(r) => r.message(),
                 });
             }
@@ -711,7 +709,7 @@ pub(crate) mod tests {
         let every: Vec<String> = Group::ALL.into_iter().flat_map(|g| g.levels().map(move |l| crate::grants::name(g, l))).collect();
         let key = format!("Bearer {}", house.key(json!(every), json!([])).await);
         // A backup said to be under way: the two tools that would start one are told so by the API, and nothing is written.
-        assert!(house.app.tasks.try_start("backup", "the test's own"));
+        let _backup = house.app.tasks.start("backup", "the test's own").expect("no backup is being written");
         // Each tool with the least it can be called with, and what its answer must hold. A tool that changes something is
         // pointed at what is not there; with nothing to hold, the API's refusal is its answer.
         let nowhere = "0".repeat(32);
@@ -999,7 +997,7 @@ pub(crate) mod tests {
     async fn said(version: Version, method: &str, params: Value, who: &Caller) -> (u16, Value) {
         let api = pretend(|_, _, _| (200, json!({ "sessions": [] })));
         let a = Asked { version, id: json!("x"), method: method.into(), params: params.as_object().unwrap().clone() };
-        let (status, v) = answer(a, &api, &Door::default(), who).await;
+        let (status, v) = answer(a, &api, &Door::default(), who, &Mutex::default()).await;
         assert_eq!((&v["jsonrpc"], &v["id"]), (&json!("2.0"), &json!("x")));
         (status.as_u16(), v)
     }
@@ -1079,6 +1077,27 @@ pub(crate) mod tests {
         let (_, v) = said(Version::November2025, "tools/call", json!({ "name": "plays" }), &who).await;
         assert_eq!(v["result"]["isError"], true);
         assert!(v["result"]["content"][0]["text"].as_str().unwrap().contains("Activity: Read (activity:read)"), "{v}");
+    }
+
+    /// The calls a key has made in its minute are counted by the server it calls. Counted by the process, every test's
+    /// server shared one count, and the calls of all of them together were one key's.
+    #[tokio::test]
+    async fn a_keys_calls_are_counted_by_the_server_it_calls() {
+        let api = pretend(|_, _, _| (200, json!({ "sessions": [] })));
+        let who = caller(&["now_playing:read"], false);
+        // Whether the call was refused, as one too many.
+        let call = async |calls: &Mutex<Calls>| {
+            let a = Asked { version: Version::November2025, id: json!("x"), method: "tools/call".into(), params: json!({ "name": "now_playing" }).as_object().unwrap().clone() };
+            let r = answer(a, &api, &Door::default(), &who, calls).await.1["result"].take();
+            assert_eq!(r["isError"] == json!(true), r["content"][0]["text"].as_str().unwrap().contains("calls within a minute"), "{r}");
+            r["isError"] == json!(true)
+        };
+        let (one, other) = (Mutex::<Calls>::default(), Mutex::<Calls>::default());
+        for n in 0..CALLS_A_MINUTE {
+            assert!(!call(&one).await, "call {n} was refused");
+        }
+        assert!(call(&one).await, "one more than a minute allows");
+        assert!(!call(&other).await, "another server's count was this one's");
     }
 
     #[test]

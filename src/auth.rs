@@ -123,6 +123,17 @@ impl AuthUser {
         }
     }
 
+    /// What outlives a key is done with a session, never with a key: a grant, a setting that opens FinStats, a restore
+    /// (which can bring grants back), a service's connection, a key, a destination, a published profile. A leaked key
+    /// revoked must take everything it could do with it. `grants::ROUTES` refuses the routes that are only ever that,
+    /// in the same words; this is for what a route does sometimes, and the second lock on the others.
+    pub fn session_only(&self) -> Result<(), ApiError> {
+        match self.credential {
+            Credential::Session => Ok(()),
+            Credential::Key { .. } => Err(Turned::Session.into()),
+        }
+    }
+
     /// Whether a key may be asked about this too: what an answer holds beside what its route is for. A session holds no
     /// permissions of a key's, and is asked about nothing but its person's (`perms`).
     pub fn opens(&self, group: Group, level: Level) -> bool {
@@ -167,6 +178,10 @@ pub struct CalendarKey(pub AuthUser);
 
 /// May change settings, run tasks, import and delete plays.
 pub struct Manager(#[allow(dead_code)] pub AuthUser);
+/// May work on everybody's history: locate a title the library lost, import a tracker's history (which writes other
+/// people's plays) or see the Tautulli board (which lists every Jellyfin user). Managing FinStats, and seeing everyone
+/// on top of it: somebody else's viewing is never `manage`'s alone.
+pub struct Historian(pub AuthUser);
 /// May see the server page and the server log.
 pub struct ServerViewer(#[allow(dead_code)] pub AuthUser);
 /// May see what is downloading: the queue, speeds, torrent names and which client.
@@ -389,10 +404,14 @@ pub(crate) fn resolve_key_in(c: &Connection, settings: &crate::state::Settings, 
     }
     let row = c
         .query_row(
-            "SELECT k.id, k.name, k.user_id, k.permissions, k.everyone, k.ip_allow, k.ip_deny,
-                    k.revoked_at IS NULL AND (k.starts_at IS NULL OR k.starts_at <= ?2) AND (k.expires_at IS NULL OR k.expires_at > ?2),
-                    k.last_used_at, u.name, u.is_admin, u.is_disabled OR u.removed, u.remote_access
-             FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.token_hash = ?1",
+            // `RUN_OUT` names the key's own column: `users` has none called that.
+            &format!(
+                "SELECT k.id, k.name, k.user_id, k.permissions, k.everyone, k.ip_allow, k.ip_deny,
+                        k.revoked_at IS NULL AND (k.starts_at IS NULL OR k.starts_at <= ?2) AND NOT {},
+                        k.last_used_at, u.name, u.is_admin, u.is_disabled OR u.removed, u.remote_access
+                 FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.token_hash = ?1",
+                crate::keys::RUN_OUT
+            ),
             params![hash_token(token), now],
             |r| {
                 let filter = stored_ranges(&r.get::<_, String>(5)?).zip(stored_ranges(&r.get::<_, String>(6)?)).map(|(allow, deny)| Filter { allow, deny });
@@ -635,9 +654,8 @@ impl FromRequestParts<App> for AuthUser {
     /// Every route but the calendar feed: the cookie, or a key that was given the route. Grants are read on every
     /// request, so a change by an administrator applies at once, to a key as much as to a session.
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Self::Rejection> {
-        let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0);
         let (ip, judged) = request_ip(parts, app);
-        resolve(pick_credential(&parts.headers, reached_by_https(app, &parts.headers, peer))?, Whence { ip, judged, ..Default::default() }, door(parts), app).await
+        resolve(pick_credential(&parts.headers, reached_by_https(app, &parts.headers))?, Whence { ip, judged, ..Default::default() }, door(parts), app).await
     }
 }
 
@@ -661,18 +679,21 @@ impl FromRequestParts<App> for CalendarKey {
 }
 
 /// A gate over [`AuthUser`]: whoever the request is from, and then the one thing `$may` asks of them, turned away with
-/// `$refusal` otherwise. One body for all of them, so how a gate resolves a request cannot differ from one to the next.
+/// `$refusal` otherwise. A gate that asks two things asks them in the order written, and refuses with the first one
+/// missing. One body for all of them, so how a gate resolves a request cannot differ from one to the next.
 macro_rules! gated {
-    ($name:ident, $may:expr, $refusal:expr) => {
+    ($name:ident $(, $may:expr, $refusal:expr)+) => {
         impl FromRequestParts<App> for $name {
             type Rejection = ApiError;
 
             async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Self::Rejection> {
                 let user = AuthUser::from_request_parts(parts, app).await?;
-                let may: fn(&AuthUser) -> bool = $may;
-                if !may(&user) {
-                    return Err($refusal);
-                }
+                $(
+                    let may: fn(&AuthUser) -> bool = $may;
+                    if !may(&user) {
+                        return Err($refusal);
+                    }
+                )+
                 Ok($name(user))
             }
         }
@@ -680,6 +701,7 @@ macro_rules! gated {
 }
 
 gated!(Manager, |user| user.perms.manage, ApiError::not_permitted("manage FinStats"));
+gated!(Historian, |user| user.perms.manage, ApiError::not_permitted("manage FinStats"), |user| user.perms.see_everyone, ApiError::not_permitted("see other people's statistics"));
 gated!(ServerViewer, |user| user.perms.see_server, ApiError::not_permitted("see the server"));
 gated!(DownloadsViewer, |user| user.perms.see_downloads, ApiError::not_permitted("see what is downloading"));
 gated!(JellyfinAdmin, |user| user.is_admin, ApiError::forbidden());
@@ -735,10 +757,10 @@ fn at_public_https(app: &App, headers: &HeaderMap) -> bool {
 
 /// Whether FinStats knows this request reached it by https: a proxy says so, or it was asked for at the public address
 /// and that is https. Then the plain cookie name, which any host of the domain may set, is never taken ([`cookie_token`]).
-/// A proxy's word needs no trust, whichever peer sends it (`_peer` is no longer asked): it can only ever make the rule
+/// A proxy's word needs no trust, whichever peer sends it, so who sent it is not asked: it can only ever make the rule
 /// stricter, as for [`is_https`], and a proxy not named in FINSTATS_TRUST_PROXY that passed on a `Host` of its own let
 /// the plain name be taken on an https page. A browser on plain http in the house sends no such header.
-pub(crate) fn reached_by_https(app: &App, headers: &HeaderMap, _peer: Option<SocketAddr>) -> bool {
+pub(crate) fn reached_by_https(app: &App, headers: &HeaderMap) -> bool {
     proxy_says_https(headers) || at_public_https(app, headers)
 }
 
@@ -944,10 +966,27 @@ fn room(map: &HashMap<IpAddr, Bucket>, key: IpAddr, max: u32, now: i64) -> Resul
     }
 }
 
+/// What signing in keeps between one request and the next, the server's own: kept by the process, every server a test
+/// made shared it, and one slow refusal there made every refusal beside it wait as long.
+#[derive(Default)]
+pub struct SignIns {
+    attempts: std::sync::Mutex<Attempts>,
+    /// How long Jellyfin takes to turn a password down.
+    failure_time: std::sync::Mutex<FailureTime>,
+    /// The Jellyfin addresses whose last sign-in question could not be answered, each with how long finding that out
+    /// took. While one is here, a name refused without asking is told what a name put to it is told, as late: a name put
+    /// to a Jellyfin that could not answer was told so at once, and one refused here was told "wrong password" later, so
+    /// the answer said which names were somebody. Jellyfin's next answer to a sign-in takes its address out again.
+    unanswered: std::sync::Mutex<Vec<(String, std::time::Duration)>>,
+    /// Held from the last look at whether FinStats is set up to the config being written: two people finishing the
+    /// wizard at once both found it not set up, and the second overwrote the first's Jellyfin.
+    setup_finishing: tokio::sync::Mutex<()>,
+}
+
 /// The sign-in limiter, held. A panic while it was held is no reason to refuse every sign-in after it: what it holds is
 /// counts, as good after as before.
-fn attempts(app: &App) -> std::sync::MutexGuard<'_, Attempts> {
-    app.login_attempts.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+pub(crate) fn attempts(app: &App) -> std::sync::MutexGuard<'_, Attempts> {
+    app.sign_ins.attempts.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Sliding-window limiter against password guessing through FinStats: per address (an IPv6 /64) and per IPv6 /48. The whole
@@ -1104,32 +1143,24 @@ async fn refuse_no_sooner(began: tokio::time::Instant, typical: std::time::Durat
     tokio::time::sleep_until(refusal_deadline(began, typical, jitter)).await;
 }
 
-static FAILURE_TIME: std::sync::Mutex<FailureTime> = std::sync::Mutex::new(FailureTime(FailureTime::FIRST_GUESS));
-
 /// How long Jellyfin takes to turn a password down, held; after a panic too, as the limiter is ([`attempts`]).
-fn failure_time() -> std::sync::MutexGuard<'static, FailureTime> {
-    FAILURE_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+fn failure_time(app: &App) -> std::sync::MutexGuard<'_, FailureTime> {
+    app.sign_ins.failure_time.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The Jellyfin addresses whose last sign-in question could not be answered, each with how long finding that out took.
-/// While one is here, a name refused without asking is told what a name put to it is told, as late: a name put to a
-/// Jellyfin that could not answer was told so at once, and one refused here was told "wrong password" later, so the
-/// answer said which names were somebody. Jellyfin's next answer to a sign-in takes its address out again.
-static UNANSWERED: std::sync::Mutex<Vec<(String, std::time::Duration)>> = std::sync::Mutex::new(Vec::new());
-
-/// That list, held; after a panic too.
-fn not_answering() -> std::sync::MutexGuard<'static, Vec<(String, std::time::Duration)>> {
-    UNANSWERED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+/// The Jellyfins that are not answering (`SignIns::unanswered`), held; after a panic too.
+fn not_answering(app: &App) -> std::sync::MutexGuard<'_, Vec<(String, std::time::Duration)>> {
+    app.sign_ins.unanswered.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// How long the last sign-in put to this Jellyfin took to fail, while it cannot answer.
-fn unanswered(base: &str) -> Option<std::time::Duration> {
-    not_answering().iter().find(|(b, _)| b == base).map(|(_, took)| *took)
+fn unanswered(app: &App, base: &str) -> Option<std::time::Duration> {
+    not_answering(app).iter().find(|(b, _)| b == base).map(|(_, took)| *took)
 }
 
 /// What the last sign-in put to this Jellyfin found: `Some(took)` when it could not answer, `None` when it did.
-fn saw_jellyfin(base: &str, could_not_answer: Option<std::time::Duration>) {
-    let mut list = not_answering();
+fn saw_jellyfin(app: &App, base: &str, could_not_answer: Option<std::time::Duration>) {
+    let mut list = not_answering(app);
     list.retain(|(b, _)| b != base);
     if let Some(took) = could_not_answer {
         list.push((base.to_string(), took.min(FailureTime::LONGEST)));
@@ -1182,9 +1213,9 @@ pub async fn login(
     let (settings, typed) = (app.settings(), username.to_string());
     let tried = app.db.call(move |c| may_try(c, &settings, &typed)).await? != Some(false);
     let Some(place) = tried.then(|| forward(&app).ok()).flatten() else {
-        let typical = failure_time().typical();
+        let typical = failure_time(&app).typical();
         // While Jellyfin cannot answer, what a name put to it is told, and no sooner than that took.
-        if let Some(took) = unanswered(jf.base()) {
+        if let Some(took) = unanswered(&app, jf.base()) {
             refuse_no_sooner(began, typical.max(took)).await;
             return Err(jellyfin_unreachable());
         }
@@ -1197,13 +1228,13 @@ pub async fn login(
     let (asked, asked_at) = (std::time::Instant::now(), db::now());
     let auth = match jf.authenticate(username, &body.password).await {
         Ok(a) => {
-            saw_jellyfin(&base, None);
+            saw_jellyfin(&app, &base, None);
             a
         }
         Err(AuthError::InvalidCredentials) => {
-            saw_jellyfin(&base, None);
+            saw_jellyfin(&app, &base, None);
             let typical = {
-                let mut seen = failure_time();
+                let mut seen = failure_time(&app);
                 seen.saw(asked.elapsed());
                 seen.typical()
             };
@@ -1212,10 +1243,10 @@ pub async fn login(
             return Err(failure(&app));
         }
         Err(AuthError::Other(e)) => {
-            saw_jellyfin(&base, Some(began.elapsed()));
+            saw_jellyfin(&app, &base, Some(began.elapsed()));
             tracing::warn!("login could not be checked against Jellyfin: {e:#}");
             // No sooner than a name refused here is told the same.
-            let typical = failure_time().typical();
+            let typical = failure_time(&app).typical();
             refuse_no_sooner(began, typical).await;
             return Err(jellyfin_unreachable());
         }
@@ -1397,10 +1428,6 @@ pub struct SetupBody {
     code: String,
 }
 
-/// Held from the last look at whether FinStats is set up to the config being written: two people finishing the wizard
-/// at once both found it not set up, and the second overwrote the first's Jellyfin.
-static SETUP_FINISHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 pub async fn setup(
     State(app): State<App>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -1434,7 +1461,7 @@ pub async fn setup(
     let api_key = key.map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
 
     // Two people finishing the wizard at once: the second finds it set up.
-    let _finishing = SETUP_FINISHING.lock().await;
+    let _finishing = app.sign_ins.setup_finishing.lock().await;
     ensure_unconfigured(&app)?;
     let cfg = JfConfig {
         url,
@@ -1682,10 +1709,10 @@ mod tests {
                 (err.0, began.elapsed())
             }
         };
-        let soonest = failure_time().typical().mul_f64(0.8);
+        let soonest = failure_time(&app).typical().mul_f64(0.8);
         let (alice, took) = try_as("alice", 1).await;
         assert_eq!(alice, StatusCode::BAD_GATEWAY, "Jellyfin could not be asked");
-        assert!(took >= soonest.min(failure_time().typical().mul_f64(0.8)), "answered after {took:?}, sooner than a refusal");
+        assert!(took >= soonest.min(failure_time(&app).typical().mul_f64(0.8)), "answered after {took:?}, sooner than a refusal");
         assert_eq!(try_as("mallory", 2).await.0, StatusCode::BAD_GATEWAY, "a name refused here is told what a name put to Jellyfin is");
         up.store(true, Ordering::SeqCst);
         assert_eq!(try_as("alice", 3).await.0, StatusCode::UNAUTHORIZED, "Jellyfin answers again");
@@ -1891,7 +1918,7 @@ mod tests {
         }
         let app = crate::state::test_app();
         let ip: IpAddr = "192.0.2.7".parse().unwrap();
-        poison(&app.login_attempts);
+        poison(&app.sign_ins.attempts);
         for _ in 0..MAX_ATTEMPTS {
             check_rate_limit(&app, ip).unwrap();
         }
@@ -1899,9 +1926,26 @@ mod tests {
         assert!(failed(&app, ip), "the window's first failure");
         signed_in(&app, ip);
         forward(&app).unwrap().refused();
-        poison(&FAILURE_TIME);
-        assert!(failure_time().typical() <= FailureTime::LONGEST);
-        FAILURE_TIME.clear_poison();
+        poison(&app.sign_ins.failure_time);
+        assert!(failure_time(&app).typical() <= FailureTime::LONGEST);
+        poison(&app.sign_ins.unanswered);
+        assert_eq!(unanswered(&app, "http://192.168.1.10:8096"), None);
+    }
+
+    /// What signing in remembers (how long Jellyfin takes to turn a password down, which Jellyfin is not answering) is
+    /// one server's own. Kept by the process, every test's server shared it: one slow refusal in one test made every
+    /// refusal in the tests beside it wait as long.
+    #[test]
+    fn what_signing_in_remembers_is_one_servers_own() {
+        let (one, other) = (crate::state::test_app(), crate::state::test_app());
+        failure_time(&one).saw(FailureTime::LONGEST);
+        assert_eq!(failure_time(&one).typical(), FailureTime::LONGEST);
+        assert_eq!(failure_time(&other).typical(), FailureTime::FIRST_GUESS, "another server waits as long as this one's Jellyfin took");
+        saw_jellyfin(&one, "http://192.168.1.10:8096", Some(std::time::Duration::from_secs(3)));
+        assert_eq!(unanswered(&one, "http://192.168.1.10:8096"), Some(std::time::Duration::from_secs(3)));
+        assert_eq!(unanswered(&other, "http://192.168.1.10:8096"), None, "another server's Jellyfin is said not to answer");
+        saw_jellyfin(&one, "http://192.168.1.10:8096", None);
+        assert_eq!(unanswered(&one, "http://192.168.1.10:8096"), None);
     }
 
     /// A session cookie is Secure whenever the page signing in is on https. A proxy says so with `X-Forwarded-Proto`, but
@@ -1926,42 +1970,40 @@ mod tests {
     #[test]
     fn on_https_the_plain_cookie_name_is_never_taken() {
         let mut app = crate::state::test_app();
-        let peer: SocketAddr = "10.0.0.2:5000".parse().unwrap();
         let mut h = HeaderMap::new();
         h.insert(COOKIE, HeaderValue::from_static("finstats_session=p0123abcd"));
         assert_eq!(cookie_token(&h, true), None, "a plain cookie on https");
         assert_eq!(cookie_token(&h, false).as_deref(), Some("p0123abcd"), "on plain http it is the only name there is");
-        assert!(!reached_by_https(&app, &h, Some(peer)));
+        assert!(!reached_by_https(&app, &h));
         h.insert("x-forwarded-proto", "https".parse().unwrap());
         // Saying https can only make the rule stricter, as for `is_https`: a proxy that passes on a Host of its own and is
         // not named in FINSTATS_TRUST_PROXY still serves the page on https, where a plain cookie is a sibling's.
-        assert!(reached_by_https(&app, &h, Some(peer)), "a proxy nobody named says so");
-        assert!(reached_by_https(&app, &h, None), "and without a peer to judge");
+        assert!(reached_by_https(&app, &h), "a proxy nobody named says so");
         let mut chain = HeaderMap::new();
         chain.insert("x-forwarded-proto", "https, http".parse().unwrap());
-        assert!(reached_by_https(&app, &chain, Some(peer)) && is_https(&app, &chain), "the first proxy's word, the browser's side, for both");
+        assert!(reached_by_https(&app, &chain) && is_https(&app, &chain), "the first proxy's word, the browser's side, for both");
         let mut socket = HeaderMap::new();
         socket.insert("x-forwarded-proto", "wss".parse().unwrap());
-        assert!(reached_by_https(&app, &socket, Some(peer)), "the live channel's upgrade, as Traefik names it");
+        assert!(reached_by_https(&app, &socket), "the live channel's upgrade, as Traefik names it");
         let mut said_http = HeaderMap::new();
         said_http.insert("x-forwarded-proto", "http".parse().unwrap());
-        assert!(!reached_by_https(&app, &said_http, Some(peer)) && !is_https(&app, &said_http));
+        assert!(!reached_by_https(&app, &said_http) && !is_https(&app, &said_http));
         std::sync::Arc::get_mut(&mut app).unwrap().trust_proxy = Proxies::parse("10.0.0.2").unwrap();
-        assert!(reached_by_https(&app, &h, Some(peer)), "a believed proxy says so");
+        assert!(reached_by_https(&app, &h), "a believed proxy says so");
         let plain = HeaderMap::new();
-        assert!(!reached_by_https(&app, &plain, Some(peer)) && !is_https(&app, &plain));
+        assert!(!reached_by_https(&app, &plain) && !is_https(&app, &plain));
         let mut settings = app.settings();
         settings.public_url = "https://stats.example.com".into();
         *app.settings.write().unwrap() = settings;
         let mut public = HeaderMap::new();
         public.insert(HOST, "stats.example.com".parse().unwrap());
-        assert!(reached_by_https(&app, &public, None), "asked for at the public address, which is https");
+        assert!(reached_by_https(&app, &public), "asked for at the public address, which is https");
         assert!(is_https(&app, &public), "a session begun there without a word of https on the request is still an https one");
         // The same install reached over plain http at its own address in the house: the browser could never hold a
         // `__Host-` cookie there, so the plain name is the only one, and refusing it locked everybody out.
         let mut inside = HeaderMap::new();
         inside.insert(HOST, "192.168.1.10:8080".parse().unwrap());
-        assert!(!reached_by_https(&app, &inside, None) && !is_https(&app, &inside));
+        assert!(!reached_by_https(&app, &inside) && !is_https(&app, &inside));
     }
 
     /// The setup code is eight letters and digits nobody misreads, and is taken however it is typed.
@@ -2024,10 +2066,7 @@ mod key_tests {
     use crate::state::Settings;
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alice', 1, 1), ('u2', 'bob', 0, 1);
              INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('u2', '[\"see_everyone\"]', 1);",
@@ -2289,6 +2328,36 @@ mod key_tests {
         assert_eq!((code, &me["permissions"], &me["people"], &me["user"]["name"]), (200, &json!(["activity:read"]), &json!("everyone"), &json!("alice")));
     }
 
+    /// Making, changing and revoking keys, a destination of one's own and a public profile are done with a session:
+    /// a key that holds everything is told so by the route table, in one sentence, before any of their handlers runs.
+    #[tokio::test]
+    async fn what_is_only_ever_done_with_a_session_refuses_a_key_in_one_sentence() {
+        use tower_service::Service;
+        let app = crate::state::test_app();
+        let key = app
+            .db
+            .call(|c| {
+                c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alice', 1, 1)")?;
+                Ok(whole_key(c, "u1").1)
+            })
+            .await
+            .unwrap();
+        let mut router = crate::api::router(app.clone());
+        let told = ApiError::from(Turned::Session);
+        assert_eq!(told.1, crate::i18n::t("server.keys.session_needed", &[]));
+        for (method, path) in [
+            ("POST", "/api/keys"), ("PUT", "/api/keys/7"), ("POST", "/api/keys/7/roll"), ("DELETE", "/api/keys/7"), ("POST", "/api/keys/templates"), ("DELETE", "/api/keys/templates/7"),
+            ("POST", "/api/notifications/targets"), ("PUT", "/api/notifications/targets/7"), ("DELETE", "/api/notifications/targets/7"),
+            ("PUT", "/api/me/public-profile"), ("POST", "/api/me/public-profile/reset"),
+        ] {
+            let req = axum::http::Request::builder().method(method).uri(path).header(AUTHORIZATION, format!("Bearer {key}")).header("content-type", "application/json").body(axum::body::Body::from("{}")).unwrap();
+            let r = router.call(req).await.unwrap();
+            let status = r.status();
+            let said: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap_or_default();
+            assert_eq!((status, said["error"].as_str()), (told.0, Some(told.1.as_str())), "{method} {path}");
+        }
+    }
+
     /// The four gates over a signed-in request ask one thing each, and refuse in their own words: a permission for
     /// three of them, which an administrator holds with the rest, and being an administrator for the fourth, which no
     /// permission stands in for.
@@ -2341,6 +2410,45 @@ mod key_tests {
         // Nobody signed in is told to sign in, by every one of them, before anything about what they may do.
         assert_eq!(through!(Manager, "no-such-session").unwrap_err().0, StatusCode::UNAUTHORIZED);
         assert_eq!(through!(JellyfinAdmin, "no-such-session").unwrap_err().0, StatusCode::UNAUTHORIZED);
+    }
+
+    /// An import writes other people's history (their stats, their recap, a day later their public profile), the
+    /// Tautulli board lists every Jellyfin user, and a lost title is listed from everybody's plays of it: each handler
+    /// had to remember to ask for see_everyone after the gate had asked for manage, and the next one written without
+    /// that line wrote other people's plays with manage alone.
+    #[tokio::test]
+    async fn working_on_everybodys_history_takes_see_everyone_as_well_as_manage() {
+        let app = crate::state::test_app();
+        app.db
+            .call(|c| {
+                c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alice', 1, 1), ('u2', 'bob', 0, 1)")?;
+                for (token, id, name) in [("alice-cookie", "u1", "alice"), ("bob-cookie", "u2", "bob")] {
+                    c.execute("INSERT INTO sessions(token_hash, user_id, user_name, is_admin, created_at, expires_at) VALUES (?1, ?2, ?3, 0, 1, 9999999999)", params![hash_token(token), id, name])?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let bob_holds = async |held: Vec<&'static str>| {
+            let stored = json!(held).to_string();
+            app.db.call(move |c| Ok(c.execute("INSERT OR REPLACE INTO user_permissions(user_id, permissions, updated_at) VALUES ('u2', ?1, 1)", [stored])?)).await.unwrap();
+        };
+        let asked_with = |cookie: &str| axum::http::Request::builder().header(COOKIE, format!("{COOKIE_NAME}={cookie}")).body(()).unwrap().into_parts().0;
+        let through = async |cookie: &str| Historian::from_request_parts(&mut asked_with(cookie), &app).await.map(|g| g.0.name).map_err(|e| (e.0, e.1));
+        let refusal = |e: ApiError| (e.0, e.1);
+        let (manage, everyone) = (ApiError::not_permitted("manage FinStats"), ApiError::not_permitted("see other people's statistics"));
+        assert_ne!(manage.1, everyone.1, "each of the two is refused in its own words");
+
+        bob_holds(vec![SIGN_IN, "manage"]).await;
+        assert_eq!(through("bob-cookie").await, Err(refusal(everyone)), "manage alone");
+        bob_holds(GRANTABLE.into_iter().filter(|g| *g != "manage").collect()).await;
+        assert_eq!(through("bob-cookie").await, Err(refusal(ApiError::not_permitted("manage FinStats"))), "everything but manage");
+        bob_holds(vec![SIGN_IN]).await;
+        assert_eq!(through("bob-cookie").await, Err(refusal(manage)), "with neither, manage is what they are told of first");
+        bob_holds(vec![SIGN_IN, "manage", "see_everyone"]).await;
+        assert_eq!(through("bob-cookie").await, Ok("bob".to_string()));
+        assert_eq!(through("alice-cookie").await, Ok("alice".to_string()), "an administrator holds both");
+        assert_eq!(through("no-such-session").await.unwrap_err().0, StatusCode::UNAUTHORIZED);
     }
 
     #[test]
@@ -2557,10 +2665,7 @@ mod key_tests {
     /// written to the task list, put every name to Jellyfin again.
     #[test]
     fn once_the_users_are_read_a_failed_read_puts_no_name_to_jellyfin() {
-        let mut c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let mut c = crate::db::test_conn();
         let closed = Settings::default();
         let users = vec![json!({ "Id": "u1", "Name": "alice", "Policy": { "IsAdministrator": true, "IsDisabled": false } })];
         crate::sync::store_users(&mut c, &users, false, 1).unwrap();

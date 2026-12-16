@@ -1805,7 +1805,6 @@
       }
     },
     "keys": {
-      "session_only": "Sign in to manage keys; a key cannot make, change or revoke keys",
       "session_needed": "Sign in to do this; a key cannot do it",
       "name": "Give the key a name of up to 60 characters",
       "too_many": "You already hold {max} keys; revoke one first",
@@ -1831,7 +1830,6 @@
       "unknown_preset": "`{preset}` names no FinUI preset: a code is one letter or digit per choice, such as 0101"
     },
     "public": {
-      "session_only": "Sign in to publish a profile; a key cannot make anything public",
       "not_allowed": "An administrator has not allowed public profiles on this server",
       "page_title": "A FinStats profile",
       "page_title_named": "{name} on FinStats",

@@ -29,7 +29,8 @@ pub struct AppState {
     pub tasks: Tasks,
     pub live: RwLock<Vec<Value>>,
     pub collector: RwLock<CollectorStatus>,
-    pub login_attempts: Mutex<crate::auth::Attempts>,
+    /// What signing in keeps between requests: the limiter, how long Jellyfin takes to refuse, which is not answering.
+    pub sign_ins: crate::auth::SignIns,
     /// The Quick Connect codes being waited on, in memory only.
     pub quick_connect: crate::quick_connect::QuickConnect,
     /// A fresh install's one-time setup code (`auth::new_setup_code`): written to the log at start, asked for by the
@@ -68,6 +69,10 @@ pub struct AppState {
     pub theme_permits: Arc<tokio::sync::Semaphore>,
     /// A Tautulli backup is arriving or being unpacked (`api::TautulliArriving`): one at a time, each may be 4 GB.
     pub tautulli_arriving: std::sync::atomic::AtomicBool,
+    /// How many calls each key has made to the MCP endpoint in its minute.
+    pub mcp_calls: Mutex<crate::mcp::Calls>,
+    /// When each kind of work was last started by hand (`api::Minute`): a job, the public-address lookup, a regroup.
+    pub ran_by_hand: Mutex<HashMap<&'static str, i64>>,
     /// Wakes background loops when configuration or settings change.
     pub wake: Notify,
     /// A controlled, fail-closed shutdown: when FinStats reads something from Jellyfin it refuses to
@@ -258,7 +263,7 @@ impl AppState {
             tasks: Tasks::new(),
             live: RwLock::new(vec![]),
             collector: RwLock::new(CollectorStatus::default()),
-            login_attempts: Mutex::new(Default::default()),
+            sign_ins: Default::default(),
             quick_connect: Default::default(),
             setup_code,
             geo: Default::default(),
@@ -273,6 +278,8 @@ impl AppState {
             cards: Default::default(),
             theme_permits: Arc::new(tokio::sync::Semaphore::new(crate::api::THEMES_AT_ONCE)),
             tautulli_arriving: Default::default(),
+            mcp_calls: Default::default(),
+            ran_by_hand: Default::default(),
             jf_jobs: Mutex::new(Default::default()),
             notify_targets: Default::default(),
             notify_wake: Notify::new(),
@@ -391,19 +398,20 @@ impl Tasks {
         Tasks(Arc::new(Mutex::new(map)))
     }
 
-    /// Like `try_start`, and false as well while any of `exclusive` is running: the check and the claim are
+    /// Like `start`, and nothing as well while any of `exclusive` is running: the check and the claim are
     /// one step under one lock, so two uploads posted together cannot both pass the check.
-    pub fn try_start_alone(&self, id: &'static str, message: &str, exclusive: &[&str]) -> bool {
+    pub fn start_alone(&self, id: &'static str, message: &str, exclusive: &[&str]) -> Option<TaskRun> {
         let map = self.0.lock().unwrap();
         if exclusive.iter().any(|other| map.get(other).is_some_and(|t| t.state == "running")) {
-            return false;
+            return None;
         }
-        Self::start_in(map, id, message)
+        Self::start_in(map, id, message).then(|| TaskRun { tasks: self.clone(), id, live: true })
     }
 
-    /// Returns false when the task is already running.
-    pub fn try_start(&self, id: &'static str, message: &str) -> bool {
-        Self::start_in(self.0.lock().unwrap(), id, message)
+    /// Starts the job, and answers the run whoever does its work holds until it has said how it went (`TaskRun`).
+    /// Nothing when the job is already running.
+    pub fn start(&self, id: &'static str, message: &str) -> Option<TaskRun> {
+        Self::start_in(self.0.lock().unwrap(), id, message).then(|| TaskRun { tasks: self.clone(), id, live: true })
     }
 
     fn start_in(mut map: std::sync::MutexGuard<'_, BTreeMap<&'static str, TaskState>>, id: &'static str, message: &str) -> bool {
@@ -431,7 +439,7 @@ impl Tasks {
         }
     }
 
-    pub fn finish(&self, id: &'static str, outcome: Result<(String, Option<Value>)>) {
+    fn finish(&self, id: &'static str, outcome: Result<(String, Option<Value>)>) {
         if let Some(t) = self.0.lock().unwrap().get_mut(id) {
             t.finished_at = Some(db::now());
             t.progress = None;
@@ -466,6 +474,34 @@ impl Tasks {
 
     pub fn snapshot(&self) -> Vec<TaskState> {
         self.0.lock().unwrap().values().cloned().collect()
+    }
+}
+
+/// A job that was started, held by whoever does its work until the work has said how it went (`finish`). A job that
+/// was started is always finished: every runner had to remember that on every path, and one that panicked or returned
+/// after its work (in the notice of a failure, in what it starts next) left the job "running" for good, which no
+/// trigger starts again. The run is the only way to finish a job, and one let go of unfinished ends it as a failure
+/// itself, in the words of a run that a bug stopped (`schedule::caught`'s): that is what lets go of one.
+pub struct TaskRun {
+    tasks: Tasks,
+    id: &'static str,
+    live: bool,
+}
+
+impl TaskRun {
+    /// How the work went: what the job says, and what it made.
+    pub fn finish(mut self, outcome: Result<(String, Option<Value>)>) {
+        self.live = false;
+        self.tasks.finish(self.id, outcome);
+    }
+}
+
+impl Drop for TaskRun {
+    fn drop(&mut self) {
+        if self.live {
+            let why = i18n::t("server.schedule.no_message", &[]);
+            self.tasks.finish(self.id, Err(anyhow::anyhow!(i18n::t("server.schedule.panicked", &[("why", why.into())]))));
+        }
     }
 }
 
@@ -550,6 +586,45 @@ impl From<db::rusqlite::Error> for ApiError {
 
 pub type ApiResult<T = Json<Value>> = Result<T, ApiError>;
 
+/// A form refused, and which of its fields the refusal is about: a page puts the words under that field by its name,
+/// never by finding a field's name in the words, which are in the reader's language.
+#[derive(Debug)]
+pub struct FormError {
+    pub error: ApiError,
+    pub field: Option<&'static str>,
+}
+
+impl FormError {
+    /// A 400 about `field`, the key the request carried it under (`url`, `topic`, `secret`, `from`, …).
+    pub fn at(field: &'static str, message: impl Into<String>) -> FormError {
+        FormError { error: ApiError::bad_request(message), field: Some(field) }
+    }
+}
+
+impl From<ApiError> for FormError {
+    fn from(error: ApiError) -> FormError {
+        FormError { error, field: None }
+    }
+}
+
+impl From<anyhow::Error> for FormError {
+    fn from(e: anyhow::Error) -> FormError {
+        ApiError::from(e).into()
+    }
+}
+
+impl IntoResponse for FormError {
+    fn into_response(self) -> Response {
+        match self.field {
+            None => self.error.into_response(),
+            Some(field) => (self.error.0, Json(json!({ "error": self.error.1, "field": field }))).into_response(),
+        }
+    }
+}
+
+/// What a handler with a form answers: an `ApiResult` whose refusal may name its field.
+pub type FormResult = Result<Json<Value>, FormError>;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -568,6 +643,18 @@ mod tests {
         let (_, head) = finstats_knock(&listener, std::time::Duration::from_secs(5)).await.expect("FinStats' own request");
         assert!(head.starts_with("GET /System/Info "), "{head}");
         drop(sent);
+    }
+
+    /// A form's refusal says which field it is about beside the words, and any other refusal is the API's own.
+    #[tokio::test]
+    async fn a_forms_refusal_names_its_field_beside_the_words() {
+        let answer = |e: FormError| async {
+            let resp = e.into_response();
+            (resp.status(), serde_json::from_slice::<Value>(&axum::body::to_bytes(resp.into_body(), 4096).await.unwrap()).unwrap())
+        };
+        assert_eq!(answer(FormError::at("topic", "Enter the topic")).await, (StatusCode::BAD_REQUEST, json!({ "error": "Enter the topic", "field": "topic" })));
+        assert_eq!(answer(ApiError::bad_request("At most 20 destinations").into()).await, (StatusCode::BAD_REQUEST, json!({ "error": "At most 20 destinations" })));
+        assert_eq!(answer(ApiError::forbidden().into()).await.0, StatusCode::FORBIDDEN);
     }
 
     /// Settings that cannot be read are an error, never "all defaults": read as defaults, every switch, grant and
@@ -689,12 +776,50 @@ mod tests {
     fn only_one_writer_of_history_at_a_time() {
         let t = Tasks::new();
         let writers = ["import", "import_streamystats", "restore"];
-        assert!(t.try_start_alone("import", "Receiving backup", &writers));
-        assert!(!t.try_start_alone("restore", "Reading backup", &writers), "a restore alongside an import");
-        assert!(!t.try_start_alone("import_streamystats", "Receiving backup", &writers));
-        assert!(!t.try_start_alone("import", "Receiving backup", &writers), "the same one twice");
-        t.finish("import", Ok(("done".into(), None)));
-        assert!(t.try_start_alone("restore", "Reading backup", &writers));
+        let import = t.start_alone("import", "Receiving backup", &writers).expect("nothing else is writing");
+        assert!(t.start_alone("restore", "Reading backup", &writers).is_none(), "a restore alongside an import");
+        assert!(t.start_alone("import_streamystats", "Receiving backup", &writers).is_none());
+        assert!(t.start_alone("import", "Receiving backup", &writers).is_none(), "the same one twice");
+        import.finish(Ok(("done".into(), None)));
+        assert!(t.start_alone("restore", "Reading backup", &writers).is_some());
+    }
+
+    /// A job that was started is always finished, and the run itself sees to it: each runner had to remember to on
+    /// every path, and one dropped before it did (its task cancelled, a return before the end) left the job "running"
+    /// for good, which no trigger starts again.
+    #[test]
+    fn a_job_whose_runner_is_dropped_is_not_left_running() {
+        let t = Tasks::new();
+        let state = |id: &str| t.snapshot().into_iter().find(|task| task.id == id).unwrap();
+        let run = t.start("sync_users", "Starting").expect("it is not running");
+        assert!(t.start("sync_users", "Starting").is_none(), "started twice");
+        drop(run);
+        let left = state("sync_users");
+        assert_eq!(left.state, "error");
+        assert!(left.error.is_some_and(|e| e.contains("stopped this run")), "it does not say why it ended");
+        assert!(left.finished_at.is_some());
+        // A run that said how it went is not marked interrupted after it.
+        t.start("sync_users", "Starting").expect("a dropped run kept the job").finish(Ok(("12 users".into(), None)));
+        assert_eq!((state("sync_users").state, state("sync_users").message.as_deref()), ("ok", Some("12 users")));
+    }
+
+    /// What a runner does once the work has answered (the notice of a failure, the job it starts next) can panic like
+    /// anything else, and the job was finished only after it.
+    #[tokio::test]
+    async fn a_job_whose_follow_up_panics_is_still_finished() {
+        let t = Tasks::new();
+        let run = t.start("geoip", "Starting").unwrap();
+        let runner = tokio::spawn(async move {
+            let _work = async { Ok::<_, anyhow::Error>("downloaded") }.await;
+            if true {
+                panic!("the places could not be read again");
+            }
+            run.finish(Ok(("downloaded".into(), None)));
+        });
+        assert!(runner.await.expect_err("the follow-up did not panic").is_panic());
+        let left = t.snapshot().into_iter().find(|task| task.id == "geoip").unwrap();
+        assert_eq!(left.state, "error", "the job is running for good");
+        assert!(t.start("geoip", "Starting").is_some(), "and can never be started again");
     }
 
     /// The scheduler is spawned before the server starts waiting on `halt`: a halt asked for in between

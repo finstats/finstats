@@ -110,11 +110,7 @@ mod tests {
     use super::*;
 
     fn db() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
-        c
+        crate::db::test_conn()
     }
 
     #[test]

@@ -1899,7 +1899,6 @@
       }
     },
     "keys": {
-      "session_only": "請登入以管理金鑰；金鑰本身無法建立、變更或撤銷金鑰",
       "session_needed": "請登入後執行此操作；金鑰無法執行",
       "name": "請為金鑰取一個最多 60 個字元的名稱",
       "too_many": "你已經有 {max} 把金鑰；請先撤銷一把",
@@ -1925,7 +1924,6 @@
       "unknown_preset": "`{preset}` 不是任何 FinUI 預設組合：代碼是每個選項一個字母或數字，例如 0101"
     },
     "public": {
-      "session_only": "請登入以公開個人檔案；金鑰無法公開任何東西",
       "not_allowed": "管理員尚未允許這台伺服器上的公開個人檔案",
       "page_title": "FinStats 個人檔案",
       "page_title_named": "{name} 的 FinStats",

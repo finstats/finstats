@@ -154,7 +154,7 @@ impl Group {
     }
 
     /// What its maker must hold to give a key this, or `None` where there is no such level: nothing to change, or nothing
-    /// a key may change (what outlives a key is done from a signed-in browser, `keys::needs_a_session`).
+    /// a key may change (what outlives a key is done from a signed-in browser, `AuthUser::session_only`).
     pub fn need(self, level: Level) -> Option<Need> {
         use Level::{Edit, Read};
         Some(match (self, level) {
@@ -164,7 +164,7 @@ impl Group {
             (Group::Downloads, Read) => Need { perms: Perms { see_downloads: true, ..NOTHING }, ..FREE },
             (Group::Notifications, _) => Need { perms: Perms { notify: true, ..NOTHING }, ..FREE },
             (Group::Activity, Edit) => MANAGE,
-            // The plays a lost title has, and those an import writes, are everybody's (`api::may_locate`).
+            // The plays a lost title has, and those an import writes, are everybody's (`auth::Historian`).
             (Group::Library, Edit) | (Group::Imports, _) => MANAGE_ALL,
             (Group::Health | Group::Server, Read) => SEE_SERVER,
             (Group::Health, Edit) => Need { perms: Perms { see_server: true, manage: true, ..NOTHING }, ..FREE },

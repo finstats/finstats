@@ -1805,7 +1805,6 @@
       }
     },
     "keys": {
-      "session_only": "Logg inn for å administrere nøkler; en nøkkel kan ikke lage, endre eller trekke tilbake nøkler",
       "session_needed": "Logg inn for å gjøre dette; en nøkkel kan ikke gjøre det",
       "name": "Gi nøkkelen et navn på opptil 60 tegn",
       "too_many": "Du har allerede {max} nøkler; trekk tilbake én først",
@@ -1831,7 +1830,6 @@
       "unknown_preset": "`{preset}` er ikke et FinUI-forhåndsvalg: en kode er én bokstav eller ett siffer per valg, for eksempel 0101"
     },
     "public": {
-      "session_only": "Logg inn for å publisere en profil; en nøkkel kan ikke gjøre noe offentlig",
       "not_allowed": "En administrator har ikke tillatt offentlige profiler på denne serveren",
       "page_title": "En FinStats-profil",
       "page_title_named": "{name} på FinStats",

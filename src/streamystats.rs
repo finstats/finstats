@@ -477,11 +477,7 @@ mod tests {
     const MIDNIGHT: i64 = 1_767_225_600;
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
-        c
+        crate::db::test_conn()
     }
 
     /// `json!` with this many keys at once trips the macro's recursion limit, so the fixtures are
@@ -810,7 +806,7 @@ mod tests {
     fn progress_is_reported_on_the_streamystats_task_and_leaves_jellystats_alone() {
         let db = Db::open_in_memory().unwrap();
         let tasks = crate::state::Tasks::new();
-        assert!(tasks.try_start("import_streamystats", "Receiving backup"));
+        let _import = tasks.start("import_streamystats", "Receiving backup").expect("nothing is being imported");
         run(&db, &write("progress.json", &export_file()), Some(&tasks)).unwrap();
         let task = |id: &str| tasks.snapshot().into_iter().find(|t| t.id == id).unwrap();
         assert!(task("import").message.is_none(), "the Jellystat card was written to: {:?}", task("import").message);

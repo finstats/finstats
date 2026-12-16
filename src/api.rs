@@ -21,7 +21,7 @@ use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Pr
 
 use crate::artwork::{self, Picture};
 use crate::audit::{self, Actor};
-use crate::auth::{self, AuthUser, JellyfinAdmin, Manager};
+use crate::auth::{self, AuthUser, Historian, JellyfinAdmin, Manager};
 use crate::state::{ApiError, ApiResult, App, Settings};
 use crate::db::rusqlite::OptionalExtension;
 use crate::{changelog, db, groups, i18n, import, pipeline, profile, recap, recent, security, services, stats, streamystats, sync, timeline};
@@ -984,7 +984,7 @@ async fn lookup_public_ip(State(app): State<App>, Manager(user): Manager) -> Api
         return Err(ApiError::bad_request(i18n::t("server.api.lookup_off", &[])));
     }
     // Each press is a request to a service elsewhere; once a minute is as often as an address changes for anybody.
-    by_hand(&user, "public_ip")?;
+    by_hand(&app, &user, "public_ip")?;
     crate::network::refresh(&app).await;
     settings_response(&app, &user).await
 }
@@ -999,7 +999,7 @@ async fn put_settings(State(app): State<App>, Manager(user): Manager, Json(patch
             return Err(ApiError::forbidden());
         }
         // And only from a signed-in browser: opening sign-in or a public address outlives a key, which may be revoked.
-        crate::keys::needs_a_session(&user)?;
+        user.session_only()?;
     }
     // What watches for a leaked key (the alerts' rules, the users and activity-log reads) and the backups that would undo
     // what it did outlive the key too: changed, they need a signed-in browser. Sent unchanged, as a whole form is, they do not.
@@ -1009,16 +1009,16 @@ async fn put_settings(State(app): State<App>, Manager(user): Manager, Json(patch
     let watched = ADMIN_SETTINGS.iter().chain(SECURITY_SETTINGS.iter()).any(|k| patch.get(*k).is_some_and(|v| current.get(*k) != Some(v)));
     let watched_jobs = patch.get("schedules").is_some_and(|s| ADMIN_SCHEDULES.iter().any(|j| s.get(*j) != current["schedules"].get(*j)));
     if watched || watched_jobs {
-        crate::keys::needs_a_session(&user)?;
+        user.session_only()?;
     }
     // Switching the lookup on asks the service at once, and a new group window regroups the whole history: work started
     // by hand, which waits its minute like the button and the jobs. The minute is spent once the change is saved.
     let mut minutes = vec![];
     if patch.get("public_ip_lookup") == Some(&json!(true)) && !now.public_ip_lookup {
-        minutes.push(Minute::take(&user, "public_ip")?);
+        minutes.push(Minute::take(&app, &user, "public_ip")?);
     }
     if patch.get("group_window_s").is_some_and(|w| *w != json!(now.group_window_s)) {
-        minutes.push(Minute::take(&user, "regroup")?);
+        minutes.push(Minute::take(&app, &user, "regroup")?);
     }
     let merge = |s: &mut Settings| {
         let mut merged = serde_json::to_value(&*s).map_err(anyhow::Error::from)?;
@@ -1157,7 +1157,7 @@ fn watched_schedule(user: &AuthUser, id: &str) -> Result<(), ApiError> {
     if !user.is_admin {
         return Err(ApiError::forbidden());
     }
-    crate::keys::needs_a_session(user)
+    user.session_only()
 }
 
 async fn save_schedule(app: &App, user: &AuthUser, id: &'static str, change: impl FnOnce(&mut Settings), detail: Value) -> ApiResult {
@@ -1180,7 +1180,7 @@ async fn save_schedule(app: &App, user: &AuthUser, id: &'static str, change: imp
     Ok(Json(task_json(&t, &settings, user)))
 }
 
-/// Every task that can be started by hand. `Tasks::try_start` panics on an id it does not know, so a test
+/// Every task that can be started by hand. `Tasks::start` panics on an id it does not know, so a test
 /// holds this list against `TASK_IDS`.
 pub(crate) const RUNNABLE: [&str; 12] = ["sync_users", "sync_libraries", "sync_events", "sync_server", "sync_userdata", "sync_changes", "sync_upcoming", "sync_requests", "sync_grabs", "backup", "geoip", "people_images"];
 /// The runnable jobs that are neither a Jellyfin read nor a service read.
@@ -1218,39 +1218,35 @@ fn too_soon_error() -> ApiError {
     ApiError::new(StatusCode::TOO_MANY_REQUESTS, i18n::t("server.api.too_soon", &[]))
 }
 
-/// When each kind of work was last started by hand.
-fn ran_by_hand() -> &'static std::sync::Mutex<std::collections::HashMap<&'static str, i64>> {
-    static RAN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<&'static str, i64>>> = std::sync::OnceLock::new();
-    RAN.get_or_init(Default::default)
-}
-
 /// The one gate for work started by hand (a job, the public-address lookup, a regroup): a manager starts each at most
 /// once a minute, however it is asked for; an administrator is not held, so a manager cannot keep them from it. For
 /// work that starts the moment it is let through; work that may still be refused takes a [`Minute`] first.
-pub(crate) fn by_hand(user: &AuthUser, what: &'static str) -> Result<(), ApiError> {
-    Minute::take(user, what).map(Minute::spent)
+pub(crate) fn by_hand(app: &App, user: &AuthUser, what: &'static str) -> Result<(), ApiError> {
+    Minute::take(app, user, what).map(Minute::spent)
 }
 
-/// A manager's minute for one kind of work, taken when the work is asked for, so that two requests at once cannot both
-/// have it. What is asked for may still be refused (a setting that breaks a rule, a job already going), and then
-/// nothing was started: dropped, the minute goes back as it was. `spent` keeps it, once the work has begun.
-struct Minute {
+/// A manager's minute for one kind of work (`AppState::ran_by_hand`), taken when the work is asked for, so that two
+/// requests at once cannot both have it. What is asked for may still be refused (a setting that breaks a rule, a job
+/// already going), and then nothing was started: dropped, the minute goes back as it was. `spent` keeps it, once the
+/// work has begun.
+pub(crate) struct Minute {
+    app: App,
     what: &'static str,
     /// When it was taken, and when the work had last been started before that. `None`: an administrator, who has none.
     taken: Option<(i64, Option<i64>)>,
 }
 
 impl Minute {
-    fn take(user: &AuthUser, what: &'static str) -> Result<Minute, ApiError> {
+    pub(crate) fn take(app: &App, user: &AuthUser, what: &'static str) -> Result<Minute, ApiError> {
         if user.is_admin {
-            return Ok(Minute { what, taken: None });
+            return Ok(Minute { app: app.clone(), what, taken: None });
         }
         let now = crate::db::now();
-        let before = let_through(ran_by_hand(), what, now, MANUAL_GAP_S).ok_or_else(too_soon_error)?;
-        Ok(Minute { what, taken: Some((now, before)) })
+        let before = let_through(&app.ran_by_hand, what, now, MANUAL_GAP_S).ok_or_else(too_soon_error)?;
+        Ok(Minute { app: app.clone(), what, taken: Some((now, before)) })
     }
 
-    fn spent(mut self) {
+    pub(crate) fn spent(mut self) {
         self.taken = None;
     }
 }
@@ -1258,7 +1254,7 @@ impl Minute {
 impl Drop for Minute {
     fn drop(&mut self) {
         let Some((at, before)) = self.taken else { return };
-        let mut ran = ran_by_hand().lock().unwrap();
+        let mut ran = self.app.ran_by_hand.lock().unwrap();
         // Still this one's: nobody has started the work since.
         if ran.get(self.what) == Some(&at) {
             match before {
@@ -1274,7 +1270,7 @@ async fn run_task(State(app): State<App>, Manager(user): Manager, Path(id): Path
     if !may_run(&user, id) {
         return Err(ApiError::forbidden());
     }
-    let minute = Minute::take(&user, id)?;
+    let minute = Minute::take(&app, &user, id)?;
     let started = match id {
         // An administrator's backup counts toward what is kept; a manager's is kept apart and never pushes one out.
         "backup" => sync::run_backup(&app, Some(Actor::from(&user)), !user.is_admin),
@@ -1394,7 +1390,7 @@ async fn get_permissions(State(app): State<App>, JellyfinAdmin(_): JellyfinAdmin
 
 async fn put_default_permissions(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Json(body): Json<PermissionsBody>) -> ApiResult {
     // A grant outlives the key that made it: a leaked key must not hand out access that stays once it is revoked.
-    crate::keys::needs_a_session(&user)?;
+    user.session_only()?;
     let keys = clean_permissions(body.permissions)?;
     let actor = Actor::from(&user);
     let defaults = app
@@ -1415,7 +1411,7 @@ async fn put_default_permissions(State(app): State<App>, JellyfinAdmin(user): Je
 }
 
 async fn put_user_permissions(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Path(id): Path<String>, Json(body): Json<PermissionsBody>) -> ApiResult {
-    crate::keys::needs_a_session(&user)?;
+    user.session_only()?;
     let id = db::norm_id(&id);
     let keys = clean_permissions(body.permissions)?;
     let stored = keys.clone();
@@ -1520,7 +1516,7 @@ async fn set_backup_deleted(State(app): State<App>, JellyfinAdmin(user): Jellyfi
     use crate::backup::TrashError;
     // A backup in the trash is purged within a month: a key that put it there would have it gone after it was revoked.
     if body.deleted {
-        crate::keys::needs_a_session(&user)?;
+        user.session_only()?;
     }
     let dir = crate::backup::dir(&app.data_dir);
     let (n, deleted) = (name.clone(), body.deleted);
@@ -1552,8 +1548,7 @@ fn finish_import<R: serde::Serialize>(worker: &App, held: Running, actor: Actor,
         let _ = std::fs::remove_file(file);
     }
     import_finished(worker, actor, tracker, outcome.as_ref().map(counts).map_err(|e| format!("{e:#}")));
-    worker.tasks.finish(held.task, outcome.map(|r| (said(&r), serde_json::to_value(&r).ok())));
-    held.done();
+    held.finish(outcome.map(|r| (said(&r), serde_json::to_value(&r).ok())));
 }
 
 /// How an import ended, for the audit log; written from the worker thread.
@@ -1595,17 +1590,13 @@ fn spawn_restore(app: &App, held: Running, path: PathBuf, with_settings: bool, r
             // A restore with settings rewrites who may see what: an open socket hears it now, not at its next re-read.
             worker.live_feed.recheck();
         }
-        worker.tasks.finish(
-            "restore",
-            outcome.map(|r| (i18n::say(lang, "server.api.restored", &[("count", r.plays_imported.into()), ("skipped", r.plays_skipped.into())]), serde_json::to_value(&r).ok())),
-        );
-        held.done();
+        held.finish(outcome.map(|r| (i18n::say(lang, "server.api.restored", &[("count", r.plays_imported.into()), ("skipped", r.plays_skipped.into())]), serde_json::to_value(&r).ok())));
     });
 }
 
 async fn restore_stored(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Path(name): Path<String>, Query(q): Query<RestoreQuery>) -> ApiResult<Response> {
     // A restore can bring grants and settings back, which would outlive the key that asked for it.
-    crate::keys::needs_a_session(&user)?;
+    user.session_only()?;
     let path = backup_path(&app, &name)?;
     let Some(held) = Running::start(&app, "restore", &i18n::t("server.api.reading_backup", &[])) else {
         return Err(ApiError::new(StatusCode::CONFLICT, i18n::t("server.api.restore_running", &[])));
@@ -1638,7 +1629,7 @@ async fn write_whole(file: &std::path::Path, bytes: &[u8]) {
 }
 
 async fn restore_upload(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, Query(q): Query<RestoreQuery>, req: Request) -> ApiResult<Response> {
-    crate::keys::needs_a_session(&user)?;
+    user.session_only()?;
     let (path, held) = receive(&app, req, "restore", UPLOADS[2], "server.api.restore_running").await?;
     spawn_restore(&app, held, path, q.settings.unwrap_or(false), true, Actor::from(&user), "upload".into());
     Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
@@ -1649,23 +1640,22 @@ async fn restore_upload(State(app): State<App>, JellyfinAdmin(user): JellyfinAdm
 /// The three imports and the restore. Each holds the database in one long transaction: only one of them at a time.
 const HISTORY_WRITERS: [&str; 4] = ["import", "import_streamystats", "import_tautulli", "restore"];
 
-/// A history writer's slot, held from the moment it is taken until its work has said how it went. Dropped before that,
-/// whether because hyper dropped the handler when the connection closed (mid-upload, or before the answer) or because
-/// the work panicked, it says the task was interrupted: nothing else would ever give the slot back, and every import
-/// and every restore was refused until a restart.
+/// A history writer's slot: its run (`TaskRun`) and the file the work reads, held from the moment the slot is taken
+/// until the work has said how it went. Dropped before that, whether because hyper dropped the handler when the
+/// connection closed (mid-upload, or before the answer) or because the work panicked, it says the task was interrupted:
+/// nothing else would ever give the slot back, and every import and every restore was refused until a restart.
 ///
-/// The file the work reads (`with_file`) goes with a slot given up that way: the connection closing after the upload,
-/// while the answer was on its way, left a whole history in the data folder until the next start.
+/// The file (`with_file`) goes with a slot given up that way: the connection closing after the upload, while the
+/// answer was on its way, left a whole history in the data folder until the next start.
 struct Running {
-    app: App,
-    task: &'static str,
-    live: bool,
+    /// Until the work has said how it went.
+    run: Option<crate::state::TaskRun>,
     file: Option<PathBuf>,
 }
 
 impl Running {
     fn start(app: &App, task: &'static str, message: &str) -> Option<Self> {
-        app.tasks.try_start_alone(task, message, &HISTORY_WRITERS).then(|| Running { app: app.clone(), task, live: true, file: None })
+        app.tasks.start_alone(task, message, &HISTORY_WRITERS).map(|run| Running { run: Some(run), file: None })
     }
 
     /// The file the work will read, removed if the slot is given up before the work said how it went.
@@ -1674,33 +1664,38 @@ impl Running {
         self
     }
 
-    /// The work said how it went (`Tasks::finish`): nothing left to give back.
-    fn done(mut self) {
-        self.live = false;
+    /// The work said how it went: nothing left to give back, and its file is its own to remove.
+    fn finish(mut self, outcome: anyhow::Result<(String, Option<Value>)>) {
+        if let Some(run) = self.run.take() {
+            run.finish(outcome);
+        }
     }
 
+    /// The work never began (an upload that was refused): its file goes, and the task says why.
     fn fail(mut self, e: anyhow::Error) {
-        self.live = false;
+        self.give_up(e);
+    }
+
+    fn give_up(&mut self, e: anyhow::Error) {
         if let Some(file) = &self.file {
             let _ = std::fs::remove_file(file);
         }
-        self.app.tasks.finish(self.task, Err(e));
+        if let Some(run) = self.run.take() {
+            run.finish(Err(e));
+        }
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if self.live {
-            if let Some(file) = &self.file {
-                let _ = std::fs::remove_file(file);
-            }
-            self.app.tasks.finish(self.task, Err(anyhow::anyhow!(i18n::t("server.api.interrupted", &[]))));
+        // A history writer changes nothing until its one transaction commits, so one let go of says so.
+        if self.run.is_some() {
+            self.give_up(anyhow::anyhow!(i18n::t("server.api.interrupted", &[])));
         }
     }
 }
 
-async fn import_jellystat(State(app): State<App>, Manager(user): Manager, req: Request) -> ApiResult<Response> {
-    may_locate(&user)?;
+async fn import_jellystat(State(app): State<App>, Historian(user): Historian, req: Request) -> ApiResult<Response> {
     let (path, held) = receive(&app, req, "import", UPLOADS[0], "server.api.import_running").await?;
     let actor = Actor::from(&user);
     audit::record_now(&app, audit::Entry::new("import_started", actor.clone()).target("jellystat")).await;
@@ -1712,8 +1707,7 @@ async fn import_jellystat(State(app): State<App>, Manager(user): Manager, req: R
     Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
 }
 
-async fn import_streamystats(State(app): State<App>, Manager(user): Manager, req: Request) -> ApiResult<Response> {
-    may_locate(&user)?;
+async fn import_streamystats(State(app): State<App>, Historian(user): Historian, req: Request) -> ApiResult<Response> {
     let (path, held) = receive(&app, req, "import_streamystats", UPLOADS[1], "server.api.import_running").await?;
     let actor = Actor::from(&user);
     audit::record_now(&app, audit::Entry::new("import_started", actor.clone()).target("streamystats")).await;
@@ -1731,18 +1725,11 @@ async fn import_streamystats(State(app): State<App>, Manager(user): Manager, req
     Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
 }
 
-/// Whether somebody may work on everybody's history: locate a title the library lost, delete a play, import a tracker's
-/// history (which writes other people's plays) or see the Tautulli board (which lists every Jellyfin user).
-fn may_locate(user: &AuthUser) -> Result<(), ApiError> {
-    if user.perms.see_everyone { Ok(()) } else { Err(ApiError::not_permitted("see other people's statistics")) }
-}
-
 /// `GET /api/library/missing`: every film, video and episode plays point at that the library does not have, each with
 /// the three titles it most likely is.
 /// Titles the library lost are listed from everybody's plays of them: somebody else's viewing is see_everyone's, on top
 /// of the manage that locating them takes.
-async fn library_missing(State(app): State<App>, Manager(user): Manager) -> ApiResult {
-    may_locate(&user)?;
+async fn library_missing(State(app): State<App>, Historian(_): Historian) -> ApiResult {
     let missing = app
         .db
         .call(|c| {
@@ -1767,8 +1754,7 @@ struct CandidatesQuery {
 }
 
 /// `GET /api/library/missing/{id}/candidates?q=`: up to eight titles a missing one might be: by its names, or by `q`.
-async fn missing_candidates(State(app): State<App>, Manager(user): Manager, Path(id): Path<String>, Query(q): Query<CandidatesQuery>) -> ApiResult {
-    may_locate(&user)?;
+async fn missing_candidates(State(app): State<App>, Historian(_): Historian, Path(id): Path<String>, Query(q): Query<CandidatesQuery>) -> ApiResult {
     let found = app
         .db
         .call(move |c| {
@@ -1788,8 +1774,7 @@ struct LocateBody {
 
 /// `POST /api/library/locate` with `{"from", "to"}`: the plays of a missing title are of `to`. They move, the choice
 /// is kept for a re-import, and the title's groups are worked out again.
-async fn locate_title(State(app): State<App>, Manager(user): Manager, Json(body): Json<LocateBody>) -> ApiResult {
-    may_locate(&user)?;
+async fn locate_title(State(app): State<App>, Historian(user): Historian, Json(body): Json<LocateBody>) -> ApiResult {
     let (window, group_window) = { let s = app.settings(); (s.merge_window_s, s.group_window_s) };
     let (from, to, by) = (body.from.clone(), body.to.clone(), user.id.clone());
     let done = app
@@ -1819,8 +1804,7 @@ fn history_being_written(app: &App) -> bool {
 }
 
 /// `GET /api/import/tautulli`: the wiring board of a Tautulli backup waiting for its wires, or `null`.
-async fn tautulli_board(State(app): State<App>, Manager(user): Manager) -> ApiResult {
-    may_locate(&user)?;
+async fn tautulli_board(State(app): State<App>, Historian(_): Historian) -> ApiResult {
     let path = app.data_dir.join(crate::tautulli::UPLOAD);
     let misplaced = app.db.call(|c| crate::tautulli::misplaced(c)).await?;
     if !path.exists() {
@@ -1838,8 +1822,7 @@ pub struct MisplacedBody {
 
 /// `POST /api/import/tautulli/misplaced` `{"trash": true|false}`: what becomes of the last import's viewings that somebody
 /// else has too, from an import with another wire: into the trash, or left as they are.
-async fn tautulli_misplaced(State(app): State<App>, Manager(user): Manager, Json(body): Json<MisplacedBody>) -> ApiResult {
-    may_locate(&user)?;
+async fn tautulli_misplaced(State(app): State<App>, Historian(user): Historian, Json(body): Json<MisplacedBody>) -> ApiResult {
     let window = app.settings().group_window_s;
     let moved = app.db.call(move |c| crate::tautulli::settle_misplaced(c, body.trash, db::now(), window)).await?;
     if moved > 0 {
@@ -1866,8 +1849,7 @@ impl Drop for TautulliArriving {
 
 /// `POST /api/import/tautulli`: the backup (`.db`, or the zip Tautulli's download gives) as the raw body. Nothing is
 /// imported yet: the backup waits for its wires, and the answer is the board to draw them on.
-async fn tautulli_upload(State(app): State<App>, Manager(user): Manager, req: Request) -> ApiResult {
-    may_locate(&user)?;
+async fn tautulli_upload(State(app): State<App>, Historian(_): Historian, req: Request) -> ApiResult {
     if history_being_written(&app) {
         return Err(ApiError::new(StatusCode::CONFLICT, i18n::t("server.api.import_running", &[])));
     }
@@ -1922,8 +1904,7 @@ async fn tautulli_upload(State(app): State<App>, Manager(user): Manager, req: Re
 }
 
 /// `DELETE /api/import/tautulli`: put a waiting board away without importing anything.
-async fn tautulli_cancel(State(app): State<App>, Manager(user): Manager) -> ApiResult {
-    may_locate(&user)?;
+async fn tautulli_cancel(State(app): State<App>, Historian(_): Historian) -> ApiResult {
     if history_being_written(&app) {
         return Err(ApiError::new(StatusCode::CONFLICT, i18n::t("server.api.import_running", &[])));
     }
@@ -1938,8 +1919,7 @@ struct TautulliWires {
 
 /// `POST /api/import/tautulli/run` with `{"wires": [{"plex_user_id", "jellyfin_user_id"}]}`: import the wired Plex
 /// users' history. The backup is removed afterwards, whatever the outcome: it holds every Plex user's tokens.
-async fn tautulli_run(State(app): State<App>, Manager(user): Manager, Json(body): Json<TautulliWires>) -> ApiResult<Response> {
-    may_locate(&user)?;
+async fn tautulli_run(State(app): State<App>, Historian(user): Historian, Json(body): Json<TautulliWires>) -> ApiResult<Response> {
     let path = app.data_dir.join(crate::tautulli::UPLOAD);
     if !path.exists() {
         return Err(ApiError::new(StatusCode::CONFLICT, i18n::t("server.api.no_tautulli_backup", &[])));
@@ -2142,7 +2122,7 @@ mod tests {
         drop(held);
         assert!(!file.exists(), "a restore that never ran left its file");
         std::fs::write(&file, b"a whole history").unwrap();
-        Running::start(&app, "restore", "Receiving backup").unwrap().with_file(file.clone()).done();
+        Running::start(&app, "restore", "Receiving backup").unwrap().with_file(file.clone()).finish(Ok(("done".into(), None)));
         assert!(file.exists(), "the work's own file was taken from it");
         let _ = std::fs::remove_file(&file);
     }
@@ -2167,7 +2147,7 @@ mod tests {
         let import = Running::start(&app, "import", "Receiving backup").expect("the slot was given back");
         let busy = upload(Body::from("x")).await.expect_err("a restore beside an import");
         assert_eq!((busy.0, busy.1), (StatusCode::CONFLICT, i18n::t("server.api.restore_running", &[])));
-        import.done();
+        import.finish(Ok(("done".into(), None)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2190,7 +2170,7 @@ mod tests {
             r#"{"type":"table","table":"jf_playback_activity"}"#, "\n",
             r#"{"type":"row","data":{"Id":"p1","UserId":"AAAA-1111","UserName":"alice","NowPlayingItemId":"FILM-1","NowPlayingItemName":"Big Buck Bunny","ActivityDateInserted":"2026-03-01T21:00:00.000Z","PlaybackDuration":"5400"}}"#, "\n",
         );
-        let taken = import_jellystat(State(app.clone()), Manager(manager), Request::new(Body::from(backup))).await;
+        let taken = import_jellystat(State(app.clone()), Historian(manager), Request::new(Body::from(backup))).await;
         assert_eq!(taken.map(|r| r.status()).map_err(|e| e.0), Ok(StatusCode::ACCEPTED));
         let began = std::time::Instant::now();
         let task = loop {
@@ -2208,7 +2188,7 @@ mod tests {
         assert!(left.is_empty(), "{left:?}");
         let audited: (String, String) = app.db.call(|c| Ok(c.query_row("SELECT detail, outcome FROM audit WHERE kind = 'import_finished' AND target = 'jellystat'", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).await.unwrap();
         assert_eq!((serde_json::from_str::<Value>(&audited.0).unwrap(), audited.1.as_str()), (json!({ "plays_imported": 1, "plays_skipped": 0, "unreadable_rows": 0 }), "ok"));
-        Running::start(&app, "restore", "Receiving backup").expect("an import that ended kept the slot").done();
+        Running::start(&app, "restore", "Receiving backup").expect("an import that ended kept the slot").finish(Ok(("done".into(), None)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2352,7 +2332,7 @@ mod tests {
         assert!(forbidden(restore_stored(State(app.clone()), JellyfinAdmin(key.clone()), Path("finstats-backup.jsonl.gz".into()), restore()).await.err()));
         assert!(forbidden(restore_upload(State(app.clone()), JellyfinAdmin(key.clone()), restore(), Request::new(Body::empty())).await.err()));
         let service = || Json(serde_json::from_value::<services::ServiceBody>(json!({ "kind": "sonarr", "url": "http://192.168.1.10:8989", "secret": "x" })).unwrap());
-        let refused = |r: crate::notify::FormResult| r.err().map(|e| e.error.0) == Some(StatusCode::FORBIDDEN);
+        let refused = |r: crate::state::FormResult| r.err().map(|e| e.error.0) == Some(StatusCode::FORBIDDEN);
         assert!(refused(services::create(State(app.clone()), JellyfinAdmin(key.clone()), service()).await), "a new service");
         assert!(refused(services::update(State(app.clone()), JellyfinAdmin(key.clone()), Path(1), service()).await), "a service moved");
         assert!(refused(services::test_connection(State(app.clone()), JellyfinAdmin(key.clone()), service()).await), "a stored secret sent to a test");
@@ -2484,7 +2464,7 @@ mod tests {
         assert!(app.tasks.snapshot().iter().all(|t| t.state != "running"), "the import is still running");
         let next = Running::start(&app, "restore", "Receiving backup").expect("the restore was refused after a dropped import");
         // Work that finishes hands the slot over and is not marked failed after it.
-        next.done();
+        next.finish(Ok(("done".into(), None)));
         assert!(app.tasks.snapshot().iter().all(|t| t.id != "restore" || t.state != "error"));
     }
 
@@ -2587,7 +2567,7 @@ mod tests {
             id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
             perms: crate::auth::Perms { manage: true, see_everyone: true, ..Default::default() },
         };
-        let got = tautulli_upload(State(app), Manager(manager), axum::extract::Request::new(axum::body::Body::empty())).await;
+        let got = tautulli_upload(State(app), Historian(manager), axum::extract::Request::new(axum::body::Body::empty())).await;
         assert_eq!(got.err().map(|e| e.0), Some(StatusCode::BAD_REQUEST), "an empty upload, refused as one: not as one waiting its turn");
     }
 
@@ -2616,30 +2596,57 @@ mod tests {
             id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
             perms: crate::auth::Perms { manage: true, see_everyone: true, ..Default::default() },
         };
-        let answer = tautulli_upload(State(app.clone()), Manager(manager), axum::extract::Request::new(axum::body::Body::from(bytes))).await;
+        let answer = tautulli_upload(State(app.clone()), Historian(manager), axum::extract::Request::new(axum::body::Body::from(bytes))).await;
         assert_eq!(answer.err().map(|e| e.0), Some(StatusCode::BAD_REQUEST));
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert!(left.is_empty(), "{left:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// An import writes other people's history (their stats, their recap, a day later their public profile), and the
-    /// Tautulli board lists every Jellyfin user: both are see_everyone's, as locating a lost title and deleting a play are.
+    /// An import writes other people's history (their stats, their recap, a day later their public profile), the
+    /// Tautulli board lists every Jellyfin user, and a lost title is listed from everybody's plays of it: all of it is
+    /// see_everyone's on top of manage (`auth::Historian`), on every route that works on everybody's history.
     #[tokio::test]
-    async fn an_import_needs_see_everyone_as_well_as_manage() {
+    async fn every_route_into_everybodys_history_needs_see_everyone_as_well_as_manage() {
+        use tower_service::Service;
         let app = crate::state::test_app();
-        let manager = AuthUser {
-            id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
-            perms: crate::auth::Perms { manage: true, ..Default::default() },
+        let holds = async |held: Value| {
+            app.db.call(move |c| Ok(c.execute("INSERT OR REPLACE INTO user_permissions(user_id, permissions, updated_at) VALUES ('m', ?1, 1)", [held.to_string()])?)).await.unwrap();
         };
-        let body = || axum::extract::Request::new(axum::body::Body::from("[]"));
-        let refused = |r: ApiResult<Response>| r.err().map(|e| e.0);
-        assert_eq!(refused(import_jellystat(State(app.clone()), Manager(manager.clone()), body()).await), Some(StatusCode::FORBIDDEN));
-        assert_eq!(refused(import_streamystats(State(app.clone()), Manager(manager.clone()), body()).await), Some(StatusCode::FORBIDDEN));
-        assert_eq!(tautulli_board(State(app.clone()), Manager(manager.clone())).await.err().map(|e| e.0), Some(StatusCode::FORBIDDEN));
-        assert_eq!(tautulli_upload(State(app.clone()), Manager(manager.clone()), body()).await.err().map(|e| e.0), Some(StatusCode::FORBIDDEN));
-        assert_eq!(tautulli_cancel(State(app.clone()), Manager(manager.clone())).await.err().map(|e| e.0), Some(StatusCode::FORBIDDEN), "a board waiting is the import's");
+        app.db
+            .call(|c| {
+                c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('m', 'mallory', 0, 1)")?;
+                c.execute("INSERT INTO sessions(token_hash, user_id, user_name, is_admin, created_at, expires_at) VALUES (?1, 'm', 'mallory', 0, 1, 9999999999)", [crate::auth::hash_token("mallory-cookie")])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let mut router = router(app.clone());
+        let mut asked = async |method: &str, path: &str| {
+            let req = Request::builder().method(method).uri(path).header("cookie", "finstats_session=mallory-cookie").header(CONTENT_TYPE, "application/json").body(Body::from("{}")).unwrap();
+            let r = router.call(req).await.unwrap();
+            let status = r.status();
+            let said: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap_or_default();
+            (status, said["error"].as_str().unwrap_or_default().to_string())
+        };
+        let routes = [
+            ("POST", "/api/import/jellystat"), ("POST", "/api/import/streamystats"),
+            ("GET", "/api/import/tautulli"), ("POST", "/api/import/tautulli"), ("DELETE", "/api/import/tautulli"), ("POST", "/api/import/tautulli/run"), ("POST", "/api/import/tautulli/misplaced"),
+            ("GET", "/api/library/missing"), ("GET", "/api/library/missing/abc/candidates"), ("POST", "/api/library/locate"),
+        ];
+        holds(json!(["sign_in", "manage"])).await;
+        for (method, path) in routes {
+            assert_eq!(asked(method, path).await, (StatusCode::FORBIDDEN, ApiError::not_permitted("see other people's statistics").1), "{method} {path}");
+        }
         assert!(app.tasks.snapshot().iter().all(|t| t.state != "running"), "a refused import took the slot");
+        holds(json!(["sign_in", "see_everyone"])).await;
+        for (method, path) in routes {
+            assert_eq!(asked(method, path).await, (StatusCode::FORBIDDEN, ApiError::not_permitted("manage FinStats").1), "{method} {path}");
+        }
+        // With both, the same person is let in: it was the two permissions that kept them out, and nothing else.
+        holds(json!(["sign_in", "manage", "see_everyone"])).await;
+        assert_eq!(asked("GET", "/api/library/missing").await.0, StatusCode::OK);
+        assert_eq!(asked("GET", "/api/import/tautulli").await.0, StatusCode::OK);
     }
 
     /// A run by hand blocked only a run already going, so a loop of requests read the whole library, or Sonarr, Radarr
@@ -2660,13 +2667,16 @@ mod tests {
             id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
             perms: crate::auth::Perms { manage: true, ..Default::default() },
         };
-        let what = "a_minute_not_spent_is_given_back";
-        let taken = Minute::take(&manager, what).expect("nothing was started");
-        assert!(Minute::take(&manager, what).is_err(), "two at once both had the minute");
+        let (app, what) = (crate::state::test_app(), "regroup");
+        let taken = Minute::take(&app, &manager, what).expect("nothing was started");
+        assert!(Minute::take(&app, &manager, what).is_err(), "two at once both had the minute");
         drop(taken);
-        Minute::take(&manager, what).expect("a refused request kept the minute").spent();
-        assert!(Minute::take(&manager, what).is_err(), "work that began gave its minute back");
-        assert!(Minute::take(&AuthUser { is_admin: true, ..manager }, what).is_ok(), "an administrator is not held");
+        Minute::take(&app, &manager, what).expect("a refused request kept the minute").spent();
+        assert!(Minute::take(&app, &manager, what).is_err(), "work that began gave its minute back");
+        assert!(Minute::take(&app, &AuthUser { is_admin: true, ..manager.clone() }, what).is_ok(), "an administrator is not held");
+        // The minute is one server's: kept by the process, every test's server shared it, and two tests of the same
+        // work within a minute of each other failed.
+        assert!(Minute::take(&crate::state::test_app(), &manager, what).is_ok(), "another server's minute was spent with this one's");
     }
 
     #[tokio::test]
@@ -2691,10 +2701,10 @@ mod tests {
             id: "m".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
             perms: crate::auth::Perms { manage: true, ..Default::default() },
         };
-        assert!(app.tasks.try_start("sync_requests", "Reading requests"), "the scheduler's own run");
+        let scheduled = app.tasks.start("sync_requests", "Reading requests").expect("the scheduler's own run");
         let refused = run_task(State(app.clone()), Manager(manager.clone()), Path("sync_requests".into())).await;
         assert_eq!(refused.err().map(|e| e.0), Some(StatusCode::CONFLICT), "already running");
-        app.tasks.finish("sync_requests", Ok(("done".into(), None)));
+        scheduled.finish(Ok(("done".into(), None)));
         let then = run_task(State(app), Manager(manager), Path("sync_requests".into())).await;
         assert_eq!(then.map(|r| r.status()).map_err(|e| e.0), Ok(StatusCode::ACCEPTED), "a run that never started cost the minute");
     }
@@ -2721,10 +2731,10 @@ mod tests {
         assert!(put(&admin, json!({ "group_window_s": 60 })).await.is_ok());
 
         app.settings.write().unwrap().public_ip_lookup = false;
-        assert!(by_hand(&manager, "public_ip").is_ok(), "the button, pressed");
+        assert!(by_hand(&app, &manager, "public_ip").is_ok(), "the button, pressed");
         assert_eq!(put(&manager, json!({ "public_ip_lookup": true })).await.err().map(|e| e.0), Some(StatusCode::TOO_MANY_REQUESTS));
         assert!(!app.settings().public_ip_lookup);
-        assert!(by_hand(&admin, "public_ip").is_ok(), "the administrator is not kept waiting by a manager");
+        assert!(by_hand(&app, &admin, "public_ip").is_ok(), "the administrator is not kept waiting by a manager");
     }
 
     /// A save whose connection closed before it was answered was stored, and what a save brings with it was not done:
@@ -2808,22 +2818,22 @@ mod tests {
 
     #[test]
     fn both_ways_of_importing_history_and_the_restore_have_a_task_of_their_own() {
-        // `Tasks::try_start` panics on an id it does not know, and these are started from their own
+        // `Tasks::start` panics on an id it does not know, and these are started from their own
         // Settings cards rather than through `RUNNABLE`, so nothing else checks them.
         for id in HISTORY_WRITERS {
-            assert!(crate::state::TASK_IDS.contains(&id), "`{id}` would panic in Tasks::try_start");
+            assert!(crate::state::TASK_IDS.contains(&id), "`{id}` would panic in Tasks::start");
             let tasks = crate::state::Tasks::new();
-            assert!(tasks.try_start_alone(id, "Receiving backup", &HISTORY_WRITERS));
-            assert!(!tasks.try_start_alone(id, "Receiving backup", &HISTORY_WRITERS), "`{id}` must refuse a second run");
+            let _going = tasks.start_alone(id, "Receiving backup", &HISTORY_WRITERS).expect("nothing else is writing");
+            assert!(tasks.start_alone(id, "Receiving backup", &HISTORY_WRITERS).is_none(), "`{id}` must refuse a second run");
             // Each one refuses while another is going: they write to the same tables.
-            assert!(HISTORY_WRITERS.iter().all(|other| !tasks.try_start_alone(other, "Receiving backup", &HISTORY_WRITERS)));
+            assert!(HISTORY_WRITERS.iter().all(|other| tasks.start_alone(other, "Receiving backup", &HISTORY_WRITERS).is_none()));
         }
     }
 
     #[test]
     fn only_an_administrator_starts_the_one_job_that_writes_to_jellyfin() {
         let id = crate::portraits::TASK;
-        assert!(crate::state::TASK_IDS.contains(&id), "`{id}` would panic in Tasks::try_start");
+        assert!(crate::state::TASK_IDS.contains(&id), "`{id}` would panic in Tasks::start");
         assert!(RUNNABLE.contains(&id), "`{id}` is started by pressing Run");
         assert!(ADMIN_RUNS.contains(&id), "`{id}` writes to Jellyfin");
         assert!(!crate::schedule::SCHEDULED.contains(&id), "`{id}` never runs by itself");
@@ -2832,7 +2842,7 @@ mod tests {
     #[test]
     fn every_task_that_can_be_started_is_known_and_has_exactly_one_runner() {
         for id in RUNNABLE {
-            assert!(crate::state::TASK_IDS.contains(&id), "`{id}` would panic in Tasks::try_start");
+            assert!(crate::state::TASK_IDS.contains(&id), "`{id}` would panic in Tasks::start");
             assert_eq!(sync::TASKS.contains(&id) as u8 + services::TASKS.contains(&id) as u8 + OWN_RUNNERS.contains(&id) as u8, 1, "`{id}` needs one runner");
         }
         for id in sync::TASKS.iter().chain(services::TASKS.iter()) {

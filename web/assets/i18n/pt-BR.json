@@ -1805,7 +1805,6 @@
       }
     },
     "keys": {
-      "session_only": "Entre para gerenciar chaves; uma chave não pode criar, alterar nem revogar chaves",
       "session_needed": "Entre para fazer isso; uma chave não pode",
       "name": "Dê à chave um nome de até 60 caracteres",
       "too_many": "Você já tem {max} chaves; revogue uma primeiro",
@@ -1831,7 +1830,6 @@
       "unknown_preset": "`{preset}` não corresponde a nenhuma predefinição do FinUI: um código tem uma letra ou dígito por opção, como 0101"
     },
     "public": {
-      "session_only": "Entre para publicar um perfil; uma chave não pode tornar nada público",
       "not_allowed": "Um administrador não permitiu perfis públicos neste servidor",
       "page_title": "Um perfil do FinStats",
       "page_title_named": "{name} no FinStats",

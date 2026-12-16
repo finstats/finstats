@@ -902,10 +902,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn year_db() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO users(id, name, is_admin, updated_at) VALUES ('ua', 'alice', 0, 1), ('ub', 'bob', 0, 1), ('uc', 'carol', 0, 1);
              INSERT INTO items(id, type, name, production_year, runtime_s, updated_at) VALUES

@@ -802,10 +802,7 @@ mod tests {
     /// Two people asked for different seasons of one show and the first has theirs: what is in the queue now is the second's.
     #[test]
     fn a_season_that_arrived_leaves_the_queue_to_whoever_still_waits() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'seerr', 'Seerr', 'http://nas:5055', 'k', 1);
              INSERT INTO requests(service_id, request_id, media_type, tmdb_id, seasons, status, media_status, requested_at, updated_at, seerr_user_name) VALUES

@@ -181,7 +181,7 @@ fn entry_json(e: &Entry) -> Value {
 
 /// Whether an entry may be on the agenda of somebody with `access` (`access.rs`): not one for a title in the library that
 /// Jellyfin hides from them. A title not in the library yet belongs to no library, and is Sonarr's or Radarr's to tell.
-pub fn seen_by(conn: &Connection, access: &crate::access::Access, e: &Entry) -> Result<bool> {
+fn seen_by(conn: &Connection, access: &crate::access::Access, e: &Entry) -> Result<bool> {
     match &e.item_id {
         Some(id) => access.may_see_item(conn, id),
         None => Ok(true),
@@ -215,18 +215,19 @@ pub fn upcoming_json(conn: &Connection, days: i64, subject: &str, everyone: bool
     Ok(out)
 }
 
-/// The agenda for a calendar feed: each entry and whether `subject` follows its show, and nothing about
-/// anybody else by construction, because a subscribed calendar syncs through somebody's cloud, exactly the
-/// place a household's names are kept out of.
-pub fn entries_for(conn: &Connection, days: i64, subject: &str, mine: bool) -> Result<Vec<(Entry, bool)>> {
+/// The agenda for a calendar feed: each entry `access` may see and whether `subject` follows its show, and nothing
+/// about anybody else by construction, because a subscribed calendar syncs through somebody's cloud, exactly the
+/// place a household's names are kept out of. Whose access it is is asked for here, so no reader can forget to say.
+pub fn entries_for(conn: &Connection, days: i64, subject: &str, mine: bool, access: &crate::access::Access) -> Result<Vec<(Entry, bool)>> {
     let follows = followers(conn)?;
-    Ok(entries(conn, days, None)?
-        .into_iter()
-        .filter_map(|e| {
-            let you = e.tvdb_id.filter(|_| e.kind == "episode").and_then(|t| follows.get(&t)).is_some_and(|w| w.contains_key(subject));
-            (!mine || you).then_some((e, you))
-        })
-        .collect())
+    let mut out = vec![];
+    for e in entries(conn, days, None)? {
+        let you = e.tvdb_id.filter(|_| e.kind == "episode").and_then(|t| follows.get(&t)).is_some_and(|w| w.contains_key(subject));
+        if (!mine || you) && seen_by(conn, access, &e)? {
+            out.push((e, you));
+        }
+    }
+    Ok(out)
 }
 
 /// The next episodes of one show, for its page. Says nothing about people.
@@ -432,8 +433,7 @@ pub struct RequestsQuery {
 pub(crate) const REQUEST_STATUSES: [&str; 3] = ["open", "arrived", "declined"];
 
 fn requests_page(conn: &Connection, seen: &Seen, q: &RequestsQuery, min_play: i64) -> Result<Value> {
-    let per_page = q.per_page.unwrap_or(25).clamp(1, 100);
-    let page = crate::stats::page_number(q.page);
+    let page = crate::stats::Page::of(q.page, q.per_page, 25, 100);
     let open = format!("state IN ({})", open_states_sql());
     let states = match q.status.as_deref() {
         Some("open") => open.as_str(),
@@ -451,9 +451,9 @@ fn requests_page(conn: &Connection, seen: &Seen, q: &RequestsQuery, min_play: i6
     let watched = watched_cte();
     let total: i64 = conn.query_row(&format!("{watched} SELECT COUNT(*) {from}"), args, |r| r.get(0))?;
     let order = crate::stats::order_by(&REQUEST_SORTS, q.sort.as_deref(), q.dir.as_deref(), "r.requested_at DESC, r.request_id DESC");
-    let sql = format!("{watched} SELECT {REQUEST_COLS}, r.state {from} ORDER BY {order} LIMIT {per_page} OFFSET {}", (page - 1) * per_page);
+    let sql = format!("{watched} SELECT {REQUEST_COLS}, r.state {from} ORDER BY {order} LIMIT {} OFFSET {}", page.limit(), page.offset());
     let rows: Vec<Value> = conn.prepare(&sql)?.query_map(args, |r| Ok(RequestRow::read(r)?.json(seen.everyone)))?.collect::<Result<_, _>>()?;
-    Ok(json!({ "rows": rows, "total": total, "page": page, "per_page": per_page }))
+    Ok(json!({ "rows": rows, "total": total, "page": page.number(), "per_page": page.limit() }))
 }
 
 pub async fn requests(State(app): State<App>, user: AuthUser, Query(q): Query<RequestsQuery>) -> ApiResult {
@@ -722,10 +722,7 @@ mod tests {
     use super::*;
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'sonarr', 'Sonarr', 'http://nas:8989', 'k', 1), (2, 'sonarr', 'Sonarr anime', 'http://nas:8990', 'k', 1), (3, 'radarr', 'Radarr', 'http://nas:7878', 'k', 1), (4, 'radarr', 'Radarr 4K', 'http://nas:7879', 'k', 1);
              INSERT INTO users(id, name, is_admin, updated_at) VALUES ('ua', 'alice', 1, 1), ('ub', 'bob', 0, 1);
@@ -809,13 +806,13 @@ mod tests {
         c.execute_batch(&format!(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, series_id, started_at, ended_at, duration_s) VALUES
                ('live', 'ua', 'alice', 'e-1', 'Pilot', 'Episode', 's-hd', {0}, {1}, 1500)", crate::db::now() - 4000, crate::db::now() - 2500)).unwrap();
-        let alice = entries_for(&c, 14, "ua", false).unwrap();
+        let alice = entries_for(&c, 14, "ua", false, &crate::access::Access::everything()).unwrap();
         assert_eq!(alice.len(), 1);
         assert!(alice[0].1, "alice played an episode lately");
         assert_eq!(alice[0].0.external_id, 5);
-        let bob = entries_for(&c, 14, "ub", false).unwrap();
+        let bob = entries_for(&c, 14, "ub", false, &crate::access::Access::everything()).unwrap();
         assert!(!bob[0].1);
-        assert!(entries_for(&c, 14, "ub", true).unwrap().is_empty(), "only what bob follows: nothing");
+        assert!(entries_for(&c, 14, "ub", true, &crate::access::Access::everything()).unwrap().is_empty(), "only what bob follows: nothing");
     }
 
     #[test]
@@ -885,6 +882,28 @@ mod tests {
         let kinds = |a: &crate::access::Access| -> Vec<String> { upcoming_json(&c, 14, "kid", false, false, a).unwrap().iter().map(|e| e["kind"].as_str().unwrap().to_string()).collect() };
         assert_eq!(kinds(&crate::access::Access::everything()), ["episode", "movie", "movie"]);
         assert_eq!(kinds(&kid), ["movie", "movie"], "the show is in a library kept from them; a film not here yet is nobody's");
+    }
+
+    /// The calendar feed and the watchlist read the agenda here, and each had to leave out what Jellyfin hides from its
+    /// reader by itself: a third reader that forgot told a hidden show's air dates.
+    #[test]
+    fn entries_for_leaves_out_what_access_hides() {
+        let c = conn();
+        add(&c, 1, "episode", 5, "air", 2, Some(370001), None, false);
+        add(&c, 3, "movie", 7, "digital", 3, None, Some(990001), false);
+        add(&c, 3, "movie", 8, "digital", 4, None, Some(990099), false);
+        link(&c).unwrap();
+        c.execute_batch(
+            "UPDATE items SET library_id = 'adult' WHERE type = 'Series';
+             UPDATE items SET library_id = 'films' WHERE type = 'Movie';
+             INSERT INTO users(id, name, is_admin, updated_at, access_all, access_libraries) VALUES ('kid', 'kid', 0, 0, 0, '[\"films\"]');",
+        )
+        .unwrap();
+        let kid = crate::access::Access::of(&c, "kid", false).unwrap();
+        let kinds = |a: &crate::access::Access| -> Vec<String> { entries_for(&c, 14, "kid", false, a).unwrap().into_iter().map(|(e, _)| e.kind).collect() };
+        assert_eq!(kinds(&crate::access::Access::everything()), ["episode", "movie", "movie"]);
+        assert_eq!(kinds(&kid), ["movie", "movie"], "the show is in a library kept from them; a film not here yet is nobody's");
+        assert!(kinds(&crate::access::Access::nothing()).iter().all(|k| k == "movie"), "nothing of the library, whoever forgot to say whose access it is");
     }
 
     #[test]

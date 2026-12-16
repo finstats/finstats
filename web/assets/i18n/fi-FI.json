@@ -1805,7 +1805,6 @@
       }
     },
     "keys": {
-      "session_only": "Kirjaudu sisään hallitaksesi avaimia; avaimella ei voi luoda, muuttaa tai peruuttaa avaimia",
       "session_needed": "Kirjaudu sisään tehdäksesi tämän; avain ei voi tehdä sitä",
       "name": "Anna avaimelle enintään 60 merkin nimi",
       "too_many": "Sinulla on jo {max} avainta; peruuta ensin yksi",
@@ -1831,7 +1830,6 @@
       "unknown_preset": "`{preset}` ei ole FinUI-esiasetus: koodissa on yksi kirjain tai numero kutakin valintaa kohden, esimerkiksi 0101"
     },
     "public": {
-      "session_only": "Kirjaudu sisään julkaistaksesi profiilin; avaimella ei voi julkaista mitään",
       "not_allowed": "Ylläpitäjä ei ole sallinut julkisia profiileja tällä palvelimella",
       "page_title": "FinStats-profiili",
       "page_title_named": "{name} FinStatsissa",

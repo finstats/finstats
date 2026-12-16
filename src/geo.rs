@@ -375,20 +375,15 @@ async fn fetch(app: &App, url: &str, folder: &Path, target: &Path, task: &'stati
 
 /// Start the download unless one is running. Returns false in that case.
 pub fn spawn_download(app: &App) -> bool {
-    if !app.tasks.try_start("geoip", &crate::i18n::t("server.sync.starting", &[])) {
-        return false;
-    }
-    let app = app.clone();
-    // Started by somebody pressing the button: what it says is said in their language.
-    tokio::spawn(crate::i18n::carry(async move {
-        let work = app.clone();
-        let outcome = crate::schedule::caught(async move { download(&work).await }).await;
-        if outcome.as_ref().is_ok_and(|(_, loaded)| *loaded) {
+    // Started by somebody pressing the button, it speaks their language. A download that fails says so on its card and
+    // raises no notice.
+    crate::schedule::start(app, "geoip", &crate::i18n::t("server.sync.starting", &[]), None, false, |app| async move {
+        let (said, loaded) = download(&app).await?;
+        if loaded {
             crate::security::refresh_all(&app).await;
         }
-        app.tasks.finish("geoip", outcome.map(|(m, _)| (m, None)));
-    }));
-    true
+        Ok(said)
+    })
 }
 
 /// With the other small, regular housekeeping: pick up a file the owner dropped in.

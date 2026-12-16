@@ -44,10 +44,42 @@ pub fn row_json(row: &Row) -> Map<String, Value> {
     out
 }
 
-/// A list's page number from the address: 1 when absent, and never so large that `(page - 1) * per_page`
-/// overflows: past the end is an empty page, never the first one again.
-pub(crate) fn page_number(page: Option<i64>) -> i64 {
-    page.unwrap_or(1).clamp(1, 100_000)
+/// One page of a list, as the address asked for it and held to what a list gives: the one place a page number and a
+/// page's size become a `LIMIT` and an `OFFSET`.
+#[derive(Clone, Copy)]
+pub(crate) struct Page {
+    number: i64,
+    size: i64,
+}
+
+impl Page {
+    /// The furthest page there is: past the end of any list, and never so far that the offset overflows.
+    const FURTHEST: i64 = 100_000;
+
+    /// `page` is 1 when absent; `per_page` is `default` when absent and at most `max`. Neither is below 1.
+    pub(crate) fn of(page: Option<i64>, per_page: Option<i64>, default: i64, max: i64) -> Page {
+        Page { number: page.unwrap_or(1).clamp(1, Self::FURTHEST), size: per_page.unwrap_or(default).clamp(1, max) }
+    }
+
+    /// A page of a list whose pages are always `size` long.
+    pub(crate) fn sized(page: i64, size: i64) -> Page {
+        Self::of(Some(page), None, size, size)
+    }
+
+    /// Which page this is, from 1: what the answer says back.
+    pub(crate) fn number(&self) -> i64 {
+        self.number
+    }
+
+    /// How many rows it holds at most.
+    pub(crate) fn limit(&self) -> i64 {
+        self.size
+    }
+
+    /// How many rows come before it. Past the end is an empty page, never the first one again.
+    pub(crate) fn offset(&self) -> i64 {
+        (self.number - 1).saturating_mul(self.size)
+    }
 }
 
 pub(crate) fn rows_json(conn: &Connection, sql: &str, args: &[SqlValue]) -> Result<Vec<Map<String, Value>>> {
@@ -870,8 +902,7 @@ fn activity_count_sql(from: &str, cond: &str, reads_titles: bool) -> String {
 
 /// One page of history (or of the trash) for `scope`, narrowed by the rest of `q`.
 fn activity_page(c: &Connection, scope: &Scope, q: ActivityQuery) -> Result<Value> {
-    let page = page_number(q.page);
-    let per_page = q.per_page.unwrap_or(50).clamp(1, 200);
+    let page = Page::of(q.page, q.per_page, 50, 200);
     let mut cond = scope.cond();
     cond.add_in("p.play_method", &many(q.method.as_deref()));
     if let Some((sql, vals)) = type_clause(&many(q.item_type.as_deref())) {
@@ -914,7 +945,7 @@ fn activity_page(c: &Connection, scope: &Scope, q: ActivityQuery) -> Result<Valu
     let sort = q.sort.as_deref().filter(|k| *k != "ip" || scope.perms.see_network);
     let order = order_by(&ACTIVITY_SORTS, sort, q.dir.as_deref(), if trash { "p.deleted_at DESC, p.id DESC" } else { "p.ended_at DESC, p.id DESC" });
     let select = list_select(scope.perms.see_everyone, from);
-    let sql = format!("{select} {} ORDER BY {order} LIMIT {per_page} OFFSET {}", cond.sql(), (page - 1) * per_page);
+    let sql = format!("{select} {} ORDER BY {order} LIMIT {} OFFSET {}", cond.sql(), page.limit(), page.offset());
     let rows: Vec<Value> = rows_json(c, &sql, &cond.args)?
         .into_iter()
         .map(|mut m| {
@@ -933,7 +964,7 @@ fn activity_page(c: &Connection, scope: &Scope, q: ActivityQuery) -> Result<Valu
     } else {
         None
     };
-    Ok(json!({ "total": total, "page": page, "per_page": per_page, "rows": rows, "sources": sources, "in_trash": in_trash }))
+    Ok(json!({ "total": total, "page": page.number(), "per_page": page.limit(), "rows": rows, "sources": sources, "in_trash": in_trash }))
 }
 
 pub async fn activity_detail(State(app): State<App>, user: AuthUser, Path(id): Path<i64>) -> ApiResult {
@@ -1985,8 +2016,7 @@ const SIGN_IN_EVENTS: &str = "e.type LIKE '%Authentication%' OR e.type = 'Sessio
 /// Jellyfin's activity log names who did what and from which address. Somebody else's lines are see_everyone's and an
 /// address is see_network's, here as on every other page; see_server opens the log itself.
 fn events_page(c: &Connection, q: &EventsQuery, viewer: &str, perms: crate::auth::Perms) -> Result<Value> {
-    let page = page_number(q.page);
-    let per_page = q.per_page.unwrap_or(50).clamp(1, 200);
+    let page = Page::of(q.page, q.per_page, 50, 200);
     let mut clauses: Vec<String> = vec![];
     let mut args: Vec<SqlValue> = vec![];
     if !perms.see_everyone {
@@ -2011,13 +2041,14 @@ fn events_page(c: &Connection, q: &EventsQuery, viewer: &str, perms: crate::auth
             "SELECT e.id, e.date, e.name, CASE WHEN {told} THEN COALESCE(e.overview, e.short_overview) END AS overview, e.type, e.severity,
                     e.user_id, u.name AS user_name, e.item_id
              FROM server_events e LEFT JOIN users u ON u.id = e.user_id {wh}
-             ORDER BY {} LIMIT {per_page} OFFSET {}",
+             ORDER BY {} LIMIT {} OFFSET {}",
             order_by(&EVENT_SORTS, q.sort.as_deref(), q.dir.as_deref(), "e.date DESC, e.id DESC"),
-            (page - 1) * per_page
+            page.limit(),
+            page.offset()
         ),
         &args,
     )?;
-    Ok(json!({ "total": total, "page": page, "per_page": per_page, "rows": rows }))
+    Ok(json!({ "total": total, "page": page.number(), "per_page": page.limit(), "rows": rows }))
 }
 
 // ---------------------------------------------------------------- v0.2: insights
@@ -2792,6 +2823,25 @@ fn server_devices(c: &Connection, viewer: &str, perms: crate::auth::Perms) -> Re
 mod tests {
     use super::*;
 
+    /// A page from the address is held to what a list gives before it becomes a `LIMIT` and an `OFFSET`: multiplied out
+    /// as it came, a large page number overflowed (a panic in a debug build, and in a release build a negative offset
+    /// SQLite reads as the first page), and each list had its own copy of the arithmetic.
+    #[test]
+    fn a_page_is_held_to_what_a_list_gives_before_it_is_multiplied_out() {
+        let page = |page, per_page| {
+            let p = Page::of(page, per_page, 50, 200);
+            (p.number(), p.limit(), p.offset())
+        };
+        assert_eq!(page(None, None), (1, 50, 0), "nothing asked for: the first page, at the list's own size");
+        assert_eq!(page(Some(3), Some(25)), (3, 25, 50));
+        assert_eq!(page(Some(0), Some(0)), (1, 1, 0));
+        assert_eq!(page(Some(-7), Some(-7)), (1, 1, 0));
+        assert_eq!(page(Some(2), Some(201)), (2, 200, 200), "no more than the list gives at once");
+        assert_eq!(page(Some(i64::MAX), Some(i64::MAX)), (100_000, 200, 99_999 * 200), "far past the end, never the first page again");
+        let fixed = Page::sized(i64::MAX, 60);
+        assert_eq!((fixed.number(), fixed.limit(), fixed.offset()), (100_000, 60, 99_999 * 60));
+    }
+
     /// A link into Jellyfin is made at the address an administrator gave for people to open it at. The one FinStats reads
     /// Jellyfin at is often inside the house, and only administrators are told that one.
     #[test]
@@ -2803,10 +2853,7 @@ mod tests {
     }
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES
                ('live',         'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 100, 700, 600),
@@ -2818,10 +2865,7 @@ mod tests {
     }
 
     fn server_log() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO server_events(id, date, name, overview, short_overview, type, severity, user_id, item_id, remote_ip) VALUES
                (1, 100, 'alice is playing Big Buck Bunny', NULL, NULL, 'VideoPlayback', 'Information', 'u1', NULL, ''),
@@ -2909,10 +2953,7 @@ mod tests {
     /// than the most it can be, never an error: two such sizes broke the library pages for good.
     #[test]
     fn sizes_that_add_up_past_any_number_do_not_break_the_make_up() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, library_id, type, name, size_bytes, runtime_s, container, removed, updated_at) VALUES
                ('m1', 'films', 'Movie', 'Big Buck Bunny', 9000000000000000000, 600, 'mkv', 0, 0),
@@ -2928,10 +2969,7 @@ mod tests {
     /// library nobody has is nothing, never everything.
     #[test]
     fn the_make_up_counts_only_the_libraries_picked() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, library_id, type, name, size_bytes, runtime_s, video_codec, container, removed, updated_at) VALUES
                ('m1', 'films', 'Movie',   'Big Buck Bunny', 100, 600, 'h264', 'mkv', 0, 0),
@@ -2958,10 +2996,7 @@ mod tests {
     /// the reader's own, as every other count is.
     #[test]
     fn never_watched_is_the_reader_s_own_without_see_everyone() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, library_id, type, name, size_bytes, removed, updated_at) VALUES
                ('m1', 'films', 'Movie', 'Big Buck Bunny', 100, 0, 0), ('m2', 'films', 'Movie', 'Sintel', 200, 0, 0);
@@ -3002,10 +3037,7 @@ mod tests {
     /// by code.
     #[test]
     fn the_languages_card_counts_episodes_per_language() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             r#"INSERT INTO items(id, type, name, series_id, season_id, parent_index_number, size_bytes, removed, audio_languages, subtitle_languages, updated_at) VALUES
                  ('e1', 'Episode', 'One',   's', 's1', 1, 10, 0, '["jpn","eng","fre"]', '["eng"]', 0),
@@ -3036,10 +3068,7 @@ mod tests {
     /// track nobody named a language for is in neither, and so is music.
     #[test]
     fn plays_are_counted_by_whether_they_were_in_the_original_language() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, type, name, series_id, original_language, updated_at) VALUES
                ('s', 'Series', 'Anime', NULL, 'jpn', 0), ('e1', 'Episode', 'One', 's', 'eng', 0), ('e2', 'Episode', 'Two', 'gone', 'kor', 0),
@@ -3279,10 +3308,7 @@ mod tests {
 
     #[test]
     fn concurrency_is_the_most_streams_at_once_overall_and_per_day() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         let at = |sql: &str| -> i64 { c.query_row(&format!("SELECT CAST(strftime('%s', {sql}, 'utc') AS INTEGER)"), [], |r| r.get(0)).unwrap() };
         let (y, t) = (at("date('now', 'localtime', '-1 day') || ' 10:00:00'"), at("date('now', 'localtime') || ' 00:00:30'"));
         c.execute(
@@ -3316,10 +3342,7 @@ mod tests {
     /// The Graphs page stacks plays by weekday and by hour by kind of media: the heatmap says each kind's, which add up to it.
     #[test]
     fn the_heatmap_splits_weekdays_and_hours_by_kind_of_media() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         let at = |sql: &str| -> i64 { c.query_row(&format!("SELECT CAST(strftime('%s', {sql}, 'utc') AS INTEGER)"), [], |r| r.get(0)).unwrap() };
         // 2026-10-05 is a Monday.
         let (mon20, mon21, tue20) = (at("'2026-10-05 20:10:00'"), at("'2026-10-05 21:10:00'"), at("'2026-10-06 20:10:00'"));
@@ -3346,10 +3369,7 @@ mod tests {
     /// for whoever may see addresses, as everywhere.
     #[test]
     fn a_person_says_what_where_and_on_what_they_last_played() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alice', 0, 0);
              INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, client, device_name, remote_ip, started_at, ended_at, duration_s) VALUES
@@ -3369,10 +3389,7 @@ mod tests {
     /// The Libraries table names what was played last in each, of the plays the caller may see, as it says when.
     #[test]
     fn a_library_names_what_was_played_last_in_it_of_the_plays_one_may_see() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO libraries(id, name, collection_type, removed, updated_at) VALUES ('tv', 'Shows', 'tvshows', 0, 0);
              INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, series_id, series_name, season_number, episode_number, library_id, started_at, ended_at, duration_s) VALUES
@@ -3394,10 +3411,7 @@ mod tests {
     /// artists its tracks name, since the library read brings no artist items.
     #[test]
     fn a_library_counts_films_seasons_albums_tracks_and_artists() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO libraries(id, name, collection_type, removed, updated_at) VALUES ('films', 'Films', 'movies', 0, 0), ('tv', 'Shows', 'tvshows', 0, 0), ('music', 'Music', 'music', 0, 0);
              INSERT INTO items(id, type, name, library_id, album_artist, removed, updated_at) VALUES
@@ -3424,10 +3438,7 @@ mod tests {
     /// play that never said how it played counted in the peak and in none of the three.
     #[test]
     fn the_peak_says_the_most_transcodes_direct_streams_and_direct_plays_at_once() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, play_method, started_at, ended_at, duration_s) VALUES
                ('live', 'u1', 'alice', 'i1', 'Big Buck Bunny',    'Movie', 'DirectPlay',   1790000000, 1790001000, 1000),
@@ -3449,10 +3460,7 @@ mod tests {
     /// Most popular: the most people, then the most plays, then the title, so equal rows never trade places.
     #[test]
     fn top_titles_rank_by_distinct_viewers_then_plays_then_title() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES
                ('live', 'u1', 'alice', 'i1', 'Big Buck Bunny',    'Movie', 100, 700, 600),
@@ -3482,10 +3490,7 @@ mod tests {
     /// Recently watched: plays that went far enough to count as seen on a profile, and no others, counted the same way.
     #[test]
     fn activity_narrowed_to_watched_keeps_the_plays_the_profile_counts_as_seen() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, type, name, runtime_s, updated_at) VALUES ('i1', 'Movie', 'Big Buck Bunny', 600, 0), ('i2', 'Movie', 'Sintel', 600, 0),
                                                                      ('i3', 'Movie', 'Tears of Steel', NULL, 0);
@@ -3511,10 +3516,7 @@ mod tests {
     /// themselves of people their play never ran alongside. They are told of those it met.
     #[test]
     fn without_see_everyone_a_play_is_told_only_of_companions_it_met() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s, group_id) VALUES
                (1, 'live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 1000, 2000, 1000, 1),
@@ -4252,10 +4254,7 @@ mod tests {
     // ---- Simple mode's Graphs: a breakdown of plays by one thing, split by another
 
     fn graphs_conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alice', 0, 0), ('u2', 'bob', 0, 0);
              INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, client, play_method, width, height, transcode, started_at, ended_at, duration_s) VALUES
@@ -4347,10 +4346,7 @@ mod tests {
     /// Rows that tie are in the order of their names, whatever case they are written in.
     #[test]
     fn rows_of_a_split_that_tie_are_in_the_order_of_their_names_whatever_their_case() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, play_method, started_at, ended_at, duration_s) VALUES
                ('live', 'u1', 'carol', 'i1', 'Big Buck Bunny', 'Movie', 'DirectPlay', 100, 160, 60), ('live', 'u2', 'Bob', 'i1', 'Big Buck Bunny', 'Movie', 'DirectPlay', 200, 260, 60),
@@ -4421,10 +4417,7 @@ mod tests {
     /// The same through the query, at the size that hurt: every person is one row, and ten are answered.
     #[test]
     fn a_split_of_many_people_is_gathered_in_one_pass() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 40000)
              INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, play_method, started_at, ended_at, duration_s)
@@ -4441,10 +4434,7 @@ mod tests {
     /// Day by day the series has no gaps; month by month it runs from the first month to this one.
     #[test]
     fn a_breakdown_over_time_is_gap_free_by_day_and_by_month() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         let noon = today_at_noon(&c);
         c.execute(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, play_method, started_at, ended_at, duration_s) VALUES
@@ -4485,10 +4475,7 @@ mod tests {
     /// Each bucket of the peak says the most of each way of playing at once that day, as Tautulli-style graphs draw it.
     #[test]
     fn the_peak_of_each_day_is_split_by_stream_type() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         let noon = today_at_noon(&c);
         c.execute(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, play_method, started_at, ended_at, duration_s) VALUES
@@ -4526,10 +4513,7 @@ mod tests {
     /// library's plays, counted as every other page counts them: whole local days, and only plays long enough to count.
     #[test]
     fn the_spans_of_a_profile_are_one_pass_counted_like_every_page() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         let noon = today_at_noon(&c);
         c.execute(
             "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, library_id, started_at, ended_at, duration_s) VALUES
@@ -4569,10 +4553,7 @@ mod tests {
     /// named without a link to a page that would say "No such title".
     #[test]
     fn last_plays_and_top_titles_say_whether_the_library_still_has_them() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alice', 0, 0), ('u2', 'bob', 0, 0);
              INSERT INTO libraries(id, name, collection_type, updated_at) VALUES ('l1', 'Films', 'movies', 0), ('l2', 'Old', 'movies', 0);

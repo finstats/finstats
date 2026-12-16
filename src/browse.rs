@@ -58,8 +58,9 @@ fn titles_sql(b: &Browse, order: &str) -> (String, Vec<SqlValue>) {
     // A show has the episodes the person may see, and weighs what their files do.
     let (seen, seen_args) = b.access.items_sql("e");
     let mut args: Vec<SqlValue> = seen_args.iter().chain(&seen_args).cloned().chain(wh_args).collect();
-    args.push(PAGE_SIZE.into());
-    args.push(((crate::stats::page_number(Some(b.page)) - 1) * PAGE_SIZE).into());
+    let page = crate::stats::Page::sized(b.page, PAGE_SIZE);
+    args.push(page.limit().into());
+    args.push(page.offset().into());
     let sql = format!(
         "SELECT t.id, t.name, t.type, t.production_year, t.date_created, t.image_tag IS NOT NULL, t.runtime_s, t.album_artist,
                 COALESCE(t.size_bytes, (SELECT CASE WHEN COUNT(e.size_bytes) > 0 THEN CAST(TOTAL(e.size_bytes) AS INTEGER) END FROM items e
@@ -94,7 +95,7 @@ pub fn titles(conn: &Connection, b: &Browse) -> Result<Value> {
             }))
         })?
         .collect::<Result<_, _>>()?;
-    Ok(json!({ "total": total, "page": crate::stats::page_number(Some(b.page)), "page_size": PAGE_SIZE, "types": types, "items": items }))
+    Ok(json!({ "total": total, "page": crate::stats::Page::sized(b.page, PAGE_SIZE).number(), "page_size": PAGE_SIZE, "types": types, "items": items }))
 }
 
 /// Which people a page lists: everybody credited on a title the person asking may see.
@@ -148,10 +149,10 @@ pub fn people(conn: &Connection, b: &PeopleBrowse) -> Result<Value> {
         .query_map(params_from_iter(kind_args.iter()), |r| Ok(json!({ "kind": r.get::<_, String>(0)?, "count": r.get::<_, i64>(1)? })))?
         .collect::<Result<_, _>>()?;
     let order = crate::stats::order_by(&PEOPLE_SORTS, b.sort.as_deref(), b.dir.as_deref(), "name COLLATE NOCASE, id");
-    let page = crate::stats::page_number(Some(b.page));
+    let page = crate::stats::Page::sized(b.page, PAGE_SIZE);
     let mut args = args;
-    args.push(PAGE_SIZE.into());
-    args.push(((page - 1).saturating_mul(PAGE_SIZE)).into());
+    args.push(page.limit().into());
+    args.push(page.offset().into());
     let items: Vec<Value> = conn
         .prepare(&format!("SELECT id, name, has_image, titles, is_actor, is_director FROM ({all}) ORDER BY {order} LIMIT ? OFFSET ?"))?
         .query_map(params_from_iter(args.iter()), |r| {
@@ -161,7 +162,7 @@ pub fn people(conn: &Connection, b: &PeopleBrowse) -> Result<Value> {
             }))
         })?
         .collect::<Result<_, _>>()?;
-    Ok(json!({ "total": total, "page": page, "page_size": PAGE_SIZE, "kinds": kinds, "items": items }))
+    Ok(json!({ "total": total, "page": page.number(), "page_size": PAGE_SIZE, "kinds": kinds, "items": items }))
 }
 
 #[derive(Deserialize)]
@@ -214,7 +215,7 @@ pub async fn get_titles(State(app): State<App>, user: AuthUser, Path(id): Path<S
 
 #[cfg(test)]
 mod tests {
-    /// A page number from the address is held to what `stats::page_number` allows: multiplied out as it came, a large
+    /// A page number from the address is held to what `stats::Page` allows: multiplied out as it came, a large
     /// one overflowed (a panic in a debug build, and in a release build a negative offset SQLite reads as the first page).
     #[test]
     fn a_page_far_past_the_end_is_an_empty_page_never_a_panic() {
@@ -227,10 +228,7 @@ mod tests {
     use serde_json::json;
 
     fn library() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, library_id, type, name, production_year, date_created, size_bytes, runtime_s, image_tag, removed, updated_at) VALUES
                ('bbb', 'films', 'Movie', 'Big Buck Bunny', 2008, 300, 4000000000, 600, 'tag1', 0, 0),

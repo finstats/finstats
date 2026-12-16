@@ -382,10 +382,7 @@ mod tests {
     /// show that is there already: an id alone, of a show hidden from them, marks nothing.
     #[test]
     fn only_an_episode_somebody_may_see_or_of_a_show_they_began_can_be_marked() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, library_id, type, name, series_id, path, updated_at) VALUES
                ('s', 'shows', 'Series', 'Low Orbit', NULL, NULL, 1), ('e1', 'shows', 'Episode', 'One', 's', '/1', 1), ('e2', 'shows', 'Episode', 'Two', 's', '/2', 1);

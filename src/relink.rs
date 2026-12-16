@@ -584,11 +584,7 @@ mod tests {
     }
 
     fn migrated() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
-        c
+        crate::db::test_conn()
     }
 
     /// Where the plays of `old` point after a re-link.

@@ -1805,7 +1805,6 @@
       }
     },
     "keys": {
-      "session_only": "Anahtarları yönetmek için oturum açın; bir anahtar anahtar oluşturamaz, değiştiremez ya da iptal edemez",
       "session_needed": "Bunu yapmak için oturum açın; bir anahtar bunu yapamaz",
       "name": "Anahtara en fazla 60 karakterlik bir ad verin",
       "too_many": "Zaten {max} anahtarınız var; önce birini iptal edin",
@@ -1831,7 +1830,6 @@
       "unknown_preset": "`{preset}` hiçbir FinUI hazır ayarına karşılık gelmiyor: bir kod her seçim için bir harf ya da rakamdır, örneğin 0101"
     },
     "public": {
-      "session_only": "Bir profil yayınlamak için oturum açın; bir anahtar hiçbir şeyi herkese açık yapamaz",
       "not_allowed": "Bir yönetici bu sunucuda herkese açık profillere izin vermedi",
       "page_title": "Bir FinStats profili",
       "page_title_named": "FinStats’te {name}",

@@ -306,10 +306,7 @@ mod tests {
     /// A row says whose destination it is, so a key for one person's own data reads the server's and theirs.
     #[test]
     fn somebody_elses_destination_is_left_out_of_a_key_for_ones_own_data() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO users(id, name, updated_at) VALUES ('ua', 'alice', 1), ('ub', 'bob', 1);
              INSERT INTO notify_targets(id, name, kind, url, owner_id, created_at) VALUES (1, 'Household', 'webhook', 'https://hooks.example.com/x', NULL, 1),

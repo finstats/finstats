@@ -772,10 +772,7 @@ mod tests {
     }
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'seerr', 'Seerr', 'http://nas:5055', 'k', 1);
              INSERT INTO users(id, name, is_admin, updated_at) VALUES ('e9e623edc98a301673d2422d813f629d', 'jonas', 0, 1), ('aaaa0000aaaa0000aaaa0000aaaa0000', 'Maria', 0, 1), ('bbbb0000bbbb0000bbbb0000bbbb0000', 'sam', 0, 1), ('cccc0000cccc0000cccc0000cccc0000', 'SAM', 0, 1);

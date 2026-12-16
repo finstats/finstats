@@ -38,7 +38,7 @@ use crate::channels::{self, Channel};
 use crate::db::rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use crate::db;
 use crate::i18n::t;
-use crate::state::{ApiError, ApiResult, App, Settings};
+use crate::state::{ApiError, ApiResult, App, FormError, FormResult, Settings};
 
 /// Found this long after it happened, an event is history: it is recorded, and nobody is told.
 pub const HISTORIC_S: i64 = 6 * 3_600;
@@ -1446,47 +1446,6 @@ fn enter_topic(channel: Channel) -> String {
     t("server.notify.enter", &[("what", what.into())])
 }
 
-// ---------------------------------------------------------------- a refusal about one field
-
-/// A form refused, and which of its fields the refusal is about: a page puts the words under that field by its name,
-/// never by finding a field's name in the words, which are in the reader's language.
-#[derive(Debug)]
-pub struct FormError {
-    pub error: ApiError,
-    pub field: Option<&'static str>,
-}
-
-impl FormError {
-    /// A 400 about `field`, the key the request carried it under (`url`, `topic`, `secret`, `from`, …).
-    pub fn at(field: &'static str, message: impl Into<String>) -> FormError {
-        FormError { error: ApiError::bad_request(message), field: Some(field) }
-    }
-}
-
-impl From<ApiError> for FormError {
-    fn from(error: ApiError) -> FormError {
-        FormError { error, field: None }
-    }
-}
-
-impl From<anyhow::Error> for FormError {
-    fn from(e: anyhow::Error) -> FormError {
-        ApiError::from(e).into()
-    }
-}
-
-impl axum::response::IntoResponse for FormError {
-    fn into_response(self) -> axum::response::Response {
-        match self.field {
-            None => self.error.into_response(),
-            Some(field) => (self.error.0, Json(json!({ "error": self.error.1, "field": field }))).into_response(),
-        }
-    }
-}
-
-/// What a handler with a form answers: an `ApiResult` whose refusal may name its field.
-pub type FormResult = std::result::Result<Json<Value>, FormError>;
-
 // ---------------------------------------------------------------- API
 
 /// Anyone who may have a destination of their own at all. Administrators always may.
@@ -1758,7 +1717,7 @@ fn insert_target_in(c: &mut Connection, next: Target) -> Result<std::result::Res
 pub async fn create(State(app): State<App>, user: AuthUser, Json(body): Json<TargetBody>) -> FormResult {
     gate(&user)?;
     // A destination keeps sending after the key that made it is revoked: as with minting a key, only a session.
-    crate::keys::only_a_session(&user)?;
+    user.session_only()?;
     let next = describe(body, None, &user)?;
     if next.owner_id.is_some() {
         must_be_public(next.url()).await.map_err(|e| FormError::at("url", format!("{e}")))?;
@@ -1800,7 +1759,7 @@ fn write_changes(conn: &Connection, id: i64, was: &Target, next: &Target) -> Res
 
 pub async fn update(State(app): State<App>, user: AuthUser, Path(id): Path<i64>, Json(body): Json<TargetBody>) -> FormResult {
     gate(&user)?;
-    crate::keys::only_a_session(&user)?;
+    user.session_only()?;
     let stored = own_target(&app, &user, id).await?;
     let next = describe(body, Some(&stored), &user)?;
     if next.owner_id.is_some() && next.url != stored.url {
@@ -1821,7 +1780,7 @@ fn target_detail(name: &str, channel: Channel, own: bool) -> Value {
 pub async fn remove(State(app): State<App>, user: AuthUser, Path(id): Path<i64>) -> ApiResult {
     gate(&user)?;
     // As making or changing one: a destination removed with a key stays removed after the key is revoked.
-    crate::keys::only_a_session(&user)?;
+    user.session_only()?;
     let stored = own_target(&app, &user, id).await?;
     app.db.call(move |c| Ok(c.execute("DELETE FROM notify_targets WHERE id = ?1", [id])?)).await?;
     crate::audit::record(&app, crate::audit::Entry::new("target_removed", crate::audit::Actor::from(&user)).target(id.to_string()).detail(target_detail(&stored.name, stored.channel, stored.owner_id.is_some())));
@@ -1952,10 +1911,7 @@ pub(crate) mod tests {
     use crate::db::rusqlite::Connection;
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO users(id, name, is_admin, updated_at) VALUES ('ua', 'alice', 1, 1), ('ub', 'bob', 0, 1), ('uc', 'carol', 0, 1);
              INSERT INTO user_permissions(user_id, permissions, updated_at) VALUES ('ub', '[\"sign_in\",\"notify\"]', 1), ('uc', '[\"sign_in\",\"notify\",\"see_everyone\",\"see_network\",\"see_server\"]', 1);",
@@ -3113,8 +3069,8 @@ pub(crate) mod tests {
 
     /// The form puts a refusal under the field it names, never by finding a field's name in the words: the words are in
     /// the reader's language.
-    #[tokio::test]
-    async fn a_refusal_about_one_field_says_which_field() {
+    #[test]
+    fn a_refusal_about_one_field_says_which_field() {
         let user = admin();
         let field = |v: Value| describe(body(v), None, &user).err().expect("refused").field;
         assert_eq!(field(json!({ "kind": "ntfy", "url": "https://ntfy.sh", "topic": "with/a/slash" })), Some("topic"));
@@ -3122,13 +3078,6 @@ pub(crate) mod tests {
         assert_eq!(field(json!({ "kind": "gotify", "url": "http://192.168.1.10:8070" })), Some("secret"));
         assert_eq!(field(json!({ "kind": "email", "url": "smtps://smtp.example.com", "topic": "me@example.com", "options": { "from": "finstats" } })), Some("from"));
         assert_eq!(field(json!({ "kind": "pigeon" })), None, "a kind the form never offers is no field's");
-
-        let answer = |e: FormError| async {
-            let resp = axum::response::IntoResponse::into_response(e);
-            serde_json::from_slice::<Value>(&axum::body::to_bytes(resp.into_body(), 4096).await.unwrap()).unwrap()
-        };
-        assert_eq!(answer(FormError::at("topic", "Enter the topic")).await, json!({ "error": "Enter the topic", "field": "topic" }));
-        assert_eq!(answer(ApiError::bad_request("At most 20 destinations").into()).await, json!({ "error": "At most 20 destinations" }));
     }
 
     #[test]

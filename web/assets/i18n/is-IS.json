@@ -1805,7 +1805,6 @@
       }
     },
     "keys": {
-      "session_only": "Skráðu þig inn til að stjórna lyklum; lykill getur ekki búið til, breytt eða afturkallað lykla",
       "session_needed": "Skráðu þig inn til að gera þetta; lykill getur það ekki",
       "name": "Gefðu lyklinum heiti, í mesta lagi 60 stafi",
       "too_many": "Þú átt þegar {max} lykla; afturkallaðu einn fyrst",
@@ -1831,7 +1830,6 @@
       "unknown_preset": "`{preset}` er engin FinUI-forstilling: kóði er einn bókstafur eða tölustafur fyrir hvert val, til dæmis 0101"
     },
     "public": {
-      "session_only": "Skráðu þig inn til að birta prófíl; lykill getur ekki gert neitt opinbert",
       "not_allowed": "Stjórnandi hefur ekki leyft opinbera prófíla á þessum þjóni",
       "page_title": "FinStats-prófíll",
       "page_title_named": "{name} á FinStats",

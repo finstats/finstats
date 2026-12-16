@@ -1805,7 +1805,6 @@
       }
     },
     "keys": {
-      "session_only": "Meld je aan om sleutels te beheren; een sleutel kan geen sleutels maken, wijzigen of intrekken",
       "session_needed": "Meld je aan om dit te doen; een sleutel kan het niet",
       "name": "Geef de sleutel een naam van hoogstens 60 tekens",
       "too_many": "Je hebt al {max} sleutels; trek er eerst een in",
@@ -1831,7 +1830,6 @@
       "unknown_preset": "`{preset}` is geen FinUI-preset: een code is één letter of cijfer per keuze, zoals 0101"
     },
     "public": {
-      "session_only": "Meld je aan om een profiel te publiceren; een sleutel kan niets openbaar maken",
       "not_allowed": "Een beheerder heeft openbare profielen op deze server niet toegestaan",
       "page_title": "Een FinStats-profiel",
       "page_title_named": "{name} op FinStats",

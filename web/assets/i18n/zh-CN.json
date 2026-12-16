@@ -1899,7 +1899,6 @@
       }
     },
     "keys": {
-      "session_only": "请登录后管理密钥；密钥不能创建、更改或吊销密钥",
       "session_needed": "请登录后执行此操作；密钥无法执行",
       "name": "请为密钥起一个不超过 60 个字符的名称",
       "too_many": "你已持有 {max} 个密钥；请先吊销一个",
@@ -1925,7 +1924,6 @@
       "unknown_preset": "`{preset}` 不是任何 FinUI 预设：代码由每个选项一个字母或数字组成，例如 0101"
     },
     "public": {
-      "session_only": "请登录后公开资料；密钥不能公开任何内容",
       "not_allowed": "管理员尚未允许此服务器上的公开资料",
       "page_title": "FinStats 资料",
       "page_title_named": "{name} 的 FinStats",

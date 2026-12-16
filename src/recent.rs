@@ -280,10 +280,7 @@ mod tests {
     /// new album off a list the switch then filters.
     #[test]
     fn recent_arrivals_of_one_kind_leave_the_others_out_and_fold_the_same_way() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, type, name, series_id, series_name, parent_index_number, index_number, date_created, removed, updated_at) VALUES
                ('e1', 'Episode', 'One', 'rookery', 'Rookery', 1, 1, 1790000300, 0, 0), ('e2', 'Episode', 'Two', 'rookery', 'Rookery', 1, 2, 1790000310, 0, 0),
@@ -307,10 +304,7 @@ mod tests {
     /// which sorts first, made the shelf an error for everybody and stopped the announcing after every library read.
     #[test]
     fn an_arrival_dated_past_any_calendar_is_left_off_the_shelf() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, type, name, date_created, removed, updated_at) VALUES
                ('m1', 'Movie', 'Big Buck Bunny', 1790000200, 0, 0), ('m2', 'Movie', 'Sintel', 253402300799 + 86400, 0, 0), ('m3', 'Movie', 'Elephants Dream', 9000000000000000, 0, 0);",
@@ -326,10 +320,7 @@ mod tests {
 
     /// Somebody kept to the library `films`, with titles hidden from them.
     fn limited() -> crate::access::Access {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at, access_all, access_libraries, access_hides, visible_for) VALUES ('kid', 'kid', 0, 0, 0, '[\"films\"]', 'r', 'r');").unwrap();
         crate::access::Access::of(&c, "kid", false).unwrap()
     }
@@ -338,10 +329,7 @@ mod tests {
     /// on their shelf.
     #[test]
     fn the_shelf_holds_only_what_jellyfin_lets_the_person_see() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, library_id, type, name, date_created, removed, updated_at) VALUES
                ('m1', 'films', 'Movie', 'Big Buck Bunny', 1790000200, 0, 0), ('m2', 'films', 'Movie', 'Sintel', 1790000300, 0, 0),

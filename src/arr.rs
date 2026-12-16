@@ -528,10 +528,7 @@ mod tests {
         assert_eq!(services::read_up_to([ahead].into_iter(), now), Some(now), "our own clock is behind");
         assert_eq!(services::read_up_to([].into_iter(), now), None);
 
-        let c = Connection::open_in_memory().unwrap();
-        for m in db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(&format!(
             "INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'radarr', 'Radarr', 'http://nas:7878', 'k', 1);
              INSERT INTO grabs(service_id, history_id, event, at, media_type) VALUES (1, 1, 'grabbed', {now} - 500, 'movie'), (1, 2, 'grabbed', {ahead}, 'movie');"
@@ -547,10 +544,7 @@ mod tests {
     /// under the new one after its own had been forgotten, and the new one was only asked for what came after them.
     #[test]
     fn what_an_instance_said_before_the_connection_was_moved_is_dropped() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'radarr', 'Radarr', 'http://new:7878', 'k', 1)", []).unwrap();
         let g = grab_from(Kind::Radarr, &json!({ "id": 1, "eventType": "grabbed", "date": "2026-09-19T21:04:11Z" })).unwrap();
         let held = || (c.query_row("SELECT COUNT(*) FROM grabs", [], |r| r.get::<_, i64>(0)).unwrap(), db::get_setting(&c, "k").unwrap());

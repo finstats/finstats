@@ -1006,10 +1006,7 @@ mod tests {
     // ------------------------------------------------------------ stored, and read back
 
     fn db() -> crate::db::rusqlite::Connection {
-        let c = crate::db::rusqlite::Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch("INSERT INTO libraries(id, name, updated_at) VALUES ('lf', 'Films', 0);").unwrap();
         for (n, gb, days) in [(1, 60, 20), (2, 60, 50), (3, 1, 400)] {
             c.execute(

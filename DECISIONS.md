@@ -272,6 +272,10 @@ Contents:
    `library_synced_at`; the setting alone no longer makes a read due.
 10. The `/ScheduledTasks` read (every 5 min) and `sync_server`'s both pass their task list to `jobs::observe` (see
     "Jellyfin's jobs" 5).
+11. **A started job is a `TaskRun`**: `Tasks::start` hands one out, nothing else can finish the job, and one dropped
+    unfinished ends as a failure. The runners go through `schedule::start`, and what follows a job's work (the notice of a
+    failure, the job it starts next) runs inside that work, where a panic is the job's failure. A panic there used to
+    leave the job running for good, and no trigger started it again.
 
 ## Jellyfin's jobs (`jobs.rs`, `GET /api/jellyfin/jobs`, the Server page)
 
@@ -538,7 +542,7 @@ Contents:
 4. **A row is read through `import::one_row` over a `RowBudget` reader, at most `ROW_MAX` (8 MB)**, as `LINE_MAX` (the same 8 MB)
    holds a line: `[0,0,…]` is 32 bytes of memory for every two of file, so one row could run the process out of memory
    inside the transaction. Uploads stop at `api::UPLOAD_MAX` (4 GB).
-5. Importing history and the Tautulli board need `see_everyone` (`may_locate`), since an import writes other people's plays.
+5. Importing history and the Tautulli board need `see_everyone` (the `auth::Historian` extractor, which the ten handlers that write everybody's history take), since an import writes other people's plays.
 6. **A file is read through before the write lock is taken** (`import::Spool`): Jellystat's and Streamystats' rows worth
    writing are kept aside beside the upload as they are read, with no lock held, and only those are written, in one
    IMMEDIATE transaction, once the file has been read to the end (Tautulli's reader already read first). Read inside the
@@ -751,6 +755,8 @@ Learned from real exports; also documented at the top of `import.rs`.
 11. Streams at once sweeps `capacity::sweep` points (eight bytes each, sorted in place) and reads which plays are streams
     from `sweep::STREAM_SQL`, as Capacity does: 64 bytes a play was most of a gigabyte for one request at ten million
     plays.
+12. A page from the address becomes LIMIT and OFFSET only through `stats::Page` (`of`, `sized`, `limit`, `offset`): held
+    to what the list gives before it is multiplied out.
 
 ## Library access (`access.rs`, migration 41, 2.3.1)
 
@@ -1144,8 +1150,8 @@ Learned from real exports; also documented at the top of `import.rs`.
     permission is `calendar:read`. The feed's own `CalendarKey` extractor takes `?key=` from such a key alone, or any key
     with `calendar:read` in the header, and never the cookie (`ical.rs`).
     `pipeline::entries_for` carries no name by construction, since a subscribed calendar syncs through somebody's cloud.
-21. Minting or revoking through a key is refused (`keys::only_a_session`), and so is whatever else outlives a key
-    (`keys::needs_a_session`, 403): editing permissions, the access settings in `put_settings`, a restore (which can bring
+21. Minting or revoking through a key is refused (`AuthUser::session_only`), and so is whatever else outlives a key
+    (the same one function, 403): editing permissions, the access settings in `put_settings`, a restore (which can bring
     grants back) and adding, changing or testing a service; a leaked key revoked must take everything it could do with it.
     That includes switching off what would notice it: changing `ADMIN_SETTINGS` or `SECURITY_SETTINGS` (sent unchanged,
     as a whole form is, they pass), the schedule of `ADMIN_SCHEDULES` (`watched_schedule`), muting an alert or resolving
@@ -1220,6 +1226,9 @@ Learned from real exports; also documented at the top of `import.rs`.
 41. **A poisoned sign-in lock is recovered, never unwrapped** (`attempts`, `failure_time`, `not_answering`, the one way
     each lock is taken): they hold counts and times, as good after a panic as before, and unwrapped, one panic would
     refuse every sign-in, the wizard and every Quick Connect code until a restart.
+42. When a key has run out is `keys::RUN_OUT` in SQL and `keys::run_out` for a key already read, nowhere else. What
+    signing in remembers (`auth::SignIns`: the attempts, the time a failure takes, who is not answering, the lock of the
+    last step of setup) and a key's MCP calls are the app's, in `AppState`, not the process's.
 
 ## API permissions (`grants.rs`, 2.5.0)
 
@@ -1361,7 +1370,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 4. `SECURITY_SETTINGS` (home addresses, the travel rules) take what reading the alerts takes; the settings name the
    household's addresses only with `see_network`; `jellyfin_url` and the data folder are an administrator's to be told; the
    Tasks section counts a manager's own plays and streams without `see_everyone`.
-5. **`api::by_hand(user, what)` is the one gate for work started by hand**: a manager starts each at most once a minute
+5. **`api::by_hand(app, user, what)` is the one gate for work started by hand**: a manager starts each at most once a minute
    however it is asked for (a job, the public-address switch and button, a new group window, which regroups the whole
    history, and the location database download, which also needs `security::gate`). An administrator is not held by it,
    so a manager cannot keep them from it.
@@ -1481,7 +1490,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     world every frame.
 17. Hover is worked out from the dots' positions (`hover`), one tooltip for everything under the pointer, anchored on the
     top circle.
-18. **Resolving an alert, one or all, needs a signed-in browser** (`needs_a_session`, 2.3.3): an alert can be about the
+18. **Resolving an alert, one or all, needs a signed-in browser** (`AuthUser::session_only`, 2.3.3): an alert can be about the
     key's own misuse.
 19. A country known without coordinates counts for `new_country` and not for travel. An alert and its message are
     written together or not at all, and every scan that files one wakes the sender.
@@ -1571,6 +1580,8 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 35. `services::each` is the round of the three jobs that read every connection: a failed read is the connection's and is
     noted on it, an error of FinStats' own ends the job, and a connection that does not answer is waited for once a pass.
     `seerr::REQUEST_MATCHES` is the one list a request's title and its plays are matched by.
+36. `pipeline::entries_for` takes its reader's `Access` and leaves out what Jellyfin hides from them; the calendar feed
+    and the watchlist no longer filter after it, and a third reader cannot forget to.
 
 ## Outbound connections (`outbound.rs`, `GET /api/outbound`, Settings card)
 
@@ -1624,7 +1635,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 12. **Somebody else's personal destination is theirs**: an administrator may switch it off, choose what it is told or remove
     it, never change its address, secret, field, options, certificate checks or addresses switch (`describe`), nor read its
     ntfy topic or Pushover user key (`shown` names only the start of a topic to anybody but its owner).
-13. A destination is made or changed only by a session, never a key (`keys::only_a_session`), since it outlives the key; and
+13. A destination is made or changed only by a session, never a key (`AuthUser::session_only`), since it outlives the key; and
     a test is sent no more often a minute than anything else, counted per sender (`test_too_soon`), so removing a
     destination and adding it again starts no fresh minute.
 14. **A destination's address is a credential** (a Discord webhook URL carries its token), so `Target` is neither

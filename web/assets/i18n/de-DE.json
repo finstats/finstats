@@ -1805,7 +1805,6 @@
       }
     },
     "keys": {
-      "session_only": "Melde dich an, um Schlüssel zu verwalten; ein Schlüssel kann keine Schlüssel erstellen, ändern oder widerrufen",
       "session_needed": "Melde dich dafür an; ein Schlüssel kann das nicht",
       "name": "Gib dem Schlüssel einen Namen mit bis zu 60 Zeichen",
       "too_many": "Du hast bereits {max} Schlüssel; widerrufe zuerst einen",
@@ -1831,7 +1830,6 @@
       "unknown_preset": "`{preset}` ist kein FinUI-Preset: Ein Code besteht aus einem Buchstaben oder einer Ziffer pro Wahl, etwa 0101"
     },
     "public": {
-      "session_only": "Melde dich an, um ein Profil zu veröffentlichen; ein Schlüssel kann nichts öffentlich machen",
       "not_allowed": "Ein Administrator hat öffentliche Profile auf diesem Server nicht erlaubt",
       "page_title": "Ein FinStats-Profil",
       "page_title_named": "{name} auf FinStats",

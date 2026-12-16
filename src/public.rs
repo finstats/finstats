@@ -22,7 +22,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use crate::audit::{self, Actor};
-use crate::auth::{AuthUser, Credential, JellyfinAdmin};
+use crate::auth::{AuthUser, JellyfinAdmin};
 use crate::db::{self, rusqlite::{Connection, OptionalExtension, params, params_from_iter}};
 use crate::state::{ApiError, ApiResult, App, Settings};
 use crate::stats::{self, Cond};
@@ -233,21 +233,14 @@ fn titles(c: &Connection, cond: &Cond, kind: &str) -> Result<Vec<Title>> {
 
 fn totals(c: &Connection, cond: &Cond) -> Result<Totals> {
     let t = stats::totals(c, cond)?;
-    let (movies, episodes, tracks) = c.query_row(
-        &format!(
-            "SELECT COALESCE(SUM(p.item_type = 'Movie'), 0), COALESCE(SUM(p.item_type = 'Episode'), 0), COALESCE(SUM(p.item_type = 'Audio'), 0)
-             FROM visible_playbacks p {}",
-            cond.sql()
-        ),
-        params_from_iter(cond.args.iter()),
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
+    // Counted as a person's own page counts them.
+    let kinds = Value::Object(stats::kinds(c, cond)?);
     Ok(Totals {
         plays: int(&t, "plays"),
         watch_s: int(&t, "watch_s"),
-        movies,
-        episodes,
-        tracks,
+        movies: int(&kinds, "movies"),
+        episodes: int(&kinds, "episodes"),
+        tracks: int(&kinds, "tracks"),
         top_series: titles(c, cond, "series")?,
         top_movies: titles(c, cond, "movies")?,
         top_tracks: titles(c, cond, "music")?,
@@ -386,15 +379,6 @@ pub fn reset(c: &Connection, user_id: &str, now: i64) -> Result<Option<String>> 
 
 // ---------------------------------------------------------------- the owner's side
 
-/// Making something public is done with a session, never a key: a key left in a script should not be
-/// able to publish its owner's viewing.
-fn only_a_session(user: &AuthUser) -> Result<(), ApiError> {
-    match user.credential {
-        Credential::Session => Ok(()),
-        Credential::Key { .. } => Err(ApiError::new(StatusCode::FORBIDDEN, crate::i18n::t("server.public.session_only", &[]))),
-    }
-}
-
 /// The address of a profile: absolute when FinStats knows where it answers from outside.
 fn link(settings: &Settings, token: &str) -> String {
     format!("{}/u/{token}", settings.public_url.trim_end_matches('/'))
@@ -426,7 +410,9 @@ pub async fn get_mine(State(app): State<App>, user: AuthUser) -> ApiResult {
 
 /// `PUT /api/me/public-profile`: what to publish, and whether to. The first save mints the link.
 pub async fn put_mine(State(app): State<App>, user: AuthUser, Json(e): Json<Edit>) -> ApiResult {
-    only_a_session(&user)?;
+    // Making something public is done with a session, never a key: one left in a script should not be able to publish
+    // its owner's viewing.
+    user.session_only()?;
     let settings = app.settings();
     if !settings.public_profiles {
         return Err(ApiError::new(StatusCode::CONFLICT, crate::i18n::t("server.public.not_allowed", &[])));
@@ -446,7 +432,8 @@ pub async fn put_mine(State(app): State<App>, user: AuthUser, Json(e): Json<Edit
 
 /// `POST /api/me/public-profile/reset`: a new link; the old one is gone for good.
 pub async fn reset_mine(State(app): State<App>, user: AuthUser) -> ApiResult {
-    only_a_session(&user)?;
+    // A new link is a new publication: a session's, as publishing is.
+    user.session_only()?;
     let settings = app.settings();
     let actor = Actor::from(&user);
     let out = app
@@ -793,10 +780,7 @@ mod tests {
     const NOW: i64 = 1_790_000_000;
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         // alice publishes; bob watches the same film with her and must never be named.
         c.execute_batch(&format!(
             "INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u-alice-0001', 'alice.login', 0, 1), ('u-bob-0002', 'bob', 0, 1);
@@ -1019,6 +1003,25 @@ mod tests {
         .unwrap();
         let films = answer(&c, &published(&c, &all()), 0, NOW).unwrap().totals.unwrap().top_movies;
         assert_eq!(films.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["Big Buck Bunny"]);
+    }
+
+    /// The totals say how many of the plays were of a film, of an episode and of a track, by the count a person's own
+    /// page shows (`stats::kinds`), of the plays a stranger may be told of.
+    #[test]
+    fn a_published_total_counts_films_episodes_and_tracks() {
+        let c = conn();
+        c.execute_batch(&format!(
+            "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES
+               ('live', 'u-alice-0001', 'alice.login', 't1', 'Elephants Dream Theme', 'Audio', {0}, {0} + 200, 200),
+               ('live', 'u-alice-0001', 'alice.login', 't1', 'Elephants Dream Theme', 'Audio', {1}, {1} + 200, 200),
+               ('live', 'u-alice-0001', 'alice.login', 'v1', 'A home video', 'Video', {1}, {1} + 90, 90),
+               ('live', 'u-bob-0002', 'bob', 't1', 'Elephants Dream Theme', 'Audio', {0}, {0} + 200, 200);",
+            NOW - 6 * DAY,
+            NOW - 5 * DAY,
+        ))
+        .unwrap();
+        let t = answer(&c, &published(&c, &all()), 0, NOW).unwrap().totals.unwrap();
+        assert_eq!((t.plays, t.movies, t.episodes, t.tracks), (5, 1, 1, 2), "one film and one episode old enough to tell, two tracks, and a video that is none of the three");
     }
 
     /// An answer is kept for what its owner shows. That is said field by field: every choice, the minimum and the plays

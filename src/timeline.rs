@@ -303,10 +303,7 @@ mod tests {
     /// had checked them to be, and an id that is not one changed the question.
     #[test]
     fn a_page_is_kept_to_the_libraries_asked_for_whatever_they_are_called() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, library_id, started_at, ended_at, duration_s) VALUES
                (1, 'live', 'alice', 'alice', 'm1', 'Big Buck Bunny', 'Movie', 'films', 1000, 1600, 600),

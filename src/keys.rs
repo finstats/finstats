@@ -19,20 +19,8 @@ use crate::db::rusqlite::{Connection, OptionalExtension, TransactionBehavior, pa
 use crate::db;
 use crate::grants::{self, Grants, KeyGrant};
 use crate::i18n::t;
-use crate::notify::{FormError, FormResult};
-use crate::state::{ApiError, ApiResult, App, Settings};
+use crate::state::{ApiError, ApiResult, App, FormError, FormResult, Settings};
 use crate::stats::rows_json;
-
-/// What outlives a key is done with a session, never with a key: a grant, a setting that opens FinStats, a restore (which
-/// can bring grants back), a service's connection. A leaked key revoked must take everything it could do with it.
-/// `grants::ROUTES` refuses the routes that are only ever that; this is for what a route does sometimes, and the second
-/// lock on the others.
-pub fn needs_a_session(user: &AuthUser) -> Result<(), ApiError> {
-    match user.credential {
-        Credential::Session => Ok(()),
-        Credential::Key { .. } => Err(ApiError::new(StatusCode::FORBIDDEN, t("server.keys.session_needed", &[]))),
-    }
-}
 
 /// Live keys one person may hold at once, and the run-out ones kept beside them to be given more time.
 pub const MAX_KEYS_PER_USER: i64 = 20;
@@ -41,21 +29,19 @@ const FURTHEST_S: i64 = 3650 * 86_400;
 /// Addresses and ranges one list may hold.
 const MAX_RANGES: usize = 20;
 
-/// Keys are made, changed and revoked with a session, never with a key.
-pub fn only_a_session(user: &AuthUser) -> Result<(), ApiError> {
-    match user.credential {
-        Credential::Session => Ok(()),
-        Credential::Key { .. } => Err(ApiError::new(StatusCode::FORBIDDEN, t("server.keys.session_only", &[]))),
-    }
+/// A key has run out once the moment it was given until is reached; one given no end never does. The rule is said
+/// here once, as SQL over `api_keys` (the moment is `?2`) and for a key already read, so that what counts as live, what
+/// is cleared away, what is given more time and what a key still opens (`auth::resolve_key_in`) cannot come to differ.
+pub(crate) const RUN_OUT: &str = "(expires_at IS NOT NULL AND expires_at <= ?2)";
+
+/// [`RUN_OUT`], for a key already read.
+pub(crate) fn run_out(expires_at: Option<i64>, now: i64) -> bool {
+    expires_at.is_some_and(|end| end <= now)
 }
 
-/// Keys that still open something: not revoked, not run out (`auth::resolve_key_in`'s rule), those yet to begin included.
+/// Keys that still open something: not revoked, not run out, those yet to begin included.
 pub fn live_keys(c: &Connection, user_id: &str, now: i64) -> Result<i64> {
-    Ok(c.query_row(
-        "SELECT COUNT(*) FROM api_keys WHERE user_id = ?1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?2)",
-        params![user_id, now],
-        |r| r.get(0),
-    )?)
+    Ok(c.query_row(&format!("SELECT COUNT(*) FROM api_keys WHERE user_id = ?1 AND revoked_at IS NULL AND NOT {RUN_OUT}"), params![user_id, now], |r| r.get(0))?)
 }
 
 pub fn may_mint(live: i64) -> bool {
@@ -270,7 +256,7 @@ fn create_key_in(c: &mut Connection, uid: &str, asked: &Asked, now: i64) -> Resu
     // Keys that ran out are kept to be given more time, the latest of them: an expiry may be a second away, and keys made
     // in a loop would otherwise pile up for good.
     tx.execute(
-        "DELETE FROM api_keys WHERE user_id = ?1 AND expires_at <= ?2 AND id NOT IN (SELECT id FROM api_keys WHERE user_id = ?1 AND expires_at <= ?2 ORDER BY expires_at DESC, id DESC LIMIT ?3)",
+        &format!("DELETE FROM api_keys WHERE user_id = ?1 AND {RUN_OUT} AND id NOT IN (SELECT id FROM api_keys WHERE user_id = ?1 AND {RUN_OUT} ORDER BY expires_at DESC, id DESC LIMIT ?3)"),
         params![uid, now, MAX_KEYS_PER_USER],
     )?;
     let (token, hash) = auth::new_secret();
@@ -285,7 +271,7 @@ fn create_key_in(c: &mut Connection, uid: &str, asked: &Asked, now: i64) -> Resu
 
 /// `POST /api/keys`: a new key for the caller, its secret shown this once.
 pub async fn create(State(app): State<App>, user: AuthUser, Json(body): Json<KeyBody>) -> Result<axum::response::Response, FormError> {
-    only_a_session(&user)?;
+    user.session_only()?;
     let now = db::now();
     let asked = check(&body, &user, now)?;
     let settings = app.settings();
@@ -353,7 +339,7 @@ fn update_key_in(c: &mut Connection, settings: &Settings, user: &AuthUser, id: i
         return Ok(Err(Unchanged::Calendar));
     }
     // One that had run out counts among the live ones again.
-    if before["expires_at"].as_i64().is_some_and(|e| e <= now) && !may_mint(live_keys(&tx, &user.id, now)?) {
+    if run_out(before["expires_at"].as_i64(), now) && !may_mint(live_keys(&tx, &user.id, now)?) {
         return Ok(Err(Unchanged::TooMany));
     }
     tx.execute(
@@ -373,7 +359,7 @@ fn update_key_in(c: &mut Connection, settings: &Settings, user: &AuthUser, id: i
 /// `PUT /api/keys/{id}`: what a key may do, whole. Its maker's alone, and at once: the next request with it is judged by
 /// this, and so is a live connection it opened.
 pub async fn update(State(app): State<App>, user: AuthUser, Path(id): Path<i64>, Json(body): Json<KeyBody>) -> FormResult {
-    only_a_session(&user)?;
+    user.session_only()?;
     // Whose it is comes before what is asked of it, or a key that is not there is a form filled in wrongly.
     let (uid, admin) = (user.id.clone(), user.is_admin);
     app.db.call(move |c| theirs(c, id, &uid, admin)).await??;
@@ -401,7 +387,7 @@ fn roll_key_in(c: &mut Connection, settings: &Settings, user: &AuthUser, id: i64
 
 /// `POST /api/keys/{id}/roll`: a new secret for the same key. The old one stops at once, live connections included.
 pub async fn roll(State(app): State<App>, user: AuthUser, Path(id): Path<i64>) -> FormResult {
-    only_a_session(&user)?;
+    user.session_only()?;
     let settings = app.settings();
     let key = app.db.call(move |c| roll_key_in(c, &settings, &user, id, db::now())).await??;
     app.live_feed.recheck_key(id);
@@ -423,7 +409,7 @@ fn revoke_in(c: &Connection, id: i64, uid: &str, admin: bool, actor: Actor) -> a
 /// `DELETE /api/keys/{id}`: revoke one's own key, or anyone's as an administrator. A key that is not
 /// the caller's to see is not there.
 pub async fn revoke(State(app): State<App>, user: AuthUser, Path(id): Path<i64>) -> ApiResult {
-    only_a_session(&user)?;
+    user.session_only()?;
     let actor = Actor::from(&user);
     let (uid, admin) = (user.id.clone(), user.is_admin);
     let done = app.db.call(move |c| revoke_in(c, id, &uid, admin, actor)).await?;
@@ -509,7 +495,7 @@ fn remove_template_in(c: &Connection, id: i64, uid: &str) -> Result<bool> {
 
 /// `POST /api/keys/templates`: keep a template of one's own, to start keys from. One of the same name is replaced.
 pub async fn save_template(State(app): State<App>, user: AuthUser, Json(body): Json<TemplateBody>) -> Result<axum::response::Response, FormError> {
-    only_a_session(&user)?;
+    user.session_only()?;
     let template = check_template(&body)?;
     let kept = app
         .db
@@ -524,7 +510,7 @@ pub async fn save_template(State(app): State<App>, user: AuthUser, Json(body): J
 
 /// `DELETE /api/keys/templates/{id}`: remove one of one's own templates. Keys made from it stay as they are.
 pub async fn remove_template(State(app): State<App>, user: AuthUser, Path(id): Path<i64>) -> ApiResult {
-    only_a_session(&user)?;
+    user.session_only()?;
     if !app.db.call(move |c| remove_template_in(c, id, &user.id)).await? {
         return Err(ApiError::not_found("Template"));
     }
@@ -537,10 +523,7 @@ mod tests {
     use crate::auth::Perms;
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch("INSERT INTO users(id, name, is_admin, updated_at) VALUES ('u1', 'alice', 1, 1), ('u2', 'bob', 0, 1), ('u3', 'carol', 0, 1)").unwrap();
         c
     }
@@ -611,11 +594,25 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// The moment a key runs out is the same wherever it is asked: in SQL, where keys are counted, cleared away and
+    /// opened, and for one already read, where one is given more time.
+    #[test]
+    fn a_key_has_run_out_at_the_same_moment_in_sql_as_for_one_already_read() {
+        let c = conn();
+        for (end, gone) in [(None, false), (Some(NOW + 1), false), (Some(NOW), true), (Some(NOW - 1), true), (Some(i64::MIN), true), (Some(i64::MAX), false)] {
+            let in_sql: bool = c.query_row(&format!("SELECT {RUN_OUT} FROM (SELECT ?1 AS expires_at, ?2 AS now)"), params![end, NOW], |r| r.get(0)).unwrap();
+            assert_eq!((in_sql, run_out(end, NOW)), (gone, gone), "{end:?}");
+            let live: bool = c.query_row(&format!("SELECT NOT {RUN_OUT} FROM (SELECT ?1 AS expires_at, ?2 AS now)"), params![end, NOW], |r| r.get(0)).unwrap();
+            assert_eq!(live, !gone, "{end:?}: a key is live or it has run out");
+        }
+    }
+
     #[test]
     fn a_key_cannot_make_change_or_revoke_keys() {
         // A leaked key must not be able to mint its own successors: managing keys takes a signed-in browser.
-        assert!(only_a_session(&bob()).is_ok());
-        assert_eq!(only_a_session(&user(Credential::Key { id: 1, grant: KeyGrant::everything() })).unwrap_err().0, StatusCode::FORBIDDEN);
+        assert!(bob().session_only().is_ok());
+        let refused = user(Credential::Key { id: 1, grant: KeyGrant::everything() }).session_only().unwrap_err();
+        assert_eq!((refused.0, refused.1), (StatusCode::FORBIDDEN, t("server.keys.session_needed", &[])));
     }
 
     // ---- templates of one's own
@@ -778,7 +775,7 @@ mod tests {
             assert!(check(&body(json!({ "permissions": [p], "people": "everyone" })), &alice(), NOW).is_ok(), "{p}");
         }
         // Somebody who manages FinStats without seeing everybody cannot give a key an import, which is everybody's.
-        // (Nor import themselves: `api::may_locate`.)
+        // (Nor import themselves: `auth::Historian`.)
         let manager = AuthUser { perms: Perms { manage: true, ..Default::default() }, ..bob() };
         assert_eq!(refused(json!({ "permissions": ["imports:edit"] }), &manager), Some("permissions"));
         assert!(check(&body(json!({ "permissions": ["activity:edit", "settings:edit"] })), &manager, NOW).is_ok());

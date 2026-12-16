@@ -564,12 +564,7 @@ pub fn listing(conn: &Connection, user_id: &str, everyone: bool, access: &Access
     }
     let requests = open_requests(conn, user_id, everyone)?;
     // What the calendar keeps from them, their list does not tell either: a hidden show's next episode is its day.
-    let mut calendar = vec![];
-    for entry in crate::pipeline::entries_for(conn, 90, user_id, false)? {
-        if crate::pipeline::seen_by(conn, access, &entry.0)? {
-            calendar.push(entry);
-        }
-    }
+    let calendar = crate::pipeline::entries_for(conn, 90, user_id, false, access)?;
 
     let mut out = vec![];
     for k in &keys {
@@ -718,10 +713,7 @@ mod tests {
     use serde_json::json;
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             r#"INSERT INTO items(id, type, name, production_year, provider_ids, removed, updated_at) VALUES
                 ('bbb', 'Movie', 'Big Buck Bunny', 2008, '{"Tmdb":"10378","Imdb":"tt1254207"}', 0, 0),

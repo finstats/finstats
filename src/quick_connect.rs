@@ -763,7 +763,7 @@ mod tests {
         assert_eq!(read(start(State(app.clone()), at("203.0.113.7"), HeaderMap::new()).await).await.0, 429, "the eleventh in five minutes");
         assert_eq!(read(start(State(app.clone()), at("203.0.113.8"), HeaderMap::new()).await).await.0, 200, "another address");
         assert_eq!(jf.count("/QuickConnect/Initiate"), 11);
-        assert_eq!(app.login_attempts.lock().unwrap().remembered(), 0, "no password was tried");
+        assert_eq!(crate::auth::attempts(&app).remembered(), 0, "no password was tried");
         // An id that is nobody's is a guess, and guesses are counted the same.
         for _ in 0..10 {
             assert_eq!(poll(&app, "203.0.113.9", &HeaderMap::new(), "guess").await.0, 404);

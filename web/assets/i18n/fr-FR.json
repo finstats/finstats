@@ -1805,7 +1805,6 @@
       }
     },
     "keys": {
-      "session_only": "Connectez-vous pour gérer les clés ; une clé ne peut ni créer, ni modifier, ni révoquer de clés",
       "session_needed": "Connectez-vous pour faire ceci ; une clé ne le peut pas",
       "name": "Donnez à la clé un nom de 60 caractères au plus",
       "too_many": "Vous avez déjà {max} clés ; révoquez-en une d’abord",
@@ -1831,7 +1830,6 @@
       "unknown_preset": "`{preset}` ne désigne aucun préréglage FinUI : un code compte une lettre ou un chiffre par choix, comme 0101"
     },
     "public": {
-      "session_only": "Connectez-vous pour publier un profil ; une clé ne peut rien rendre public",
       "not_allowed": "Aucun administrateur n’a autorisé les profils publics sur ce serveur",
       "page_title": "Un profil FinStats",
       "page_title_named": "{name} sur FinStats",

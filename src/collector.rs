@@ -1853,10 +1853,7 @@ mod tests {
     fn plays_that_end_together_are_closed_in_one_go_and_each_title_regrouped_once() {
         // Each ended play was its own database call and its own group detection over its title's whole history: 245
         // plays a second, so 25,000 ending together took over four minutes, while the collector read nothing new.
-        let mut c = crate::db::rusqlite::Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let mut c = crate::db::test_conn();
         let play = |user: &str, item: &str, started: i64| PlayRecord {
             source: "live", active: true, user_id: user.into(), user_name: user.into(), item_id: item.into(), item_name: item.into(),
             item_type: "Movie".into(), started_at: started, ended_at: started + 5, play_method: "DirectPlay".into(), ..Default::default()
@@ -1877,11 +1874,7 @@ mod tests {
     }
 
     fn migrated() -> crate::db::rusqlite::Connection {
-        let c = crate::db::rusqlite::Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
-        c
+        crate::db::test_conn()
     }
 
     fn playing(user: &str, item: &str, device: &str) -> PlayRecord {

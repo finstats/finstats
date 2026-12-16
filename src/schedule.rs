@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use anyhow::Result;
 
 use crate::db::rusqlite::{Connection, params};
-use crate::state::Settings;
+use crate::state::{App, Settings};
 
 /// What sets a job off.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -239,6 +239,29 @@ pub async fn caught<T: Send + 'static>(run: impl std::future::Future<Output = Re
     }
 }
 
+/// Starts job `id` unless it is running already (false then), the one way a job that reads from somewhere is run: its
+/// `work` in a task of its own (`caught`) under the time limit of the trigger that started it (`within`), a failure
+/// told to whoever asked to hear of one (`tell`), and the job finished with what the work answered. What a job does
+/// once its work is done (read the places again, start the look for changes) belongs in `work`, where a panic is the
+/// job's failure; the run it is finished through (`TaskRun`) finishes it whatever happens out here. A job run by hand
+/// speaks the language of whoever ran it; one its trigger started, the source's.
+pub fn start<F>(app: &App, id: &'static str, starting: &str, limit: Option<std::time::Duration>, tell: bool, work: impl FnOnce(App) -> F + Send + 'static) -> bool
+where
+    F: std::future::Future<Output = Result<String>> + Send + 'static,
+{
+    let Some(run) = app.tasks.start(id, starting) else { return false };
+    let app = app.clone();
+    tokio::spawn(crate::i18n::carry(async move {
+        let working = app.clone();
+        let outcome = caught(async move { within(limit, work(working)).await }).await;
+        if let (true, Err(e)) = (tell, &outcome) {
+            crate::notify::task_failed(&app, id, &format!("{e:#}")).await;
+        }
+        run.finish(outcome.map(|m| (m, None)));
+    }));
+    true
+}
+
 /// "2 hours", "90 minutes": a limit as the owner set it.
 fn human(s: i64) -> String {
     match s {
@@ -295,10 +318,10 @@ mod tests {
     fn snapshot_with(done: &[(&'static str, i64, i64)], running: &[&'static str]) -> Vec<crate::state::TaskState> {
         let tasks = crate::state::Tasks::new();
         tasks.remember(done.iter().map(|&(task, started, finished)| LastRun { task: task.into(), ok: true, started_at: Some(started), finished_at: Some(finished), message: None, error: None }).collect());
-        for id in running {
-            tasks.try_start(id, "Starting…");
-        }
-        tasks.snapshot()
+        let running: Vec<_> = running.iter().map(|id| tasks.start(id, "Starting…")).collect();
+        let snapshot = tasks.snapshot();
+        drop(running);
+        snapshot
     }
 
     #[test]
@@ -382,16 +405,11 @@ mod tests {
 
     #[test]
     fn a_finished_run_is_remembered_across_a_restart() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         let tasks = crate::state::Tasks::new();
-        tasks.try_start("sync_users", "Starting…");
-        tasks.finish("sync_users", Ok(("12 users".into(), None)));
-        tasks.try_start("sync_server", "Starting…");
-        tasks.finish("sync_server", Err(anyhow::anyhow!("Jellyfin answered 500")));
-        tasks.try_start("sync_events", "Starting…");
+        tasks.start("sync_users", "Starting…").unwrap().finish(Ok(("12 users".into(), None)));
+        tasks.start("sync_server", "Starting…").unwrap().finish(Err(anyhow::anyhow!("Jellyfin answered 500")));
+        let _still_running = tasks.start("sync_events", "Starting…").unwrap();
         assert_eq!(save_runs(&c, &tasks.snapshot()).unwrap(), 2, "a job still running has nothing to keep yet");
         assert_eq!(save_runs(&c, &tasks.snapshot()).unwrap(), 0, "nothing newer, nothing written");
         // A row a job that no longer exists left behind (`sync_artwork`, from while 2.0.4 was being made) is passed over.
@@ -509,6 +527,36 @@ mod tests {
         let said = format!("{:#}", failed.expect_err("a panic came back as a success"));
         assert!(said.contains("index out of bounds"), "{said}");
         assert_eq!(caught(async { Ok::<_, anyhow::Error>(7) }).await.unwrap(), 7);
+    }
+
+    /// What a job does once its work is done (read the places again, start the next job) is part of its work: a
+    /// panic there is the job's failure, said as one, and the job can be started again.
+    #[tokio::test]
+    async fn a_started_job_is_finished_whatever_its_work_does() {
+        let app = crate::state::test_app();
+        let ended = |app: crate::state::App| async move {
+            loop {
+                let task = app.tasks.snapshot().into_iter().find(|t| t.id == "geoip").unwrap();
+                if task.state != "running" {
+                    break task;
+                }
+                tokio::task::yield_now().await;
+            }
+        };
+        let (go, gone) = tokio::sync::oneshot::channel::<()>();
+        assert!(start(&app, "geoip", "Starting…", None, false, |_| async move {
+            let _ = gone.await;
+            if true { panic!("the places could not be read again") }
+            Ok("downloaded".to_string())
+        }));
+        assert!(!start(&app, "geoip", "Starting…", None, false, |_| async { Ok(String::new()) }), "started twice");
+        go.send(()).unwrap();
+        let failed = ended(app.clone()).await;
+        assert_eq!(failed.state, "error");
+        assert!(failed.error.is_some_and(|e| e.contains("the places could not be read again")), "it does not say why");
+        assert!(start(&app, "geoip", "Starting…", None, false, |_| async { Ok("downloaded".to_string()) }), "a job that failed is not started again");
+        let done = ended(app).await;
+        assert_eq!((done.state, done.message.as_deref()), ("ok", Some("downloaded")));
     }
 
     #[test]

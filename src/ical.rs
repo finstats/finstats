@@ -175,13 +175,7 @@ async fn agenda(app: &App, days: i64, subject: String, mine: bool, own: bool, re
         .db
         .call(move |c| {
             let access = crate::access::Access::of(c, &reader_id, reader_admin)?;
-            let mut kept = vec![];
-            for (e, you) in crate::pipeline::entries_for(c, days, &subject, mine)? {
-                if crate::pipeline::seen_by(c, &access, &e)? {
-                    kept.push((e, you));
-                }
-            }
-            Ok(kept)
+            crate::pipeline::entries_for(c, days, &subject, mine, &access)
         })
         .await?;
     let now = db::now();

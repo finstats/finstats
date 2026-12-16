@@ -1805,7 +1805,6 @@
       }
     },
     "keys": {
-      "session_only": "Logga in för att hantera nycklar; en nyckel kan inte skapa, ändra eller återkalla nycklar",
       "session_needed": "Logga in för att göra detta; en nyckel kan inte göra det",
       "name": "Ge nyckeln ett namn på högst 60 tecken",
       "too_many": "Du har redan {max} nycklar; återkalla en först",
@@ -1831,7 +1830,6 @@
       "unknown_preset": "`{preset}` motsvarar ingen förinställning i FinUI: en kod är en bokstav eller siffra per val, till exempel 0101"
     },
     "public": {
-      "session_only": "Logga in för att publicera en profil; en nyckel kan inte göra något offentligt",
       "not_allowed": "En administratör har inte tillåtit offentliga profiler på den här servern",
       "page_title": "En profil i FinStats",
       "page_title_named": "{name} på FinStats",

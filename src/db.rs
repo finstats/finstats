@@ -1208,6 +1208,19 @@ pub fn after_commit<T, E: std::fmt::Display>(what: &str, derived: std::result::R
     derived.inspect_err(|e| tracing::warn!("{what} is saved, but what is worked out from it afterwards failed and waits for the next time: {e:#}")).ok()
 }
 
+/// A database for one test: in memory, every migration run, and foreign keys on, said by name as every connection
+/// FinStats opens says it (`Db::open`; the SQLite built in has them on by itself, and a test must not depend on that).
+/// Each test module opened and migrated its own.
+#[cfg(test)]
+pub(crate) fn test_conn() -> Connection {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+    for m in MIGRATIONS {
+        c.execute_batch(m).unwrap();
+    }
+    c
+}
+
 /// For tests: from here on, working out who watched together fails, as it does when the write lock cannot be had in
 /// time. Two plays nobody has grouped yet give a regrouping of everything something to write, and a trigger refuses it
 /// (a play's group is also cleared as it moves to the trash or back, which is no regrouping and goes through).
@@ -1439,14 +1452,27 @@ mod tests {
         assert_eq!((key(3).0, key(3).1), (Grants::default(), false));
     }
 
+    /// A test's own connection runs under what the server's connections run under: the same schema, and foreign keys
+    /// held, so a test cannot keep a row whose parent is gone, which the server refuses.
+    #[test]
+    fn a_tests_database_holds_what_the_servers_holds() {
+        let pragma = |c: &Connection, name: &str| -> i64 { c.query_row(&format!("PRAGMA {name}"), [], |r| r.get(0)).unwrap() };
+        let schema = |c: &Connection| -> Vec<String> {
+            c.prepare("SELECT type || ' ' || name FROM sqlite_master ORDER BY 1").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        let (own, served) = (test_conn(), Db::open_in_memory().unwrap());
+        let served = served.conn().unwrap();
+        assert_eq!((pragma(&own, "foreign_keys"), pragma(&served, "foreign_keys")), (1, 1));
+        assert_eq!(schema(&own), schema(&served));
+        own.execute_batch("INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES (1, 'live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 100, 700, 600)").unwrap();
+        assert!(own.execute("INSERT INTO playback_events(playback_id, at, kind) VALUES (2, 100, 'pause')", []).is_err(), "an event of a play that is not there was kept");
+    }
+
     #[test]
     fn keys_and_an_audit_log_arrive_together() {
         // A long-lived credential without a record of what it did would be a step backwards, so the
         // two tables are one migration.
-        let c = Connection::open_in_memory().unwrap();
-        for m in MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = test_conn();
         c.execute_batch(
             "INSERT INTO api_keys(token_hash, user_id, name, created_at) VALUES ('h', 'u1', 'laptop', 1);
              INSERT INTO audit(at, kind, user_id, user_name, ip, key_id, target, detail, outcome) VALUES (1, 'key_created', 'u1', 'alice', '192.168.1.10', 1, '1', '{}', 'ok');",

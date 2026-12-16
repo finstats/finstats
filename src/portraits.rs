@@ -54,24 +54,15 @@ const GIVE_UP_AFTER: usize = 5;
 /// Starts the job; false when it is already running or Jellyfin is not set up.
 pub fn spawn(app: &App) -> bool {
     let Some(jf) = app.jellyfin() else { return false };
-    if !app.tasks.try_start(TASK, &i18n::t("server.sync.starting", &[])) {
-        return false;
-    }
-    let app = app.clone();
-    tokio::spawn(i18n::carry(async move {
-        let work = app.clone();
-        let outcome = crate::schedule::caught(async move { run(&work, &jf).await }).await;
-        if let Err(e) = &outcome {
-            crate::notify::task_failed(&app, TASK, &format!("{e:#}")).await;
-        }
+    crate::schedule::start(app, TASK, &i18n::t("server.sync.starting", &[]), None, true, move |app| async move {
+        let (said, saved) = run(&app, &jf).await?;
         // The portraits Jellyfin saved reach FinStats the way any change made there does; started before this job
         // says it is done, so whoever waits for it finds the look for changes already going.
-        if outcome.as_ref().is_ok_and(|(_, n)| *n > 0) {
+        if saved > 0 {
             crate::sync::spawn(&app, "sync_changes");
         }
-        app.tasks.finish(TASK, outcome.map(|(m, _)| (m, None)));
-    }));
-    true
+        Ok(said)
+    })
 }
 
 /// People asked for their provider ids at a time.
@@ -187,11 +178,7 @@ mod tests {
     use serde_json::json;
 
     fn db() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
-        c
+        crate::db::test_conn()
     }
 
     fn credit(c: &Connection, item: &str, person: &str, has_image: i64) {

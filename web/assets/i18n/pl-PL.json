@@ -2040,7 +2040,6 @@
       }
     },
     "keys": {
-      "session_only": "Zaloguj się, aby zarządzać kluczami; klucz nie może tworzyć, zmieniać ani unieważniać kluczy",
       "session_needed": "Zaloguj się, aby to zrobić; klucz tego nie może",
       "name": "Nadaj kluczowi nazwę o długości do 60 znaków",
       "too_many": "Masz już {max} kluczy (maksimum); najpierw unieważnij jeden",
@@ -2066,7 +2065,6 @@
       "unknown_preset": "`{preset}` nie jest presetem FinUI: kod to jedna litera lub cyfra na każdy wybór, np. 0101"
     },
     "public": {
-      "session_only": "Zaloguj się, aby opublikować profil; klucz nie może niczego upubliczniać",
       "not_allowed": "Administrator nie zezwolił na profile publiczne na tym serwerze",
       "page_title": "Profil FinStats",
       "page_title_named": "{name} w FinStats",

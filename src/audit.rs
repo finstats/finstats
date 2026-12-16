@@ -154,8 +154,7 @@ const SORTS: [(&str, &str); 4] = [("when", "a.at"), ("kind", "a.kind"), ("user",
 
 /// One page of the log, newest first unless asked otherwise, with the kinds it holds for the filter.
 pub fn list(conn: &Connection, q: &AuditQuery) -> Result<Value> {
-    let page = crate::stats::page_number(q.page);
-    let per_page = q.per_page.unwrap_or(50).clamp(1, 200);
+    let page = crate::stats::Page::of(q.page, q.per_page, 50, 200);
     let mut clauses: Vec<String> = vec![];
     let mut args: Vec<SqlValue> = vec![];
     if let Some(k) = q.kind.as_deref().filter(|k| !k.is_empty()) {
@@ -180,9 +179,10 @@ pub fn list(conn: &Connection, q: &AuditQuery) -> Result<Value> {
             "SELECT a.id, a.at, a.kind, a.user_id, a.user_name, (u.image_tag IS NOT NULL) AS has_image, a.ip, a.key_id, k.name AS key_name,
                     a.target, a.detail, a.outcome
              FROM audit a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN api_keys k ON k.id = a.key_id {wh}
-             ORDER BY {} LIMIT {per_page} OFFSET {}",
+             ORDER BY {} LIMIT {} OFFSET {}",
             order_by(&SORTS, q.sort.as_deref(), q.dir.as_deref(), "a.at DESC, a.id DESC"),
-            (page - 1) * per_page
+            page.limit(),
+            page.offset()
         ),
         &args,
     )?;
@@ -192,7 +192,7 @@ pub fn list(conn: &Connection, q: &AuditQuery) -> Result<Value> {
     }
     let mut stmt = conn.prepare("SELECT DISTINCT kind FROM audit ORDER BY kind")?;
     let kinds: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
-    Ok(json!({ "total": total, "page": page, "per_page": per_page, "rows": rows, "kinds": kinds }))
+    Ok(json!({ "total": total, "page": page.number(), "per_page": page.limit(), "rows": rows, "kinds": kinds }))
 }
 
 /// `GET /api/audit`, for Jellyfin administrators only: it names who changed what.
@@ -208,11 +208,7 @@ mod tests {
     use serde_json::json;
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
-        c
+        crate::db::test_conn()
     }
 
     fn by(name: &str) -> Actor {

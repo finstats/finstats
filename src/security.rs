@@ -1041,8 +1041,7 @@ fn alert_json(r: &crate::db::rusqlite::Row) -> crate::db::rusqlite::Result<Value
 
 pub async fn alerts(State(app): State<App>, user: AuthUser, Query(q): Query<AlertsQuery>) -> ApiResult {
     gate(&user)?;
-    let per_page = q.per_page.unwrap_or(25).clamp(1, 100);
-    let page = crate::stats::page_number(q.page);
+    let page = crate::stats::Page::of(q.page, q.per_page, 25, 100);
     // The page's person picker sends several (`a,b`), as every filter does; read as one id it matched nobody.
     let who: Vec<String> = q.user_id.as_deref().unwrap_or_default().split(',').map(norm_id).filter(|s| !s.is_empty()).collect();
     let status = q.status.unwrap_or_else(|| "open".into());
@@ -1066,11 +1065,12 @@ pub async fn alerts(State(app): State<App>, user: AuthUser, Query(q): Query<Aler
             let sql = format!(
                 "SELECT a.id, a.kind, a.severity, a.user_id, COALESCE(u.name, a.user_name), a.at, a.details, a.resolved_at, a.resolved_by, a.note, a.muted, (u.image_tag IS NOT NULL)
                  FROM security_alerts a LEFT JOIN users u ON u.id = a.user_id WHERE {wh}
-                 ORDER BY a.at DESC, a.id DESC LIMIT {per_page} OFFSET {}",
-                (page - 1) * per_page
+                 ORDER BY a.at DESC, a.id DESC LIMIT {} OFFSET {}",
+                page.limit(),
+                page.offset()
             );
             let rows: Vec<Value> = c.prepare(&sql)?.query_map(params_from_iter(args.iter()), alert_json)?.collect::<Result<_, _>>()?;
-            Ok(json!({ "rows": rows, "total": total, "open": open, "page": page, "per_page": per_page }))
+            Ok(json!({ "rows": rows, "total": total, "open": open, "page": page.number(), "per_page": page.limit() }))
         })
         .await?;
     let lang = crate::i18n::current();
@@ -1093,7 +1093,7 @@ pub async fn resolve(State(app): State<App>, Manager(user): Manager, Path(id): P
     gate(&user)?;
     // A leaked key must not be able to set aside what would report it: muted for good, or closed one alert at a time as
     // `resolve_all` would close them all.
-    crate::keys::needs_a_session(&user)?;
+    user.session_only()?;
     let note = body.note.map(|n| n.trim().chars().take(500).collect::<String>()).filter(|n| !n.is_empty());
     let mute = body.mute;
     let actor = crate::audit::Actor::from(&user);
@@ -1145,7 +1145,7 @@ pub async fn reopen(State(app): State<App>, Manager(user): Manager, Path(id): Pa
 
 pub async fn resolve_all(State(app): State<App>, Manager(user): Manager) -> ApiResult {
     gate(&user)?;
-    crate::keys::needs_a_session(&user)?;
+    user.session_only()?;
     let actor = crate::audit::Actor::from(&user);
     let n = app
         .db
@@ -1161,10 +1161,12 @@ pub async fn download_database(State(app): State<App>, Manager(user): Manager) -
     if std::env::var("FINSTATS_GEOIP_DB").is_ok_and(|p| !p.trim().is_empty()) {
         return Err(ApiError::bad_request(crate::i18n::t("server.security.database_from_env", &[])));
     }
-    crate::api::by_hand(&user, "geoip")?;
+    // The minute is for a download that was started: one already going gives it back.
+    let minute = crate::api::Minute::take(&app, &user, "geoip")?;
     if !geo::spawn_download(&app) {
         return Err(ApiError::new(StatusCode::CONFLICT, crate::i18n::t("server.security.already_downloading", &[])));
     }
+    minute.spent();
     crate::audit::record(&app, crate::audit::Entry::new("task_run", crate::audit::Actor::from(&user)).target("geoip"));
     Ok((StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response())
 }
@@ -1185,8 +1187,24 @@ mod tests {
         let refused = |r: ApiResult<Response>| r.err().map(|e| e.0);
         assert_eq!(refused(download_database(State(app.clone()), Manager(manager.clone())).await), Some(StatusCode::FORBIDDEN));
         let reader = AuthUser { perms: crate::auth::Perms { see_network: true, see_everyone: true, ..manager.perms }, ..manager };
-        crate::api::by_hand(&reader, "geoip").unwrap();
+        crate::api::by_hand(&app, &reader, "geoip").unwrap();
         assert_eq!(refused(download_database(State(app.clone()), Manager(reader)).await), Some(StatusCode::TOO_MANY_REQUESTS), "the job was run a moment ago");
+    }
+
+    /// The minute is for a download that was started. One refused because the database was already being fetched
+    /// started nothing, and cost the manager the minute all the same.
+    #[tokio::test]
+    async fn a_download_already_going_does_not_cost_the_managers_minute() {
+        let app = crate::state::test_app();
+        let reader = AuthUser {
+            id: "m-geo-2".into(), name: "mallory".into(), is_admin: false, credential: crate::auth::Credential::Session, ip: None,
+            perms: crate::auth::Perms { manage: true, see_network: true, see_everyone: true, ..Default::default() },
+        };
+        let going = app.tasks.start("geoip", "Starting").expect("the schedule's own download");
+        let refused = download_database(State(app.clone()), Manager(reader.clone())).await;
+        assert_eq!(refused.err().map(|e| e.0), Some(StatusCode::CONFLICT), "already downloading");
+        going.finish(Ok(("done".into(), None)));
+        assert!(crate::api::by_hand(&app, &reader, "geoip").is_ok(), "a download that never started cost the minute");
     }
 
     /// An alert is set aside with a signed-in browser, one at a time as all at once: a leaked key could otherwise close,
@@ -1527,11 +1545,7 @@ mod tests {
     }
 
     fn conn() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
-        c
+        crate::db::test_conn()
     }
 
     /// Alice at home in London and in New York twenty minutes later, both a moment ago.

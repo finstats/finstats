@@ -132,14 +132,8 @@ pub fn spawn_within(app: &App, id: &'static str, limit: Option<Duration>) -> boo
         return false;
     }
     let Some(jf) = app.jellyfin() else { return false };
-    if !app.tasks.try_start(id, &crate::i18n::t("server.sync.starting", &[])) {
-        return false;
-    }
-    let app = app.clone();
-    // A job run by hand speaks the language of whoever ran it; one its trigger started, the source's.
-    tokio::spawn(crate::i18n::carry(async move {
-        let work = app.clone();
-        let outcome = crate::schedule::caught(async move { let app = work; crate::schedule::within(limit, async { match id {
+    crate::schedule::start(app, id, &crate::i18n::t("server.sync.starting", &[]), limit, true, move |app| async move {
+        match id {
             "sync_users" => sync_users(&app, &jf).await,
             "sync_libraries" => {
                 let done = sync_libraries(&app, &jf).await;
@@ -165,15 +159,8 @@ pub fn spawn_within(app: &App, id: &'static str, limit: Option<Duration>) -> boo
                 done
             }
             other => Err(anyhow!("unknown task {other}")),
-        } })
-        .await })
-        .await;
-        if let Err(e) = &outcome {
-            crate::notify::task_failed(&app, id, &format!("{e:#}")).await;
         }
-        app.tasks.finish(id, outcome.map(|m| (m, None)));
-    }));
-    true
+    })
 }
 
 /// After a library read: what arrived, as notifications. Never a reason for the read to fail.
@@ -218,9 +205,7 @@ const SCAN_CHECK_EVERY_S: i64 = 300;
 /// manager asked for (`by_manager`) is counted apart when pruning ([`crate::backup::prune`]).
 pub fn run_backup(app: &App, actor: Option<crate::audit::Actor>, by_manager: bool) -> bool {
     const ID: &str = "backup";
-    if !app.tasks.try_start(ID, &crate::i18n::t("server.sync.writing_backup", &[])) {
-        return false;
-    }
+    let Some(run) = app.tasks.start(ID, &crate::i18n::t("server.sync.writing_backup", &[])) else { return false };
     let app = app.clone();
     let automatic = actor.is_none();
     // The work is blocking; it runs inside a future that carries the language of whoever asked for it (none, for a
@@ -249,7 +234,7 @@ pub fn run_backup(app: &App, actor: Option<crate::audit::Actor>, by_manager: boo
             let (app, message) = (app.clone(), format!("{e:#}"));
             tokio::spawn(async move { crate::notify::backup_failed(&app, &message).await });
         }
-        app.tasks.finish(ID, outcome);
+        run.finish(outcome);
     });
     tokio::task::spawn_blocking(move || tokio::runtime::Handle::current().block_on(job));
     true
@@ -1606,10 +1591,7 @@ mod tests {
         assert_eq!(stamp(1000, 5), 1005);
         assert_eq!(stamp(1000, -3600), 1000);
         // And a page is stored so: a read begun an hour ahead of the clock, which is the clock set back an hour since.
-        let mut c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let mut c = crate::db::test_conn();
         let started = db::now() + 3600;
         let page = [json!({ "Id": "m1", "Name": "Big Buck Bunny", "Type": "Movie" }), json!({ "Name": "no id" }), json!({ "Id": "m2", "Name": "Sintel", "Type": "Movie" })];
         assert_eq!(store_page(&mut c, "films", &page, started).unwrap(), 2, "what could be stored is what is counted");
@@ -1695,10 +1677,7 @@ mod tests {
 
     #[test]
     fn a_portrait_replaced_in_jellyfin_reaches_every_title_the_person_is_in() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         for movie in ["m1", "m2"] {
             store_people(&c, &json!({ "Id": movie, "People": [{ "Id": "p1", "Name": "alice", "Type": "Actor", "PrimaryImageTag": "old" }] })).unwrap();
         }
@@ -1725,10 +1704,7 @@ mod tests {
 
     #[test]
     fn a_title_edited_in_jellyfin_is_stored_with_its_cast_and_nothing_is_removed() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         upsert_item(&c, "films", &json!({ "Id": "m1", "Name": "Big Buck Bunny", "Type": "Movie", "Overview": "old", "ImageTags": { "Primary": "p-old" } }), 100).unwrap();
         upsert_item(&c, "films", &json!({ "Id": "m2", "Name": "Sintel", "Type": "Movie" }), 100).unwrap();
         store_people(&c, &json!({ "Id": "m1", "People": [{ "Id": "a1", "Name": "alice", "Type": "Actor" }] })).unwrap();
@@ -1755,10 +1731,7 @@ mod tests {
     /// out rather than letting them in: it read as "not disabled", and enabled again everybody Jellyfin had disabled.
     #[test]
     fn a_user_whose_read_does_not_say_they_may_sign_in_is_kept_out() {
-        let mut c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let mut c = crate::db::test_conn();
         let users = [
             json!({ "Id": "a1", "Name": "alice", "Policy": { "IsAdministrator": true, "IsDisabled": false } }),
             json!({ "Id": "b2", "Name": "bob", "Policy": { "IsAdministrator": false } }),
@@ -1771,10 +1744,7 @@ mod tests {
 
     #[test]
     fn a_user_missing_from_the_read_is_removed_even_by_a_read_in_the_same_second() {
-        let mut c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let mut c = crate::db::test_conn();
         let user = |id: &str, name: &str| json!({ "Id": id, "Name": name, "Policy": { "IsAdministrator": false, "IsDisabled": false } });
         let removed = |c: &Connection, id: &str| c.query_row("SELECT removed FROM users WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap();
         assert_eq!(store_users(&mut c, &[user("a1", "alice"), user("b2", "bob")], false, 100).unwrap(), None);
@@ -1797,10 +1767,7 @@ mod tests {
     /// here, and a read that drops their policy opens nothing.
     #[test]
     fn the_users_read_keeps_what_jellyfin_lets_each_person_see() {
-        let mut c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let mut c = crate::db::test_conn();
         c.execute_batch("INSERT INTO items(id, library_id, type, name, removed, updated_at) VALUES ('bbb', 'films', 'Movie', 'Big Buck Bunny', 0, 0), ('late', 'adult', 'Movie', 'Elephants Dream', 0, 0);").unwrap();
         let kept_out = json!({ "Id": "B2", "Name": "bob", "Policy": { "IsAdministrator": false, "IsDisabled": false, "EnableAllFolders": false, "EnabledFolders": ["FILMS"] } });
         store_users(&mut c, &[kept_out], false, 100).unwrap();
@@ -1814,10 +1781,7 @@ mod tests {
     /// cleared every one of them until the next read: refused like the library's and the users' guards.
     #[test]
     fn a_read_of_somebodys_flags_that_comes_back_empty_keeps_them() {
-        let mut c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let mut c = crate::db::test_conn();
         let played = |id: String| json!({ "Id": id, "UserData": { "Played": true, "PlayCount": 1 } });
         let flags = |c: &Connection| c.query_row("SELECT COUNT(*) FROM user_items WHERE user_id = 'a1'", [], |r| r.get::<_, i64>(0)).unwrap();
         let many: Vec<Value> = (0..300).map(|n| played(format!("m{n}"))).collect();
@@ -1840,10 +1804,7 @@ mod tests {
     /// library read's business (it has marked them removed), not a broken read of the flags, which halted FinStats.
     #[test]
     fn flags_on_titles_the_library_lost_are_not_a_shrink() {
-        let mut c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let mut c = crate::db::test_conn();
         let played = |id: String| json!({ "Id": id, "UserData": { "Played": true, "PlayCount": 1 } });
         let all: Vec<Value> = (0..1550).map(|n| played(format!("e{n}"))).collect();
         assert_eq!(store_user_items(&mut c, "a1", &all, false).unwrap(), None);
@@ -1860,10 +1821,7 @@ mod tests {
     /// A title's original-language name is kept beside Jellyfin's, so a history that knew it only by that name finds it.
     #[test]
     fn a_title_keeps_its_original_name() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         let original = |c: &Connection| -> Option<String> { c.query_row("SELECT original_title FROM items WHERE id = 's1'", [], |r| r.get(0)).unwrap() };
         upsert_item(&c, "shows", &json!({ "Id": "s1", "Name": "Squid Game", "OriginalTitle": "오징어 게임", "Type": "Series" }), 100).unwrap();
         assert_eq!(original(&c).as_deref(), Some("오징어 게임"));
@@ -1874,10 +1832,7 @@ mod tests {
     /// A title keeps the genres and studios one could have: every page about genres unpacks every title's.
     #[test]
     fn a_title_keeps_no_more_genres_and_studios_than_one_could_have() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         let many: Vec<String> = (0..5000).map(|n| format!("Genre {n}")).collect();
         let studios: Vec<Value> = (0..5000).map(|n| json!({ "Name": format!("Studio {n}") })).collect();
         upsert_item(&c, "films", &json!({ "Id": "f", "Name": "Sintel", "Type": "Movie", "Genres": many, "Studios": studios }), 100).unwrap();
@@ -1889,10 +1844,7 @@ mod tests {
     /// The language a title was made in (Jellyfin 12) is kept as one code, and a server that does not say leaves none.
     #[test]
     fn a_title_keeps_the_language_it_was_made_in() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         let made_in = |c: &Connection| -> Option<String> { c.query_row("SELECT original_language FROM items WHERE id = 's1'", [], |r| r.get(0)).unwrap() };
         upsert_item(&c, "shows", &json!({ "Id": "s1", "Name": "Squid Game", "OriginalLanguage": "ko", "Type": "Series" }), 100).unwrap();
         assert_eq!(made_in(&c).as_deref(), Some("kor"));
@@ -1904,10 +1856,7 @@ mod tests {
     /// every such file reads as a missing episode beside it.
     #[test]
     fn an_episode_keeps_where_its_file_ends() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         let end = |c: &Connection| -> Option<i64> { c.query_row("SELECT index_number_end FROM items WHERE id = 'e1'", [], |r| r.get(0)).unwrap() };
         upsert_item(&c, "shows", &json!({ "Id": "e1", "Name": "Pilot", "Type": "Episode", "IndexNumber": 1, "IndexNumberEnd": 2 }), 100).unwrap();
         assert_eq!(end(&c), Some(2));
@@ -1919,10 +1868,7 @@ mod tests {
     /// health counted every number between it and the next episode, at every library read for good.
     #[test]
     fn an_episode_number_no_jellyfin_keeps_is_no_number() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         upsert_item(&c, "shows", &json!({ "Id": "e1", "Name": "Pilot", "Type": "Episode", "IndexNumber": i64::MIN, "ParentIndexNumber": 1i64 << 40, "IndexNumberEnd": -2 }), 100).unwrap();
         let numbers: (Option<i64>, Option<i64>, Option<i64>) =
             c.query_row("SELECT index_number, parent_index_number, index_number_end FROM items WHERE id = 'e1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
@@ -1937,10 +1883,7 @@ mod tests {
     /// items in keys FinStats cannot read must count as an empty read, not a full one.
     #[test]
     fn an_item_finstats_cannot_read_is_not_counted_as_read() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         assert!(upsert_item(&c, "lib1", &json!({ "Id": "m1", "Name": "Big Buck Bunny", "Type": "Movie" }), 100).unwrap());
         assert!(!upsert_item(&c, "lib1", &json!({ "id": "m2", "name": "Sintel", "type": "Movie" }), 100).unwrap());
     }
@@ -1950,10 +1893,7 @@ mod tests {
     /// the totals for ever, and their plays are never re-linked to where the files went.
     #[test]
     fn the_titles_of_a_library_deleted_in_jellyfin_go_with_it() {
-        let mut c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let mut c = crate::db::test_conn();
         let lib = |id: &str, name: &str| json!({ "id": id, "name": name, "collection_type": "movies" });
         assert_eq!(store_libraries(&mut c, &[lib("films", "Films"), lib("old", "Old films")], false, 100).unwrap(), None);
         for (item, library) in [("m1", "films"), ("m2", "old")] {
@@ -1968,10 +1908,7 @@ mod tests {
     /// the episode's. A play FinStats recorded itself was named by the session and is left alone.
     #[test]
     fn an_imported_episode_play_is_called_what_the_library_calls_the_episode() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, type, name, series_id, updated_at) VALUES ('s1', 'Series', 'Big Buck Bunny', NULL, 1), ('e1', 'Episode', 'The Big Meadow', 's1', 1);
              INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, series_id, series_name, started_at, ended_at, duration_s) VALUES
@@ -1987,10 +1924,7 @@ mod tests {
 
     #[test]
     fn re_linking_a_renamed_item_does_not_leave_the_same_evening_twice() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         // The track was re-added in Jellyfin, so it has a new id: `old-id` is gone and `new-id` is
         // what is there now. A Jellystat import was linked to it long ago; a Streamystats import of
         // the same evening still carries the old id, so nothing matched it when it was written.
@@ -2019,10 +1953,7 @@ mod tests {
 
     #[test]
     fn a_library_read_tells_imported_plays_what_they_were_watching() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         // History imported before FinStats had ever read the library: one tracker guessed the type
         // wrong, another could not tell at all, and neither knew which episode this was.
         c.execute_batch(
@@ -2054,10 +1985,7 @@ mod tests {
     /// each time, only looked at.
     #[test]
     fn backfill_writes_nothing_when_nothing_can_be_filled() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, type, name, library_id, runtime_s, parent_index_number, index_number, updated_at) VALUES
                 ('known', 'Movie', 'Big Buck Bunny', NULL, NULL, NULL, NULL, 1),
@@ -2081,10 +2009,7 @@ mod tests {
     /// stand-in is told apart by.
     #[test]
     fn an_episode_play_keeps_its_season_when_the_library_cannot_say() {
-        let c = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            c.execute_batch(m).unwrap();
-        }
+        let c = crate::db::test_conn();
         c.execute_batch(
             "INSERT INTO items(id, type, name, parent_index_number, index_number, updated_at) VALUES
                 ('e-half', 'Episode', 'The Big Meadow', NULL, 4, 1),
@@ -2107,10 +2032,7 @@ mod tests {
 
     #[test]
     fn keeps_the_billed_cast_and_directors_and_replaces_them_on_the_next_read() {
-        let conn = Connection::open_in_memory().unwrap();
-        for m in crate::db::MIGRATIONS {
-            conn.execute_batch(m).unwrap();
-        }
+        let conn = crate::db::test_conn();
         let mut people: Vec<Value> = (0..20).map(|n| json!({ "Id": format!("a{n}"), "Name": format!("Actor {n}"), "Type": "Actor", "Role": "Extra" })).collect();
         people[0]["PrimaryImageTag"] = json!("tag");
         people.push(json!({ "Id": "d1", "Name": "Jane Doe", "Type": "Director" }));
