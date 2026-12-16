@@ -159,12 +159,18 @@ fn followers(conn: &Connection) -> Result<HashMap<i64, BTreeMap<String, String>>
     Ok(out)
 }
 
+/// Where a title's picture comes from: the library when the title is there (`item`); until then Sonarr or Radarr, by the
+/// connection and their own number for it (`arr`); and where nobody has one, nowhere.
+pub(crate) fn poster_json(item: Option<&str>, arr: Option<(i64, i64)>) -> Value {
+    match (item, arr) {
+        (Some(id), _) => json!({ "item_id": id }),
+        (None, Some((service_id, media_id))) => json!({ "service_id": service_id, "media_id": media_id }),
+        (None, None) => Value::Null,
+    }
+}
+
 fn entry_json(e: &Entry) -> Value {
-    // A title that is in the library has its poster there; one that is not yet only Sonarr or Radarr can show.
-    let poster = match &e.item_id {
-        Some(id) => json!({ "item_id": id }),
-        None => json!({ "service_id": e.service_id, "media_id": e.arr_media_id }),
-    };
+    let poster = poster_json(e.item_id.as_deref(), Some((e.service_id, e.arr_media_id)));
     json!({
         "kind": e.kind, "release": e.release, "day": e.day, "at": e.at, "series_title": e.series_title, "title": e.title, "season": e.season, "episode": e.episode,
         "finale": e.finale, "year": e.year, "has_file": e.has_file, "item_id": e.item_id, "poster": poster,
@@ -268,11 +274,18 @@ pub(crate) fn open_states_sql() -> String {
 /// asked for (`w`): by the requester and by anyone. Each branch is driven through an index: a TMDB number means
 /// one thing for a film and another for a show, so the item's type is always part of the match, and a show
 /// request only counts episodes of the seasons that were asked for. `?1` is the shortest play that counts.
-const WATCHED_CTE: &str = "WITH ri AS (
-      SELECT r.service_id, r.request_id, x.item_id FROM requests r JOIN item_external x ON x.source = 'Tmdb' AND x.value = CAST(r.tmdb_id AS TEXT) JOIN items i ON i.id = x.item_id AND i.type = 'Movie' WHERE r.media_type = 'movie'
-      UNION SELECT r.service_id, r.request_id, x.item_id FROM requests r JOIN item_external x ON x.source = 'Imdb' AND x.value = r.imdb_id JOIN items i ON i.id = x.item_id AND i.type = 'Movie' WHERE r.media_type = 'movie'
-      UNION SELECT r.service_id, r.request_id, x.item_id FROM requests r JOIN item_external x ON x.source = 'Tvdb' AND x.value = CAST(r.tvdb_id AS TEXT) JOIN items i ON i.id = x.item_id AND i.type = 'Series' WHERE r.media_type = 'tv'
-      UNION SELECT r.service_id, r.request_id, x.item_id FROM requests r JOIN item_external x ON x.source = 'Tmdb' AND x.value = CAST(r.tmdb_id AS TEXT) JOIN items i ON i.id = x.item_id AND i.type = 'Series' WHERE r.media_type = 'tv'
+/// The matches are `seerr::REQUEST_MATCHES`, the same ones a request's own title is found by.
+fn watched_cte() -> String {
+    let copies: Vec<String> = crate::seerr::REQUEST_MATCHES
+        .iter()
+        .map(|(media_type, item_type, source, value)| {
+            let value = value.replace("{r}", "r");
+            format!("SELECT r.service_id, r.request_id, x.item_id FROM requests r JOIN item_external x ON x.source = '{source}' AND x.value = {value} JOIN items i ON i.id = x.item_id AND i.type = '{item_type}' WHERE r.media_type = '{media_type}'")
+        })
+        .collect();
+    format!(
+        "WITH ri AS (
+      {}
     ), plays AS (
       SELECT r.service_id, r.request_id, p.user_id = r.user_id AS mine, p.started_at
       FROM requests r JOIN ri ON ri.service_id = r.service_id AND ri.request_id = r.request_id JOIN visible_playbacks p ON p.item_id = ri.item_id
@@ -285,7 +298,10 @@ const WATCHED_CTE: &str = "WITH ri AS (
     ), w AS (
       SELECT service_id, request_id, COALESCE(SUM(mine), 0) AS plays_mine, MIN(CASE WHEN mine THEN started_at END) AS first_mine, COUNT(*) AS plays_any, MIN(started_at) AS first_any
       FROM plays GROUP BY service_id, request_id
-    )";
+    )",
+        copies.join("\n      UNION ")
+    )
+}
 
 const REQUEST_SORTS: [(&str, &str); 6] = [
     ("when", "r.requested_at"),
@@ -318,30 +334,83 @@ impl Seen {
     }
 }
 
-fn request_json(r: &crate::db::rusqlite::Row, everyone: bool) -> crate::db::rusqlite::Result<Value> {
-    let (service_id, request_id): (i64, i64) = (r.get("service_id")?, r.get("request_id")?);
-    let (item_id, arr_service, arr_media): (Option<String>, Option<i64>, Option<i64>) = (r.get("item_id")?, r.get("arr_service_id")?, r.get("arr_media_id")?);
-    let poster = match (&item_id, arr_service, arr_media) {
-        (Some(id), _, _) => json!({ "item_id": id }),
-        (None, Some(s), Some(m)) => json!({ "service_id": s, "media_id": m }),
-        _ => Value::Null,
-    };
-    let (requested_at, available_at): (i64, Option<i64>) = (r.get("requested_at")?, r.get("available_at")?);
-    let seasons: String = r.get("seasons")?;
-    let mut v = json!({
-        "id": format!("{service_id}:{request_id}"), "media_type": r.get::<_, String>("media_type")?, "title": r.get::<_, Option<String>>("title")?, "year": r.get::<_, Option<i64>>("year")?,
-        "tmdb_id": r.get::<_, Option<i64>>("tmdb_id")?, "seasons": serde_json::from_str::<Value>(&seasons).unwrap_or_else(|_| json!([])), "is_4k": r.get::<_, bool>("is_4k")?,
-        "tvdb_id": r.get::<_, Option<i64>>("tvdb_id")?,
-        "state": r.get::<_, String>("state")?, "requested_at": requested_at, "available_at": available_at, "arrived_after_s": available_at.map(|a| (a - requested_at).max(0)),
-        "user_id": r.get::<_, Option<String>>("user_id")?, "user_name": r.get::<_, Option<String>>("user_name")?, "has_image": r.get::<_, Option<bool>>("has_image")?.unwrap_or(false),
-        "item_id": item_id, "poster": poster,
-        "watched": r.get::<_, Option<i64>>("plays_mine")?.unwrap_or(0) > 0, "plays": r.get::<_, Option<i64>>("plays_mine")?.unwrap_or(0), "first_play_at": r.get::<_, Option<i64>>("first_mine")?,
-    });
-    if everyone {
-        v["watched_by_anyone"] = json!(r.get::<_, Option<i64>>("plays_any")?.unwrap_or(0) > 0);
-        v["plays_by_anyone"] = json!(r.get::<_, Option<i64>>("plays_any")?.unwrap_or(0));
+/// One request as the list, a title's page and the figures above the list read it (`REQUEST_COLS` and its state): read
+/// once from its row, and made into JSON only on its way out, for whoever is asking.
+struct RequestRow {
+    service_id: i64,
+    request_id: i64,
+    media_type: String,
+    title: Option<String>,
+    year: Option<i64>,
+    tmdb_id: Option<i64>,
+    tvdb_id: Option<i64>,
+    /// As it is stored: a JSON list of season numbers.
+    seasons: String,
+    is_4k: bool,
+    /// `STATE_SQL`'s word for it.
+    state: String,
+    requested_at: i64,
+    available_at: Option<i64>,
+    user_id: Option<String>,
+    user_name: Option<String>,
+    has_image: bool,
+    item_id: Option<String>,
+    /// The connection and its own number for the title, where Sonarr or Radarr has it.
+    arr: Option<(i64, i64)>,
+    /// Plays of it since it was asked for: by whoever asked, and by anybody.
+    plays_mine: i64,
+    first_mine: Option<i64>,
+    plays_any: i64,
+}
+
+impl RequestRow {
+    fn read(r: &crate::db::rusqlite::Row) -> crate::db::rusqlite::Result<RequestRow> {
+        Ok(RequestRow {
+            service_id: r.get("service_id")?,
+            request_id: r.get("request_id")?,
+            media_type: r.get("media_type")?,
+            title: r.get("title")?,
+            year: r.get("year")?,
+            tmdb_id: r.get("tmdb_id")?,
+            tvdb_id: r.get("tvdb_id")?,
+            seasons: r.get("seasons")?,
+            is_4k: r.get("is_4k")?,
+            state: r.get("state")?,
+            requested_at: r.get("requested_at")?,
+            available_at: r.get("available_at")?,
+            user_id: r.get("user_id")?,
+            user_name: r.get("user_name")?,
+            has_image: r.get::<_, Option<bool>>("has_image")?.unwrap_or(false),
+            item_id: r.get("item_id")?,
+            arr: r.get::<_, Option<i64>>("arr_service_id")?.zip(r.get::<_, Option<i64>>("arr_media_id")?),
+            plays_mine: r.get::<_, Option<i64>>("plays_mine")?.unwrap_or(0),
+            first_mine: r.get("first_mine")?,
+            plays_any: r.get::<_, Option<i64>>("plays_any")?.unwrap_or(0),
+        })
     }
-    Ok(v)
+
+    fn arrived_after_s(&self) -> Option<i64> {
+        self.available_at.map(|a| (a - self.requested_at).max(0))
+    }
+
+    /// As it is answered. What anybody else played of it is in the answer only for somebody who may see `everyone`
+    /// ("Pipeline" 17): there is no row to strip it from afterwards.
+    fn json(&self, everyone: bool) -> Value {
+        let mut v = json!({
+            "id": format!("{}:{}", self.service_id, self.request_id), "media_type": self.media_type, "title": self.title, "year": self.year,
+            "tmdb_id": self.tmdb_id, "seasons": serde_json::from_str::<Value>(&self.seasons).unwrap_or_else(|_| json!([])), "is_4k": self.is_4k,
+            "tvdb_id": self.tvdb_id,
+            "state": self.state, "requested_at": self.requested_at, "available_at": self.available_at, "arrived_after_s": self.arrived_after_s(),
+            "user_id": self.user_id, "user_name": self.user_name, "has_image": self.has_image,
+            "item_id": self.item_id, "poster": poster_json(self.item_id.as_deref(), self.arr),
+            "watched": self.plays_mine > 0, "plays": self.plays_mine, "first_play_at": self.first_mine,
+        });
+        if everyone {
+            v["watched_by_anyone"] = json!(self.plays_any > 0);
+            v["plays_by_anyone"] = json!(self.plays_any);
+        }
+        v
+    }
 }
 
 const REQUEST_COLS: &str = "r.service_id, r.request_id, r.media_type, r.title, r.year, r.tmdb_id, r.tvdb_id, r.seasons, r.is_4k, r.requested_at, r.available_at, r.user_id, r.item_id, r.arr_service_id, r.arr_media_id,
@@ -379,10 +448,11 @@ fn requests_page(conn: &Connection, seen: &Seen, q: &RequestsQuery, min_play: i6
         seen.clause()
     );
     let args = params![min_play, seen.who, needle];
-    let total: i64 = conn.query_row(&format!("{WATCHED_CTE} SELECT COUNT(*) {from}"), args, |r| r.get(0))?;
+    let watched = watched_cte();
+    let total: i64 = conn.query_row(&format!("{watched} SELECT COUNT(*) {from}"), args, |r| r.get(0))?;
     let order = crate::stats::order_by(&REQUEST_SORTS, q.sort.as_deref(), q.dir.as_deref(), "r.requested_at DESC, r.request_id DESC");
-    let sql = format!("{WATCHED_CTE} SELECT {REQUEST_COLS}, r.state {from} ORDER BY {order} LIMIT {per_page} OFFSET {}", (page - 1) * per_page);
-    let rows: Vec<Value> = conn.prepare(&sql)?.query_map(args, |r| request_json(r, seen.everyone))?.collect::<Result<_, _>>()?;
+    let sql = format!("{watched} SELECT {REQUEST_COLS}, r.state {from} ORDER BY {order} LIMIT {per_page} OFFSET {}", (page - 1) * per_page);
+    let rows: Vec<Value> = conn.prepare(&sql)?.query_map(args, |r| Ok(RequestRow::read(r)?.json(seen.everyone)))?.collect::<Result<_, _>>()?;
     Ok(json!({ "rows": rows, "total": total, "page": page, "per_page": per_page }))
 }
 
@@ -399,10 +469,24 @@ pub async fn requests(State(app): State<App>, user: AuthUser, Query(q): Query<Re
     Ok(Json(out))
 }
 
-/// One title one person asked for, however many requests that took: (arrived, watched by them, still open, watched by anyone).
-type Wish = (bool, bool, bool, bool);
-/// One person in the "who asks, who watches" list: name, Jellyfin id if known, titles asked for, arrived, watched.
-type Asker = (String, Option<String>, usize, usize, usize);
+/// One title one person asked for, however many requests that took.
+#[derive(Default)]
+struct Wish {
+    arrived: bool,
+    /// By the person who asked, and by anybody.
+    watched: bool,
+    watched_by_anyone: bool,
+    open: bool,
+}
+
+/// One person in the "who asks, who watches" list, and how many titles they asked for, got and watched.
+struct Asker {
+    name: String,
+    user_id: Option<String>,
+    requests: usize,
+    arrived: usize,
+    watched: usize,
+}
 
 fn median(mut v: Vec<i64>) -> Option<i64> {
     if v.is_empty() {
@@ -417,34 +501,34 @@ fn median(mut v: Vec<i64>) -> Option<i64> {
 fn summary(conn: &Connection, seen: &Seen, days: i64, min_play: i64) -> Result<Value> {
     let since = if days > 0 { crate::db::now() - days * 86_400 } else { 0 };
     let sql = format!(
-        "{WATCHED_CTE} SELECT {REQUEST_COLS}, r.state FROM (SELECT r.*, {STATE_SQL} AS state FROM requests r) r LEFT JOIN users u ON u.id = r.user_id
+        "{} SELECT {REQUEST_COLS}, r.state FROM (SELECT r.*, {STATE_SQL} AS state FROM requests r) r LEFT JOIN users u ON u.id = r.user_id
          LEFT JOIN w ON w.service_id = r.service_id AND w.request_id = r.request_id WHERE {} AND r.requested_at >= ?3 ORDER BY r.requested_at DESC",
+        watched_cte(),
         seen.clause()
     );
-    let rows: Vec<Value> = conn.prepare(&sql)?.query_map(params![min_play, seen.who, since], |r| request_json(r, true))?.collect::<Result<_, _>>()?;
+    let rows: Vec<RequestRow> = conn.prepare(&sql)?.query_map(params![min_play, seen.who, since], RequestRow::read)?.collect::<Result<_, _>>()?;
+    // Who asked: the Jellyfin user where there is one, else the name Seerr has.
+    let asker = |r: &RequestRow| r.user_id.clone().or_else(|| r.user_name.clone()).unwrap_or_default();
 
     // The same film asked for in HD and in 4K is one wish: count titles per person, not rows.
     let mut titles: BTreeMap<(String, String, i64), Wish> = BTreeMap::new();
     for r in &rows {
-        let who = r["user_id"].as_str().or_else(|| r["user_name"].as_str()).unwrap_or("").to_string();
-        let key = (who, r["media_type"].as_str().unwrap_or("").to_string(), r["tmdb_id"].as_i64().unwrap_or_else(|| -r["requested_at"].as_i64().unwrap_or(0)));
-        let t = titles.entry(key).or_default();
-        let state = r["state"].as_str().unwrap_or("");
+        let t = titles.entry((asker(r), r.media_type.clone(), r.tmdb_id.unwrap_or(-r.requested_at))).or_default();
         // One deleted since arrived all the same: it keeps the day it did.
-        t.0 |= state == "available" || (state == "removed" && !r["available_at"].is_null());
-        t.1 |= r["watched"].as_bool().unwrap_or(false);
-        t.2 |= OPEN_STATES.contains(&state);
-        t.3 |= r["watched_by_anyone"].as_bool().unwrap_or(false);
+        t.arrived |= r.state == "available" || (r.state == "removed" && r.available_at.is_some());
+        t.watched |= r.plays_mine > 0;
+        t.watched_by_anyone |= r.plays_any > 0;
+        t.open |= OPEN_STATES.contains(&r.state.as_str());
     }
     let count = |f: fn(&Wish) -> bool| titles.values().filter(|t| f(t)).count();
-    let arrive: Vec<i64> = rows.iter().filter_map(|r| r["arrived_after_s"].as_i64()).collect();
+    let arrive: Vec<i64> = rows.iter().filter_map(RequestRow::arrived_after_s).collect();
 
     // Time to arrive, month by month (the month it was asked for in).
     let mut months: BTreeMap<String, Vec<i64>> = BTreeMap::new();
     let zone = crate::dates::zone();
     for r in &rows {
-        if let (Some(at), Some(took)) = (r["requested_at"].as_i64(), r["arrived_after_s"].as_i64())
-            && let Some(d) = crate::dates::local_date(at, &zone)
+        if let Some(took) = r.arrived_after_s()
+            && let Some(d) = crate::dates::local_date(r.requested_at, &zone)
         {
             months.entry(crate::dates::month_key(d)).or_default().push(took);
         }
@@ -453,49 +537,43 @@ fn summary(conn: &Connection, seen: &Seen, days: i64, min_play: i64) -> Result<V
 
     // Arrived two weeks ago or more, and never played: by the person who asked, or (for those who may know) by anybody.
     let settled = crate::db::now() - 14 * 86_400;
-    let mut listed: HashSet<(String, i64)> = HashSet::new();
+    let mut listed: HashSet<(&str, i64)> = HashSet::new();
     let never: Vec<Value> = rows
         .iter()
-        .filter(|r| r["state"] == "available" && r["available_at"].as_i64().is_some_and(|a| a <= settled))
-        .filter(|r| !r[if seen.everyone { "watched_by_anyone" } else { "watched" }].as_bool().unwrap_or(false))
+        .filter(|r| r.state == "available" && r.available_at.is_some_and(|a| a <= settled))
+        .filter(|r| if seen.everyone { r.plays_any == 0 } else { r.plays_mine == 0 })
         // One wish, one line: the same film asked for in HD and in 4K is not two disappointments.
-        .filter(|r| listed.insert((r["media_type"].as_str().unwrap_or("").to_string(), r["tmdb_id"].as_i64().unwrap_or(0))))
+        .filter(|r| listed.insert((r.media_type.as_str(), r.tmdb_id.unwrap_or(0))))
         .take(15)
-        .cloned()
+        .map(|r| r.json(seen.everyone))
         .collect();
 
     let mut out = json!({
         "days": days,
-        "totals": { "requests": rows.len(), "titles": titles.len(), "open": count(|t| t.2 && !t.0), "arrived": count(|t| t.0), "watched": count(|t| t.0 && t.1) },
+        "totals": { "requests": rows.len(), "titles": titles.len(), "open": count(|t| t.open && !t.arrived), "arrived": count(|t| t.arrived), "watched": count(|t| t.arrived && t.watched) },
         "median_arrive_s": median(arrive), "trend": trend, "never_played": never,
     });
     if seen.everyone {
-        out["totals"]["watched_by_anyone"] = json!(count(|t| t.0 && t.3));
+        out["totals"]["watched_by_anyone"] = json!(count(|t| t.arrived && t.watched_by_anyone));
     }
     // Who asks, and who watches what they asked for. Only ever for someone who may see everyone, looking at everyone.
     if seen.everyone && seen.who.is_none() {
-        let mut people: BTreeMap<String, Asker> = BTreeMap::new();
+        // Each asker's name and id: those of their newest request.
+        let mut named: HashMap<String, &RequestRow> = HashMap::new();
+        for r in &rows {
+            named.entry(asker(r)).or_insert(r);
+        }
+        let mut people: BTreeMap<&str, Asker> = BTreeMap::new();
         for ((who, _, _), t) in &titles {
-            let name = rows.iter().find(|r| r["user_id"].as_str().or_else(|| r["user_name"].as_str()) == Some(who.as_str()));
-            let e = people.entry(who.clone()).or_insert_with(|| (name.and_then(|r| r["user_name"].as_str()).unwrap_or("Unknown").to_string(), name.and_then(|r| r["user_id"].as_str()).map(str::to_string), 0, 0, 0));
-            e.2 += 1;
-            e.3 += t.0 as usize;
-            e.4 += (t.0 && t.1) as usize;
+            let row = named.get(who);
+            let e = people.entry(who.as_str()).or_insert_with(|| Asker { name: row.and_then(|r| r.user_name.clone()).unwrap_or_else(|| "Unknown".into()), user_id: row.and_then(|r| r.user_id.clone()), requests: 0, arrived: 0, watched: 0 });
+            e.requests += 1;
+            e.arrived += t.arrived as usize;
+            e.watched += (t.arrived && t.watched) as usize;
         }
-        let mut list: Vec<Value> = people.into_values().map(|(name, id, n, arrived, watched)| json!({ "user_id": id, "user_name": name, "requests": n, "arrived": arrived, "watched": watched })).collect();
-        list.sort_by(|a, b| b["requests"].as_u64().cmp(&a["requests"].as_u64()).then_with(|| a["user_name"].as_str().unwrap_or("").to_lowercase().cmp(&b["user_name"].as_str().unwrap_or("").to_lowercase())));
-        out["people"] = json!(list);
-    }
-    if !seen.everyone {
-        // What a plain user gets back never mentions what anybody else did.
-        if let Some(list) = out["never_played"].as_array_mut() {
-            for r in list {
-                if let Some(o) = r.as_object_mut() {
-                    o.remove("watched_by_anyone");
-                    o.remove("plays_by_anyone");
-                }
-            }
-        }
+        let mut list: Vec<Asker> = people.into_values().collect();
+        list.sort_by(|a, b| b.requests.cmp(&a.requests).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        out["people"] = list.into_iter().map(|a| json!({ "user_id": a.user_id, "user_name": a.name, "requests": a.requests, "arrived": a.arrived, "watched": a.watched })).collect();
     }
     Ok(out)
 }
@@ -516,12 +594,13 @@ pub async fn requests_summary(State(app): State<App>, user: AuthUser, Query(q): 
 pub fn request_for_item(conn: &Connection, item_id: &str, everyone: bool, caller: &str, min_play: i64) -> Result<Option<Value>> {
     let seen = Seen { everyone, who: if everyone { None } else { Some(caller.to_string()) } };
     let sql = format!(
-        "{WATCHED_CTE} SELECT {REQUEST_COLS}, r.state FROM (SELECT r.*, {STATE_SQL} AS state FROM requests r) r LEFT JOIN users u ON u.id = r.user_id
+        "{} SELECT {REQUEST_COLS}, r.state FROM (SELECT r.*, {STATE_SQL} AS state FROM requests r) r LEFT JOIN users u ON u.id = r.user_id
          LEFT JOIN w ON w.service_id = r.service_id AND w.request_id = r.request_id
          WHERE {} AND EXISTS (SELECT 1 FROM ri WHERE ri.service_id = r.service_id AND ri.request_id = r.request_id AND ri.item_id = ?3) ORDER BY r.requested_at LIMIT 1",
+        watched_cte(),
         seen.clause()
     );
-    Ok(conn.prepare(&sql)?.query_map(params![min_play, seen.who, item_id], |r| request_json(r, seen.everyone))?.next().transpose()?)
+    Ok(conn.prepare(&sql)?.query_map(params![min_play, seen.who, item_id], |r| Ok(RequestRow::read(r)?.json(seen.everyone)))?.next().transpose()?)
 }
 
 // ---------------------------------------------------------------- what came in, over time
@@ -924,6 +1003,55 @@ mod tests {
         c
     }
 
+    /// A request finds its title by four ids (a film's TMDB or IMDb number, a show's TVDB or TMDB one), and the same four
+    /// decide whose plays count as watching it. By each of them, the title a request leads to is one it is counted from:
+    /// its page shows the request.
+    #[test]
+    fn the_title_a_request_links_to_is_among_those_its_plays_are_counted_from() {
+        let c = conn();
+        c.execute_batch(
+            "INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (9, 'seerr', 'Seerr', 'http://nas:5055', 'k', 1);
+             INSERT INTO items(id, type, name, provider_ids, removed, updated_at) VALUES
+                ('m-i', 'Movie', 'Glasshouse', '{\"Imdb\":\"tt7700001\"}', 0, 1), ('s-t', 'Series', 'Tiny Giants', '{\"Tmdb\":\"880002\"}', 0, 1),
+                ('s-m', 'Series', 'Not A Film', '{\"Tmdb\":\"990001\",\"Imdb\":\"tt7700001\"}', 0, 1), ('m-s', 'Movie', 'Not A Show', '{\"Tmdb\":\"880002\",\"Tvdb\":\"370001\"}', 0, 1);
+             INSERT INTO requests(service_id, request_id, media_type, tmdb_id, tvdb_id, imdb_id, seasons, status, media_status, requested_at, updated_at, jellyfin_user_id) VALUES
+                (9, 1, 'movie', 990001, NULL, NULL, '[]', 2, 5, 100, 100, 'ua'), (9, 2, 'movie', 1, NULL, 'tt7700001', '[]', 2, 5, 100, 100, 'ua'),
+                (9, 3, 'tv', 2, 370001, NULL, '[]', 2, 5, 100, 100, 'ua'), (9, 4, 'tv', 880002, NULL, NULL, '[]', 2, 5, 100, 100, 'ua'),
+                (9, 5, 'movie', 3, 370001, NULL, '[]', 2, 5, 100, 100, 'ua');",
+        )
+        .unwrap();
+        link(&c).unwrap();
+        let linked: Vec<(i64, Option<String>)> = c.prepare("SELECT request_id, item_id FROM requests ORDER BY 1").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        let to = |id: &str| Some(id.to_string());
+        assert_eq!(linked, [(1, to("m-1")), (2, to("m-i")), (3, to("s-4k")), (4, to("s-t")), (5, None)], "each by its own id, a film never to a show; a film is not found by a TVDB number");
+        for (request, item) in linked.into_iter().filter_map(|(request, item)| Some((request, item?))) {
+            let shown = request_for_item(&c, &item, true, "ua", 120).unwrap().unwrap_or_else(|| panic!("request {request} links to {item}, and no play of {item} would count for it"));
+            assert_eq!(shown["id"], json!(format!("9:{request}")));
+        }
+    }
+
+    /// A title's picture is the library's when the title is there; until then Sonarr's or Radarr's, by the connection and
+    /// their own number for it; and where nobody has one, none. On the agenda and for a request alike.
+    #[test]
+    fn a_poster_is_the_librarys_where_the_title_is_there_and_sonarrs_or_radarrs_until_then() {
+        let c = with_requests();
+        add(&c, 3, "movie", 7, "digital", 3, None, Some(990001), false);
+        add(&c, 3, "movie", 8, "digital", 4, None, Some(123), false);
+        link(&c).unwrap();
+        let agenda = upcoming_json(&c, 14, "ua", false, false, &crate::access::Access::everything()).unwrap();
+        assert_eq!((&agenda[0]["poster"], &agenda[1]["poster"]), (&json!({ "item_id": "m-1" }), &json!({ "service_id": 3, "media_id": 12 })));
+
+        let poster = |title: &str| {
+            let all = requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { per_page: Some(100), ..query() }, 120).unwrap();
+            all["rows"].as_array().unwrap().iter().find(|r| r["title"] == title && r["is_4k"] == false).unwrap()["poster"].clone()
+        };
+        assert_eq!((poster("Winterline"), poster("Nobody Knows Who")), (json!({ "item_id": "m-1" }), Value::Null));
+        c.execute("UPDATE requests SET arr_service_id = 3, arr_media_id = 77", []).unwrap();
+        assert_eq!((poster("Winterline"), poster("Nobody Knows Who")), (json!({ "item_id": "m-1" }), json!({ "service_id": 3, "media_id": 77 })));
+        c.execute("UPDATE requests SET arr_service_id = NULL", []).unwrap();
+        assert_eq!(poster("Nobody Knows Who"), Value::Null, "half an address is none");
+    }
+
     fn query() -> RequestsQuery {
         RequestsQuery { status: None, user_id: None, q: None, sort: None, dir: None, page: None, per_page: None }
     }
@@ -981,6 +1109,40 @@ mod tests {
         assert_eq!(requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { status: Some("open".into()), ..query() }, 120).unwrap()["total"], json!(1));
         let of = |status: &str| requests_page(&c, &Seen::of(&everyone("ua"), None), &RequestsQuery { status: Some(status.into()), ..query() }, 120).unwrap()["total"].clone();
         assert_eq!((REQUEST_STATUSES.map(of), of("anything else")), ([json!(1), json!(3), json!(1)], json!(5)), "the words offered are the words read");
+    }
+
+    /// A request reads the same wherever it is listed: on the page, on its title's page and under "never played", key for
+    /// key, and what anybody else played of it is in the row only for somebody who may see everyone.
+    #[test]
+    fn a_request_reads_the_same_in_the_list_and_in_the_summary() {
+        let c = with_requests();
+        let t0: i64 = c.query_row("SELECT requested_at FROM requests WHERE request_id = 4", [], |r| r.get(0)).unwrap();
+        let glasshouse = json!({
+            "id": "9:4", "media_type": "movie", "title": "Glasshouse", "year": null, "tmdb_id": 370001, "tvdb_id": null, "seasons": [], "is_4k": false,
+            "state": "available", "requested_at": t0, "available_at": t0 + 600, "arrived_after_s": 600, "user_id": "ub", "user_name": "bob", "has_image": false,
+            "item_id": "m-2", "poster": { "item_id": "m-2" }, "watched": false, "plays": 0, "first_play_at": null,
+        });
+        let with_everyone = { let mut row = glasshouse.clone(); row["watched_by_anyone"] = json!(false); row["plays_by_anyone"] = json!(0); row };
+        for (seen, row) in [(Seen::of(&plain("ub"), None), &glasshouse), (Seen::of(&everyone("ua"), Some("ub")), &with_everyone)] {
+            assert_eq!(&requests_page(&c, &seen, &query(), 120).unwrap()["rows"][0], row);
+            assert_eq!(&summary(&c, &seen, 0, 120).unwrap()["never_played"], &json!([row]));
+            assert_eq!(request_for_item(&c, "m-2", seen.everyone, "ub", 120).unwrap().as_ref(), Some(row));
+        }
+        // The figures above the list, whole: for one person, and who asks and who watches for everybody.
+        assert_eq!(
+            summary(&c, &Seen::of(&plain("ub"), None), 0, 120).unwrap(),
+            json!({ "days": 0, "totals": { "requests": 1, "titles": 1, "open": 0, "arrived": 1, "watched": 0 }, "median_arrive_s": 600,
+                    "trend": [{ "month": crate::dates::month_key(crate::dates::local_date(t0, &crate::dates::zone()).unwrap()), "arrived": 1, "median_s": 600 }], "never_played": [glasshouse] })
+        );
+        let all = summary(&c, &Seen::of(&everyone("ua"), None), 0, 120).unwrap();
+        assert_eq!(all["people"], json!([
+            { "user_id": "ua", "user_name": "alice", "requests": 2, "arrived": 2, "watched": 0 },
+            { "user_id": null, "user_name": "a stranger", "requests": 1, "arrived": 0, "watched": 0 },
+            { "user_id": "ub", "user_name": "bob", "requests": 1, "arrived": 1, "watched": 0 },
+        ]), "most requests first, then by name");
+        let mut never: Vec<(&str, &Value)> = all["never_played"].as_array().unwrap().iter().map(|r| (r["title"].as_str().unwrap(), &r["watched_by_anyone"])).collect();
+        never.sort_by_key(|(title, _)| *title);
+        assert_eq!(never, [("Glasshouse", &json!(false)), ("Low Orbit", &json!(false))], "one line a title, and not the film bob watched for alice");
     }
 
     #[test]

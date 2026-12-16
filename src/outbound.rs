@@ -53,12 +53,34 @@ pub fn host_of(url: &str) -> String {
     authority.rsplit_once('@').map_or(authority, |(_, host)| host).to_string()
 }
 
-/// One connection as this page needs it: id, kind, name, URL, switched on, last good read, last error.
-pub type ServiceRow = (i64, &'static str, String, String, bool, Option<i64>, Option<crate::services::Said>);
+/// One connection as this page needs it.
+pub struct ServiceRow {
+    pub id: i64,
+    /// What it is, as people read it: "Sonarr".
+    pub kind: &'static str,
+    pub name: String,
+    pub url: String,
+    pub enabled: bool,
+    /// Its last good read, and what went wrong last.
+    pub last_ok_at: Option<i64>,
+    pub last_error: Option<crate::services::Said>,
+}
 
-/// One notification destination: id, kind (its key, named in the reader's language here), name, URL, whose it is,
-/// switched on, last message it took, last error. The only rows here that FinStats *sends* to rather than reads from.
-pub type TargetRow = (i64, &'static str, String, String, Option<String>, bool, Option<i64>, Option<String>);
+/// One notification destination. The only rows here that FinStats *sends* to rather than reads from. No `Debug`: its
+/// address is a credential of its own.
+pub struct TargetRow {
+    pub id: i64,
+    /// Its channel's key, named in the reader's language here.
+    pub kind: &'static str,
+    pub name: String,
+    pub url: String,
+    /// Whose it is, by name; the server's own are nobody's.
+    pub owner: Option<String>,
+    pub enabled: bool,
+    /// The last message it took, and what went wrong last.
+    pub last_ok_at: Option<i64>,
+    pub last_error: Option<String>,
+}
 
 const ON: &str = "on";
 const OFF: &str = "off";
@@ -123,32 +145,32 @@ pub fn destinations(
         error: None,
     });
 
-    for (id, kind, name, url, enabled, last_ok_at, last_error) in services {
+    for s in services {
         out.push(Dest {
-            id: format!("service:{id}"),
-            what: format!("{name} ({kind})"),
-            hosts: vec![host_of(url)],
+            id: format!("service:{}", s.id),
+            what: format!("{} ({})", s.name, s.kind),
+            hosts: vec![host_of(&s.url)],
             why: t("server.outbound.service_why", &[]),
-            state: if *enabled { ON } else { OFF },
-            last_at: *last_ok_at,
-            error: last_error.as_ref().map(crate::services::Said::now),
+            state: if s.enabled { ON } else { OFF },
+            last_at: s.last_ok_at,
+            error: s.last_error.as_ref().map(crate::services::Said::now),
         });
     }
 
     // The one kind of destination FinStats *sends* to. Nothing goes out but the events ticked for it.
-    for (id, kind, name, url, owner, enabled, last_ok_at, last_error) in targets {
-        let kind = crate::channels::Channel::from_key(kind).map_or_else(|| kind.to_string(), crate::channels::Channel::title);
+    for d in targets {
+        let kind = crate::channels::Channel::from_key(d.kind).map_or_else(|| d.kind.to_string(), crate::channels::Channel::title);
         out.push(Dest {
-            id: format!("notify:{id}"),
-            what: format!("{name} ({kind})"),
-            hosts: vec![host_of(url)],
-            why: match owner {
+            id: format!("notify:{}", d.id),
+            what: format!("{} ({kind})", d.name),
+            hosts: vec![host_of(&d.url)],
+            why: match &d.owner {
                 Some(owner) => t("server.outbound.target_why_theirs", &[("owner", owner.into())]),
                 None => t("server.outbound.target_why", &[]),
             },
-            state: if *enabled { ON } else { OFF },
-            last_at: *last_ok_at,
-            error: last_error.clone(),
+            state: if d.enabled { ON } else { OFF },
+            last_at: d.last_ok_at,
+            error: d.last_error.clone(),
         });
     }
 
@@ -172,7 +194,7 @@ pub async fn outbound(
         .iter()
         .map(|s| {
             let health = app.service_health.read().unwrap().get(&s.id).cloned();
-            (s.id, s.kind.label(), s.name.clone(), s.url.clone(), s.enabled, health.as_ref().and_then(|h| h.last_ok_at), health.and_then(|h| h.last_error))
+            ServiceRow { id: s.id, kind: s.kind.label(), name: s.name.clone(), url: s.url.clone(), enabled: s.enabled, last_ok_at: health.as_ref().and_then(|h| h.last_ok_at), last_error: health.and_then(|h| h.last_error) }
         })
         .collect();
 
@@ -205,10 +227,10 @@ fn notification_targets(conn: &Connection, of: Option<&str>) -> anyhow::Result<V
     let rows = stmt
         .query_map([of], |r| {
             let kind: String = r.get(1)?;
-            let Some(label) = crate::channels::Channel::from_key(&kind).map(crate::channels::Channel::key) else {
+            let Some(kind) = crate::channels::Channel::from_key(&kind).map(crate::channels::Channel::key) else {
                 return Ok(None); // a kind from a newer FinStats
             };
-            Ok(Some((r.get(0)?, label, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))
+            Ok(Some(TargetRow { id: r.get(0)?, kind, name: r.get(2)?, url: r.get(3)?, owner: r.get(4)?, enabled: r.get(5)?, last_ok_at: r.get(6)?, last_error: r.get(7)? }))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows.into_iter().flatten().collect())
@@ -249,7 +271,7 @@ mod tests {
             None,
             false,
             None,
-            &[(3, "Radarr", "Radarr 4K".into(), "http://nas:7878/radarr".into(), false, None, None)],
+            &[ServiceRow { id: 3, kind: "Radarr", name: "Radarr 4K".into(), url: "http://nas:7878/radarr".into(), enabled: false, last_ok_at: None, last_error: None }],
             &[],
         );
         assert_eq!(dest(&list, "jellyfin"), ("always", vec!["jellyfin.example:8096".to_string()]));
@@ -271,8 +293,8 @@ mod tests {
             None,
             &[],
             &[
-                (1, "Discord", "Household".into(), "https://discord.com/api/webhooks/123/s3cret".into(), None, true, Some(50), None),
-                (2, "ntfy", "bob's phone".into(), "https://ntfy.sh".into(), Some("bob".into()), false, None, None),
+                TargetRow { id: 1, kind: "Discord", name: "Household".into(), url: "https://discord.com/api/webhooks/123/s3cret".into(), owner: None, enabled: true, last_ok_at: Some(50), last_error: None },
+                TargetRow { id: 2, kind: "ntfy", name: "bob's phone".into(), url: "https://ntfy.sh".into(), owner: Some("bob".into()), enabled: false, last_ok_at: None, last_error: None },
             ],
         );
         assert_eq!(dest(&list, "notify:1"), ("on", vec!["discord.com".to_string()]), "the host, never the token in the path");
@@ -294,7 +316,7 @@ mod tests {
                (2, 'Mine', 'ntfy', 'https://ntfy.sh', 'ua', 1), (3, 'Phone', 'ntfy', 'https://ntfy.sh', 'ub', 1);",
         )
         .unwrap();
-        let ids = |of: Option<&str>| notification_targets(&c, of).unwrap().into_iter().map(|t| t.0).collect::<Vec<_>>();
+        let ids = |of: Option<&str>| notification_targets(&c, of).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>();
         assert_eq!((ids(None), ids(Some("ua"))), (vec![1, 2, 3], vec![1, 2]));
     }
 

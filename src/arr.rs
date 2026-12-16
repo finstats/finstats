@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::db::rusqlite::{Connection, params};
 use crate::db;
 use crate::i18n::t;
-use crate::services::{self, Kind, Service, text};
+use crate::services::{self, Kind, Read, Service, id, text};
 use crate::state::App;
 
 /// How far back and ahead the calendar is kept, in days.
@@ -39,11 +39,6 @@ pub struct Upcoming {
     pub imdb_id: Option<String>,
     pub arr_media_id: i64,
     pub has_file: bool,
-}
-
-/// An id of 0 is Sonarr's and Radarr's way of saying "unknown".
-fn id(v: &Value) -> Option<i64> {
-    v.as_i64().filter(|n| *n > 0)
 }
 
 /// `2026-10-03T00:00:00Z` → `2026-10-03`. Anything that is not a date is no day.
@@ -132,51 +127,42 @@ async fn read_calendar(app: &App, svc: &Service) -> Result<Vec<Upcoming>> {
 
 /// Read every connected Sonarr's and Radarr's calendar. One instance failing leaves its rows as they were.
 pub async fn sync_upcoming(app: &App) -> Result<String> {
-    const ID: &str = "sync_upcoming";
+    const ROUND: services::Round = services::Round { task: "sync_upcoming", reading: "server.arr.reading", no_answer: "server.arr.no_answer", what: "calendar", counted: true };
     let list = services::enabled(app, Kind::is_arr);
     if list.is_empty() {
         return Ok(t("server.arr.none", &[]));
     }
-    let (mut total, mut failed) = (0usize, vec![]);
-    for (n, svc) in list.iter().enumerate() {
-        app.tasks.update(ID, t("server.arr.reading", &[("name", svc.name.as_str().into())]), Some(n as f64 / list.len() as f64));
-        match read_calendar(app, svc).await {
-            Ok(rows) => {
-                total += rows.len();
-                let (service_id, url) = (svc.id, svc.url.clone());
-                app.db
-                    .call(move |c| {
-                        let tx = c.transaction()?;
-                        if !services::still_at(&tx, service_id, &url)? {
-                            return Ok(()); // moved meanwhile: the next read is the new instance's
-                        }
-                        tx.execute("DELETE FROM upcoming WHERE service_id = ?1", [service_id])?;
-                        {
-                            let mut stmt = tx.prepare(
-                                "INSERT OR REPLACE INTO upcoming(service_id, kind, external_id, release, at, day, series_title, title, season, episode, finale, year, tvdb_id, tmdb_id, imdb_id, arr_media_id, has_file)
-                                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
-                            )?;
-                            for r in &rows {
-                                stmt.execute(params![service_id, r.kind, r.external_id, r.release, r.at, r.day, r.series_title, r.title, r.season, r.episode, r.finale, r.year, r.tvdb_id, r.tmdb_id, r.imdb_id, r.arr_media_id, r.has_file])?;
-                            }
-                        }
-                        crate::pipeline::link(&tx)?;
-                        tx.commit()?;
-                        Ok(())
-                    })
-                    .await?;
-                services::record(app, svc.id, Ok(None)).await;
-            }
-            Err(e) => {
-                tracing::warn!("calendar of {} ({}): {e}", svc.name, svc.kind.label());
-                services::record(app, svc.id, Err(services::Said::of(&e))).await;
-                failed.push(svc.name.clone());
-            }
-        }
-    }
-    if failed.len() == list.len() {
-        bail!(t("server.arr.no_answer", &[("names", failed.join(", ").into())]));
-    }
+    let (read, failed) = services::each(app, &ROUND, &list, |svc| async move {
+        let rows = match read_calendar(app, &svc).await {
+            Ok(rows) => rows,
+            Err(e) => return Ok(Read::Failed(e)),
+        };
+        let (count, service_id, url) = (rows.len(), svc.id, svc.url.clone());
+        app.db
+            .call(move |c| {
+                let tx = c.transaction()?;
+                if !services::still_at(&tx, service_id, &url)? {
+                    return Ok(()); // moved meanwhile: the next read is the new instance's
+                }
+                tx.execute("DELETE FROM upcoming WHERE service_id = ?1", [service_id])?;
+                {
+                    let mut stmt = tx.prepare(
+                        "INSERT OR REPLACE INTO upcoming(service_id, kind, external_id, release, at, day, series_title, title, season, episode, finale, year, tvdb_id, tmdb_id, imdb_id, arr_media_id, has_file)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                    )?;
+                    for r in &rows {
+                        stmt.execute(params![service_id, r.kind, r.external_id, r.release, r.at, r.day, r.series_title, r.title, r.season, r.episode, r.finale, r.year, r.tvdb_id, r.tmdb_id, r.imdb_id, r.arr_media_id, r.has_file])?;
+                    }
+                }
+                crate::pipeline::link(&tx)?;
+                tx.commit()?;
+                Ok(())
+            })
+            .await?;
+        Ok(Read::Got(count))
+    })
+    .await?;
+    let total: usize = read.iter().sum();
     Ok(match failed.is_empty() {
         true => t("server.arr.ahead", &[("count", total.into())]),
         false => t("server.arr.ahead_partly", &[("count", total.into()), ("names", failed.join(", ").into())]),
@@ -215,9 +201,9 @@ pub async fn find(app: &App, media_type: &str, tmdb: Option<i64>, tvdb: Option<i
         // Older versions ignore the filter and answer with everything: take the one that matches, not the first.
         let hit = list.as_array().and_then(|a| a.iter().find(|m| m[key].as_i64() == Some(id)));
         if let Some(m) = hit
-            && let (Some(media_id), Some(title)) = (self::id(&m["id"]), text(&m["title"]))
+            && let (Some(media_id), Some(title)) = (services::id(&m["id"]), text(&m["title"]))
         {
-            return Ok(Some(Found { service_id: svc.id, media_id, title, year: self::id(&m["year"]) }));
+            return Ok(Some(Found { service_id: svc.id, media_id, title, year: services::id(&m["year"]) }));
         }
     }
     if answered { Ok(None) } else { bail!("no {} answered", kind.label()) }
@@ -391,13 +377,10 @@ fn read_to(history: &History, since: Option<i64>, now: i64) -> Option<i64> {
     services::read_up_to(history.dates.iter().copied(), now).or(since.is_none().then(|| first_floor(now)))
 }
 
-/// Where the last read of this instance's history ended. One kept in the future (a row dated ahead, read before that was
-/// looked at) is passed over for the newest event known, so what was missed since is read after all.
+/// Where the last read of this instance's history ended; if that is in the future, the newest event known that is not
+/// (`services::cursor`).
 fn grabs_since(conn: &Connection, sid: i64, key: &str, now: i64) -> Result<Option<i64>> {
-    match db::get_setting(conn, key)?.and_then(|v| v.parse::<i64>().ok()) {
-        Some(ahead) if ahead > now => Ok(conn.query_row("SELECT MAX(at) FROM grabs WHERE service_id = ?1 AND at <= ?2", [sid, now], |r| r.get(0))?),
-        since => Ok(since),
-    }
+    services::cursor(conn, key, now, "SELECT MAX(at) FROM grabs WHERE service_id = ?1 AND at <= ?2", sid)
 }
 
 /// Write a piece of history read at `url`, or answer false when the connection has been moved since.
@@ -426,60 +409,46 @@ fn keep_since(conn: &Connection, sid: i64, url: &str, key: &str, newest: i64) ->
 }
 
 pub async fn sync_grabs(app: &App) -> Result<String> {
-    const ID: &str = "sync_grabs";
+    const ROUND: services::Round = services::Round { task: "sync_grabs", reading: "server.arr.reading_history", no_answer: "server.arr.no_answer", what: "history", counted: false };
     let list = services::enabled(app, Kind::is_arr);
     if list.is_empty() {
         return Ok(t("server.arr.none", &[]));
     }
-    let (mut total, mut failed) = (0usize, vec![]);
-    for svc in &list {
-        app.tasks.update(ID, t("server.arr.reading_history", &[("name", svc.name.as_str().into())]), None);
+    let (read, _) = services::each(app, &ROUND, &list, |svc| async move {
         let key = format!("service:{}:grabs_since", svc.id);
         let (k, sid) = (key.clone(), svc.id);
         let now = db::now();
         let since: Option<i64> = app.db.call(move |c| grabs_since(c, sid, &k, now)).await?;
-        match read_history(app, svc, since, now).await {
-            Ok(history) => {
-                let newest = read_to(&history, since, now);
-                let rows = history.grabs;
-                total += rows.len();
-                // In pieces: a year of history must not hold the write lock while a play is being recorded.
-                let mut moved = false;
-                for chunk in rows.chunks(HISTORY_CHUNK) {
-                    let (chunk, url) = (chunk.to_vec(), svc.url.clone());
-                    moved = !app
-                        .db
-                        .call(move |c| {
-                            let tx = c.transaction()?;
-                            let kept = keep_grabs(&tx, sid, &url, &chunk)?;
-                            tx.commit()?;
-                            Ok(kept)
-                        })
-                        .await?;
-                    if moved {
-                        break;
-                    }
-                }
-                if moved {
-                    continue; // to another instance, whose history the next read begins
-                }
-                if let Some(newest) = newest {
-                    let url = svc.url.clone();
-                    app.db.call(move |c| keep_since(c, sid, &url, &key, newest)).await?;
-                }
-                services::record(app, svc.id, Ok(None)).await;
-            }
-            Err(e) => {
-                tracing::warn!("history of {}: {e}", svc.name);
-                services::record(app, svc.id, Err(services::Said::of(&e))).await;
-                failed.push(svc.name.clone());
+        let history = match read_history(app, &svc, since, now).await {
+            Ok(history) => history,
+            Err(e) => return Ok(Read::Failed(e)),
+        };
+        let newest = read_to(&history, since, now);
+        let rows = history.grabs;
+        // In pieces: a year of history must not hold the write lock while a play is being recorded.
+        for chunk in rows.chunks(HISTORY_CHUNK) {
+            let (chunk, url) = (chunk.to_vec(), svc.url.clone());
+            let kept = app
+                .db
+                .call(move |c| {
+                    let tx = c.transaction()?;
+                    let kept = keep_grabs(&tx, sid, &url, &chunk)?;
+                    tx.commit()?;
+                    Ok(kept)
+                })
+                .await?;
+            if !kept {
+                return Ok(Read::Moved); // to another instance, whose history the next read begins
             }
         }
-    }
-    if failed.len() == list.len() {
-        bail!(t("server.arr.no_answer", &[("names", failed.join(", ").into())]));
-    }
-    Ok(t("server.arr.events", &[("count", total.into())]))
+        if let Some(newest) = newest {
+            let url = svc.url.clone();
+            app.db.call(move |c| keep_since(c, sid, &url, &key, newest)).await?;
+        }
+        Ok(Read::Got(rows.len()))
+    })
+    .await?;
+    Ok(t("server.arr.events", &[("count", read.iter().sum::<usize>().into())]))
 }
 
 /// Where a title's poster lives in Sonarr or Radarr. A constant shape: nothing a caller sends ends up in it but a number.
@@ -606,6 +575,7 @@ mod tests {
     }
 
     /// A Sonarr that answers its history on a port of its own: everything since a date as `since`, and `pages` newest first.
+    /// Its calendar holds one episode, tomorrow's.
     async fn sonarr_with_history(since: String, pages: Vec<Value>) -> App {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -618,12 +588,13 @@ mod tests {
                     let n = sock.read(&mut buf).await.unwrap_or(0);
                     let asked = String::from_utf8_lossy(&buf[..n]).to_string();
                     let line = asked.lines().next().unwrap_or("");
-                    let body = match line.contains("/history/since") {
-                        true => since,
-                        false => {
-                            let page: usize = line.split("?page=").nth(1).and_then(|p| p.split('&').next()).and_then(|p| p.parse().ok()).unwrap_or(1);
-                            pages.get(page - 1).map_or_else(|| "{\"records\":[]}".to_string(), Value::to_string)
-                        }
+                    let body = if line.contains("/history/since") {
+                        since
+                    } else if line.contains("/calendar") {
+                        json!([{ "id": 501, "seriesId": 12, "seasonNumber": 2, "episodeNumber": 5, "airDateUtc": crate::dates::iso(db::now() + 86_400).unwrap(), "series": { "title": "Low Orbit", "tvdbId": 370001 } }]).to_string()
+                    } else {
+                        let page: usize = line.split("?page=").nth(1).and_then(|p| p.split('&').next()).and_then(|p| p.parse().ok()).unwrap_or(1);
+                        pages.get(page - 1).map_or_else(|| "{\"records\":[]}".to_string(), Value::to_string)
                     };
                     let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
                     let _ = sock.write_all(head.as_bytes()).await;
@@ -701,6 +672,35 @@ mod tests {
         let app = sonarr_with_history("[]".into(), vec![]).await;
         let next = after_a_pass(&app, None).await.2.expect("no cursor: the first read is made again");
         assert!((first_floor(now) - 1..first_floor(db::now())).contains(&next), "{next}");
+    }
+
+    /// Two connections, and one does not answer: the other is read all the same, each one's state is noted on it, and the
+    /// job says who was missing. It has failed only when nobody answered.
+    #[tokio::test]
+    async fn one_connection_not_answering_is_named_and_the_rest_is_still_read() {
+        let now = db::now();
+        let app = sonarr_with_history(json!([event(3, "grabbed", now - 60)]).to_string(), vec![]).await;
+        let point_at_nothing = |id: i64| app.db.call(move |c| Ok(c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (?1, 'sonarr', 'Sonarr 4K', 'http://127.0.0.1:9', 'k', 1) ON CONFLICT(id) DO UPDATE SET url = excluded.url", [id])?));
+        point_at_nothing(2).await.unwrap();
+        services::reload(&app).await.unwrap();
+        let health = |id: i64| {
+            let h = app.service_health.read().unwrap().get(&id).cloned().unwrap_or_default();
+            (h.last_ok_at.is_some(), h.last_error.is_some())
+        };
+
+        assert_eq!(sync_upcoming(&app).await.unwrap(), "1 release ahead; Sonarr 4K did not answer");
+        assert_eq!((health(1), health(2)), ((true, false), (false, true)));
+        assert_eq!(app.db.call(|c| Ok(c.query_row("SELECT COUNT(*) FROM upcoming WHERE service_id = 1", [], |r| r.get::<_, i64>(0))?)).await.unwrap(), 1);
+        let (said, kept, _) = after_a_pass(&app, Some(now - 600)).await;
+        assert_eq!((said.unwrap().as_str(), kept), ("1 event", vec![3]));
+        assert_eq!((health(1), health(2)), ((true, false), (false, true)));
+
+        point_at_nothing(1).await.unwrap();
+        services::reload(&app).await.unwrap();
+        for said in [sync_upcoming(&app).await, sync_grabs(&app).await] {
+            assert_eq!(said.err().map(|e| e.to_string()).as_deref(), Some("Sonarr, Sonarr 4K did not answer"));
+        }
+        assert_eq!((health(1), health(2)), ((true, true), (false, true)), "the one that used to answer is noted as not answering now");
     }
 
     #[tokio::test]

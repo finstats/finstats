@@ -106,9 +106,8 @@ fn which(key: &str, name: &str) -> Option<&'static str> {
     if is(&["systemupdate", "check for updates", "update task"]) {
         return Some("system_update");
     }
-    if is(&["userdata", "people images", "extract"]) {
-        return None; // too vague to guess at: Jellyfin's own description is better than a wrong sentence
-    }
+    // Anything else ("user data", "people images", "extract ...") is too vague to guess at: Jellyfin's own description is
+    // better than a wrong sentence.
     None
 }
 

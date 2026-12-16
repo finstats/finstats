@@ -21,13 +21,13 @@
 
 use std::collections::HashSet;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde_json::Value;
 
 use crate::db::rusqlite::{Connection, params};
 use crate::db::{self, norm_id};
 use crate::i18n::t;
-use crate::services::{self, Kind, Service, text};
+use crate::services::{self, Kind, Service, setting_i64, text};
 use crate::state::App;
 
 const PAGE: usize = 50;
@@ -108,10 +108,6 @@ pub struct Request {
     pub jellyfin_media_id: Option<String>,
 }
 
-fn positive(v: &Value) -> Option<i64> {
-    v.as_i64().filter(|n| *n > 0)
-}
-
 /// One element of `results`. A 4K request is about the 4K copy: its state and its Jellyfin item are the `…4k` ones.
 pub fn parse(v: &Value) -> Option<Request> {
     let media = &v["media"];
@@ -128,10 +124,10 @@ pub fn parse(v: &Value) -> Option<Request> {
     seasons.dedup();
     seasons.truncate(SEASONS_MAX);
     Some(Request {
-        id: positive(&v["id"])?,
+        id: services::id(&v["id"])?,
         media_type: media_type.to_string(),
-        tmdb_id: positive(&media["tmdbId"]),
-        tvdb_id: positive(&media["tvdbId"]),
+        tmdb_id: services::id(&media["tmdbId"]),
+        tvdb_id: services::id(&media["tvdbId"]),
         imdb_id: text(&media["imdbId"]),
         seasons,
         is_4k,
@@ -140,7 +136,7 @@ pub fn parse(v: &Value) -> Option<Request> {
         requested_at: v["createdAt"].as_str().and_then(db::parse_ts)?,
         updated_at: v["updatedAt"].as_str().and_then(db::parse_ts).or_else(|| v["createdAt"].as_str().and_then(db::parse_ts))?,
         media_added_at: media["mediaAddedAt"].as_str().and_then(db::parse_ts),
-        seerr_user_id: positive(&who["id"]),
+        seerr_user_id: services::id(&who["id"]),
         seerr_user_name: text(&who["displayName"]).or_else(|| text(&who["jellyfinUsername"])).or_else(|| text(&who["username"])),
         jellyfin_user_id: text(&who["jellyfinUserId"]).map(|s| norm_id(&s)).filter(|s| s.len() == 32),
         jellyfin_username: text(&who["jellyfinUsername"]),
@@ -154,15 +150,30 @@ pub fn parse(v: &Value) -> Option<Request> {
 ///
 /// For a show Seerr's note is the day the *series* came into the library, also when a season arrives years later. So a
 /// show's witness is the first episode of a season asked for, and the note counts only for a series newer than the request.
-pub fn available_at(requested_at: i64, show: bool, arrived: bool, media_added_at: Option<i64>, item_added_at: Option<i64>, seen_available_at: Option<i64>) -> Option<i64> {
-    if !arrived {
+pub fn available_at(a: &Arrival) -> Option<i64> {
+    if !a.arrived {
         return None;
     }
-    let witness = match show {
-        false => media_added_at.or(item_added_at).or(seen_available_at),
-        true => item_added_at.or(media_added_at.filter(|at| *at >= requested_at)).or(seen_available_at),
+    let witness = match a.show {
+        false => a.media_added_at.or(a.item_added_at).or(a.seen_available_at),
+        true => a.item_added_at.or(a.media_added_at.filter(|at| *at >= a.requested_at)).or(a.seen_available_at),
     };
-    witness.map(|t| t.max(requested_at))
+    witness.map(|t| t.max(a.requested_at))
+}
+
+/// What `available_at` is worked out from, for one request.
+pub struct Arrival {
+    pub requested_at: i64,
+    /// A show, whose witness is an episode; not a film.
+    pub show: bool,
+    /// Whether Seerr calls it here (`arrived_sql`).
+    pub arrived: bool,
+    /// Seerr's own note of when it was added.
+    pub media_added_at: Option<i64>,
+    /// When its file came into the library; for a show, the first episode of a season asked for.
+    pub item_added_at: Option<i64>,
+    /// When FinStats first saw it available.
+    pub seen_available_at: Option<i64>,
 }
 
 /// Newest-modified first: once a request is older than what was known last time (less an overlap), the rest is too.
@@ -300,59 +311,72 @@ fn after_full(conn: &Connection, sid: i64, listed: &HashSet<i64>, whole: bool, n
     Ok(removed)
 }
 
-fn setting_i64(conn: &Connection, key: &str) -> Result<Option<i64>> {
-    Ok(db::get_setting(conn, key)?.and_then(|v| v.parse().ok()))
-}
-
 /// The newest change already known, on Seerr's clock. One kept in the future (a request dated ahead) is passed over for the
-/// newest that is not, or nothing asked for since would be read until the day's full listing.
+/// newest that is not (`services::cursor`), or nothing asked for since would be read until the day's full listing.
 fn known_up_to(conn: &Connection, sid: i64, key: &str, now: i64) -> Result<Option<i64>> {
-    match setting_i64(conn, key)? {
-        Some(ahead) if ahead > now => Ok(conn.query_row("SELECT MAX(updated_at) FROM requests WHERE service_id = ?1 AND updated_at <= ?2", [sid, now], |r| r.get(0))?),
-        known => Ok(known),
-    }
+    services::cursor(conn, key, now, "SELECT MAX(updated_at) FROM requests WHERE service_id = ?1 AND updated_at <= ?2", sid)
 }
 
-/// What `available_at` is worked out from: (service, request, asked at, a show, whether it arrived, Seerr's note, first seen available, added to the library).
-type Arrival = (i64, i64, i64, bool, bool, Option<i64>, Option<i64>, Option<i64>);
+/// The ids a request finds its title in the library by, best first: (what Seerr calls the kind, the library's type for it,
+/// whose id, the request's own value for it as `item_external` holds one, with `{r}` for the row). A film by its TMDB
+/// number, else its IMDb one; a show by its TVDB number, else its TMDB one. Where a click on a request leads (`link`) and
+/// whose plays count as watching it (`pipeline::watched_cte`) are both built from this list, so neither knows a match the
+/// other does not.
+pub(crate) const REQUEST_MATCHES: [(&str, &str, &str, &str); 4] = [
+    ("movie", "Movie", "Tmdb", "CAST({r}.tmdb_id AS TEXT)"),
+    ("movie", "Movie", "Imdb", "{r}.imdb_id"),
+    ("tv", "Series", "Tvdb", "CAST({r}.tvdb_id AS TEXT)"),
+    ("tv", "Series", "Tmdb", "CAST({r}.tmdb_id AS TEXT)"),
+];
 
 /// Whose request, which title, and when it arrived: everything that is derived, for every request. Cheap, and
 /// run again after each read of Seerr and of the library, so that nothing depends on the order things happened in.
 pub fn link(conn: &Connection) -> Result<()> {
+    let by_id: Vec<String> = REQUEST_MATCHES
+        .iter()
+        .map(|(media_type, item_type, source, value)| {
+            let value = value.replace("{r}", "requests");
+            format!("(SELECT MIN(x.item_id) FROM item_external x JOIN items i ON i.id = x.item_id AND i.type = '{item_type}' WHERE requests.media_type = '{media_type}' AND x.source = '{source}' AND x.value = {value})")
+        })
+        .collect();
     // The Jellyfin user: by the id Seerr gives, else by exactly one user of that Jellyfin name.
-    conn.execute_batch(
+    conn.execute_batch(&format!(
         "UPDATE requests SET user_id = COALESCE(
             (SELECT u.id FROM users u WHERE u.id = requests.jellyfin_user_id),
             (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(u.id) END FROM users u WHERE requests.jellyfin_username IS NOT NULL AND u.name = requests.jellyfin_username COLLATE NOCASE));
          -- The title in the library: the item Seerr names, else by id (the lowest of several copies, always the same one).
          UPDATE requests SET item_id = COALESCE(
             (SELECT i.id FROM items i WHERE i.id = requests.jellyfin_media_id AND i.removed = 0),
-            (SELECT MIN(x.item_id) FROM item_external x JOIN items i ON i.id = x.item_id AND i.type = 'Movie' WHERE requests.media_type = 'movie' AND x.source = 'Tmdb' AND x.value = CAST(requests.tmdb_id AS TEXT)),
-            (SELECT MIN(x.item_id) FROM item_external x JOIN items i ON i.id = x.item_id AND i.type = 'Movie' WHERE requests.media_type = 'movie' AND x.source = 'Imdb' AND x.value = requests.imdb_id),
-            (SELECT MIN(x.item_id) FROM item_external x JOIN items i ON i.id = x.item_id AND i.type = 'Series' WHERE requests.media_type = 'tv' AND x.source = 'Tvdb' AND x.value = CAST(requests.tvdb_id AS TEXT)),
-            (SELECT MIN(x.item_id) FROM item_external x JOIN items i ON i.id = x.item_id AND i.type = 'Series' WHERE requests.media_type = 'tv' AND x.source = 'Tmdb' AND x.value = CAST(requests.tmdb_id AS TEXT)));
+            {});
          -- A title that is in the library is called what the library calls it.
          UPDATE requests SET title = (SELECT i.name FROM items i WHERE i.id = requests.item_id), year = COALESCE((SELECT i.production_year FROM items i WHERE i.id = requests.item_id), year)
          WHERE item_id IS NOT NULL AND EXISTS (SELECT 1 FROM items i WHERE i.id = requests.item_id);",
-    )?;
+        by_id.join(",\n            ")
+    ))?;
     // When it arrived. For a show: when the first episode of a requested season was added.
-    let rows: Vec<Arrival> = conn
+    let rows: Vec<(i64, i64, Arrival)> = conn
         .prepare(concat!(
-            "SELECT r.service_id, r.request_id, r.requested_at, r.media_type = 'tv', ", arrived_sql!("r"), ", r.media_added_at, r.seen_available_at,
+            "SELECT r.service_id, r.request_id, r.requested_at, r.media_type = 'tv' AS show, ", arrived_sql!("r"), " AS arrived, r.media_added_at, r.seen_available_at,
                     CASE r.media_type
                       WHEN 'movie' THEN (SELECT MIN(i.date_created) FROM items i WHERE i.id = r.item_id)
                       ELSE (SELECT MIN(e.date_created) FROM items e WHERE e.series_id = r.item_id AND e.type = 'Episode' AND e.removed = 0
                               AND (r.seasons = '[]' OR e.parent_index_number IN (SELECT value FROM json_each(r.seasons))))
-                    END
+                    END AS item_added_at
              FROM requests r
              -- What is gone keeps the day it arrived.
              WHERE NOT ", gone_sql!("r")
         ))?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?
+        .query_map([], |r| {
+            let arrival = Arrival {
+                requested_at: r.get("requested_at")?, show: r.get("show")?, arrived: r.get("arrived")?,
+                media_added_at: r.get("media_added_at")?, item_added_at: r.get("item_added_at")?, seen_available_at: r.get("seen_available_at")?,
+            };
+            Ok((r.get("service_id")?, r.get("request_id")?, arrival))
+        })?
         .collect::<Result<_, _>>()?;
     let mut stmt = conn.prepare_cached("UPDATE requests SET available_at = ?1 WHERE service_id = ?2 AND request_id = ?3 AND available_at IS NOT ?1")?;
-    for (service_id, request_id, requested_at, show, arrived, media_added, seen, item_added) in rows {
-        stmt.execute(params![available_at(requested_at, show, arrived, media_added, item_added, seen), service_id, request_id])?;
+    for (service_id, request_id, arrival) in rows {
+        stmt.execute(params![available_at(&arrival), service_id, request_id])?;
     }
     Ok(())
 }
@@ -509,37 +533,33 @@ async fn name_the_unnamed(app: &App, seerr: &Service) -> Result<usize> {
 }
 
 pub async fn sync_requests(app: &App) -> Result<String> {
-    const ID: &str = "sync_requests";
+    const ROUND: services::Round = services::Round { task: "sync_requests", reading: "server.seerr.reading", no_answer: "server.seerr.no_answer", what: "requests", counted: false };
     let list = services::enabled(app, |k| k == Kind::Seerr);
     if list.is_empty() {
         return Ok(t("server.seerr.none", &[]));
     }
-    let (mut total, mut gone, mut failed) = (0usize, 0usize, vec![]);
-    for svc in &list {
-        app.tasks.update(ID, t("server.seerr.reading", &[("name", svc.name.as_str().into())]), None);
-        match read(app, svc).await {
-            Ok((n, removed)) => {
-                total += n;
-                gone += removed;
-                services::record(app, svc.id, Ok(None)).await;
-                app.tasks.update(ID, t("server.seerr.looking_up", &[]), None);
-                if let Err(e) = name_the_unnamed(app, svc).await {
-                    tracing::debug!("titles for {}: {e}", svc.name);
-                }
-            }
-            Err(e) => {
-                tracing::warn!("requests of {}: {e}", svc.name);
-                services::record(app, svc.id, Err(services::Said::of(&e))).await;
-                failed.push(svc.name.clone());
-            }
+    let outcome = services::each(app, &ROUND, &list, |svc| async move {
+        Ok(match read(app, &svc).await {
+            Ok(counts) => services::Read::Got((svc, counts)),
+            Err(e) => services::Read::Failed(e),
+        })
+    })
+    .await;
+    // What follows a read happens also when nobody answered: the titles of those that did, the wake, what has arrived.
+    let answered = outcome.as_ref().map_or(&[][..], |(answered, _)| answered);
+    let (mut total, mut gone) = (0usize, 0usize);
+    for (svc, (n, removed)) in answered {
+        total += n;
+        gone += removed;
+        app.tasks.update(ROUND.task, t("server.seerr.looking_up", &[]), None);
+        if let Err(e) = name_the_unnamed(app, svc).await {
+            tracing::debug!("titles for {}: {e}", svc.name);
         }
     }
     // Whose wish a download is may have changed. Kept until the queue's loop waits for it (`notify_one`).
     app.downloads_wake.notify_one();
     check_available(app).await;
-    if failed.len() == list.len() {
-        bail!(t("server.seerr.no_answer", &[("names", failed.join(", ").into())]));
-    }
+    outcome?;
     if total == 0 && gone == 0 {
         // A pass that found nothing has read a single row to find that out, and stopped there.
         return Ok(t("server.seerr.nothing_new", &[]));
@@ -654,6 +674,15 @@ mod tests {
         for broken in [json!({}), json!({ "id": 1, "status": 1, "type": "music", "createdAt": "2026-09-01T10:00:00Z" }), json!({ "id": 1, "type": "movie", "status": 1 })] {
             assert!(parse(&broken).is_none(), "{broken}");
         }
+
+        // An id of 0 is Seerr's way of saying it knows none.
+        let mut unknown = sample();
+        unknown["media"]["tvdbId"] = json!(0);
+        unknown["requestedBy"]["id"] = json!(0);
+        let r = parse(&unknown).unwrap();
+        assert_eq!((r.tvdb_id, r.seerr_user_id, r.tmdb_id), (None, None, Some(880001)));
+        unknown["id"] = json!(0);
+        assert!(parse(&unknown).is_none(), "a request without a number of its own is not one");
     }
 
     /// A row FinStats cannot read is still a request Seerr has. A listing that held one was counted whole by its length,
@@ -705,15 +734,18 @@ mod tests {
     #[test]
     fn it_arrived_when_the_best_witness_says_and_never_before_it_was_asked_for() {
         let asked = 1_000_000;
-        assert_eq!(available_at(asked, false, false, Some(asked + 50), Some(asked + 60), Some(asked + 70)), None, "not available yet");
-        assert_eq!(available_at(asked, false, true, Some(asked + 50), Some(asked + 60), Some(asked + 70)), Some(asked + 50), "Seerr's own note first");
-        assert_eq!(available_at(asked, false, true, None, Some(asked + 60), Some(asked + 70)), Some(asked + 60), "then the file in the library");
-        assert_eq!(available_at(asked, false, true, None, None, Some(asked + 70)), Some(asked + 70), "then the moment FinStats saw it");
-        assert_eq!(available_at(asked, false, true, Some(asked - 9_000), None, None), Some(asked), "it was there already: it arrived at once");
-        assert_eq!(available_at(asked, false, true, None, None, None), None);
-        assert_eq!(available_at(asked, true, true, Some(asked + 50), Some(asked + 60), Some(asked + 70)), Some(asked + 60), "a show: the episode asked for");
-        assert_eq!(available_at(asked, true, true, Some(asked + 50), None, Some(asked + 70)), Some(asked + 50), "a series that came after the request");
-        assert_eq!(available_at(asked, true, true, Some(asked - 9_000), None, Some(asked + 70)), Some(asked + 70), "a series that was there before it says nothing");
+        let available_at = |show: bool, arrived: bool, media_added_at: Option<i64>, item_added_at: Option<i64>, seen_available_at: Option<i64>| {
+            available_at(&Arrival { requested_at: asked, show, arrived, media_added_at, item_added_at, seen_available_at })
+        };
+        assert_eq!(available_at(false, false, Some(asked + 50), Some(asked + 60), Some(asked + 70)), None, "not available yet");
+        assert_eq!(available_at(false, true, Some(asked + 50), Some(asked + 60), Some(asked + 70)), Some(asked + 50), "Seerr's own note first");
+        assert_eq!(available_at(false, true, None, Some(asked + 60), Some(asked + 70)), Some(asked + 60), "then the file in the library");
+        assert_eq!(available_at(false, true, None, None, Some(asked + 70)), Some(asked + 70), "then the moment FinStats saw it");
+        assert_eq!(available_at(false, true, Some(asked - 9_000), None, None), Some(asked), "it was there already: it arrived at once");
+        assert_eq!(available_at(false, true, None, None, None), None);
+        assert_eq!(available_at(true, true, Some(asked + 50), Some(asked + 60), Some(asked + 70)), Some(asked + 60), "a show: the episode asked for");
+        assert_eq!(available_at(true, true, Some(asked + 50), None, Some(asked + 70)), Some(asked + 50), "a series that came after the request");
+        assert_eq!(available_at(true, true, Some(asked - 9_000), None, Some(asked + 70)), Some(asked + 70), "a series that was there before it says nothing");
     }
 
     #[test]
@@ -979,6 +1011,38 @@ mod tests {
         assert_eq!(asked.load(Ordering::SeqCst), 1, "Radarr was asked about every film after it had not answered about the first");
         let looked_up: Vec<i64> = app.db.call(|c| Ok(c.prepare("SELECT request_id FROM requests WHERE looked_up_at IS NOT NULL ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)).await.unwrap();
         assert_eq!(looked_up, [4], "the films are tried again next pass; the show, which nobody had to be asked about, is done");
+    }
+
+    /// Two Seerrs, and one does not answer: the other is read, each one's state is noted on it, and the job fails only when
+    /// neither answered.
+    #[tokio::test]
+    async fn one_seerr_not_answering_is_noted_and_the_other_is_still_read() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let _ = sock.read(&mut buf).await;
+                let body = json!({ "pageInfo": { "results": 1 }, "results": [sample()] }).to_string();
+                let _ = sock.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+            }
+        });
+        let app = crate::state::test_app();
+        app.db.call(move |c| Ok(c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'seerr', 'Seerr', ?1, 'k', 1), (2, 'seerr', 'Seerr 4K', 'http://127.0.0.1:9', 'k', 1)", [url])?)).await.unwrap();
+        services::reload(&app).await.unwrap();
+        let health = |id: i64| {
+            let h = app.service_health.read().unwrap().get(&id).cloned().unwrap_or_default();
+            (h.last_ok_at.is_some(), h.last_error.is_some())
+        };
+        assert_eq!(sync_requests(&app).await.unwrap(), "1 request read");
+        assert_eq!((health(1), health(2)), ((true, false), (false, true)));
+        let looked_up: i64 = app.db.call(|c| Ok(c.query_row("SELECT COUNT(*) FROM requests WHERE service_id = 1 AND looked_up_at IS NOT NULL", [], |r| r.get(0))?)).await.unwrap();
+        assert_eq!(looked_up, 1, "and its titles are looked up");
+
+        app.db.call(|c| Ok(c.execute("UPDATE services SET url = 'http://127.0.0.1:9'", [])?)).await.unwrap();
+        services::reload(&app).await.unwrap();
+        assert_eq!(sync_requests(&app).await.err().map(|e| e.to_string()).as_deref(), Some("Seerr, Seerr 4K did not answer"));
     }
 
     /// Two hundred pages are kept at once, and a page within its own limits can be fifty names of 150 kB: three megabytes

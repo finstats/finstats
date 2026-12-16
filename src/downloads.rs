@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 
 use crate::auth::DownloadsViewer;
 use crate::db::rusqlite::Connection;
-use crate::services::{self, Kind, text};
+use crate::services::{self, Kind, id, text};
 use crate::state::{ApiResult, App};
 
 /// While somebody is looking, while nobody is but something is in the queue, and while the queue is empty.
@@ -217,21 +217,21 @@ fn queue_row(svc_id: i64, svc_name: &str, kind: Kind, r: &Value) -> Option<Queue
         };
         let name = text(&series["title"]).or_else(|| text(&r["title"])).unwrap_or_else(|| "Unknown".into());
         let sub = [code, text(&episode["title"])].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        (name, (!sub.is_empty()).then_some(sub), "tv", series["tmdbId"].as_i64(), series["tvdbId"].as_i64(), r["seriesId"].as_i64())
+        (name, (!sub.is_empty()).then_some(sub), "tv", id(&series["tmdbId"]), id(&series["tvdbId"]), id(&r["seriesId"]))
     } else {
         let name = text(&movie["title"]).or_else(|| text(&r["title"])).unwrap_or_else(|| "Unknown".into());
-        (name, movie["year"].as_i64().map(|y| y.to_string()), "movie", movie["tmdbId"].as_i64(), None, r["movieId"].as_i64())
+        (name, movie["year"].as_i64().map(|y| y.to_string()), "movie", id(&movie["tmdbId"]), None, id(&r["movieId"]))
     };
     Some(Queued {
         service_id: svc_id,
         service_name: svc_name.to_string(),
-        arr_media_id: arr_media_id.filter(|n| *n > 0),
+        arr_media_id,
         download_id: text(&r["downloadId"]).map(|d| d.to_ascii_lowercase()),
         title,
         sub,
         media_type,
-        tmdb_id: tmdb.filter(|n| *n > 0),
-        tvdb_id: tvdb.filter(|n| *n > 0),
+        tmdb_id: tmdb,
+        tvdb_id: tvdb,
         season: r["seasonNumber"].as_i64(),
         size,
         left,
@@ -445,14 +445,26 @@ pub struct Snapshot {
     pub totals: Totals,
     pub at: i64,
     /// A service that did not answer, and why. Shown as a note, not as an empty list.
-    pub problems: Vec<(String, services::Said)>,
+    pub problems: Vec<Problem>,
     pub sources: usize,
+}
+
+/// A Sonarr or Radarr whose queue could not be read, by its name, and why.
+pub struct Problem {
+    pub service: String,
+    pub why: services::Said,
+}
+
+/// Who asked for a title: the Jellyfin user where there is one, and the name to say.
+struct Wisher {
+    user_id: Option<String>,
+    name: String,
 }
 
 /// Who asked for what, so a download can say whose wish it is. Rebuilt with the slow tick.
 #[derive(Default)]
 pub struct Wishes {
-    by_media: HashMap<(String, i64), (Option<String>, String)>,
+    by_media: HashMap<(String, i64), Wisher>,
     item_of: HashMap<(String, i64), String>,
 }
 
@@ -474,7 +486,7 @@ impl Wishes {
             for (source, id) in [("tmdb", tmdb), ("tvdb", tvdb)] {
                 if let Some(id) = id {
                     let key = (format!("{media_type}:{source}"), id);
-                    w.by_media.entry(key.clone()).or_insert((user_id.clone(), name.clone().unwrap_or_else(|| "Somebody".into())));
+                    w.by_media.entry(key.clone()).or_insert_with(|| Wisher { user_id: user_id.clone(), name: name.clone().unwrap_or_else(|| "Somebody".into()) });
                     if let Some(item) = &item_id {
                         w.item_of.entry(key).or_insert(item.clone());
                     }
@@ -484,7 +496,7 @@ impl Wishes {
         Ok(w)
     }
 
-    fn of(&self, d: &Download) -> (Option<&(Option<String>, String)>, Option<&String>) {
+    fn of(&self, d: &Download) -> (Option<&Wisher>, Option<&String>) {
         let media_type = d.media_type.unwrap_or("");
         for (source, id) in [("tmdb", d.tmdb_id), ("tvdb", d.tvdb_id)] {
             let Some(id) = id else { continue };
@@ -561,16 +573,12 @@ fn blank_addresses(s: &str) -> String {
 /// `viewer`: whose wish it is is said only of their own, or of anybody's with *see everyone* (`/api/requests`' rule).
 fn download_json(d: &Download, wishes: &Wishes, viewer: &crate::auth::AuthUser) -> Value {
     let (who, item) = wishes.of(d);
-    let who = who.filter(|(id, _)| viewer.perms.see_everyone || id.as_deref() == Some(viewer.id.as_str()));
-    let poster = match (item, d.arr) {
-        (Some(id), _) => json!({ "item_id": id }),
-        (None, Some((service_id, media_id))) => json!({ "service_id": service_id, "media_id": media_id }),
-        _ => Value::Null,
-    };
+    let who = who.filter(|w| viewer.perms.see_everyone || w.user_id.as_deref() == Some(viewer.id.as_str()));
+    let poster = crate::pipeline::poster_json(item.map(String::as_str), d.arr);
     json!({
         "key": d.key, "title": d.title, "sub": sub_of(d), "state": d.state, "progress": d.progress, "size": d.size, "left": d.left, "eta_s": d.eta_s,
         "down_bps": d.down_bps, "release": d.release, "client": d.client, "protocol": d.protocol, "service_name": d.service_name, "error": d.error.as_deref().map(|s| error_for(s, viewer)), "poster": poster,
-        "requested_by": who.map(|(id, name)| json!({ "user_id": id, "user_name": name })),
+        "requested_by": who.map(|w| json!({ "user_id": w.user_id, "user_name": w.name })),
         "item_id": item,
     })
 }
@@ -629,7 +637,7 @@ async fn tick(app: &App, before: &HashMap<String, (i64, i64)>) -> HashMap<String
             }
             Err(e) => {
                 tracing::debug!("{}: {e}", svc.name);
-                problems.push((svc.name.clone(), services::Said::of(&e)));
+                problems.push(Problem { service: svc.name.clone(), why: services::Said::of(&e) });
             }
         }
     }
@@ -748,7 +756,7 @@ pub fn answer(app: &App, viewer: &crate::auth::AuthUser) -> Value {
         "rows": snap.rows.iter().map(|d| download_json(d, &wishes, viewer)).collect::<Vec<_>>(),
         "totals": { "down_bps": t.down_bps, "downloading": t.downloading, "queued": t.queued, "importing": t.importing, "failed": t.failed },
         "at": snap.at, "sources": snap.sources,
-        "problems": snap.problems.iter().map(|(name, why)| json!({ "service": name, "error": problem_for(why, viewer) })).collect::<Vec<_>>(),
+        "problems": snap.problems.iter().map(|p| json!({ "service": p.service, "error": problem_for(&p.why, viewer) })).collect::<Vec<_>>(),
     })
 }
 
@@ -764,13 +772,31 @@ mod tests {
             release: None, client: None, protocol: None, service_name: None, arr: None, media_type: Some("movie"), tmdb_id: Some(45745), tvdb_id: None,
             seasons: vec![], parts: 1, error: None };
         let mut w = Wishes::default();
-        w.by_media.insert(("movie:tmdb".into(), 45745), (Some("u1".into()), "maria".into()));
+        w.by_media.insert(("movie:tmdb".into(), 45745), Wisher { user_id: Some("u1".into()), name: "maria".into() });
         let viewer = |id: &str, perms: crate::auth::Perms| crate::auth::AuthUser { id: id.into(), name: id.into(), is_admin: false, perms, credential: crate::auth::Credential::Session, ip: None };
         let queue_only = crate::auth::Perms { see_downloads: true, ..Default::default() };
         assert_eq!(download_json(&d, &w, &viewer("u2", queue_only))["requested_by"], Value::Null, "somebody else's wish, without see everyone");
         assert_eq!(download_json(&d, &w, &viewer("u1", queue_only))["requested_by"]["user_name"], "maria", "one's own");
         let everyone = crate::auth::Perms { see_downloads: true, see_everyone: true, ..Default::default() };
         assert_eq!(download_json(&d, &w, &viewer("u2", everyone))["requested_by"]["user_name"], "maria");
+
+        // Its picture: the library's once the title is there, Sonarr's or Radarr's until then, and none where neither has one.
+        assert_eq!(download_json(&d, &w, &viewer("u1", queue_only))["poster"], Value::Null);
+        let d = Download { arr: Some((3, 77)), ..d };
+        assert_eq!(download_json(&d, &w, &viewer("u1", queue_only))["poster"], json!({ "service_id": 3, "media_id": 77 }));
+        w.item_of.insert(("movie:tmdb".into(), 45745), "m-1".into());
+        assert_eq!(download_json(&d, &w, &viewer("u1", queue_only))["poster"], json!({ "item_id": "m-1" }));
+    }
+
+    /// Sonarr and Radarr write 0 where they know no id. That is no id: not a title's number, and nothing to match by.
+    #[test]
+    fn an_id_of_zero_in_a_queue_record_is_no_id() {
+        let r = json!({ "seriesId": 0, "series": { "title": "Low Orbit", "tvdbId": 0, "tmdbId": 0 }, "size": 1.0, "sizeleft": 1.0, "status": "queued" });
+        let q = queue_row(1, "Sonarr", Kind::Sonarr, &r).unwrap();
+        assert_eq!((q.arr_media_id, q.tvdb_id, q.tmdb_id), (None, None, None));
+        let r = json!({ "movieId": 21, "movie": { "title": "Northern Static", "tmdbId": 981001 }, "size": 1.0, "sizeleft": 1.0, "status": "queued" });
+        let q = queue_row(1, "Radarr", Kind::Radarr, &r).unwrap();
+        assert_eq!((q.arr_media_id, q.tvdb_id, q.tmdb_id), (Some(21), None, Some(981001)));
     }
 
     /// Two people asked for different seasons of one show and the first has theirs: what is in the queue now is the second's.
@@ -786,7 +812,7 @@ mod tests {
                 (1, 1, 'tv', 7, '[1]', 5, 4, 100, 100, 'alice'), (1, 2, 'tv', 7, '[2]', 2, 4, 200, 200, 'bob');",
         )
         .unwrap();
-        let whose = || Wishes::read(&c).unwrap().by_media[&("tv:tmdb".to_string(), 7)].1.clone();
+        let whose = || Wishes::read(&c).unwrap().by_media[&("tv:tmdb".to_string(), 7)].name.clone();
         assert_eq!(whose(), "bob");
         // A request that was declined is nobody's to wait for either, however early it was made.
         c.execute("INSERT INTO requests(service_id, request_id, media_type, tmdb_id, seasons, status, media_status, requested_at, updated_at, seerr_user_name) VALUES (1, 3, 'tv', 7, '[2]', 3, 1, 50, 50, 'carol')", []).unwrap();
@@ -812,7 +838,7 @@ mod tests {
     async fn the_queue_is_emptied_when_no_sonarr_or_radarr_is_connected() {
         let app = crate::state::test_app();
         let (rows, totals) = fold(vec![queued(371002, "Low Orbit", Some("aa"), Some(3), "downloading", 1000, 400)]);
-        *app.downloads.write().unwrap() = Arc::new(Snapshot { rows, totals, at: 42, problems: vec![("Radarr".into(), "timed out".into())], sources: 1 });
+        *app.downloads.write().unwrap() = Arc::new(Snapshot { rows, totals, at: 42, problems: vec![Problem { service: "Radarr".into(), why: "timed out".into() }], sources: 1 });
         assert!(own_progress(&app, "tv", None, Some(371002), &[3]).is_some());
         let mut kept = Kept { wishes_at: 0, seen: [("aa:1".to_string(), (400, 42))].into() };
         assert!(!pass(&app, &mut kept, false).await, "nothing is connected");
@@ -839,7 +865,7 @@ mod tests {
     #[test]
     fn the_answer_is_the_snapshot_as_the_page_reads_it() {
         let app = crate::state::test_app();
-        *app.downloads.write().unwrap() = Arc::new(Snapshot { at: 42, sources: 2, problems: vec![("Radarr".into(), "timed out".into())], ..Default::default() });
+        *app.downloads.write().unwrap() = Arc::new(Snapshot { at: 42, sources: 2, problems: vec![Problem { service: "Radarr".into(), why: "timed out".into() }], ..Default::default() });
         let viewer = crate::auth::AuthUser { id: "u1".into(), name: "alice".into(), is_admin: true, perms: crate::auth::Perms::ALL, credential: crate::auth::Credential::Session, ip: None };
         assert_eq!(
             answer(&app, &viewer),
@@ -903,7 +929,7 @@ mod tests {
         let redirect = services::Said::of(&services::refuse(axum::http::StatusCode::FOUND, &headers, &svc));
         let down = services::Said::of(&services::words("server.services.timeout", vec![("service", "Radarr".into()), ("url", "http://127.0.0.1:7878".into())]));
         let app = crate::state::test_app();
-        *app.downloads.write().unwrap() = Arc::new(Snapshot { problems: vec![("Sonarr".into(), redirect), ("Radarr".into(), down)], ..Default::default() });
+        *app.downloads.write().unwrap() = Arc::new(Snapshot { problems: vec![Problem { service: "Sonarr".into(), why: redirect }, Problem { service: "Radarr".into(), why: down }], ..Default::default() });
         let viewer = |is_admin: bool| crate::auth::AuthUser { id: "u1".into(), name: "alice".into(), is_admin, perms: crate::auth::Perms { see_downloads: true, ..Default::default() }, credential: crate::auth::Credential::Session, ip: None };
         let said = answer(&app, &viewer(false))["problems"].to_string();
         assert!(!said.contains("127.0.0.1") && !said.contains("sso.lan.example") && !said.contains("leaked"), "{said}");

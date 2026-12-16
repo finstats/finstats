@@ -323,13 +323,13 @@ pub fn clean_url(input: &str, kind: Kind) -> Result<String> {
     Ok(url)
 }
 
-/// Host, port and base path: when these change, it is another instance and its ids mean nothing here.
 /// The same server: scheme, host and port. A stored secret is sent nowhere else without being typed again.
 pub(crate) fn same_place(a: &str, b: &str) -> bool {
     let key = |u: &str| reqwest::Url::parse(u).ok().map(|p| (p.scheme().to_string(), p.host_str().map(str::to_ascii_lowercase), p.port_or_known_default()));
     key(a).is_some() && key(a) == key(b)
 }
 
+/// Host, port and base path: when these change, it is another instance and its ids mean nothing here.
 fn same_instance(a: &str, b: &str) -> bool {
     let key = |u: &str| reqwest::Url::parse(u).ok().map(|p| (p.host_str().map(str::to_ascii_lowercase), p.port_or_known_default(), p.path().trim_end_matches('/').to_string()));
     key(a).is_some() && key(a) == key(b)
@@ -375,9 +375,9 @@ pub fn refuse(status: StatusCode, headers: &HeaderMap, svc: &Service) -> anyhow:
             None => words("server.services.redirect_elsewhere", vec![("url", url)]),
         };
     }
-    match (status.as_u16(), ()) {
-        (401 | 403, _) => words(KEY_REFUSED, vec![("service", service)]),
-        (404, _) => words("server.services.not_found", vec![("url", url), ("path", svc.kind.key().to_string())]),
+    match status.as_u16() {
+        401 | 403 => words(KEY_REFUSED, vec![("service", service)]),
+        404 => words("server.services.not_found", vec![("url", url), ("path", svc.kind.key().to_string())]),
         _ => words("server.services.answered", vec![("service", service), ("status", status.to_string())]),
     }
 }
@@ -385,7 +385,6 @@ pub fn refuse(status: StatusCode, headers: &HeaderMap, svc: &Service) -> anyhow:
 /// The one refusal that is about the key rather than the address.
 const KEY_REFUSED: &str = "server.services.key_refused";
 
-/// `GET` on Sonarr, Radarr or Seerr. The key is a header; the query never carries it.
 /// The most a service's JSON answer may be, unpacked. The largest real one (a whole Sonarr library) is a few megabytes.
 pub const JSON_MAX: usize = 16 << 20;
 
@@ -429,6 +428,21 @@ pub fn read_up_to(times: impl Iterator<Item = i64>, now: i64) -> Option<i64> {
     times.inspect(|_| any = true).filter(|t| *t <= now).max().or(any.then_some(now))
 }
 
+/// A setting that holds a moment or a count.
+pub fn setting_i64(conn: &Connection, key: &str) -> Result<Option<i64>> {
+    Ok(db::get_setting(conn, key)?.and_then(|v| v.parse().ok()))
+}
+
+/// Where the last read of connection `sid` ended, as kept under `key`. One kept in the future (a row dated ahead, read
+/// before that was looked at) is passed over for the newest that is known and is not (`newest_known`, a query of the
+/// connection and `now`), so what was missed since is read after all, and not only once the date has come.
+pub fn cursor(conn: &Connection, key: &str, now: i64, newest_known: &str, sid: i64) -> Result<Option<i64>> {
+    match setting_i64(conn, key)? {
+        Some(ahead) if ahead > now => Ok(conn.query_row(newest_known, [sid, now], |r| r.get(0))?),
+        known => Ok(known),
+    }
+}
+
 /// The most of any one text a service sent that is kept: a release's whole file name, and more than any page shows.
 pub const TEXT_MAX: usize = 300;
 
@@ -436,6 +450,11 @@ pub const TEXT_MAX: usize = 300;
 /// name of megabytes, and what is read here is kept, page after page, and written down.
 pub fn text(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(TEXT_MAX).collect())
+}
+
+/// A number a service knows something by. An id of 0 is Sonarr's, Radarr's and Seerr's way of saying "unknown".
+pub fn id(v: &Value) -> Option<i64> {
+    v.as_i64().filter(|n| *n > 0)
 }
 
 /// JSON read within `limits` (`bytes` aside, which is the reader's). Every list keeps its first `items` and skips the
@@ -546,6 +565,7 @@ impl<'de> serde::de::Visitor<'de> for Node<'_> {
     }
 }
 
+/// `GET` on Sonarr, Radarr or Seerr. The key is a header; the query never carries it.
 pub async fn get_json(app: &App, svc: &Service, path: &str, query: &[(&str, String)]) -> Result<Value> {
     get_json_within(app, svc, path, query, Limits::READ).await
 }
@@ -688,6 +708,54 @@ pub async fn record(app: &App, id: i64, outcome: std::result::Result<Option<Stri
     }
 }
 
+/// A job that reads every connection of a kind: what it shows and says while it does.
+pub struct Round {
+    pub task: &'static str,
+    /// The catalogue's sentence for "reading {name}", and the one for "{names} did not answer".
+    pub reading: &'static str,
+    pub no_answer: &'static str,
+    /// What is read, for the log: "calendar", "history".
+    pub what: &'static str,
+    /// Whether the connections read so far are shown as the job's progress.
+    pub counted: bool,
+}
+
+/// What reading one connection came to.
+pub enum Read<T> {
+    Got(T),
+    /// It was pointed at another instance meanwhile: nothing of it was kept, and nothing is noted about it.
+    Moved,
+    /// It could not be read. That is the connection's trouble and is noted on it; an error of FinStats' own (the
+    /// database) is the job's, and is returned as one.
+    Failed(anyhow::Error),
+}
+
+/// Read each of `list` in turn, for the three jobs that do. One that could not be read is logged, noted on its
+/// connection and named in the second list, and the rest are read all the same; one that was read is noted as answering.
+/// When none could be read the job has failed, and says who did not answer.
+pub async fn each<T, F: Future<Output = Result<Read<T>>>>(app: &App, round: &Round, list: &[Arc<Service>], read: impl Fn(Arc<Service>) -> F) -> Result<(Vec<T>, Vec<String>)> {
+    let (mut got, mut failed) = (vec![], vec![]);
+    for (n, svc) in list.iter().enumerate() {
+        app.tasks.update(round.task, t(round.reading, &[("name", svc.name.as_str().into())]), round.counted.then(|| n as f64 / list.len() as f64));
+        match read(svc.clone()).await? {
+            Read::Got(it) => {
+                record(app, svc.id, Ok(None)).await;
+                got.push(it);
+            }
+            Read::Moved => {}
+            Read::Failed(e) => {
+                tracing::warn!("{} of {} ({}): {e}", round.what, svc.name, svc.kind.label());
+                record(app, svc.id, Err(Said::of(&e))).await;
+                failed.push(svc.name.clone());
+            }
+        }
+    }
+    if !list.is_empty() && failed.len() == list.len() {
+        bail!(t(round.no_answer, &[("names", failed.join(", ").into())]));
+    }
+    Ok((got, failed))
+}
+
 /// The tasks that read from these services. `sync::spawn` has its own list, and insists on a Jellyfin connection.
 pub const TASKS: [&str; 3] = ["sync_upcoming", "sync_requests", "sync_grabs"];
 
@@ -706,14 +774,14 @@ pub fn spawn_within(app: &App, id: &str, limit: Option<std::time::Duration>) -> 
     // Run by hand, the task reports in the words of whoever pressed the button.
     tokio::spawn(crate::i18n::carry(async move {
         let work = app.clone();
-        // `caught` spawns the run again, which would leave the language behind, so it is carried in there too.
-        let outcome = crate::schedule::caught(crate::i18n::carry(async move { let app = work; crate::schedule::within(limit, async { match id {
+        // `caught` runs it in a task of its own, and carries the language in there.
+        let outcome = crate::schedule::caught(async move { let app = work; crate::schedule::within(limit, async { match id {
             "sync_upcoming" => crate::arr::sync_upcoming(&app).await,
             "sync_requests" => crate::seerr::sync_requests(&app).await,
             "sync_grabs" => crate::arr::sync_grabs(&app).await,
             other => Err(anyhow!("unknown task {other}")),
         } })
-        .await }))
+        .await })
         .await;
         if let Err(e) = &outcome {
             crate::notify::task_failed(&app, id, &format!("{e:#}")).await;
@@ -1079,6 +1147,43 @@ pub(crate) mod tests {
         for id in [1, 2] {
             assert_eq!((health[&id].version.as_deref(), health[&id].last_error.is_none()), (Some("4.0.0"), true), "connection {id} waited for the other's turn to end");
         }
+    }
+
+    /// The rule the three jobs that read connections share, in the one place it is written: one that fails is noted on
+    /// its connection and named, the others are read, one that moved is left alone, and all failing fails the job. An
+    /// error of FinStats' own is not a connection's fault and ends the job as it is.
+    #[tokio::test]
+    async fn one_connection_failing_is_recorded_and_all_failing_fails_the_job() {
+        let app = crate::state::test_app();
+        app.db.call(|c| Ok(c.execute_batch("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'sonarr', 'Sonarr', 'http://nas:8989', 'k', 1), (2, 'radarr', 'Radarr', 'http://nas:7878', 'k', 1), (3, 'radarr', 'Radarr 4K', 'http://nas:7879', 'k', 1)")?)).await.unwrap();
+        reload(&app).await.unwrap();
+        let list = enabled(&app, Kind::is_arr);
+        let round = Round { task: "sync_upcoming", reading: "server.arr.reading", no_answer: "server.arr.no_answer", what: "calendar", counted: true };
+        let health = |id: i64| {
+            let h = app.service_health.read().unwrap().get(&id).cloned().unwrap_or_default();
+            (h.last_ok_at.is_some(), h.last_error.map(|e| e.source()))
+        };
+
+        let (got, failed) = each(&app, &round, &list, |svc| async move {
+            Ok(match svc.id {
+                1 => Read::Got(svc.name.len()),
+                2 => Read::Failed(words(KEY_REFUSED, vec![("service", "Radarr".into())])),
+                _ => Read::Moved,
+            })
+        })
+        .await
+        .unwrap();
+        assert_eq!((got, failed), (vec![6], vec!["Radarr".to_string()]));
+        assert_eq!((health(1), health(2), health(3)), ((true, None), (false, Some("Radarr refused the API key".into())), (false, None)));
+
+        let none = each(&app, &round, &list, |_| async { Ok(Read::<()>::Failed(anyhow!("down"))) }).await;
+        assert_eq!(none.err().map(|e| e.to_string()).as_deref(), Some("Sonarr, Radarr, Radarr 4K did not answer"));
+        assert_eq!(health(1), (true, Some("down".into())), "it answered before, and does not now");
+
+        let ours = each(&app, &round, &list[1..], |_| async { Err::<Read<()>, _>(anyhow!("database is locked")) }).await;
+        assert_eq!(ours.err().map(|e| e.to_string()).as_deref(), Some("database is locked"));
+        assert_eq!(health(2).1.as_deref(), Some("down"), "which is nothing a connection did");
+        assert!(each(&app, &round, &[], |_| async { Ok(Read::Got(())) }).await.is_ok(), "nobody to read is nobody failing");
     }
 
     /// A system with no certificate authorities at all (a minimal image, or `SSL_CERT_DIR` pointed at an empty folder)
