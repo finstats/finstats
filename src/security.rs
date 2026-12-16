@@ -490,22 +490,24 @@ pub fn scan_sign_ins(conn: &Connection, bus: &Fanout) -> Result<usize> {
         }
         added += usize::from(notify::raise_in(conn, bus, &event)?);
     }
-    let mut windows: BTreeMap<i64, Vec<&Failure>> = BTreeMap::new();
-    for r in &nobody {
-        windows.entry(r.1.div_euclid(BURST_WINDOW_S)).or_default().push(r);
+    // The same windows, counted the same way, as one "who" that is nobody; and from how many addresses, which only they say.
+    let nobody: Vec<(i64, i64, String, Option<String>, String)> = nobody.into_iter().map(|(id, at, _, _, ip)| (id, at, String::new(), None, ip)).collect();
+    let mut from: BTreeMap<i64, std::collections::BTreeSet<&str>> = BTreeMap::new();
+    for (_, at, _, _, ip) in &nobody {
+        from.entry(at.div_euclid(BURST_WINDOW_S)).or_default().insert(ip);
     }
-    for (window, tries) in windows.into_iter().filter(|(_, t)| t.len() >= BURST_MIN) {
-        let (first, last) = (tries[0].1, tries[tries.len() - 1].1);
-        let addresses = tries.iter().map(|r| r.4.as_str()).collect::<std::collections::BTreeSet<_>>().len();
+    for b in bursts(&nobody, BURST_WINDOW_S, BURST_MIN) {
+        let severity = sign_in_severity(b.count);
+        let addresses = from.get(&b.window).map_or(0, |ips| ips.len());
         let event = notify::Event::new(
             Kind::FailedSignIns,
-            burst_dedupe(None, window, sign_in_severity(tries.len())),
-            format!("{} failed sign-ins for names that are not accounts", tries.len()),
-            format!("{} attempts in {}, from {addresses} address{}.", tries.len(), human_span(last - first), if addresses == 1 { "" } else { "es" }),
+            burst_dedupe(None, b.window, severity),
+            format!("{} failed sign-ins for names that are not accounts", b.count),
+            format!("{} attempts in {}, from {addresses} address{}.", b.count, human_span(b.at - b.first_at), if addresses == 1 { "" } else { "es" }),
         )
-        .at(last)
-        .severity(sign_in_severity(tries.len()))
-        .field("Attempts", tries.len().to_string())
+        .at(b.at)
+        .severity(severity)
+        .field("Attempts", b.count.to_string())
         .link("/server");
         added += usize::from(notify::raise_in(conn, bus, &event)?);
     }
@@ -576,13 +578,13 @@ fn locate_new(conn: &Connection, geo: &Database) -> Result<usize> {
     Ok(ips.len())
 }
 
+/// A place as `ip_locations` holds it: its seven columns, in the table's order.
+fn place_row(r: &crate::db::rusqlite::Row) -> crate::db::rusqlite::Result<Place> {
+    Ok(Place { country_code: r.get(0)?, country: r.get(1)?, region: r.get(2)?, city: r.get(3)?, latitude: r.get(4)?, longitude: r.get(5)?, timezone: r.get(6)? })
+}
+
 fn stored_place(conn: &Connection, ip: &str) -> Result<Option<Place>> {
-    Ok(conn
-        .prepare_cached("SELECT country_code, country, region, city, latitude, longitude, timezone FROM ip_locations WHERE ip = ?1")?
-        .query_row([ip], |r| {
-            Ok(Place { country_code: r.get(0)?, country: r.get(1)?, region: r.get(2)?, city: r.get(3)?, latitude: r.get(4)?, longitude: r.get(5)?, timezone: r.get(6)? })
-        })
-        .optional()?)
+    Ok(conn.prepare_cached("SELECT country_code, country, region, city, latitude, longitude, timezone FROM ip_locations WHERE ip = ?1")?.query_row([ip], place_row).optional()?)
 }
 
 /// Where "at home" is: the place of this network's public address, the most recently seen one that has a place.
@@ -593,9 +595,7 @@ pub fn home_place(conn: &Connection) -> Result<Option<Place>> {
              FROM home_addresses h JOIN ip_locations l ON l.ip = h.ip
              WHERE l.latitude IS NOT NULL ORDER BY (h.source = 'lookup') DESC, h.last_seen DESC LIMIT 1",
         )?
-        .query_row([], |r| {
-            Ok(Place { country_code: r.get(0)?, country: r.get(1)?, region: r.get(2)?, city: r.get(3)?, latitude: r.get(4)?, longitude: r.get(5)?, timezone: r.get(6)? })
-        })
+        .query_row([], place_row)
         .optional()?)
 }
 
@@ -1276,6 +1276,50 @@ mod tests {
         let titles: Vec<String> = c.prepare("SELECT data FROM notify_events").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert!(titles.iter().all(|t| !t.contains("<!channel>")), "a typed name reached a notification: {titles:?}");
         assert_eq!(scan_sign_ins(&c, &f).unwrap(), 0, "a rescan found them again");
+    }
+
+    /// What the one notice about names that are no account says: how many tries, over how long, from how many addresses,
+    /// at the moment of the last, and nothing below the least that makes a burst.
+    #[test]
+    fn the_notice_about_names_that_are_no_account_counts_its_tries_and_where_they_came_from() {
+        use crate::notify::tests::{bus, target};
+        let c = conn();
+        let f = bus(&c, vec![target(1, None, &[Kind::FailedSignIns])]);
+        let start = (db::now() - 3_600).div_euclid(BURST_WINDOW_S) * BURST_WINDOW_S;
+        let knock = |id: i64, at: i64, ip: &str| {
+            c.execute("INSERT INTO server_events(id, date, name, type, severity, user_id, remote_ip) VALUES (?1, ?2, ?3, 'AuthenticationFailed', 'Error', NULL, ?4)", params![id, at, format!("Failed login try from stranger {id}"), ip]).unwrap();
+        };
+        for n in 0..7 {
+            knock(n, start + n * 30, if n < 4 { "203.0.113.9" } else { "198.51.100.4" });
+        }
+        // The window after it: four, which is nobody knocking yet.
+        for n in 0..4 {
+            knock(100 + n, start + BURST_WINDOW_S + n, "203.0.113.9");
+        }
+        assert_eq!(scan_sign_ins(&c, &f).unwrap(), 1);
+        let said: (String, String, i64, String, String, String, String) = c
+            .query_row("SELECT title, body, at, severity, dedupe, data, private FROM notify_events", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))
+            .unwrap();
+        assert_eq!((said.0.as_str(), said.1.as_str()), ("7 failed sign-ins for names that are not accounts", "7 attempts in 3 minutes, from 2 addresses."));
+        assert_eq!((said.2, said.3.as_str(), said.4), (start + 180, notify::WARN, format!("notify:signins:nobody:{}", start / BURST_WINDOW_S)));
+        assert_eq!((said.5.as_str(), said.6.as_str()), (r#"[["Attempts","7"]]"#, "[]"), "how many, and nobody's name or address");
+    }
+
+    /// A place is read from where it is stored the same way whoever asks: an address's, and the one that is home.
+    #[test]
+    fn a_place_is_read_whole_for_an_address_and_for_home() {
+        let c = conn();
+        c.execute_batch(
+            "INSERT INTO ip_locations(ip, country_code, country, region, city, latitude, longitude, timezone, looked_up_at) VALUES
+                ('198.51.100.1', 'GB', 'United Kingdom', 'England', 'London', 51.5, -0.1, 'Europe/London', 0), ('198.51.100.2', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0);
+             INSERT INTO home_addresses(ip, source, first_seen, last_seen) VALUES ('198.51.100.1', 'lookup', 1, 2), ('198.51.100.2', 'manual', 1, 3);",
+        )
+        .unwrap();
+        let london = Place { country_code: Some("GB".into()), country: Some("United Kingdom".into()), region: Some("England".into()), city: Some("London".into()), latitude: Some(51.5), longitude: Some(-0.1), timezone: Some("Europe/London".into()) };
+        assert_eq!(stored_place(&c, "198.51.100.1").unwrap(), Some(london.clone()));
+        assert_eq!(stored_place(&c, "198.51.100.2").unwrap(), Some(Place::default()), "an address the database does not know");
+        assert_eq!(stored_place(&c, "203.0.113.9").unwrap(), None, "one never looked up");
+        assert_eq!(home_place(&c).unwrap(), Some(london), "home is the one that has a place");
     }
 
     /// Every play that begins scans its person's history, and nothing coalesced them: a client starting plays from new

@@ -211,6 +211,14 @@ fn rank(severity: &str) -> usize {
     SEVERITIES.iter().position(|s| *s == severity).unwrap_or(0)
 }
 
+/// `rank` for SQL, turned round: what sorts the most severe of `column` first. The order is `SEVERITIES`' and written
+/// there alone; one this version does not know is the least, as in `rank`.
+fn severest_first(column: &str) -> String {
+    let least = SEVERITIES.len() - 1;
+    let known: String = SEVERITIES.iter().enumerate().skip(1).map(|(rank, severity)| format!(" WHEN '{severity}' THEN {}", least - rank)).collect();
+    format!("CASE {column}{known} ELSE {least} END")
+}
+
 // ---------------------------------------------------------------- an event
 
 /// Something worth telling somebody about. `data` is what any destination may be told; `private` holds
@@ -328,7 +336,8 @@ pub struct Message {
 }
 
 impl Message {
-    /// Title, body and every field as one piece of text, for the destinations that take only that.
+    /// The body, every field and the link as one piece of text, for the destinations that take only that. The title is not
+    /// in it: every destination has a place of its own for one.
     pub fn text(&self) -> String {
         let mut out = self.body.clone();
         for (label, value) in &self.fields {
@@ -475,6 +484,11 @@ pub fn all(app: &App) -> Arc<Vec<Arc<Target>>> {
     app.notify_targets.read().unwrap().clone()
 }
 
+/// Is any of these destinations switched on and asking for this kind of event?
+fn anyone_wants(targets: &[Arc<Target>], kind: Kind) -> bool {
+    targets.iter().any(|t| t.enabled && t.wants(kind))
+}
+
 // ---------------------------------------------------------------- who gets what
 
 /// Everything the fan-out needs besides the event itself: the destinations, and what each personal one's
@@ -490,7 +504,7 @@ impl Fanout {
     /// them) must not be writing a row every time a play starts, so nothing is recorded that nothing
     /// wants. A destination added later is only ever told about what happens after it exists anyway.
     pub fn anyone_wants(&self, kind: Kind) -> bool {
-        self.targets.iter().any(|t| t.enabled && t.wants(kind))
+        anyone_wants(&self.targets, kind)
     }
 
     pub fn of(conn: &Connection, app: &App) -> Result<Fanout> {
@@ -632,7 +646,7 @@ fn raise_whole(conn: &Connection, f: &Fanout, e: &Event) -> Result<bool> {
 pub async fn raise(app: &App, e: Event) -> bool {
     // Asked of memory before the database is touched at all: on an install with no destinations this is
     // the whole cost of a play beginning.
-    if !all(app).iter().any(|t| t.enabled && t.wants(e.kind)) {
+    if !anyone_wants(&all(app), e.kind) {
         return false;
     }
     let app2 = app.clone();
@@ -793,13 +807,18 @@ pub async fn told_down(app: &App, name: &str) -> bool {
     }
 }
 
+/// How each service is, whatever a thread that panicked while holding the lock left of it.
+fn outages(app: &App) -> std::sync::MutexGuard<'_, HashMap<String, Outage>> {
+    app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn outage_key(prefix: &str, name: &str) -> String {
     format!("notify:{prefix}:{name}")
 }
 
 /// Says what was held back, where its hour is over and it still holds. When the next is due, if any is.
 async fn outages_held(app: &App) -> Option<i64> {
-    let held = |app: &App| -> Vec<(String, i64)> { app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().filter_map(|(n, o)| Some((n.clone(), o.held?))).collect() };
+    let held = |app: &App| -> Vec<(String, i64)> { outages(app).iter().filter_map(|(n, o)| Some((n.clone(), o.held?))).collect() };
     let mut raised = false;
     for (name, _) in held(app) {
         raised |= tell_outage(app, &name).await;
@@ -813,16 +832,16 @@ async fn outages_held(app: &App) -> Option<i64> {
 
 /// A service taken away, renamed or switched off in Settings: nothing more is said about it under that name.
 pub fn forget_service(app: &App, name: &str) {
-    app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(name);
+    outages(app).remove(name);
 }
 
 /// Something FinStats reads from stopped answering, or started again. At most one pair of messages an hour, and the last
 /// word is always how it is: an outage inside the hour of the one before is told when the hour is over, if it lasts.
 pub async fn service_state(app: &App, name: &str, what: &str, down: Option<&str>) {
     let now = Outage { what: what.to_string(), down: down.map(str::to_string), held: None };
-    app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(name.to_string(), now);
+    outages(app).insert(name.to_string(), now);
     let raised = tell_outage(app, name).await;
-    let held = app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(name).is_some_and(|o| o.held.is_some());
+    let held = outages(app).get(name).is_some_and(|o| o.held.is_some());
     // A message to send, or another moment for the sender to wake at. Neither where nobody listens.
     if raised || held {
         app.notify_wake.notify_one();
@@ -832,10 +851,11 @@ pub async fn service_state(app: &App, name: &str, what: &str, down: Option<&str>
 /// Says how a service is, if it is time to, and notes when to look again if it is not. Whether a message was raised:
 /// waking the sender is the caller's, because the sender is one of the callers.
 async fn tell_outage(app: &App, name: &str) -> bool {
-    if !all(app).iter().any(|t| t.enabled && (t.wants(Kind::ServiceDown) || t.wants(Kind::ServiceBack))) {
+    let targets = all(app);
+    if !(anyone_wants(&targets, Kind::ServiceDown) || anyone_wants(&targets, Kind::ServiceBack)) {
         return false;
     }
-    let current = |app: &App| app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(name).cloned();
+    let current = |app: &App| outages(app).get(name).cloned();
     let Some(outage) = current(app) else { return false };
     let (app2, name2, is) = (app.clone(), name.to_string(), outage.clone());
     let done = app
@@ -859,7 +879,7 @@ async fn tell_outage(app: &App, name: &str) -> bool {
         }
     };
     // Unless it changed meanwhile: whoever changed it has said so, or is about to.
-    if let Some(o) = app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(name).filter(|o| (&o.what, &o.down) == (&outage.what, &outage.down)) {
+    if let Some(o) = outages(app).get_mut(name).filter(|o| (&o.what, &o.down) == (&outage.what, &outage.down)) {
         o.held = held;
     }
     raised
@@ -935,14 +955,14 @@ fn known_kinds() -> String {
 /// The next delivery due at each destination but the `busy` ones: the most severe first, since a destination sends a few
 /// a minute, and a flood of warnings queued first kept a real alert waiting behind them.
 fn due(conn: &Connection, now: i64, busy: &[i64]) -> Result<Vec<Due>> {
-    const SEVEREST: &str = "CASE e.severity WHEN 'alert' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END";
+    let severest = severest_first("e.severity");
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT e.id, e.kind, e.severity, e.at, e.user_name, e.title, e.body, e.link, e.data, e.private, d.target_id, d.attempts, e.user_id
-         FROM (SELECT d.event_id, d.target_id, d.attempts, ROW_NUMBER() OVER (PARTITION BY d.target_id ORDER BY {SEVEREST}, d.next_at, d.event_id) AS turn
+         FROM (SELECT d.event_id, d.target_id, d.attempts, ROW_NUMBER() OVER (PARTITION BY d.target_id ORDER BY {severest}, d.next_at, d.event_id) AS turn
                FROM notify_deliveries d JOIN notify_events e ON e.id = d.event_id
                WHERE d.state = 'queued' AND d.next_at <= ?1 AND d.target_id NOT IN (SELECT value FROM json_each(?2)) AND e.kind IN (SELECT value FROM json_each(?3))) d
          JOIN notify_events e ON e.id = d.event_id
-         WHERE d.turn = 1 ORDER BY {SEVEREST}, d.target_id"
+         WHERE d.turn = 1 ORDER BY {severest}, d.target_id"
     ))?;
     let rows = stmt
         .query_map(params![now, json!(busy).to_string(), known_kinds()], |r| {
@@ -986,13 +1006,22 @@ fn sleep_until(next: Option<i64>) -> Duration {
     Duration::from_secs(next.map_or(300, |at| (at - db::now()).clamp(1, 300) as u64))
 }
 
+/// How a destination is doing, after a message to it: when it last took one, or what went wrong since.
+fn note_target(conn: &Connection, id: i64, now: i64, error: Option<&str>) -> Result<()> {
+    match error {
+        None => conn.execute("UPDATE notify_targets SET last_ok_at = ?2, last_error = NULL WHERE id = ?1", params![id, now])?,
+        Some(e) => conn.execute("UPDATE notify_targets SET last_error = ?2 WHERE id = ?1", params![id, e])?,
+    };
+    Ok(())
+}
+
 /// Note how one delivery went, and how the destination is doing. `Ok` means it was accepted.
 fn record(conn: &Connection, event_id: i64, target_id: i64, attempts: i64, outcome: Outcome) -> Result<()> {
     let now = db::now();
     match outcome {
         Ok(()) => {
             conn.execute("UPDATE notify_deliveries SET state = 'sent', attempts = ?3, sent_at = ?4, error = NULL WHERE event_id = ?1 AND target_id = ?2", params![event_id, target_id, attempts, now])?;
-            conn.execute("UPDATE notify_targets SET last_ok_at = ?2, last_error = NULL WHERE id = ?1", params![target_id, now])?;
+            note_target(conn, target_id, now, None)?;
         }
         Err((message, retry_after)) => {
             // A destination that asked for a delay gets it in place of the usual step; the ladder still
@@ -1008,7 +1037,7 @@ fn record(conn: &Connection, event_id: i64, target_id: i64, attempts: i64, outco
                     params![event_id, target_id, attempts, message],
                 )?,
             };
-            conn.execute("UPDATE notify_targets SET last_error = ?2 WHERE id = ?1", params![target_id, message])?;
+            note_target(conn, target_id, now, Some(&message))?;
         }
     }
     Ok(())
@@ -1525,8 +1554,7 @@ fn named(mut rows: Vec<Value>) -> Vec<Value> {
 
 pub async fn list(State(app): State<App>, user: AuthUser) -> ApiResult {
     gate(&user)?;
-    let only = (!user.admin_of_everyone()).then(|| user.id.clone());
-    let caller = user.id.clone();
+    let (only, caller) = whose(&user);
     let targets = named(app.db.call(move |c| targets_json(c, only.as_deref(), &caller)).await?);
     let public_url = app.settings().public_url.clone();
     Ok(Json(json!({
@@ -1689,6 +1717,21 @@ fn may_touch(user: &AuthUser, t: &Target) -> bool {
     user.admin_of_everyone() || t.owner_id.as_deref() == Some(user.id.as_str())
 }
 
+/// The destination `id`, for somebody who may touch it: not found where there is none, forbidden where it is another's.
+/// Whatever changes, removes or sends to one destination starts here.
+async fn own_target(app: &App, user: &AuthUser, id: i64) -> std::result::Result<Target, ApiError> {
+    let stored = app.db.call(move |c| stored_target(c, id)).await?.ok_or_else(|| ApiError::not_found("Destination"))?;
+    if !may_touch(user, &stored) {
+        return Err(ApiError::forbidden());
+    }
+    Ok(stored)
+}
+
+/// Whose destinations a caller is answered with, and who is asking: `only` their own, unless they administer everybody's.
+fn whose(user: &AuthUser) -> (Option<String>, String) {
+    ((!user.admin_of_everyone()).then(|| user.id.clone()), user.id.clone())
+}
+
 fn insert_target_in(c: &mut Connection, next: Target) -> Result<std::result::Result<i64, ApiError>> {
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let (total, own): (i64, i64) = tx.query_row(
@@ -1759,10 +1802,7 @@ fn write_changes(conn: &Connection, id: i64, was: &Target, next: &Target) -> Res
 pub async fn update(State(app): State<App>, user: AuthUser, Path(id): Path<i64>, Json(body): Json<TargetBody>) -> FormResult {
     gate(&user)?;
     crate::keys::only_a_session(&user)?;
-    let stored = app.db.call(move |c| stored_target(c, id)).await?.ok_or_else(|| ApiError::not_found("Destination"))?;
-    if !may_touch(&user, &stored) {
-        return Err(ApiError::forbidden().into());
-    }
+    let stored = own_target(&app, &user, id).await?;
     let next = describe(body, Some(&stored), &user)?;
     if next.owner_id.is_some() && next.url != stored.url {
         must_be_public(next.url()).await.map_err(|e| FormError::at("url", format!("{e}")))?;
@@ -1783,10 +1823,7 @@ pub async fn remove(State(app): State<App>, user: AuthUser, Path(id): Path<i64>)
     gate(&user)?;
     // As making or changing one: a destination removed with a key stays removed after the key is revoked.
     crate::keys::only_a_session(&user)?;
-    let stored = app.db.call(move |c| stored_target(c, id)).await?.ok_or_else(|| ApiError::not_found("Destination"))?;
-    if !may_touch(&user, &stored) {
-        return Err(ApiError::forbidden());
-    }
+    let stored = own_target(&app, &user, id).await?;
     app.db.call(move |c| Ok(c.execute("DELETE FROM notify_targets WHERE id = ?1", [id])?)).await?;
     crate::audit::record(&app, crate::audit::Entry::new("target_removed", crate::audit::Actor::from(&user)).target(id.to_string()).detail(target_detail(&stored.name, stored.channel, stored.owner_id.is_some())));
     reload(&app).await?;
@@ -1805,10 +1842,7 @@ fn test_too_soon(user_id: &str, now: i64) -> bool {
 
 pub async fn test(State(app): State<App>, user: AuthUser, Path(id): Path<i64>) -> ApiResult {
     gate(&user)?;
-    let stored = app.db.call(move |c| stored_target(c, id)).await?.ok_or_else(|| ApiError::not_found("Destination"))?;
-    if !may_touch(&user, &stored) {
-        return Err(ApiError::forbidden());
-    }
+    let stored = own_target(&app, &user, id).await?;
     if test_too_soon(&user.id, db::now()) {
         return Err(ApiError::new(axum::http::StatusCode::TOO_MANY_REQUESTS, t("server.api.too_soon", &[])));
     }
@@ -1822,20 +1856,12 @@ pub async fn test(State(app): State<App>, user: AuthUser, Path(id): Path<i64>) -
         Err(e) => (false, Some(e.message.clone())),
     };
     let error_for_db = error.clone();
-    app.db
-        .call(move |c| {
-            Ok(match &error_for_db {
-                None => c.execute("UPDATE notify_targets SET last_ok_at = ?2, last_error = NULL WHERE id = ?1", params![id, now])?,
-                Some(e) => c.execute("UPDATE notify_targets SET last_error = ?2 WHERE id = ?1", params![id, e])?,
-            })
-        })
-        .await?;
+    app.db.call(move |c| note_target(c, id, now, error_for_db.as_deref())).await?;
     Ok(Json(json!({ "ok": ok, "error": error })))
 }
 
 async fn one(app: &App, user: &AuthUser, id: i64) -> ApiResult {
-    let only = (!user.admin_of_everyone()).then(|| user.id.clone());
-    let caller = user.id.clone();
+    let (only, caller) = whose(user);
     let list = named(app.db.call(move |c| targets_json(c, only.as_deref(), &caller)).await?);
     let found = list.into_iter().find(|t| t["id"].as_i64() == Some(id)).ok_or_else(|| ApiError::not_found("Destination"))?;
     Ok(Json(json!({ "target": found })))
@@ -1851,8 +1877,7 @@ pub struct HistoryQuery {
 pub async fn history(State(app): State<App>, user: AuthUser, Query(q): Query<HistoryQuery>) -> ApiResult {
     gate(&user)?;
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
-    let only = (!user.admin_of_everyone()).then(|| user.id.clone());
-    let caller = user.id.clone();
+    let (only, caller) = whose(&user);
     let rows = app.db.call(move |c| recent_rows(c, only.as_deref(), &caller, limit)).await?;
     let mut events = fold_recent(rows, limit);
     // Read where the request's language is not known: each kind is named here, in the reader's.
@@ -2222,6 +2247,25 @@ pub(crate) mod tests {
         Fanout::build(c, Arc::new(targets.into_iter().map(Arc::new).collect()), &Settings::default()).unwrap()
     }
 
+    /// What is due at one destination goes out in the order of `SEVERITIES`, the last of them first, and the oldest first
+    /// among equals. A severity this version does not know counts as the least, as it does everywhere else.
+    #[test]
+    fn what_is_due_goes_out_the_most_severe_first_and_the_oldest_first_among_equals() {
+        let c = conn();
+        let f = bus(&c, vec![target(1, None, &[Kind::NewItems])]);
+        for (n, severity) in [INFO, WARN, ALERT, "loud", WARN].into_iter().enumerate() {
+            assert!(raise_in(&c, &f, &Event::new(Kind::NewItems, format!("notify:new_items:x:{n}"), format!("{n}"), "Big Buck Bunny").severity(severity)).unwrap());
+        }
+        c.execute("UPDATE notify_deliveries SET next_at = 0", []).unwrap();
+        let mut order = vec![];
+        while let Some(next) = due(&c, db::now(), &[]).unwrap().into_iter().next() {
+            order.push((next.event.severity.clone(), next.event.title.clone()));
+            record(&c, next.event.id, 1, 1, Ok(())).unwrap();
+        }
+        let expected = [(ALERT, "2"), (WARN, "1"), (WARN, "4"), (INFO, "0"), ("loud", "3")].map(|(s, t)| (s.to_string(), t.to_string()));
+        assert_eq!(order, expected);
+    }
+
     /// A destination sends a few a minute, so what goes first matters: a flood of warnings queued first kept a real alert
     /// waiting behind them for as long as the flood lasted.
     #[test]
@@ -2576,6 +2620,24 @@ pub(crate) mod tests {
         record(&c, event_id, 1, 5, Err(("503".into(), Some(60)))).unwrap();
         let state: String = c.query_row("SELECT state FROM notify_deliveries", [], |r| r.get(0)).unwrap();
         assert_eq!(state, "failed");
+    }
+
+    /// The card shows how each destination's last message went: when one last got through, and what went wrong since.
+    #[test]
+    fn a_destination_says_when_it_last_took_a_message_and_what_went_wrong_since() {
+        let c = conn();
+        let f = bus(&c, vec![target(1, None, &[Kind::NewItems])]);
+        raise_in(&c, &f, &Event::new(Kind::NewItems, "notify:new_items:x:1", "New in the library: Big Buck Bunny", "Big Buck Bunny")).unwrap();
+        let event_id: i64 = c.query_row("SELECT id FROM notify_events", [], |r| r.get(0)).unwrap();
+        let health = || c.query_row("SELECT last_ok_at, last_error FROM notify_targets", [], |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<String>>(1)?))).unwrap();
+        assert_eq!(health(), (None, None));
+        record(&c, event_id, 1, 1, Err(("502 from hooks.example.com".into(), None))).unwrap();
+        assert_eq!(health(), (None, Some("502 from hooks.example.com".into())));
+        record(&c, event_id, 1, 2, Ok(())).unwrap();
+        let (ok_at, error) = health();
+        assert!(ok_at.is_some_and(|at| (db::now() - at).abs() <= 2) && error.is_none(), "taken, and nothing wrong any more: {ok_at:?} {error:?}");
+        record(&c, event_id, 1, 3, Err(("timed out".into(), None))).unwrap();
+        assert_eq!(health(), (ok_at, Some("timed out".into())), "when it last worked is kept beside what went wrong after");
     }
 
     /// A destination that takes a connection and never answers held the one sender for its whole timeout, five tries
@@ -2990,6 +3052,38 @@ pub(crate) mod tests {
         let ids = async |u: AuthUser| list(State(app.clone()), u).await.unwrap().0["targets"].as_array().unwrap().iter().map(|t| t["id"].as_i64().unwrap()).collect::<Vec<_>>();
         assert_eq!((ids(admin()).await, ids(own.clone()).await), (vec![1, 2, 3], vec![2]));
         assert_eq!(test(State(app.clone()), own, Path(3)).await.err().map(|e| e.0), Some(axum::http::StatusCode::FORBIDDEN));
+    }
+
+    /// Changing, removing and testing a destination ask the same thing first: one that is not there is not found, and one
+    /// that is another's (or the household's) is not to be touched by somebody who is no administrator.
+    #[tokio::test]
+    async fn anothers_destination_is_not_changed_removed_or_tested_and_one_that_is_not_there_is_not_found() {
+        use axum::http::StatusCode;
+        let app = crate::state::test_app();
+        app.db
+            .call(|c| {
+                Ok(c.execute_batch(
+                    "INSERT INTO users(id, name, is_admin, updated_at) VALUES ('ua', 'alice', 1, 1), ('ub', 'bob', 0, 1);
+                     INSERT INTO notify_targets(id, name, kind, url, owner_id, created_at) VALUES (1, 'Household', 'webhook', 'https://hooks.example.com/x', NULL, 1),
+                       (2, 'Hers', 'ntfy', 'https://ntfy.sh', 'ua', 1), (3, 'Phone', 'ntfy', 'https://ntfy.sh', 'ub', 1);",
+                )?)
+            })
+            .await
+            .unwrap();
+        let bob = || AuthUser { id: "ub".into(), name: "bob".into(), is_admin: false, perms: Perms::from_keys(["sign_in", "notify"]), ..admin() };
+        let off = || Json(body(json!({ "enabled": false })));
+        for (id, refusal) in [(1, StatusCode::FORBIDDEN), (2, StatusCode::FORBIDDEN), (99, StatusCode::NOT_FOUND)] {
+            assert_eq!(update(State(app.clone()), bob(), Path(id), off()).await.err().map(|e| e.error.0), Some(refusal), "changing {id}");
+            assert_eq!(remove(State(app.clone()), bob(), Path(id)).await.err().map(|e| e.0), Some(refusal), "removing {id}");
+            assert_eq!(test(State(app.clone()), bob(), Path(id)).await.err().map(|e| e.0), Some(refusal), "testing {id}");
+        }
+        let ids = async |u: AuthUser| list(State(app.clone()), u).await.unwrap().0["targets"].as_array().unwrap().iter().map(|t| t["id"].as_i64().unwrap()).collect::<Vec<_>>();
+        assert_eq!((ids(bob()).await, ids(admin()).await), (vec![3], vec![1, 2, 3]), "nothing was removed, and each reads their own");
+        let Ok(changed) = update(State(app.clone()), bob(), Path(3), off()).await else { panic!("one's own is one's own to change") };
+        assert_eq!((changed.0["target"]["id"].as_i64(), changed.0["target"]["enabled"].as_bool()), (Some(3), Some(false)));
+        assert!(update(State(app.clone()), admin(), Path(3), off()).await.is_ok(), "an administrator may switch anybody's off");
+        assert!(remove(State(app.clone()), bob(), Path(3)).await.is_ok());
+        assert_eq!(ids(admin()).await, vec![1, 2]);
     }
 
     /// A test is sent at once, outside the queue, so it skipped the per-minute limit every other message keeps to: a

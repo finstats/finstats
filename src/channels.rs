@@ -1,7 +1,8 @@
 //! The nine ways a message leaves FinStats, and nothing else about notifications.
 //!
 //! A plain **webhook** (JSON, the shape documented in the HTTP API page of github.com/finstats/docs), **Discord** (an embed),
-//! **ntfy** and **Gotify**. Two rules hold for all of them:
+//! **Slack**, **ntfy**, **Gotify**, **Telegram**, **Pushover** and **Pushbullet** are each a POST of JSON made here; the
+//! ninth, **email**, is a letter and is sent by `mail.rs`. Two rules hold for all of them:
 //!
 //! - **The address is a secret.** A Discord webhook URL *is* its credential, and an ntfy topic is
 //!   whoever knows it, so a URL is never logged, never put in an error and never sent to a browser.
@@ -144,19 +145,13 @@ impl Channel {
         }
     }
 
-    /// The one field beside the address and the token, when a channel has one: which topic, which chat,
-    /// whose key, which mailbox. `None` for a channel that says all of that in the address itself.
-    pub fn topic_label(self) -> Option<&'static str> {
-        match self {
-            Channel::Ntfy => Some("Topic"),
-            Channel::Telegram => Some("Chat ID"),
-            Channel::Pushover => Some("User or group key"),
-            Channel::Email => Some("To"),
-            _ => None,
-        }
+    /// Whether a channel has the one field beside the address and the token: which topic (ntfy), which chat (Telegram),
+    /// whose key (Pushover), which mailbox (email). The others say all of that in the address itself.
+    pub fn needs_topic(self) -> bool {
+        matches!(self, Channel::Ntfy | Channel::Telegram | Channel::Pushover | Channel::Email)
     }
 
-    /// `topic_label`, in the reader's language.
+    /// What that field is called (`server.channels.topic.<key>.label`), in the reader's language.
     pub fn topic_title(self) -> Option<String> {
         self.needs_topic().then(|| t(&format!("server.channels.topic.{}.label", self.key()), &[]))
     }
@@ -173,10 +168,6 @@ impl Channel {
             Channel::Email => "me@example.com",
             _ => "",
         }
-    }
-
-    pub fn needs_topic(self) -> bool {
-        self.topic_label().is_some()
     }
 
     /// What the secret beside the address is called, when there is one. A Discord or Slack webhook
@@ -667,10 +658,13 @@ mod tests {
         }
         // Telegram carries the bot token in the path and says which chat in the body: both are asked for.
         assert_eq!(Channel::Telegram.fixed_url(), Some("https://api.telegram.org"));
-        assert_eq!(Channel::Telegram.topic_label(), Some("Chat ID"));
-        assert!(Channel::Telegram.secret_required());
-        assert_eq!(Channel::Slack.topic_label(), None, "a Slack webhook already says which channel it is for");
-        assert_eq!(Channel::Pushover.topic_label(), Some("User or group key"));
+        assert!(Channel::Telegram.needs_topic() && Channel::Telegram.secret_required());
+        assert!(!Channel::Slack.needs_topic(), "a Slack webhook already says which channel it is for");
+        assert_eq!(
+            Channel::ALL.into_iter().filter(|c| c.needs_topic()).collect::<Vec<_>>(),
+            vec![Channel::Telegram, Channel::Email, Channel::Ntfy, Channel::Pushover],
+            "a chat, a mailbox, a topic and a user key: the one field beside the address and the token"
+        );
         assert_eq!(Channel::Email.extras().iter().map(|e| e.key).collect::<Vec<_>>(), ["from", "username"]);
         assert_eq!(
             Channel::ALL.into_iter().filter(|c| !c.extras().is_empty()).collect::<Vec<_>>(),
