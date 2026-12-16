@@ -780,6 +780,19 @@ fn told_of(conn: &Connection, name: &str) -> Result<Option<Told>> {
     Ok(last_down.max(last_back).map(|at| Told { down: is_down, at, last_down }))
 }
 
+/// Whether the last word about this service was that it does not answer, for whoever watches it to ask at start-up: the
+/// "answering again" is owed by the process that sees it answer, not only by the one that said it did not.
+pub async fn told_down(app: &App, name: &str) -> bool {
+    let name = name.to_string();
+    match app.db.call(move |c| told_of(c, &name)).await {
+        Ok(told) => told.is_some_and(|t| t.down),
+        Err(e) => {
+            tracing::debug!("could not read what was last said about a service: {e:#}");
+            false
+        }
+    }
+}
+
 fn outage_key(prefix: &str, name: &str) -> String {
     format!("notify:{prefix}:{name}")
 }
@@ -787,8 +800,13 @@ fn outage_key(prefix: &str, name: &str) -> String {
 /// Says what was held back, where its hour is over and it still holds. When the next is due, if any is.
 async fn outages_held(app: &App) -> Option<i64> {
     let held = |app: &App| -> Vec<(String, i64)> { app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().filter_map(|(n, o)| Some((n.clone(), o.held?))).collect() };
+    let mut raised = false;
     for (name, _) in held(app) {
-        tell_outage(app, &name).await;
+        raised |= tell_outage(app, &name).await;
+    }
+    // Only for something to send: the sender asks this on every pass, and woken by its own asking it would never sleep.
+    if raised {
+        app.notify_wake.notify_one();
     }
     held(app).into_iter().map(|(_, at)| at).min()
 }
@@ -803,15 +821,22 @@ pub fn forget_service(app: &App, name: &str) {
 pub async fn service_state(app: &App, name: &str, what: &str, down: Option<&str>) {
     let now = Outage { what: what.to_string(), down: down.map(str::to_string), held: None };
     app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(name.to_string(), now);
-    tell_outage(app, name).await;
+    let raised = tell_outage(app, name).await;
+    let held = app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(name).is_some_and(|o| o.held.is_some());
+    // A message to send, or another moment for the sender to wake at. Neither where nobody listens.
+    if raised || held {
+        app.notify_wake.notify_one();
+    }
 }
 
-async fn tell_outage(app: &App, name: &str) {
+/// Says how a service is, if it is time to, and notes when to look again if it is not. Whether a message was raised:
+/// waking the sender is the caller's, because the sender is one of the callers.
+async fn tell_outage(app: &App, name: &str) -> bool {
     if !all(app).iter().any(|t| t.enabled && (t.wants(Kind::ServiceDown) || t.wants(Kind::ServiceBack))) {
-        return;
+        return false;
     }
     let current = |app: &App| app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(name).cloned();
-    let Some(outage) = current(app) else { return };
+    let Some(outage) = current(app) else { return false };
     let (app2, name2, is) = (app.clone(), name.to_string(), outage.clone());
     let done = app
         .db
@@ -819,11 +844,12 @@ async fn tell_outage(app: &App, name: &str) {
             let f = Fanout::of(c, &app2)?;
             whole(c, || {
                 let said = say(told_of(c, &name2)?, is.down.is_some(), db::now());
-                let raised = said == Say::Now && raise_in(c, &f, &service_state_event(&name2, &is.what, is.down.as_deref()))?;
+                let raised = said == Say::Now && raise_service_state(c, &f, &name2, &is.what, is.down.as_deref())?;
                 Ok((said, raised))
             })
         })
         .await;
+    let raised = matches!(done, Ok((_, true)));
     let held = match done {
         Ok((Say::At(at), _)) => Some(at),
         Ok(_) => None,
@@ -836,12 +862,19 @@ async fn tell_outage(app: &App, name: &str) {
     if let Some(o) = app.outages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(name).filter(|o| (&o.what, &o.down) == (&outage.what, &outage.down)) {
         o.held = held;
     }
-    app.notify_wake.notify_one();
+    raised
 }
 
-fn service_state_event(name: &str, what: &str, down: Option<&str>) -> Event {
-    // Told apart by the moment, to the thousandth: `say` decides how often, not the key.
-    let key = |prefix: &str| format!("{}:{}", outage_key(prefix, name), jiff::Timestamp::now().as_millisecond());
+/// Raises how a service is now. Called inside the caller's transaction (`whole`), so the number is this notice's alone.
+fn raise_service_state(conn: &Connection, f: &Fanout, name: &str, what: &str, down: Option<&str>) -> Result<bool> {
+    let nth: i64 = conn.query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM notify_events", [], |r| r.get(0))?;
+    raise_in(conn, f, &service_state_event(name, what, down, nth))
+}
+
+fn service_state_event(name: &str, what: &str, down: Option<&str>, nth: i64) -> Event {
+    // Told apart by a number no earlier notice has (the caller's, one past the newest row): `say` decides how often, not
+    // the key. By the moment, two in one thousandth of a second were one, and the second was dropped unsaid.
+    let key = |prefix: &str| format!("{}:{nth}", outage_key(prefix, name));
     let event = match down {
         Some(error) => Event::new(
             Kind::ServiceDown,
@@ -1845,7 +1878,8 @@ fn recent_rows(c: &Connection, only: Option<&str>, caller: &str, limit: usize) -
          ORDER BY e.at DESC, e.id DESC, d.target_id LIMIT ?2",
     )?;
     let rows: Vec<Value> = stmt
-        .query_map(params![only, (limit * 4) as i64, serde_json::to_string(&private)?, caller], |r| {
+        // One row per delivery, and an event has at most one for every destination there can be.
+        .query_map(params![only, (limit * MAX_TARGETS) as i64, serde_json::to_string(&private)?, caller], |r| {
             let kind: String = r.get(1)?;
             let target: Option<i64> = r.get(8)?;
             Ok(json!({
@@ -1957,6 +1991,20 @@ pub(crate) mod tests {
         assert_eq!(deliveries, [2, 3]);
     }
 
+    /// The history is read one row per delivery, and an event has as many as there are destinations that wanted it: read
+    /// as four rows an event, six destinations left 34 of the 50 events asked for, the last without all its deliveries.
+    #[test]
+    fn the_history_holds_as_many_events_as_asked_for_however_many_destinations() {
+        let c = conn();
+        let f = bus(&c, (1..=6).map(|id| target(id, None, &[Kind::NewItems])).collect());
+        for n in 0..60 {
+            assert!(raise_in(&c, &f, &Event::new(Kind::NewItems, format!("notify:new_items:x:{n}"), "New in the library: Big Buck Bunny", "Big Buck Bunny")).unwrap());
+        }
+        let events = fold_recent(recent_rows(&c, None, "ua", 50).unwrap(), 50);
+        let deliveries: Vec<usize> = events.iter().map(|e| e["deliveries"].as_array().unwrap().len()).collect();
+        assert_eq!(deliveries, vec![6; 50]);
+    }
+
     pub(crate) fn target(id: i64, owner: Option<&str>, events: &[Kind]) -> Target {
         Target {
             id,
@@ -2019,8 +2067,8 @@ pub(crate) mod tests {
         // and leaves the reader to find the failed job, the backup or the connection themselves.
         assert_eq!(task_failed_event("sync_users", "timed out").link.as_deref(), Some("/settings/system"));
         assert_eq!(backup_failed_event("disk full").link.as_deref(), Some("/settings/backups"));
-        assert_eq!(service_state_event("Sonarr", "calendar", Some("connection refused")).link.as_deref(), Some("/settings/connections"));
-        assert_eq!(service_state_event("Sonarr", "calendar", None).link.as_deref(), Some("/settings/connections"));
+        assert_eq!(service_state_event("Sonarr", "calendar", Some("connection refused"), 1).link.as_deref(), Some("/settings/connections"));
+        assert_eq!(service_state_event("Sonarr", "calendar", None, 2).link.as_deref(), Some("/settings/connections"));
         assert_eq!(test_event("alice", "Living room").link.as_deref(), Some("/settings/notifications"));
     }
 
@@ -2327,6 +2375,86 @@ pub(crate) mod tests {
         assert_eq!(said().await.unwrap().len(), 4);
     }
 
+    /// A connection that is removed is nobody's news any more: what was held about it went out when its hour was over, as
+    /// "Sonarr is not answering" about a Sonarr that was no longer there, and its state stayed for the life of the process.
+    #[tokio::test]
+    async fn removing_a_connection_forgets_what_was_held_about_it() {
+        let app = crate::state::test_app();
+        app.db
+            .call(|c| {
+                c.execute("INSERT INTO notify_targets(id, kind, name, url, secret, events, min_severity, created_at) VALUES (1, 'webhook', 'Hook', 'https://example.com', '', '[\"service_down\",\"service_back\"]', 'info', 0)", [])?;
+                Ok(c.execute("INSERT INTO services(id, kind, name, url, secret, created_at) VALUES (1, 'sonarr', 'Sonarr', 'http://nas:8989', 'k', 1)", [])?)
+            })
+            .await
+            .unwrap();
+        reload(&app).await.unwrap();
+        crate::services::reload(&app).await.unwrap();
+        for down in [Some("502"), None, Some("502")] {
+            service_state(&app, "Sonarr", "Sonarr", down).await;
+        }
+        assert!(outages_held(&app).await.is_some(), "the second outage waits for the hour");
+        assert!(crate::services::remove(State(app.clone()), crate::auth::JellyfinAdmin(admin()), Path(1)).await.is_ok());
+        assert!(app.outages.lock().unwrap().is_empty(), "nothing is remembered about a connection that is gone");
+        app.db.call(|c| Ok(c.execute("UPDATE notify_events SET at = at - 3600", [])?)).await.unwrap();
+        assert!(outages_held(&app).await.is_none());
+        let said: i64 = app.db.call(|c| Ok(c.query_row("SELECT COUNT(*) FROM notify_events", [], |r| r.get(0))?)).await.unwrap();
+        assert_eq!(said, 2, "and nothing more is said about it");
+    }
+
+    /// What was said is in the history, so whoever watches a service can ask it after a restart: Jellyfin told to be down,
+    /// FinStats restarted, and nobody remembered there was an "answering again" owed.
+    #[tokio::test]
+    async fn an_outage_told_before_a_restart_is_ended_after_it() {
+        let app = crate::state::test_app();
+        app.db.call(|c| Ok(c.execute("INSERT INTO notify_targets(id, kind, name, url, secret, events, min_severity, created_at) VALUES (1, 'webhook', 'Hook', 'https://example.com', '', '[\"service_down\",\"service_back\"]', 'info', 0)", [])?)).await.unwrap();
+        reload(&app).await.unwrap();
+        assert!(!told_down(&app, "Jellyfin").await, "nothing was ever said");
+        service_state(&app, "Jellyfin", "the server everything comes from", Some("connection refused")).await;
+        // The restart: what is in memory is gone, the history is not.
+        app.outages.lock().unwrap().clear();
+        assert!(told_down(&app, "Jellyfin").await, "the last word was that it does not answer");
+        assert!(!told_down(&app, "Sonarr").await, "about that one, and no other");
+        service_state(&app, "Jellyfin", "the server everything comes from", None).await;
+        let said = app.db.call(|c| Ok(c.prepare("SELECT kind FROM notify_events ORDER BY id")?.query_map([], |r| r.get::<_, String>(0))?.collect::<std::result::Result<Vec<_>, _>>()?)).await.unwrap();
+        assert_eq!(said, ["service_down", "service_back"]);
+        assert!(!told_down(&app, "Jellyfin").await, "and now the last word is that it does");
+    }
+
+    /// `say` decides how often a service is spoken of, so the key must never be what drops a notice: two "answering
+    /// again" in one moment, and the last word about the service was that it does not answer.
+    #[test]
+    fn two_notices_about_one_service_in_one_moment_are_two() {
+        let c = conn();
+        let f = bus(&c, vec![target(1, None, &[Kind::ServiceDown, Kind::ServiceBack])]);
+        for nth in 0..50 {
+            assert!(raise_service_state(&c, &f, "Sonarr", "Sonarr", Some("502")).unwrap(), "not answering, notice {nth}");
+            assert!(raise_service_state(&c, &f, "Sonarr", "Sonarr", None).unwrap(), "answering again, notice {nth}");
+        }
+        let told = told_of(&c, "Sonarr").unwrap().unwrap();
+        assert!(!told.down, "the last word is the last notice");
+    }
+
+    /// The sender asks about what is held on every pass, so asking must not wake it: it would never sleep while
+    /// anything was held, an hour at the longest. It is woken when something was raised, or the state changed.
+    #[tokio::test]
+    async fn a_held_outage_lets_the_sender_sleep() {
+        let app = crate::state::test_app();
+        let woken = || futures_util::FutureExt::now_or_never(app.notify_wake.notified()).is_some();
+        service_state(&app, "Radarr", "Radarr", Some("502")).await;
+        assert!(!woken(), "no destination yet: nobody to tell, and the sender is left asleep");
+        app.db.call(|c| Ok(c.execute("INSERT INTO notify_targets(id, kind, name, url, secret, events, min_severity, created_at) VALUES (1, 'webhook', 'Hook', 'https://example.com', '', '[\"service_down\",\"service_back\"]', 'info', 0)", [])?)).await.unwrap();
+        reload(&app).await.unwrap();
+        for down in [Some("502"), None, Some("502")] {
+            service_state(&app, "Sonarr", "Sonarr", down).await;
+            assert!(woken(), "a change is the sender's to hear of: something to send, or a new moment to wake at");
+        }
+        assert!(outages_held(&app).await.is_some(), "the second outage waits for the hour");
+        assert!(!woken(), "nothing was raised, so the sender sleeps until the hour is over");
+        app.db.call(|c| Ok(c.execute("UPDATE notify_events SET at = at - 3600", [])?)).await.unwrap();
+        assert!(outages_held(&app).await.is_none());
+        assert!(woken(), "what was held is raised now, and has to be sent");
+    }
+
     /// Two edits at once: each reads the destinations and then puts them in memory, and the older reading could land last
     /// and stay, so a destination that was removed was held until a restart. One waits for the other, and reads after it.
     #[tokio::test]
@@ -2500,14 +2628,35 @@ pub(crate) mod tests {
         let started = std::time::Instant::now();
         let sender = app.clone();
         tokio::spawn(async move { drain(&sender, &mut Default::default()).await });
+        // An order, not a time: all three are sent while the first to the dead one is still on its way. Waited for in
+        // turn, the dead one's first try is over (and counted) before the quick one has had all of its own.
         loop {
-            let sent: i64 = app.db.call(|c| Ok(c.query_row("SELECT COUNT(*) FROM notify_deliveries WHERE target_id = 2 AND state = 'sent'", [], |r| r.get(0))?)).await.unwrap();
+            let (sent, tried) = sent_and_tried(&app).await;
             if sent == 3 {
+                assert_eq!(tried, 0, "the quick destination waited behind the one that never answers");
                 break;
             }
-            assert!(started.elapsed() < Duration::from_secs(2), "the quick destination waited behind the one that never answers ({sent} of 3 sent)");
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert!(started.elapsed() < PATIENCE, "the quick destination was never sent to ({sent} of 3 sent)");
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    /// How long a test waits for something that must happen, on a machine that is doing a lot else. Never what a test is
+    /// about: what is asserted is an order.
+    const PATIENCE: Duration = Duration::from_secs(30);
+
+    /// In one reading: how many messages destination 2 has been sent, and how many tries destination 1 has behind it.
+    async fn sent_and_tried(app: &App) -> (i64, i64) {
+        app.db
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT (SELECT COUNT(*) FROM notify_deliveries WHERE target_id = 2 AND state = 'sent'), (SELECT COALESCE(MAX(attempts), 0) FROM notify_deliveries WHERE target_id = 1)",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            })
+            .await
+            .unwrap()
     }
 
     /// A webhook that answers every message with `status` after `wait`, and how many it has been sent.
@@ -2566,7 +2715,8 @@ pub(crate) mod tests {
     /// person's slow mail server held up everybody's messages for minutes, alerts included. Nobody waits for another's.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_destination_that_answers_slowly_holds_up_no_alert() {
-        let (slow, _) = webhook("500 Internal Server Error", Duration::from_secs(2)).await;
+        // Slow, and inside `SEND_TIMEOUT`: the longer it takes, the longer the alert has to get past it on a busy machine.
+        let (slow, slow_got) = webhook("500 Internal Server Error", Duration::from_secs(4)).await;
         let (quick, _) = webhook("200 OK", Duration::ZERO).await;
         let app = app_with(vec![(1, slow, "[\"new_items\"]"), (2, quick, "[\"travel\"]")]).await;
         for n in 0..10 {
@@ -2574,12 +2724,21 @@ pub(crate) mod tests {
         }
         let sender = app.clone();
         tokio::spawn(async move { drain(&sender, &mut Default::default()).await });
-        tokio::time::sleep(Duration::from_millis(500)).await; // the slow one has its first
-        let raised = std::time::Instant::now();
+        let started = std::time::Instant::now();
+        while slow_got.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            assert!(started.elapsed() < PATIENCE, "the slow destination was never sent to");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        // The slow one has its first, and has not answered it. An order, not a time: the alert is sent before it does.
         raise(&app, Event::new(Kind::Travel, "alert", "Impossible travel: alice", "Oslo and London.")).await;
-        while state_of(&app, "alert", 2).await != "sent" {
-            assert!(raised.elapsed() < Duration::from_millis(1_400), "the alert waited behind another destination");
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        loop {
+            let (sent, tried) = sent_and_tried(&app).await;
+            if sent == 1 {
+                assert_eq!(tried, 0, "the alert waited behind another destination");
+                break;
+            }
+            assert!(started.elapsed() < PATIENCE, "the alert was never sent");
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
 

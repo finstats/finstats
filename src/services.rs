@@ -952,6 +952,7 @@ pub async fn remove(State(app): State<App>, JellyfinAdmin(user): JellyfinAdmin, 
     crate::audit::record(&app, crate::audit::Entry::new("service_removed", crate::audit::Actor::from(&user)).target(id.to_string()).detail(json!({ "kind": stored.kind.key(), "name": stored.name })));
     // Whatever was read from it goes with it (ON DELETE CASCADE).
     app.db.call(move |c| Ok(c.execute("DELETE FROM services WHERE id = ?1", [id])?)).await?;
+    crate::notify::forget_service(&app, &stored.name);
     changed(&app).await?;
     Ok(Json(list_json(&app)))
 }

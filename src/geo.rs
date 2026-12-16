@@ -84,19 +84,30 @@ pub struct Database {
     /// What the file says it is, e.g. "DBIP-City-Lite" or "GeoLite2-City".
     pub kind: String,
     pub built_at: i64,
-    stamp: Option<(u64, std::time::SystemTime)>,
+    /// The file as it was when it was found, before the copy that is read was made.
+    stamp: Stamp,
 }
+
+/// The folders already swept of copies an earlier process left behind ([`private_copy`]).
+static SWEPT: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 /// A copy of `src` that nothing else can reach: written into `scratch`, opened, and its name removed at once, so it
 /// lives on as an open file only this process holds, and its space goes back the moment FinStats lets go of it.
 fn private_copy(src: &Path, scratch: &Path) -> Result<std::fs::File> {
     std::fs::create_dir_all(scratch).with_context(|| format!("creating {}", scratch.display()))?;
-    // A copy left by a process killed between copying and removing its name: nothing holds it any more.
-    if let Ok(entries) = std::fs::read_dir(scratch) {
-        for e in entries.flatten() {
-            if e.file_name().to_str().is_some_and(|n| n.starts_with(".in-use-") && n.ends_with(".tmp")) {
-                let _ = std::fs::remove_file(e.path());
+    // A copy left by a process killed between copying and removing its name: nothing holds it any more. Looked for once
+    // a folder, before this process has made any copy there: later, one found is another thread's, being made right now.
+    {
+        let mut swept = SWEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !swept.iter().any(|done| done == scratch) {
+            if let Ok(entries) = std::fs::read_dir(scratch) {
+                for e in entries.flatten() {
+                    if e.file_name().to_str().is_some_and(|n| n.starts_with(".in-use-") && n.ends_with(".tmp")) {
+                        let _ = std::fs::remove_file(e.path());
+                    }
+                }
             }
+            swept.push(scratch.to_path_buf());
         }
     }
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
@@ -107,8 +118,9 @@ fn private_copy(src: &Path, scratch: &Path) -> Result<std::fs::File> {
 }
 
 impl Database {
-    /// `scratch` is a folder of FinStats' own, for the private copy that is actually read.
-    pub fn open(path: &Path, scratch: &Path) -> Result<Self> {
+    /// `scratch` is a folder of FinStats' own, for the private copy that is actually read. `found` is the file as the
+    /// caller saw it before asking: taken after the copy, a file replaced while it was copied counted as the one open.
+    pub fn open(path: &Path, scratch: &Path, found: Stamp) -> Result<Self> {
         // Memory-mapped, because a city database is over 100 MB and only the pages a lookup touches get read, but
         // mapped from a private copy, never from `path` itself: the owner can overwrite that file in place (a `cp`
         // onto the same name truncates it first), and a lookup that then reads past its new end is SIGBUS, which
@@ -123,7 +135,7 @@ impl Database {
             bail!(crate::i18n::t("server.geo.not_a_city_database", &[("file", path.display().to_string().into()), ("kind", kind.into())]));
         }
         let built_at = meta.build_epoch as i64;
-        Ok(Database { reader, path: path.to_path_buf(), kind, built_at, stamp: stamp(path) })
+        Ok(Database { reader, path: path.to_path_buf(), kind, built_at, stamp: found })
     }
 
     /// `None` for anything that has no place: private ranges, garbage, addresses the file does not know.
@@ -205,7 +217,7 @@ pub fn load(app: &App) -> bool {
     }
     match found {
         None => app.geo.set(None),
-        Some((path, at)) => match Database::open(&path, &dir(&app.data_dir)) {
+        Some((path, at)) => match Database::open(&path, &dir(&app.data_dir), at) {
             Ok(db) => {
                 tracing::info!("geolocation database: {} ({}, built {})", path.display(), db.kind, crate::dates::utc(db.built_at, "%Y-%m-%d").unwrap_or_default());
                 app.geo.set(Some(db));
@@ -221,8 +233,21 @@ pub fn load(app: &App) -> bool {
     true
 }
 
+/// `load` for async code, on a thread that may block: a new file is copied whole (a hundred megabytes and more), and on a
+/// runtime thread that is every request, the collector and the live socket waiting for the copy where there is one core.
+async fn load_apart(app: &App) -> bool {
+    let (app, lang) = (app.clone(), crate::i18n::current());
+    match tokio::task::spawn_blocking(move || crate::i18n::within(lang, || load(&app))).await {
+        Ok(changed) => changed,
+        Err(e) => {
+            tracing::warn!("could not look for a geolocation database: {e}");
+            false
+        }
+    }
+}
+
 /// Length and modification time: enough to notice a file replaced under the same name.
-fn stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+fn stamp(path: &Path) -> Stamp {
     let m = std::fs::metadata(path).ok()?;
     Some((m.len(), m.modified().ok()?))
 }
@@ -263,7 +288,7 @@ pub async fn download(app: &App) -> Result<(String, bool)> {
     for month in candidate_months(crate::dates::today_utc()) {
         let target = folder.join(format!("dbip-city-lite-{month}.mmdb"));
         if target.is_file() {
-            let loaded = load(app);
+            let loaded = load_apart(app).await;
             return Ok((crate::i18n::t("server.geo.already_have", &[("month", month.into())]), loaded));
         }
         match fetch(app, &download_url(&month), &folder, &target, ID).await {
@@ -277,7 +302,7 @@ pub async fn download(app: &App) -> Result<(String, bool)> {
                         }
                     }
                 }
-                let loaded = load(app);
+                let loaded = load_apart(app).await;
                 return Ok((crate::i18n::t("server.geo.downloaded", &[("month", month.into())]), loaded));
             }
             Err(e) => {
@@ -336,7 +361,7 @@ async fn fetch(app: &App, url: &str, folder: &Path, target: &Path, task: &'stati
                 bail!("the unpacked database is larger than {} GB", UNPACKED_MAX >> 30);
             }
             // Only a file that opens as a city database may replace the one in use.
-            Database::open(&to, to.parent().unwrap_or(Path::new("."))).map(|_| ())
+            Database::open(&to, to.parent().unwrap_or(Path::new(".")), stamp(&to)).map(|_| ())
         })
         .await??;
         tokio::fs::rename(&unpacked, target).await?;
@@ -368,7 +393,7 @@ pub fn spawn_download(app: &App) -> bool {
 
 /// With the other small, regular housekeeping: pick up a file the owner dropped in.
 pub async fn pick_up(app: &App) {
-    if load(app) {
+    if load_apart(app).await {
         crate::security::refresh_all(app).await;
     }
 }
@@ -427,7 +452,7 @@ mod tests {
         for (name, bytes) in cases {
             let path = dir.join(name);
             std::fs::write(&path, &bytes).unwrap();
-            assert!(Database::open(&path, &dir).is_err(), "{name} was accepted as a city database");
+            assert!(Database::open(&path, &dir, stamp(&path)).is_err(), "{name} was accepted as a city database");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -450,6 +475,67 @@ mod tests {
         assert!(back == original, "the copy changed with the file it was taken from");
         let names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(names, ["city.mmdb"], "the copy is reachable by name, or was left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The smallest file that opens as a city database: one node that places nobody, and the nine things a database
+    /// says about itself. `padding` makes it longer, as a newer month's file is.
+    fn tiny_city_database(padding: usize) -> Vec<u8> {
+        let text = |s: &str| [&[0x40 | s.len() as u8][..], s.as_bytes()].concat();
+        let short = |key: &str, n: u8| [text(key), vec![0xa1, n]].concat();
+        [
+            vec![0, 0, 1, 0, 0, 1],
+            vec![0; 16 + padding],
+            b"\xab\xcd\xefMaxMind.com".to_vec(),
+            vec![0xe9],
+            short("binary_format_major_version", 2),
+            short("binary_format_minor_version", 0),
+            [text("build_epoch"), vec![0x04, 0x02, 0x69, 0x00, 0x00, 0x00]].concat(),
+            [text("database_type"), text("Test-City")].concat(),
+            [text("description"), vec![0xe0]].concat(),
+            short("ip_version", 4),
+            [text("languages"), vec![0x00, 0x04]].concat(),
+            [text("node_count"), vec![0xc1, 1]].concat(),
+            short("record_size", 24),
+        ]
+        .concat()
+    }
+
+    /// Opening a file swept away every copy in the folder, one that another thread was still making included (the
+    /// scheduler's look beside a download being checked): that open failed, and a finished download was thrown away.
+    /// Only an earlier process can have left a copy behind, so a folder is swept once, at the first open.
+    #[test]
+    fn a_copy_being_made_survives_another_open() {
+        let dir = std::env::temp_dir().join(format!("finstats-geo-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("city.mmdb");
+        std::fs::write(&src, b"a file").unwrap();
+        let (left_behind, being_made) = (dir.join(".in-use-1-1.tmp"), dir.join(".in-use-1-2.tmp"));
+        std::fs::write(&left_behind, b"a process that was killed left this").unwrap();
+        private_copy(&src, &dir).unwrap();
+        assert!(!left_behind.exists(), "what an earlier process left goes at the first open");
+        std::fs::write(&being_made, b"another thread is writing this now").unwrap();
+        private_copy(&src, &dir).unwrap();
+        assert!(being_made.exists(), "a copy another thread is making was taken from under it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The file is looked at, then copied, and the copy takes a while: one replaced meanwhile was written down as the
+    /// file that is open, so the newer one was never opened. What is open is the file as it was when it was found.
+    #[test]
+    fn a_file_replaced_while_it_was_copied_is_opened_again() {
+        let dir = std::env::temp_dir().join(format!("finstats-geo-stamp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("city.mmdb");
+        std::fs::write(&path, tiny_city_database(0)).unwrap();
+        let found = stamp(&path);
+        std::fs::write(&path, tiny_city_database(64)).unwrap();
+        let open = Database::open(&path, &dir, found).unwrap();
+        assert_eq!((open.kind.as_str(), open.built_at), ("Test-City", 0x6900_0000));
+        assert_eq!(open.stamp, found, "open as it was found");
+        assert!(worth_opening(Some(&(path.clone(), stamp(&path))), Some(&(open.path.clone(), open.stamp)), None), "and the file there now is another");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

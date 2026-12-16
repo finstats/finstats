@@ -160,8 +160,17 @@ pub async fn deliver(acct: Account<'_>, m: &Message) -> std::result::Result<(), 
     if !acct.username.is_empty() {
         conn.auth(DEFAULT_MECHANISMS, &Credentials::new(acct.username.to_string(), acct.password.to_string())).await.map_err(fail)?;
     }
-    conn.send(built.envelope(), &built.formatted()).await.map_err(fail)?;
-    let _ = conn.quit().await;
+    hand_over(conn, &built).await.map_err(fail)
+}
+
+/// The letter itself, on a connection that is ready for it. Once the server has taken it, it is sent: the goodbye is
+/// said behind the caller's back, within one exchange's time, because a server slow to answer it would otherwise take
+/// the send past `notify::MAIL_TIMEOUT`, and a letter that was delivered would be tried, and delivered, again.
+async fn hand_over(mut conn: AsyncSmtpConnection, built: &lettre::Message) -> std::result::Result<(), lettre::transport::smtp::Error> {
+    conn.send(built.envelope(), &built.formatted()).await?;
+    tokio::spawn(async move {
+        let _ = tokio::time::timeout(Duration::from_secs(TIMEOUT_S), conn.quit()).await;
+    });
     Ok(())
 }
 
@@ -356,6 +365,54 @@ mod tests {
         });
         let refused = tokio::time::timeout(Duration::from_secs(5), sending).await.expect("still talking after 5 s");
         assert!(refused.expect("sending a letter panicked"), "a greeting of only spaces was taken for a server");
+    }
+
+    /// A letter the server has taken is sent, whatever the goodbye after it does. Waited for, a server slow to answer
+    /// `QUIT` after a slow exchange took the send past its time: it counted as timed out, was tried again, and the letter
+    /// arrived twice. An order, not a time: the server here answers the goodbye only once the letter counts as sent, and
+    /// a sender that waits for that answer first gives up on it and says goodbye a second time.
+    #[tokio::test]
+    async fn a_letter_that_was_taken_is_sent_before_the_server_says_goodbye() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let (sent, heard) = (tokio::sync::oneshot::channel::<()>(), tokio::sync::oneshot::channel::<Vec<String>>());
+        tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let (r, mut w) = s.split();
+            let (mut lines, mut said, mut sent) = (tokio::io::BufReader::new(r).lines(), vec![], Some(sent.1));
+            w.write_all(b"220 mail.invalid ESMTP\r\n").await.unwrap();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let word = line.split([' ', ':']).next().unwrap_or_default().to_ascii_uppercase();
+                said.push(word.clone());
+                match word.as_str() {
+                    "DATA" => {
+                        w.write_all(b"354 go on\r\n").await.unwrap();
+                        while lines.next_line().await.unwrap().is_some_and(|l| l != ".") {}
+                        w.write_all(b"250 taken\r\n").await.unwrap();
+                    }
+                    "QUIT" => {
+                        if let Some(sent) = sent.take() {
+                            let _ = sent.await;
+                        }
+                        let _ = w.write_all(b"221 goodbye\r\n").await;
+                    }
+                    _ => w.write_all(b"250 mail.invalid\r\n").await.unwrap(),
+                }
+            }
+            let _ = heard.0.send(said);
+        });
+        let capped = Capped { io: tokio::net::TcpStream::connect(at).await.unwrap(), left: READ_MAX, idle: None };
+        let conn = AsyncSmtpConnection::connect_with_transport(Box::new(capped), &ClientId::default()).await.unwrap();
+        let built = lettre::Message::builder()
+            .from(mailbox("finstats@example.com", Some("FinStats")).unwrap())
+            .to(mailbox("alice@example.com", None).unwrap())
+            .subject("New in the library: Big Buck Bunny")
+            .body(String::from("One film was added."))
+            .unwrap();
+        assert!(hand_over(conn, &built).await.is_ok());
+        sent.0.send(()).unwrap();
+        assert_eq!(heard.1.await.unwrap(), ["EHLO", "MAIL", "RCPT", "DATA", "QUIT"], "one letter, and one goodbye that was heard out");
     }
 
     /// Text in a letter comes from a library and from people's device names. A lone carriage return is a line's end to

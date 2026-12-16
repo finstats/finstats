@@ -970,7 +970,8 @@ pub async fn run(app: App) {
     let mut tracked: HashMap<String, Tracked> = HashMap::new();
     let mut devices_seen: HashMap<(String, String), Instant> = HashMap::new();
     let mut gone = Gone::new();
-    let mut reach = Reachable::default();
+    // Told before a restart that it does not answer: this process owes the "answering again" ("Notifications" 28).
+    let mut reach = Reachable { told_down: crate::notify::told_down(&app, "Jellyfin").await, ..Default::default() };
     let mut sock: Option<crate::socket::Handle> = None;
     // The socket said it is carrying. Not "a session list arrived lately": Jellyfin sends one when
     // something changes and nothing at all in between, so on a quiet evening the two are opposites.
