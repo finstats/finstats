@@ -18,7 +18,7 @@ use serde_json::Value;
 use crate::db::{Db, norm_id, parse_ts, rusqlite::Connection, rusqlite::OptionalExtension, rusqlite::params};
 use crate::media::{self, Streams, int, ticks_to_s};
 use crate::playback::PlayRecord;
-use crate::state::Tasks;
+use crate::state::{Settings, Tasks};
 use crate::sync::backfill_playbacks;
 
 const TASK: &str = "import";
@@ -250,22 +250,18 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
     };
 
     let mut res = ImportResult::default();
-    let report = |msg: &str, p: f64| {
-        if let Some(t) = tasks {
-            t.update(TASK, msg, Some(p));
-        }
-    };
+    let report = reporter(tasks, TASK);
     let mut spool = Spool::beside(path)?;
 
     if legacy {
-        report(&crate::i18n::t("server.import.reading_legacy", &[]), 0.05);
+        report(&crate::i18n::t("server.import.reading_legacy", &[]), Some(0.05));
         let read = std::cell::Cell::new(0u64);
         let mut current = String::new();
         let mut failed = None;
         let parsed = legacy_rows(Counted { inner: reader, read: &read }, |table, row| {
             if table != current {
                 current = table.to_string();
-                report(&phase_label(table), 0.05 + 0.45 * read.get() as f64 / total_bytes as f64);
+                report(&phase_label(table), Some(0.05 + 0.45 * read.get() as f64 / total_bytes as f64));
             }
             spool.keep(table, row, &mut res).inspect_err(|e| failed = Some(anyhow::anyhow!("{e:#}")))
         });
@@ -311,7 +307,7 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
                 _ => res.unknown_rows += 1,
             }
             if line_no.is_multiple_of(2000) {
-                report(&phase_label(&current_table), 0.5 * read_bytes as f64 / total_bytes as f64);
+                report(&phase_label(&current_table), Some(0.5 * read_bytes as f64 / total_bytes as f64));
             }
             if line_no == 50 && recognised == 0 {
                 bail!(crate::i18n::t("server.import.no_records_at_first", &[]));
@@ -322,30 +318,73 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
         }
     }
 
+    let rows = |tx: &Connection, settings: &Settings, res: &mut ImportResult| {
+        let kept = spool.kept();
+        let mut current = String::new();
+        for (n, row) in spool.rows()?.enumerate() {
+            let (table, data) = row?;
+            if table != current || n % 2000 == 0 {
+                report(&phase_label(&table), Some(0.5 + 0.45 * n as f64 / kept.max(1) as f64));
+                current = table.clone();
+            }
+            import_row(tx, &table, &data, res, settings.merge_window_s)?;
+        }
+        Ok(())
+    };
+    write_history(db, "the Jellystat import", res, &report, rows, |_, _| Ok(()))
+}
+
+/// How far an import is, said to its task's card; to nobody when it runs from the command line.
+pub(crate) fn reporter<'a>(tasks: Option<&'a Tasks>, task: &'static str) -> impl Fn(&str, Option<f64>) + 'a {
+    move |msg, progress| {
+        if let Some(t) = tasks {
+            t.update(task, msg, progress);
+        }
+    }
+}
+
+/// The two numbers every import's result keeps of its plays: those it wrote, and those that were here already.
+pub(crate) trait PlayCounts {
+    fn play_counts(&mut self) -> (&mut u64, &mut u64);
+}
+
+impl PlayCounts for ImportResult {
+    fn play_counts(&mut self) -> (&mut u64, &mut u64) {
+        (&mut self.plays_imported, &mut self.plays_skipped)
+    }
+}
+
+/// The write half of every import (`what`, for the log), once its file has been read with no lock held and what is worth
+/// writing kept aside ([`Spool`]). The connection is taken only now, and everything is one transaction, so a failed
+/// import leaves the database exactly as it was: `rows` writes what was kept, the plays are attached to their titles
+/// ([`finalize`]), those that turn out to have been here already go from imported to skipped ([`Written::settle`]), and
+/// `settled` adds what an importer has to say of the history as it then stands. Who watched together is worked out
+/// after the commit, and is not the import's to fail on ([`crate::db::after_commit`]).
+pub(crate) fn write_history<R: PlayCounts>(
+    db: &Db,
+    what: &str,
+    mut res: R,
+    report: &dyn Fn(&str, Option<f64>),
+    rows: impl FnOnce(&Connection, &Settings, &mut R) -> Result<()>,
+    settled: impl FnOnce(&Connection, &mut R) -> Result<()>,
+) -> Result<R> {
     let mut conn = db.conn()?;
-    let settings = crate::state::Settings::load(&conn)?;
+    let settings = Settings::load(&conn)?;
     // Immediate: the import will write, so it takes the write lock before its first read rather than
     // failing to upgrade later when another connection (the collector, an audit row) commits meanwhile.
     let tx = conn.transaction_with_behavior(crate::db::rusqlite::TransactionBehavior::Immediate)?;
     let written = Written::from_here(&tx)?;
-    let kept = spool.kept();
-    let mut current = String::new();
-    for (n, row) in spool.rows()?.enumerate() {
-        let (table, data) = row?;
-        if table != current || n % 2000 == 0 {
-            report(&phase_label(&table), 0.5 + 0.45 * n as f64 / kept.max(1) as f64);
-            current = table.clone();
-        }
-        import_row(&tx, &table, &data, &mut res, settings.merge_window_s)?;
-    }
+    rows(&tx, &settings, &mut res)?;
 
-    report(&crate::i18n::t("server.import.linking", &[]), 0.96);
+    report(&crate::i18n::t("server.import.linking", &[]), Some(0.96));
     finalize(&tx)?;
-    written.settle(&tx, &mut res.plays_imported, &mut res.plays_skipped)?;
-    report(&crate::i18n::t("server.import.saving", &[]), 0.99);
+    let (imported, skipped) = res.play_counts();
+    written.settle(&tx, imported, skipped)?;
+    settled(&tx, &mut res)?;
+    report(&crate::i18n::t("server.import.saving", &[]), Some(0.99));
     tx.commit()?;
-    crate::db::after_commit("the Jellystat import", crate::groups::detect(&mut conn, settings.group_window_s, None));
-    crate::db::after_commit("the Jellystat import", conn.execute_batch("PRAGMA optimize;"));
+    crate::db::after_commit(what, crate::groups::detect(&mut conn, settings.group_window_s, None));
+    crate::db::after_commit(what, conn.execute_batch("PRAGMA optimize;"));
     Ok(res)
 }
 
@@ -674,18 +713,18 @@ fn record(conn: &Connection, d: &Value) -> Result<Option<PlayRecord>> {
 }
 
 /// The plays an import writes, from here on: nothing else writes one while it holds the write lock.
-pub(crate) struct Written {
+struct Written {
     after: i64,
 }
 
 impl Written {
-    pub(crate) fn from_here(conn: &Connection) -> Result<Written> {
+    fn from_here(conn: &Connection) -> Result<Written> {
         Ok(Written { after: conn.query_row("SELECT COALESCE(MAX(id), 0) FROM playbacks", [], |r| r.get(0))? })
     }
 
     /// Once they are attached to their titles ([`finalize`]), some turn out to be plays that were here already, and are taken
     /// out again. Those did not come in: they go from `imported` to `skipped`.
-    pub(crate) fn settle(&self, conn: &Connection, imported: &mut u64, skipped: &mut u64) -> Result<()> {
+    fn settle(&self, conn: &Connection, imported: &mut u64, skipped: &mut u64) -> Result<()> {
         let left = conn.query_row("SELECT COUNT(*) FROM playbacks WHERE id > ?1", [self.after], |r| r.get::<_, i64>(0))?.max(0) as u64;
         let gone = imported.saturating_sub(left);
         (*imported, *skipped) = (*imported - gone, *skipped + gone);
@@ -695,7 +734,7 @@ impl Written {
 
 /// Cross-table fix-ups that don't depend on the order tables appear in the backup. What the library
 /// can say about a play lives in [`backfill_playbacks`], which runs after a library read too.
-pub(crate) fn finalize(conn: &Connection) -> Result<()> {
+fn finalize(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "UPDATE items SET library_id = (SELECT s.library_id FROM items s WHERE s.id = items.series_id)
          WHERE library_id IS NULL AND series_id IS NOT NULL;",

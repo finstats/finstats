@@ -279,8 +279,9 @@ const READ: [&str; 4] = ["session_history", "session_history_metadata", "session
 
 /// The backup, read-only, once it is plainly a Tautulli database.
 ///
-/// It is somebody else's file, read while the import holds FinStats' write lock, so SQLite reads it defensively and
-/// trusts nothing its schema says, and every name the import reads must be a plain table: a view could be a recursive
+/// It is somebody else's file. It is read before the import takes FinStats' write lock (`run`), but the import keeps the
+/// one slot a history writer has, and FinStats cannot stop, for as long as the reading takes. So SQLite reads it
+/// defensively and trusts nothing its schema says, and every name the import reads must be a plain table: a view could be a recursive
 /// query that never ends, a virtual table runs code of its own, and a generated column an expression on every row.
 ///
 /// Whatever is read through it must be done within [`READ_WITHIN`] of its opening.
@@ -474,7 +475,9 @@ fn wired(conn: &Connection, t: &Connection, wires: &[Wire]) -> Result<Result<Wir
 
 /// Whether these wires can be imported from the backup at `path`, before anything starts: the inner error says why not.
 pub fn check(db: &Db, path: &Path, wires: &[Wire]) -> Result<Result<(), String>> {
-    Ok(wired(&*db.conn()?, &*open(path)?, wires)?.map(|_| ()))
+    // The backup is opened first: its checks read somebody else's file, and no connection of the pool waits on that.
+    let t = open(path)?;
+    Ok(wired(&*db.conn()?, &t, wires)?.map(|_| ()))
 }
 
 /// One row of `session_history`, with its metadata and its media info.
@@ -522,19 +525,35 @@ struct Transcode {
     bitrate: Option<i64>,
 }
 
-/// The columns read, in order. Tautulli has added columns over the years, so anything but the few every version has is
-/// read only where the backup has it, and is empty otherwise.
-const COLUMNS: [(&str, &str); 42] = [
-    ("h", "reference_id"), ("h", "started"), ("h", "stopped"), ("h", "paused_counter"), ("h", "user_id"), ("h", "media_type"),
-    ("h", "rating_key"), ("h", "grandparent_rating_key"), ("h", "view_offset"), ("h", "ip_address"), ("h", "player"), ("h", "product"),
-    ("h", "product_version"), ("h", "machine_id"),
-    ("m", "title"), ("m", "grandparent_title"), ("m", "parent_media_index"), ("m", "media_index"), ("m", "year"), ("m", "duration"), ("m", "live"),
-    ("i", "transcode_decision"), ("i", "container"), ("i", "bitrate"), ("i", "video_codec"), ("i", "width"), ("i", "height"),
-    ("i", "video_dynamic_range"), ("i", "video_bit_depth"), ("i", "audio_codec"), ("i", "audio_channels"), ("i", "audio_language_code"),
-    ("i", "subtitle_codec"), ("i", "subtitle_language"),
-    ("i", "transcode_container"), ("i", "transcode_video_codec"), ("i", "transcode_audio_codec"), ("i", "transcode_audio_channels"),
-    ("i", "transcode_width"), ("i", "transcode_height"), ("i", "transcode_hw_encode_title"), ("i", "stream_video_decision"),
-];
+/// The columns read, each with the name it is read by ([`session_of`]): where one stands in the row is worked out from
+/// this one list, so a column added anywhere in it moves no other. Tautulli has added columns over the years, so
+/// anything but the few every version has is read only where the backup has it, and is empty otherwise.
+macro_rules! columns {
+    ($($name:ident = ($alias:literal, $column:literal)),* $(,)?) => {
+        #[derive(Clone, Copy)]
+        enum Col {
+            $($name),*
+        }
+        const COLUMNS: &[(&str, &str)] = &[$(($alias, $column)),*];
+    };
+}
+
+columns! {
+    Id = ("h", "id"), ReferenceId = ("h", "reference_id"), Started = ("h", "started"), Stopped = ("h", "stopped"), PausedCounter = ("h", "paused_counter"),
+    UserId = ("h", "user_id"), MediaType = ("h", "media_type"), RatingKey = ("h", "rating_key"), GrandparentRatingKey = ("h", "grandparent_rating_key"),
+    ViewOffset = ("h", "view_offset"), IpAddress = ("h", "ip_address"), Player = ("h", "player"), Product = ("h", "product"),
+    ProductVersion = ("h", "product_version"), MachineId = ("h", "machine_id"),
+    Title = ("m", "title"), GrandparentTitle = ("m", "grandparent_title"), ParentMediaIndex = ("m", "parent_media_index"), MediaIndex = ("m", "media_index"),
+    Year = ("m", "year"), Duration = ("m", "duration"), Live = ("m", "live"),
+    TranscodeDecision = ("i", "transcode_decision"), Container = ("i", "container"), Bitrate = ("i", "bitrate"), VideoCodec = ("i", "video_codec"),
+    Width = ("i", "width"), Height = ("i", "height"), VideoDynamicRange = ("i", "video_dynamic_range"), VideoBitDepth = ("i", "video_bit_depth"),
+    AudioCodec = ("i", "audio_codec"), AudioChannels = ("i", "audio_channels"), AudioLanguageCode = ("i", "audio_language_code"),
+    SubtitleCodec = ("i", "subtitle_codec"), SubtitleLanguage = ("i", "subtitle_language"),
+    TranscodeContainer = ("i", "transcode_container"), TranscodeVideoCodec = ("i", "transcode_video_codec"), TranscodeAudioCodec = ("i", "transcode_audio_codec"),
+    TranscodeAudioChannels = ("i", "transcode_audio_channels"), TranscodeWidth = ("i", "transcode_width"), TranscodeHeight = ("i", "transcode_height"),
+    TranscodeHwEncodeTitle = ("i", "transcode_hw_encode_title"), StreamVideoDecision = ("i", "stream_video_decision"),
+    StreamAudioDecision = ("i", "stream_audio_decision"), StreamBitrate = ("i", "stream_bitrate"),
+}
 
 fn sessions_sql(t: &Connection) -> Result<String> {
     let table = |alias: &str| match alias {
@@ -555,10 +574,7 @@ fn sessions_sql(t: &Connection) -> Result<String> {
             "NULL".into()
         }
     };
-    let mut picked: Vec<String> = COLUMNS.iter().map(|(a, c)| column(a, c)).collect();
-    picked.push(column("i", "stream_audio_decision"));
-    picked.push(column("i", "stream_bitrate"));
-    picked.push("h.id".into());
+    let picked: Vec<String> = COLUMNS.iter().map(|(a, c)| column(a, c)).collect();
     let info = if have.iter().any(|(a, _)| a == "i") { "LEFT JOIN session_history_media_info i ON i.id = h.id" } else { "LEFT JOIN (SELECT NULL AS id) i ON 0" };
     Ok(format!(
         "SELECT {} FROM session_history h LEFT JOIN session_history_metadata m ON m.id = h.id {info}
@@ -602,9 +618,10 @@ fn num(r: &rusqlite::Row, i: usize) -> rusqlite::Result<Option<i64>> {
 
 fn session_of(r: &rusqlite::Row) -> rusqlite::Result<Session> {
     use rusqlite::types::ValueRef;
+    let num = |c: Col| num(r, c as usize);
     // Text as leniently as numbers: a version or a container written as a number is still what it says.
-    let text = |i: usize| -> rusqlite::Result<Option<String>> {
-        Ok(match r.get_ref(i)? {
+    let text = |c: Col| -> rusqlite::Result<Option<String>> {
+        Ok(match r.get_ref(c as usize)? {
             ValueRef::Text(t) => Some(String::from_utf8_lossy(t).trim().to_string()),
             ValueRef::Integer(n) => Some(n.to_string()),
             ValueRef::Real(f) => Some(f.to_string()),
@@ -613,54 +630,54 @@ fn session_of(r: &rusqlite::Row) -> rusqlite::Result<Session> {
         .filter(|s| !s.is_empty()))
     };
     Ok(Session {
-        id: num(r, 44)?.unwrap_or_default(),
-        reference_id: num(r, 0)?.unwrap_or_default(),
-        started: num(r, 1)?.unwrap_or_default(),
-        stopped: num(r, 2)?.unwrap_or_default(),
-        paused: num(r, 3)?.unwrap_or(0).max(0),
-        user_id: num(r, 4)?.unwrap_or(-1),
-        media_type: text(5)?.unwrap_or_default(),
-        rating_key: num(r, 6)?,
-        show_key: num(r, 7)?,
-        view_offset_ms: num(r, 8)?,
-        ip: text(9)?,
-        player: text(10)?,
-        product: text(11)?,
-        product_version: text(12)?,
-        machine_id: text(13)?,
-        title: text(14)?,
-        show: text(15)?,
-        season: crate::playback::bounded_index(num(r, 16)?),
-        episode: crate::playback::bounded_index(num(r, 17)?),
-        year: num(r, 18)?,
-        duration_ms: num(r, 19)?,
-        live: num(r, 20)?.unwrap_or(0) != 0,
-        decision: text(21)?,
-        container: text(22)?,
+        id: num(Col::Id)?.unwrap_or_default(),
+        reference_id: num(Col::ReferenceId)?.unwrap_or_default(),
+        started: num(Col::Started)?.unwrap_or_default(),
+        stopped: num(Col::Stopped)?.unwrap_or_default(),
+        paused: num(Col::PausedCounter)?.unwrap_or(0).max(0),
+        user_id: num(Col::UserId)?.unwrap_or(-1),
+        media_type: text(Col::MediaType)?.unwrap_or_default(),
+        rating_key: num(Col::RatingKey)?,
+        show_key: num(Col::GrandparentRatingKey)?,
+        view_offset_ms: num(Col::ViewOffset)?,
+        ip: text(Col::IpAddress)?,
+        player: text(Col::Player)?,
+        product: text(Col::Product)?,
+        product_version: text(Col::ProductVersion)?,
+        machine_id: text(Col::MachineId)?,
+        title: text(Col::Title)?,
+        show: text(Col::GrandparentTitle)?,
+        season: crate::playback::bounded_index(num(Col::ParentMediaIndex)?),
+        episode: crate::playback::bounded_index(num(Col::MediaIndex)?),
+        year: num(Col::Year)?,
+        duration_ms: num(Col::Duration)?,
+        live: num(Col::Live)?.unwrap_or(0) != 0,
+        decision: text(Col::TranscodeDecision)?,
+        container: text(Col::Container)?,
         streams: Streams {
-            bitrate: num(r, 23)?.and_then(|kbps| kbps.checked_mul(1000)),
-            video_codec: text(24)?,
-            width: num(r, 25)?,
-            height: num(r, 26)?,
-            video_range: text(27)?,
-            bit_depth: num(r, 28)?,
-            audio_codec: text(29)?,
-            audio_channels: num(r, 30)?,
-            audio_language: text(31)?,
-            subtitle_codec: text(32)?,
-            subtitle_language: text(33)?,
+            bitrate: num(Col::Bitrate)?.and_then(|kbps| kbps.checked_mul(1000)),
+            video_codec: text(Col::VideoCodec)?,
+            width: num(Col::Width)?,
+            height: num(Col::Height)?,
+            video_range: text(Col::VideoDynamicRange)?,
+            bit_depth: num(Col::VideoBitDepth)?,
+            audio_codec: text(Col::AudioCodec)?,
+            audio_channels: num(Col::AudioChannels)?,
+            audio_language: text(Col::AudioLanguageCode)?,
+            subtitle_codec: text(Col::SubtitleCodec)?,
+            subtitle_language: text(Col::SubtitleLanguage)?,
         },
         transcode: Transcode {
-            container: text(34)?,
-            video_codec: text(35)?,
-            audio_codec: text(36)?,
-            audio_channels: num(r, 37)?,
-            width: num(r, 38)?,
-            height: num(r, 39)?,
-            hw: text(40)?,
-            video_decision: text(41)?,
-            audio_decision: text(42)?,
-            bitrate: num(r, 43)?.and_then(|kbps| kbps.checked_mul(1000)),
+            container: text(Col::TranscodeContainer)?,
+            video_codec: text(Col::TranscodeVideoCodec)?,
+            audio_codec: text(Col::TranscodeAudioCodec)?,
+            audio_channels: num(Col::TranscodeAudioChannels)?,
+            width: num(Col::TranscodeWidth)?,
+            height: num(Col::TranscodeHeight)?,
+            hw: text(Col::TranscodeHwEncodeTitle)?,
+            video_decision: text(Col::StreamVideoDecision)?,
+            audio_decision: text(Col::StreamAudioDecision)?,
+            bitrate: num(Col::StreamBitrate)?.and_then(|kbps| kbps.checked_mul(1000)),
         },
     })
 }
@@ -862,17 +879,12 @@ fn wired_ids(wired: &HashMap<i64, String>) -> Result<String> {
 /// Blocking. Imports the viewings of the wired Plex users in one transaction, so a failed import leaves the database
 /// exactly as it was.
 pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Result<ImportResult> {
-    let report = |msg: &str, p: Option<f64>| {
-        if let Some(t) = tasks {
-            t.update(TASK, msg, p);
-        }
-    };
+    let report = crate::import::reporter(tasks, TASK);
     report(&crate::i18n::t("server.tautulli.reading_backup", &[]), Some(0.02));
     let t = open(path)?;
-
-    let mut conn = db.conn()?;
-    let settings = crate::state::Settings::load(&conn)?;
-    let (map, names) = wired(&conn, &t, wires)?.map_err(|e| anyhow::anyhow!(e))?;
+    // A connection of the pool for this one question and no longer: reading the backup may take as long as `READ_WITHIN`,
+    // and the pool has one connection for the collector and five for everybody's pages ("Database" 2).
+    let (map, names) = wired(&*db.conn()?, &t, wires)?.map_err(|e| anyhow::anyhow!(e))?;
     let mut res = ImportResult { users_wired: map.len() as u64, ..Default::default() };
 
     // The backup is read whole before the write lock is taken: it is somebody else's file, and however long reading it
@@ -884,51 +896,52 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
     (res.not_wired, res.other_media) = left_out(&t, &wired_ids(&map)?)?;
     drop(t);
 
-    // Immediate: the import will write, so it takes the write lock before its first read rather than failing to
-    // upgrade later when another connection (the collector, an audit row) commits meanwhile.
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let mut choices = untitled_choices(&tx)?;
-    let written = crate::import::Written::from_here(&tx)?;
-    let kept = spool.kept();
     // Somebody else's copies of these viewings, for the owner to say what becomes of them.
-    let mut wrong: Vec<i64> = vec![];
-    for (seen, row) in spool.rows()?.enumerate() {
-        let viewing: Viewing = serde_json::from_value(row?.1)?;
-        let head = &viewing.head;
-        match map.get(&head.user_id) {
-            None => res.not_wired += 1,
-            Some(_) if !matches!(head.media_type.as_str(), "movie" | "episode") || head.live => res.other_media += 1,
-            Some(id) => {
-                let mut rec = record(&viewing, (id, &names[id]));
-                if !rec.could_have_run() {
-                    res.unreadable_rows += 1;
-                    continue;
-                }
-                (rec.item_id, rec.series_id) = stand_in_ids(&tx, &rec, &mut choices)?;
-                wrong.extend(elsewhere(&tx, rec.source_id.as_deref().unwrap_or_default(), &rec.user_id, rec.started_at)?);
-                rec.source_id = rec.source_id.take().map(|id| source_id(&tx, id, &rec.user_id, rec.started_at)).transpose()?;
-                match rec.insert_imported(&tx, settings.merge_window_s)? {
-                    Some(_) => res.plays_imported += 1,
-                    None if extend(&tx, &rec)? => res.plays_extended += 1,
-                    None => res.plays_skipped += 1,
+    let wrong = std::cell::RefCell::new(Vec::<i64>::new());
+    let rows = |tx: &Connection, settings: &crate::state::Settings, res: &mut ImportResult| {
+        let mut choices = untitled_choices(tx)?;
+        let kept = spool.kept();
+        for (seen, row) in spool.rows()?.enumerate() {
+            let viewing: Viewing = serde_json::from_value(row?.1)?;
+            let head = &viewing.head;
+            match map.get(&head.user_id) {
+                None => res.not_wired += 1,
+                Some(_) if !matches!(head.media_type.as_str(), "movie" | "episode") || head.live => res.other_media += 1,
+                Some(id) => {
+                    let mut rec = record(&viewing, (id, &names[id]));
+                    if !rec.could_have_run() {
+                        res.unreadable_rows += 1;
+                        continue;
+                    }
+                    (rec.item_id, rec.series_id) = stand_in_ids(tx, &rec, &mut choices)?;
+                    wrong.borrow_mut().extend(elsewhere(tx, rec.source_id.as_deref().unwrap_or_default(), &rec.user_id, rec.started_at)?);
+                    rec.source_id = rec.source_id.take().map(|id| source_id(tx, id, &rec.user_id, rec.started_at)).transpose()?;
+                    match rec.insert_imported(tx, settings.merge_window_s)? {
+                        Some(_) => res.plays_imported += 1,
+                        None if extend(tx, &rec)? => res.plays_extended += 1,
+                        None => res.plays_skipped += 1,
+                    }
                 }
             }
+            if (seen + 1) % 200 == 0 {
+                report(&crate::i18n::t("server.import.importing_history", &[]), Some(0.05 + 0.9 * (seen + 1) as f64 / kept.max(1) as f64));
+            }
         }
-        if (seen + 1) % 200 == 0 {
-            report(&crate::i18n::t("server.import.importing_history", &[]), Some(0.05 + 0.9 * (seen + 1) as f64 / kept.max(1) as f64));
-        }
-    }
+        Ok(())
+    };
+    // Counted once the plays are attached to their titles: a copy that turned out to be a double is gone by then.
+    let settled = |tx: &Connection, res: &mut ImportResult| {
+        crate::db::set_setting(tx, MISPLACED_KEY, &serde_json::to_string(&*wrong.borrow())?)?;
+        res.misplaced = misplaced(tx)? as u64;
+        Ok(())
+    };
+    crate::import::write_history(db, "the Tautulli import", res, &report, rows, settled)
+}
 
-    report(&crate::i18n::t("server.import.linking", &[]), Some(0.96));
-    crate::import::finalize(&tx)?;
-    written.settle(&tx, &mut res.plays_imported, &mut res.plays_skipped)?;
-    crate::db::set_setting(&tx, MISPLACED_KEY, &serde_json::to_string(&wrong)?)?;
-    res.misplaced = misplaced(&tx)? as u64;
-    report(&crate::i18n::t("server.import.saving", &[]), Some(0.99));
-    tx.commit()?;
-    crate::db::after_commit("the Tautulli import", crate::groups::detect(&mut conn, settings.group_window_s, None));
-    crate::db::after_commit("the Tautulli import", conn.execute_batch("PRAGMA optimize;"));
-    Ok(res)
+impl crate::import::PlayCounts for ImportResult {
+    fn play_counts(&mut self) -> (&mut u64, &mut u64) {
+        (&mut self.plays_imported, &mut self.plays_skipped)
+    }
 }
 
 #[cfg(test)]
@@ -1016,7 +1029,7 @@ mod tests {
         dir
     }
 
-    /// The backup is somebody else's file, and the import reads it while it holds FinStats' write lock: a table the import
+    /// The backup is somebody else's file, and the import keeps its slot for as long as reading it takes: a table the import
     /// reads may only be a table, never a view (a recursive one never ends) or a virtual table, and SQLite reads the file
     /// defensively, trusting nothing in its schema.
     #[test]
@@ -1522,6 +1535,42 @@ mod tests {
         let (item, width, height, bitrate): (String, Option<i64>, Option<i64>, Option<i64>) =
             db.conn().unwrap().query_row("SELECT item_id, width, height, bitrate FROM playbacks", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
         assert_eq!((item.as_str(), width, height, bitrate), ("film1", Some(1920), None, Some(8_000_000)), "the year in text still finds the film");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Each column read lands in the field that is its own: every one given a value no other has, and the session read
+    /// back whole. The columns are read by name ([`Col`]); by where they stood in the row, one added in the middle moved
+    /// every later field to its neighbour's value without a word from the compiler.
+    #[test]
+    fn every_column_is_read_into_its_own_field() {
+        let dir = temp("columns");
+        let path = backup(&dir);
+        let c = Connection::open(&path).unwrap();
+        let id = session(&c, 0, 101, "episode", 1, "Pilot", Some(("Low Orbit", 2, 1, 1)), Some(2021), 1000, 1600, 0, 600_000, 600_000, "transcode");
+        c.execute_batch(&format!(
+            "UPDATE session_history SET started = 11, stopped = 12, paused_counter = 13, rating_key = 14, grandparent_rating_key = 15, view_offset = 16,
+                 ip_address = 'ip', player = 'player', product = 'product', product_version = 'version', machine_id = 'machine' WHERE id = {id};
+             UPDATE session_history_metadata SET title = 'title', grandparent_title = 'show', parent_media_index = 17, media_index = 18, year = 19, duration = 20, live = 1 WHERE id = {id};
+             UPDATE session_history_media_info SET transcode_decision = 'decision', container = 'container', bitrate = 21, video_codec = 'video', width = 22, height = 23,
+                 video_dynamic_range = 'range', video_bit_depth = 24, audio_codec = 'audio', audio_channels = 25, audio_language_code = 'language',
+                 subtitle_codec = 'subtitle', subtitle_language = 'subtitle language', transcode_container = 't container', transcode_video_codec = 't video',
+                 transcode_audio_codec = 't audio', transcode_audio_channels = 26, transcode_width = 27, transcode_height = 28, transcode_hw_encode_title = 'hw',
+                 stream_video_decision = 'video decision', stream_audio_decision = 'audio decision', stream_bitrate = 29 WHERE id = {id};"
+        ))
+        .unwrap();
+        let read = c.prepare(&sessions_sql(&c).unwrap()).unwrap().query_row(["[101]"], session_of).unwrap();
+        assert_eq!(
+            serde_json::to_value(&read).unwrap(),
+            json!({
+                "id": id, "reference_id": id, "started": 11, "stopped": 12, "paused": 13, "user_id": 101, "media_type": "episode", "rating_key": 14, "show_key": 15,
+                "view_offset_ms": 16, "ip": "ip", "player": "player", "product": "product", "product_version": "version", "machine_id": "machine",
+                "title": "title", "show": "show", "season": 17, "episode": 18, "year": 19, "duration_ms": 20, "live": true, "decision": "decision", "container": "container",
+                "streams": { "bitrate": 21_000, "video_codec": "video", "width": 22, "height": 23, "video_range": "range", "bit_depth": 24, "audio_codec": "audio",
+                    "audio_channels": 25, "audio_language": "language", "subtitle_codec": "subtitle", "subtitle_language": "subtitle language" },
+                "transcode": { "container": "t container", "video_codec": "t video", "audio_codec": "t audio", "audio_channels": 26, "width": 27, "height": 28, "hw": "hw",
+                    "video_decision": "video decision", "audio_decision": "audio decision", "bitrate": 29_000 },
+            })
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

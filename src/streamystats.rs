@@ -258,11 +258,7 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
         bail!(crate::i18n::t("server.import.empty_file", &[]));
     }
     let mut res = ImportResult::default();
-    let report = |msg: &str, p: Option<f64>| {
-        if let Some(t) = tasks {
-            t.update(TASK, msg, p);
-        }
-    };
+    let report = crate::import::reporter(tasks, TASK);
 
     report(&crate::i18n::t("server.import.reading_backup", &[]), Some(0.02));
     let mut spool = crate::import::Spool::beside(path)?;
@@ -271,29 +267,24 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
         return Err(unexpected(path, None));
     }
 
-    let mut conn = db.conn()?;
-    let settings = crate::state::Settings::load(&conn)?;
-    // Immediate: the import will write, so it takes the write lock before its first read rather than
-    // failing to upgrade later when another connection (the collector, an audit row) commits meanwhile.
-    let tx = conn.transaction_with_behavior(crate::db::rusqlite::TransactionBehavior::Immediate)?;
-    let written = crate::import::Written::from_here(&tx)?;
-    let kept = spool.kept();
-    for (n, row) in spool.rows()?.enumerate() {
-        let (_, row) = row?;
-        session(&tx, &row, &mut res, settings.merge_window_s)?;
-        if (n + 1) % 500 == 0 {
-            report(&crate::i18n::t("server.import.importing_history", &[]), Some(0.5 + 0.45 * (n + 1) as f64 / kept.max(1) as f64));
+    let rows = |tx: &Connection, settings: &crate::state::Settings, res: &mut ImportResult| {
+        let kept = spool.kept();
+        for (n, row) in spool.rows()?.enumerate() {
+            let (_, row) = row?;
+            session(tx, &row, res, settings.merge_window_s)?;
+            if (n + 1) % 500 == 0 {
+                report(&crate::i18n::t("server.import.importing_history", &[]), Some(0.5 + 0.45 * (n + 1) as f64 / kept.max(1) as f64));
+            }
         }
-    }
+        Ok(())
+    };
+    crate::import::write_history(db, "the Streamystats import", res, &report, rows, |_, _| Ok(()))
+}
 
-    report(&crate::i18n::t("server.import.linking", &[]), Some(0.96));
-    crate::import::finalize(&tx)?;
-    written.settle(&tx, &mut res.plays_imported, &mut res.plays_skipped)?;
-    report(&crate::i18n::t("server.import.saving", &[]), Some(0.99));
-    tx.commit()?;
-    crate::db::after_commit("the Streamystats import", crate::groups::detect(&mut conn, settings.group_window_s, None));
-    crate::db::after_commit("the Streamystats import", conn.execute_batch("PRAGMA optimize;"));
-    Ok(res)
+impl crate::import::PlayCounts for ImportResult {
+    fn play_counts(&mut self) -> (&mut u64, &mut u64) {
+        (&mut self.plays_imported, &mut self.plays_skipped)
+    }
 }
 
 /// Keep the export's sessions aside as they are read. The inner answer is about the file: whether it had a session list,

@@ -16,7 +16,6 @@
 //! Restoring *merges*. A play that is already there (same import id, or same user, item and start)
 //! is skipped, so restoring twice, or into an instance that has been running for a while, is safe.
 
-use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -615,8 +614,10 @@ struct Restoring {
     /// Audit rows at or past this id are the restore's own; a double is looked for below it, and among those by hash.
     audit_from: i64,
     audit_written: HashSet<u64>,
-    // Timeline rows restored per play (by its id here), never past what the collector keeps of one.
-    events_of: HashMap<i64, usize>,
+    // The play whose timeline is being written (its id here) and how much of it is here, never past what the collector
+    // keeps of one. A file tells one play's timeline after another's, so this is read when the rows turn to another
+    // play and not kept for each: kept for every play with a timeline, it grew with the history.
+    timeline: Option<(i64, usize)>,
 }
 
 /// Where a play of the file is here: written by this run, or by an earlier run of a restore that was cut short, which
@@ -629,7 +630,7 @@ struct Placed {
 
 /// A restored play that is here already, by the id it was given when it was restored.
 const PLAY_HERE: &str = "SELECT id FROM playbacks WHERE source_id = ?1";
-/// How much of its timeline a play has.
+/// How much of its timeline a play has, counted in `idx_pbe_playback` alone.
 const EVENTS_HERE: &str = "SELECT COUNT(*) FROM playback_events WHERE playback_id = ?1";
 /// Whether a play has this timeline row already: the same moment, kind and place.
 const EVENT_HERE: &str = "SELECT 1 FROM playback_events WHERE playback_id = ?1 AND at IS ?2 AND kind IS ?3 AND position_s IS ?4";
@@ -654,7 +655,7 @@ fn restore_within(db: &Db, path: &Path, with_settings: bool, tasks: Option<(&Tas
         grants: HashMap::new(),
         audit_from: conn.query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM audit", [], |r| r.get(0))?,
         audit_written: HashSet::new(),
-        events_of: HashMap::new(),
+        timeline: None,
     };
     let (mut batch, mut bytes): (Vec<Value>, usize) = (vec![], 0);
     let write = |conn: &mut Connection, batch: &mut Vec<Value>, st: &mut Restoring| -> Result<()> {
@@ -826,12 +827,12 @@ fn apply(tx: &Connection, v: &Value, st: &mut Restoring) -> Result<()> {
         "playback_events" => {
             let Some(&Placed { id: new_id, was_here }) = row.get("playback_id").and_then(Value::as_i64).and_then(|old| st.play_ids.get(&old)) else { return Ok(()) };
             // As many as the collector keeps of one play, and no more, what an earlier run brought counted.
-            let kept = match st.events_of.entry(new_id) {
-                Entry::Occupied(e) => e.into_mut(),
-                Entry::Vacant(e) if was_here => e.insert(tx.prepare_cached(EVENTS_HERE)?.query_row([new_id], |r| r.get::<_, i64>(0))?.max(0) as usize),
-                Entry::Vacant(e) => e.insert(0),
+            let kept = match st.timeline {
+                Some((play, kept)) if play == new_id => kept,
+                _ => tx.prepare_cached(EVENTS_HERE)?.query_row([new_id], |r| r.get::<_, i64>(0))?.max(0) as usize,
             };
-            if *kept >= crate::playback::EVENTS_PER_PLAY {
+            st.timeline = Some((new_id, kept));
+            if kept >= crate::playback::EVENTS_PER_PLAY {
                 return Ok(());
             }
             let mut row = row.clone();
@@ -847,7 +848,7 @@ fn apply(tx: &Connection, v: &Value, st: &mut Restoring) -> Result<()> {
                 return Ok(());
             }
             if insert_row(tx, "playback_events", &st.known["playback_events"], &row, &["id"], "INSERT")? {
-                *kept += 1;
+                st.timeline = Some((new_id, kept + 1));
                 st.res.events += 1;
             }
         }
@@ -1704,6 +1705,24 @@ mod tests {
         let third = restore(&target, &file, false, None).unwrap();
         assert_eq!(events("p.source_id IS NOT NULL"), restored, "twice is not once");
         assert_eq!((plays(&target), third.events), (2, 0));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// No play is restored with more timeline than the collector keeps of one, however the file orders its rows: two
+    /// plays' timelines row about, each is counted for itself.
+    #[test]
+    fn timelines_told_row_about_are_each_kept_to_what_one_play_holds() {
+        let most = crate::playback::EVENTS_PER_PLAY as i64;
+        let mut second = a_play();
+        second["r"]["id"] = json!(2);
+        second["r"]["user_id"] = json!("u2");
+        let mut lines = vec![json!({ "finstats_backup": FORMAT, "app_version": "2.4.1" }), a_play(), second];
+        lines.extend((0..2 * (most + 3)).map(|i| json!({ "t": "playback_events", "r": { "playback_id": 1 + i % 2, "at": 1_700_001_000 + i / 2 % 600, "kind": "pause", "position_s": i / 2 } })));
+        let (tmp, target, file) = restoring("backup-row-about", &lines);
+        assert_eq!(restore(&target, &file, false, None).unwrap().events, 2 * most);
+        let c = target.conn().unwrap();
+        let kept: Vec<i64> = c.prepare("SELECT COUNT(*) FROM playback_events GROUP BY playback_id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(kept, [most, most]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
