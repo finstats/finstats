@@ -206,7 +206,19 @@
       "username_empty": "Enter your Jellyfin username.",
       "wrong": "Wrong username or password.",
       "admins_only": "Only Jellyfin administrators can sign in here. An admin can allow other users under Settings → Access.",
-      "too_many": "Too many attempts. Wait a minute, then try again."
+      "too_many": "Too many attempts. Wait a minute, then try again.",
+      "quick": {
+        "use": "Use Quick Connect",
+        "starting": "Getting a code…",
+        "how": "In Jellyfin, open the menu under your picture, choose Quick Connect and type in this code.",
+        "code": "Your code",
+        "copy": "Copy the code",
+        "waiting": "Waiting for approval in Jellyfin…",
+        "unreachable": "Can’t reach Jellyfin right now. Still trying…",
+        "expired": "This code no longer works.",
+        "new_code": "Get a new code",
+        "password": "Use your password instead"
+      }
     },
     "sign_out": "Sign out"
   },
@@ -3927,6 +3939,7 @@
       },
       "detail": {
         "nothing": "nothing",
+        "quick_connect": "with Quick Connect",
         "permissions_everyone": "everyone: {permissions}",
         "permissions_user": "user {user}: {permissions}",
         "expires": "expires {when}",

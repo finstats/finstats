@@ -2,13 +2,14 @@
 // submit, show errors next to the field, and only disable while a request runs.
 
 import { h, icon, mount, logo } from '../dom.js';
-import { api } from '../api.js';
+import { api, isAbort } from '../api.js';
 import { state, resetCaches } from '../state.js';
 import { navigate, ownPage } from '../router.js';
 import { setBusy, inlineError, formField as field } from '../components.js';
 import { button } from '../../finui/components/button/button.js';
 import { t, tParts } from '../i18n.js';
 import { welcomeCard } from '../welcome.js';
+import { newCode, quickConnect, quickConnectOffered } from './quickconnect.js';
 
 function brand() {
   return h('div', { class: 'auth-brand' }, logo(34), h('span', { class: 'brand-name' }, 'FinStats'));
@@ -121,7 +122,16 @@ export function loginPage(ctx) {
   const pass = field({ id: 'password', label: t('auth.login.password'), type: 'password', autocomplete: 'current-password' });
   const btn = button({ variant: 'primary', block: true, type: 'submit' }, t('auth.login.sign_in'));
   const formErr = h('div');
-  const form = h('form', { class: 'auth-form', noValidate: true }, user.el, pass.el, formErr, btn);
+  const quickBtn = button({ block: true, hidden: true }, t('auth.login.quick.use'));
+  const form = h('form', { class: 'auth-form', noValidate: true }, user.el, pass.el, formErr, btn, quickBtn);
+  const way = h('div', null, form);
+
+  // Signed in, whichever way: on to where they were going.
+  const enter = (res) => {
+    state.user = res.user;
+    resetCaches();
+    navigate(ownPage(ctx.query.get('next')), { replace: true });
+  };
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -132,11 +142,7 @@ export function loginPage(ctx) {
     if (!u) { user.input.focus(); return; }
     setBusy(btn, true, t('auth.login.signing_in'));
     try {
-      const res = await api.post('/auth/login', { username: u, password: p }, { quiet401: true });
-      state.user = res.user;
-      resetCaches();
-      const next = ctx.query.get('next');
-      navigate(ownPage(next), { replace: true });
+      enter(await api.post('/auth/login', { username: u, password: p }, { quiet401: true }));
     } catch (err) {
       setBusy(btn, false);
       if (err.status === 401) { pass.setError(t('auth.login.wrong')); pass.input.select(); pass.input.focus(); }
@@ -146,9 +152,27 @@ export function loginPage(ctx) {
     }
   });
 
+  // Offered once Jellyfin has said it has it; the password form never waits for that.
+  quickConnectOffered(ctx.signal).then((yes) => { quickBtn.hidden = !yes; });
+  quickBtn.addEventListener('click', async () => {
+    mount(formErr, '');
+    setBusy(quickBtn, true, t('auth.login.quick.starting'));
+    try {
+      const first = await newCode(ctx.signal);
+      const quick = quickConnect({ first, signal: ctx.signal, signedIn: enter, back: () => { way.replaceChildren(form); quickBtn.focus(); } });
+      way.replaceChildren(quick.el);
+      quick.focus();
+    } catch (err) {
+      if (isAbort(err)) return;
+      mount(formErr, inlineError('login-err', err.message));
+      // Switched off since it was offered.
+      if (err.status === 409) quickBtn.hidden = true;
+    } finally { setBusy(quickBtn, false); }
+  });
+
   ctx.root.append(h('div', { class: 'auth-card' }, brand(),
     h('h1', { class: 'auth-title' }, t('auth.login.title')),
     h('p', { class: 'auth-sub' }, server ? tParts('auth.login.sub_on', { server: h('strong', null, server) }) : t('auth.login.sub')),
-    form));
+    way));
   requestAnimationFrame(() => user.input.focus());
 }

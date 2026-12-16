@@ -547,6 +547,20 @@ a.lib-card:hover { border-color: var(--accent); text-decoration: none; }
 .auth-sub { color: var(--text-muted); margin-bottom: 14px; }
 .auth-form { display: flex; flex-direction: column; gap: 14px; }
 .auth-form .fui-field__help .icon { color: var(--accent-hi); }
+/* A Quick Connect code: read across a room, or typed from one hand into the other. */
+.quick { display: flex; flex-direction: column; gap: 14px; }
+.quick-box { display: grid; justify-items: center; gap: 2px; padding: 18px 12px 6px; border: 1px solid var(--border-soft); border-radius: var(--radius); background: var(--bg); }
+.quick-code { font: 700 36px/1.2 var(--mono); letter-spacing: .06em; color: var(--text-strong); white-space: nowrap; }
+/* Focused so that it is read out when it appears; nothing to press, so nothing to show. */
+.quick-code:focus { outline: none; }
+.quick-code > span + span { margin-left: .35em; }
+/* What became of the copy has a line of its own: on plain http it always failed, and says so in a whole sentence. */
+.quick-box .fui-copy { flex-direction: column; gap: 0; text-align: center; }
+.quick-box .fui-copy__note { min-height: 18px; }
+.quick-box.is-over .quick-code { color: var(--text-faint); text-decoration: line-through; }
+.quick-box.is-over { padding-bottom: 18px; }
+.quick-box.is-over .fui-copy { display: none; }
+.quick-said { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 20px; color: var(--text-muted); text-align: center; }
 .wizard { list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 22px; }
 .wizard-step { counter-increment: step; display: flex; flex-direction: column; gap: 12px; }
 .wizard-title { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }

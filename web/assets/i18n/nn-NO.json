@@ -206,7 +206,19 @@
       "username_empty": "Skriv inn Jellyfin-brukarnamnet ditt.",
       "wrong": "Feil brukarnamn eller passord.",
       "admins_only": "Berre Jellyfin-administratorar kan logge inn her. Ein administrator kan gje andre brukarar tilgang under Innstillingar → Tilgang.",
-      "too_many": "For mange forsøk. Vent eit minutt, og prøv igjen."
+      "too_many": "For mange forsøk. Vent eit minutt, og prøv igjen.",
+      "quick": {
+        "use": "Bruk hurtigtilkopling",
+        "starting": "Hentar ein kode …",
+        "how": "Opne menyen under biletet ditt i Jellyfin, vel Hurtigtilkopling (Quick Connect) og skriv inn denne koden.",
+        "code": "Koden din",
+        "copy": "Kopier koden",
+        "waiting": "Ventar på godkjenning i Jellyfin …",
+        "unreachable": "Får ikkje kontakt med Jellyfin akkurat no. Prøver framleis …",
+        "expired": "Denne koden verkar ikkje lenger.",
+        "new_code": "Hent ein ny kode",
+        "password": "Bruk passordet ditt i staden"
+      }
     },
     "sign_out": "Logg ut"
   },
@@ -3927,6 +3939,7 @@
       },
       "detail": {
         "nothing": "ingenting",
+        "quick_connect": "med hurtigtilkopling",
         "permissions_everyone": "alle: {permissions}",
         "permissions_user": "brukar {user}: {permissions}",
         "expires": "går ut {when}",

@@ -42,6 +42,7 @@ function detailText(e) {
   const d = e.detail || {};
   const parts = [];
   switch (e.kind) {
+    case 'sign_in': case 'sign_in_refused': if (d.via === 'quick_connect') parts.push(t('pages.audit.detail.quick_connect')); break;
     case 'setting_changed': return (d.changed || []).map((c) => `${c.key}: ${JSON.stringify(c.from)} → ${JSON.stringify(c.to)}`).join(' · ');
     case 'permissions_changed': {
       const perms = (d.permissions || []).join(', ') || t('pages.audit.detail.nothing');
