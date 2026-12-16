@@ -16,6 +16,7 @@
 //! Restoring *merges*. A play that is already there (same import id, or same user, item and start)
 //! is skipped, so restoring twice, or into an instance that has been running for a while, is safe.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -29,7 +30,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::db::rusqlite::types::ValueRef;
-use crate::db::rusqlite::{Connection, params_from_iter};
+use crate::db::rusqlite::{Connection, OptionalExtension, params_from_iter};
 use crate::db::{self, Db, SqlValue};
 use crate::state::{Settings, Tasks};
 
@@ -372,7 +373,6 @@ fn sql_value(v: &Value) -> SqlValue {
 /// without, those of the backup's that everyone is given anyway (`defaults`, as they stand once the settings are
 /// restored), so the row changes nothing they may do. Only names FinStats grants.
 fn narrow_grants(conn: &Connection, row: &Map<String, Value>, defaults: &[String]) -> Result<bool> {
-    use crate::db::rusqlite::OptionalExtension;
     let Some(user) = row.get("user_id").and_then(Value::as_str) else { return Ok(false) };
     let list = |s: &str| serde_json::from_str::<Vec<String>>(s).unwrap_or_default();
     let theirs: Vec<String> = list(row.get("permissions").and_then(Value::as_str).unwrap_or("[]")).into_iter().filter(|p| crate::auth::GRANTABLE.contains(&p.as_str())).collect();
@@ -463,8 +463,10 @@ const PLACE_MAX_S: i64 = 7 * 86_400;
 const COUNT_MAX: i64 = 1_000_000;
 
 /// Keep a restored play's numbers to what a play can hold, its two ends already checked: no more time watched or
-/// paused than it lasted, no place in it past [`PLACE_MAX_S`], no count past [`COUNT_MAX`] or below nothing, and no
-/// deletion after `now` (one in years to come is never purged). Every chart sums them, and one huge number overflowed.
+/// paused than it lasted, no place in it past [`PLACE_MAX_S`], no count past [`COUNT_MAX`] or below nothing, no
+/// deletion after `now` (one in years to come is never purged), and no season or episode number a show cannot have
+/// (`playback::bounded_index`). Every chart sums them, and one huge number overflowed; the pages that count from one
+/// episode to the next take those numbers as they are stored.
 fn bound_play(row: &mut Map<String, Value>, now: i64) {
     let span = match (row.get("started_at").and_then(Value::as_i64), row.get("ended_at").and_then(Value::as_i64)) {
         (Some(s), Some(e)) => e.saturating_sub(s).max(0),
@@ -493,6 +495,13 @@ fn bound_play(row: &mut Map<String, Value>, now: i64) {
         clamp(col, COUNT_MAX);
     }
     clamp("deleted_at", now);
+    // A season or episode number no show has (or one that is no whole number) is none, as from Jellyfin or an import.
+    for col in ["season_number", "episode_number"] {
+        if let Some(v) = row.get(col).filter(|v| !v.is_null()) {
+            let n = crate::playback::bounded_index(v.as_i64());
+            row.insert(col.into(), json!(n));
+        }
+    }
 }
 
 /// Whether the library has this title.
@@ -518,7 +527,8 @@ fn restored_detail(detail: &str, from: &str) -> String {
 /// while writing, a batch at a time, each its own transaction. A failed batch rolls back, but earlier batches remain.
 /// This lets the collector and everybody else write between batches: in one transaction a large or crafted file held
 /// the write lock for as long as it took to read, minutes or a day. Restoring is a merge that recognises what is already
-/// there, so an interrupted valid backup is finished by restoring again. Invalid rows must be corrected before retrying.
+/// there, so an interrupted valid backup is finished by restoring again, the timelines of the plays it had written
+/// included ([`Placed`]). Invalid rows must be corrected before retrying.
 pub fn restore(db: &Db, path: &Path, with_settings: bool, tasks: Option<(&Tasks, &'static str)>) -> Result<RestoreResult> {
     restore_within(db, path, with_settings, tasks, LIMITS)
 }
@@ -597,8 +607,8 @@ struct Restoring {
     merge_window_s: i64,
     res: RestoreResult,
     known: HashMap<&'static str, HashSet<String>>,
-    // Old play id: the id it got here. Plays that were already present are absent: their timeline is too.
-    play_ids: HashMap<i64, i64>,
+    // Old play id: where that play is here. A play this install had some other way is absent: its timeline is its own.
+    play_ids: HashMap<i64, Placed>,
     settings_raw: Option<String>,
     /// One grant row per person, the narrowest the file gives them ([`hold_grant`]).
     grants: HashMap<String, Map<String, Value>>,
@@ -608,6 +618,21 @@ struct Restoring {
     // Timeline rows restored per play (by its id here), never past what the collector keeps of one.
     events_of: HashMap<i64, usize>,
 }
+
+/// Where a play of the file is here: written by this run, or by an earlier run of a restore that was cut short, which
+/// left the play and had not come to its timeline (every play is written before any timeline row).
+#[derive(Clone, Copy)]
+struct Placed {
+    id: i64,
+    was_here: bool,
+}
+
+/// A restored play that is here already, by the id it was given when it was restored.
+const PLAY_HERE: &str = "SELECT id FROM playbacks WHERE source_id = ?1";
+/// How much of its timeline a play has.
+const EVENTS_HERE: &str = "SELECT COUNT(*) FROM playback_events WHERE playback_id = ?1";
+/// Whether a play has this timeline row already: the same moment, kind and place.
+const EVENT_HERE: &str = "SELECT 1 FROM playback_events WHERE playback_id = ?1 AND at IS ?2 AND kind IS ?3 AND position_s IS ?4";
 
 fn restore_within(db: &Db, path: &Path, with_settings: bool, tasks: Option<(&Tasks, &'static str)>, limits: Limits) -> Result<RestoreResult> {
     // The whole file, read and parsed before anything is written, and without a lock.
@@ -685,8 +710,9 @@ fn restore_within(db: &Db, path: &Path, with_settings: bool, tasks: Option<(&Tas
     crate::sync::backfill_playbacks(&tx)?;
     crate::playback::backfill_seek_origins(&tx)?;
     tx.commit()?;
-    // Who watched together is derived data with a transaction of its own; the restore itself is already safe.
-    crate::groups::detect(&mut conn, settings.group_window_s, None)?;
+    // Who watched together is derived data with a transaction of its own; the restore itself is already safe, and says so
+    // whatever becomes of this.
+    db::after_commit("the restore", crate::groups::detect(&mut conn, settings.group_window_s, None));
     Ok(res)
 }
 
@@ -778,6 +804,13 @@ fn apply(tx: &Connection, v: &Value, st: &mut Restoring) -> Result<()> {
                 st.merge_window_s,
             )?;
             if exists {
+                // One an earlier run of this restore wrote is known by the id it was given then, and its timeline may
+                // still be to come: the run stopped before it, and every play was skipped here with its timeline.
+                if let (Some(old), Some(id)) = (row.get("id").and_then(Value::as_i64), row.get("source_id").and_then(Value::as_str))
+                    && let Some(here) = tx.prepare_cached(PLAY_HERE)?.query_row([id], |r| r.get(0)).optional()?
+                {
+                    st.play_ids.insert(old, Placed { id: here, was_here: true });
+                }
                 st.res.plays_skipped += 1;
                 return Ok(());
             }
@@ -785,15 +818,19 @@ fn apply(tx: &Connection, v: &Value, st: &mut Restoring) -> Result<()> {
             row.insert("active".into(), json!(0));
             if insert_row(tx, "playbacks", &st.known["playbacks"], &row, &["id", "group_id"], "INSERT")? {
                 if let Some(old) = row.get("id").and_then(Value::as_i64) {
-                    st.play_ids.insert(old, tx.last_insert_rowid());
+                    st.play_ids.insert(old, Placed { id: tx.last_insert_rowid(), was_here: false });
                 }
                 st.res.plays_imported += 1;
             }
         }
         "playback_events" => {
-            let Some(&new_id) = row.get("playback_id").and_then(Value::as_i64).and_then(|old| st.play_ids.get(&old)) else { return Ok(()) };
-            // As many as the collector keeps of one play, and no more.
-            let kept = st.events_of.entry(new_id).or_insert(0);
+            let Some(&Placed { id: new_id, was_here }) = row.get("playback_id").and_then(Value::as_i64).and_then(|old| st.play_ids.get(&old)) else { return Ok(()) };
+            // As many as the collector keeps of one play, and no more, what an earlier run brought counted.
+            let kept = match st.events_of.entry(new_id) {
+                Entry::Occupied(e) => e.into_mut(),
+                Entry::Vacant(e) if was_here => e.insert(tx.prepare_cached(EVENTS_HERE)?.query_row([new_id], |r| r.get::<_, i64>(0))?.max(0) as usize),
+                Entry::Vacant(e) => e.insert(0),
+            };
             if *kept >= crate::playback::EVENTS_PER_PLAY {
                 return Ok(());
             }
@@ -803,6 +840,11 @@ fn apply(tx: &Connection, v: &Value, st: &mut Restoring) -> Result<()> {
                 if let Some(n) = row.get(col).and_then(Value::as_i64) {
                     row.insert(col.into(), json!(n.clamp(0, PLACE_MAX_S)));
                 }
+            }
+            // What an earlier run brought of it is not brought again: twice is still once.
+            let part = |col: &str| row.get(col).map(sql_value).unwrap_or(SqlValue::Null);
+            if was_here && tx.prepare_cached(EVENT_HERE)?.exists(params_from_iter([SqlValue::from(new_id), part("at"), part("kind"), part("position_s")].iter()))? {
+                return Ok(());
             }
             if insert_row(tx, "playback_events", &st.known["playback_events"], &row, &["id"], "INSERT")? {
                 *kept += 1;
@@ -1617,6 +1659,62 @@ mod tests {
         assert_eq!(n("SELECT COUNT(*) FROM located WHERE to_id = 'empire'"), 1);
         assert_eq!(n("SELECT COUNT(*) FROM playbacks"), 1, "a play from no real time came back");
         assert_eq!(n("SELECT COUNT(*) FROM playback_events"), crate::playback::EVENTS_PER_PLAY as i64);
+        // Nor past it when the file is restored again: what the play has here counts.
+        restore(&target, &file, false, None).unwrap();
+        assert_eq!(n("SELECT COUNT(*) FROM playback_events"), crate::playback::EVENTS_PER_PLAY as i64);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A restore stopped part way has written plays whose timelines come later in the file. Run again, it knows those plays
+    /// as its own and brings their timelines: every play was "already here", and its timeline was dropped for good.
+    /// Twice is still once, and a play this install saw itself keeps its own timeline.
+    #[test]
+    fn a_restore_cut_short_brings_its_timelines_when_run_again() {
+        let event = |play: i64, at: i64, kind: &str, position: i64| json!({ "t": "playback_events", "r": { "id": at, "playback_id": play, "at": at, "kind": kind, "position_s": position } });
+        let header = json!({ "finstats_backup": FORMAT, "app_version": "2.4.1" });
+        let mut seen_here = a_play();
+        seen_here["r"]["id"] = json!(2);
+        seen_here["r"]["started_at"] = json!(1_700_009_000i64);
+        seen_here["r"]["ended_at"] = json!(1_700_009_600i64);
+        let whole = [header.clone(), a_play(), seen_here, event(1, 1_700_001_100, "pause", 100), event(1, 1_700_001_200, "unpause", 100), event(2, 1_700_009_100, "pause", 100)];
+        // What was written when it stopped: the first play, and nothing of any timeline.
+        let (tmp, target, file) = restoring("backup-cut-short", &[header, a_play()]);
+        let c = target.conn().unwrap();
+        // The second play is one this install recorded itself, with the timeline it kept of it.
+        c.execute_batch(
+            "INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s)
+               VALUES (50, 'live', 'u1', 'alice', 'i1', 'Big Buck Bunny', 'Movie', 1700009000, 1700009600, 600);
+             INSERT INTO playback_events(playback_id, at, kind, position_s) VALUES (50, 1700009300, 'seek', 300);",
+        )
+        .unwrap();
+        restore(&target, &file, false, None).unwrap();
+        let events = |of: &str| -> Vec<(i64, String)> {
+            let mut q = c.prepare(&format!("SELECT e.at, e.kind FROM playback_events e JOIN playbacks p ON p.id = e.playback_id WHERE {of} ORDER BY e.id")).unwrap();
+            q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<crate::db::rusqlite::Result<_>>().unwrap()
+        };
+        assert_eq!((plays(&target), events("1 = 1").len()), (2, 1));
+
+        std::fs::write(&file, whole.iter().map(|l| l.to_string() + "\n").collect::<String>()).unwrap();
+        let again = restore(&target, &file, false, None).unwrap();
+        let restored = vec![(1_700_001_100, "pause".to_string()), (1_700_001_200, "unpause".to_string())];
+        assert_eq!(events("p.source_id IS NOT NULL"), restored, "the timeline of a play the first run wrote never came");
+        assert_eq!((again.plays_imported, again.plays_skipped, again.events), (0, 2, 2));
+        assert_eq!(events("p.source_id IS NULL"), vec![(1_700_009_300, "seek".to_string())], "a play seen here was given the file's timeline");
+
+        let third = restore(&target, &file, false, None).unwrap();
+        assert_eq!(events("p.source_id IS NOT NULL"), restored, "twice is not once");
+        assert_eq!((plays(&target), third.events), (2, 0));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Who watched together is worked out after the restore's last commit, and that can fail by itself (another writer
+    /// holding the write lock past the wait). Everything restored is there all the same, and the restore says so.
+    #[test]
+    fn a_restore_that_is_committed_is_not_said_to_have_failed() {
+        let (tmp, target, file) = restoring("backup-committed", &[json!({ "finstats_backup": FORMAT, "app_version": "2.4.1" }), a_play()]);
+        db::regrouping_fails(&target.conn().unwrap());
+        let res = restore(&target, &file, false, None).expect("a committed restore was said to have failed");
+        assert_eq!((res.plays_imported, plays(&target)), (1, 3), "the play, beside the two that make regrouping fail");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -1666,6 +1764,32 @@ mod tests {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?))).unwrap();
         assert_eq!((got.0, got.1, got.2, got.3, got.4, got.5, got.6), (600, 0, PLACE_MAX_S, 0, PLACE_MAX_S, COUNT_MAX, 0));
         assert!(got.7 <= db::now(), "a deletion in years to come is never purged");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A season or episode number no show has is no number at all, as it is from Jellyfin or an import
+    /// (`playback::bounded_index`): the pages that count from one episode to the next take them as they are stored.
+    /// A season by year and an episode by date are real numbers and stay.
+    #[test]
+    fn a_restored_play_s_season_and_episode_are_numbers_a_show_can_have() {
+        let now = db::now();
+        let episode = |id: i64, season: Value, number: Value| json!({ "t": "playbacks", "r": { "id": id, "source": "jellystat", "source_id": format!("jellystat:{id}"),
+            "user_id": "u1", "user_name": "alice", "item_id": format!("e{id}"), "item_name": "Pilot", "item_type": "Episode", "series_id": "s1", "series_name": "Low Orbit",
+            "started_at": now - 7200 + id * 600, "ended_at": now - 6600 + id * 600, "duration_s": 600, "season_number": season, "episode_number": number } });
+        let (tmp, target, file) = restoring("backup-episode-numbers", &[
+            json!({ "finstats_backup": FORMAT, "app_version": "2.4.1" }),
+            episode(1, json!(1), json!(0)),
+            episode(2, json!(1), json!(i64::MAX)),
+            episode(3, json!(i64::MIN), json!(-1)),
+            episode(4, json!(2024), json!(20_240_315)),
+            episode(5, json!("1"), json!(1.5)),
+            episode(6, Value::Null, json!(i32::MAX)),
+        ]);
+        assert_eq!(restore(&target, &file, false, None).unwrap().plays_imported, 6);
+        let c = target.conn().unwrap();
+        let got: Vec<(Option<i64>, Option<i64>)> = c.prepare("SELECT season_number, episode_number FROM playbacks ORDER BY started_at").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        // An episode left without its number is given both by the library, as after any import, and this one has neither.
+        assert_eq!(got, [(Some(1), Some(0)), (None, None), (None, None), (Some(2024), Some(20_240_315)), (None, None), (None, Some(i32::MAX as i64))]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

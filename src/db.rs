@@ -1199,6 +1199,30 @@ pub fn norm_id(id: &str) -> String {
     id.chars().filter(|c| *c != '-').map(|c| c.to_ascii_lowercase()).collect()
 }
 
+/// The outcome of work that only derives something from what was just committed (who watched together, `PRAGMA
+/// optimize`). Its failure is logged and is not the failure of what was committed, which is `what`: returned as one, a
+/// regrouping that could not have the write lock in time made an import read, and be audited, as one that wrote nothing,
+/// and left a deleted play without its line in the audit log. Who watched a title together is worked out again when a
+/// play of it ends, and of every title at the next import or restore and at the first start of another version.
+pub fn after_commit<T, E: std::fmt::Display>(what: &str, derived: std::result::Result<T, E>) -> Option<T> {
+    derived.inspect_err(|e| tracing::warn!("{what} is saved, but what is worked out from it afterwards failed and waits for the next time: {e:#}")).ok()
+}
+
+/// For tests: from here on, working out who watched together fails, as it does when the write lock cannot be had in
+/// time. Two plays nobody has grouped yet give a regrouping of everything something to write, and a trigger refuses it
+/// (a play's group is also cleared as it moves to the trash or back, which is no regrouping and goes through).
+#[cfg(test)]
+pub(crate) fn regrouping_fails(conn: &Connection) {
+    conn.execute_batch(
+        "INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s) VALUES
+           ('live', 'g1', 'carol', 'together', 'Sintel', 'Movie', 1700000000, 1700003600, 3600),
+           ('live', 'g2', 'dave',  'together', 'Sintel', 'Movie', 1700000010, 1700003610, 3600);
+         CREATE TRIGGER regrouping_fails BEFORE UPDATE OF group_id ON playbacks WHEN NEW.deleted_at IS OLD.deleted_at
+         BEGIN SELECT RAISE(ABORT, 'no group can be written'); END;",
+    )
+    .unwrap();
+}
+
 pub use crate::dates::parse_ts;
 pub use rusqlite::types::Value as SqlValue;
 
@@ -1212,8 +1236,8 @@ mod tests {
     #[test]
     fn released_migrations_are_never_edited() {
         use sha2::Digest;
-        const RELEASED: usize = 37; // 2.2.0
-        const HASH: &str = "6570368806e9d955fdbb822a80e2b4f0c581ee6b4c8838567fd62b07b5bc765a";
+        const RELEASED: usize = 44; // 2.4.1
+        const HASH: &str = "e08a076cc31315a3e1ec3e6568ebedd0df51500b64abf2172caebe205fb5e699";
         let mut h = sha2::Sha256::new();
         for m in &MIGRATIONS[..RELEASED] {
             h.update(m.as_bytes());
@@ -1242,7 +1266,7 @@ mod tests {
 
     /// The reads of `playbacks` that are about identity, not history, and so see the trash. Each is the table on
     /// purpose; everything else reads `visible_playbacks`, or says `deleted_at` itself. (file, a phrase of the SQL, why)
-    const IDENTITY_READS: [(&str, &str, &str); 25] = [
+    const IDENTITY_READS: [(&str, &str, &str); 26] = [
         ("playback.rs", "SELECT 1 FROM playbacks WHERE source_id = ?1", "a file imported again is recognised by its id, trash included, or it comes back"),
         ("playback.rs", "SELECT 1 FROM playbacks WHERE user_id = ?1 AND item_id = ?2 AND started_at = ?3", "the same play from another tracker is that play, trash included"),
         ("playback.rs", "SELECT 1 FROM playbacks WHERE user_id = ?1 AND item_id = ?2 AND started_at BETWEEN ?3 - ?6", "a sitting of a play that is here is that play, trash included"),
@@ -1268,6 +1292,7 @@ mod tests {
         ("playback.rs", ") OR EXISTS (SELECT 1 FROM playbacks k WHERE k.user_id = playbacks.user_id", "the same rule's other end"),
         ("playback.rs", "DELETE FROM playbacks WHERE (source <> 'live' OR source_id IS NOT NULL) AND ( EXISTS (SELECT 1 FROM playbacks k", "the same rule, which tells a restored play from one seen here"),
         ("stats.rs", "SELECT user_id FROM playbacks WHERE id = ?1", "whose play is moved to the trash or back out of it, and one in the trash is still theirs"),
+        ("backup.rs", "SELECT id FROM playbacks WHERE source_id = ?1", "a play an earlier restore wrote is that play, trash included, and its timeline goes to it"),
     ];
 
     /// Every SQL string in `src/` (tests left out) that reads the `playbacks` table.
@@ -1379,7 +1404,7 @@ mod tests {
     /// the calendar. Both as names, so a permission added later is not theirs by itself.
     #[test]
     fn a_key_from_before_permissions_keeps_what_it_could_do() {
-        use crate::grants::{Grants, Group};
+        use crate::grants::Grants;
         let c = Connection::open_in_memory().unwrap();
         for m in &MIGRATIONS[..44] {
             c.execute_batch(m).unwrap();
@@ -1396,8 +1421,15 @@ mod tests {
             })
             .unwrap()
         };
-        let everything = Group::ALL.into_iter().flat_map(|g| g.levels().map(move |l| (g, l))).fold(Grants::default(), |a, (g, l)| a.with(g, l));
-        assert_eq!(key(1), (everything, true, "h1[][]".into(), 1, Some(99), None));
+        // The twenty-four there were, spelled here and not read from today's code: a permission added since is not among
+        // them, and the day one is added this test must not go red with nothing wrong.
+        let there_were = [
+            "now_playing:read", "activity:edit", "statistics:read", "recap:read", "library:edit", "health:edit", "upcoming:read", "calendar:read",
+            "requests:read", "downloads:read", "watchlist:edit", "profile:edit", "notifications:edit", "keys:read", "server:read", "addresses:read",
+            "security:edit", "tasks:edit", "settings:edit", "imports:edit", "connections:read", "backups:edit", "audit:read", "access:read",
+        ];
+        assert_eq!(there_were.len(), 24);
+        assert_eq!(key(1), (Grants::parse(there_were).unwrap(), true, "h1[][]".into(), 1, Some(99), None));
         assert_eq!(key(2), (Grants::parse(["calendar:read"]).unwrap(), false, "h2[][]".into(), 2, None, None));
         assert!(key(2).0.is_calendar_alone(), "its address is in somebody's calendar");
         let scope: i64 = c.query_row("SELECT COUNT(*) FROM pragma_table_info('api_keys') WHERE name = 'scope'", [], |r| r.get(0)).unwrap();

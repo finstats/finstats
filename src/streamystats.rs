@@ -265,19 +265,8 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
     };
 
     report(&crate::i18n::t("server.import.reading_backup", &[]), Some(0.02));
-    // How many sessions the file says it holds, when it says so before the list itself.
-    let expected = std::cell::Cell::new(0u64);
     let mut spool = crate::import::Spool::beside(path)?;
-    let mut each = |row: Value| -> Result<()> {
-        res.sessions_read += 1;
-        spool.push("session", row)?;
-        if res.sessions_read % 500 == 0 {
-            let (done, total) = (res.sessions_read, expected.get());
-            report(&crate::i18n::t("server.import.reading_backup", &[]), (total > 0).then(|| 0.5 * done as f64 / total.max(done) as f64));
-        }
-        Ok(())
-    };
-    let found = walk(reader, &mut each, &expected).map_err(|e| unexpected(path, Some(e)))?;
+    let found = keep_sessions(reader, &mut spool, &mut res, &report)?.map_err(|e| unexpected(path, Some(e)))?;
     if !found {
         return Err(unexpected(path, None));
     }
@@ -302,9 +291,33 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
     written.settle(&tx, &mut res.plays_imported, &mut res.plays_skipped)?;
     report(&crate::i18n::t("server.import.saving", &[]), Some(0.99));
     tx.commit()?;
-    crate::groups::detect(&mut conn, settings.group_window_s, None)?;
-    conn.execute_batch("PRAGMA optimize;")?;
+    crate::db::after_commit("the Streamystats import", crate::groups::detect(&mut conn, settings.group_window_s, None));
+    crate::db::after_commit("the Streamystats import", conn.execute_batch("PRAGMA optimize;"));
     Ok(res)
+}
+
+/// Keep the export's sessions aside as they are read. The inner answer is about the file: whether it had a session list,
+/// or why it could not be read as an export. The outer error is FinStats' own: a session could not be kept (no room on
+/// the disk, or more rows than an upload may be), which is nothing wrong with the file and is not said as that.
+fn keep_sessions(reader: impl std::io::Read, spool: &mut crate::import::Spool, res: &mut ImportResult, report: &dyn Fn(&str, Option<f64>)) -> Result<std::result::Result<bool, serde_json::Error>> {
+    // How many sessions the file says it holds, when it says so before the list itself.
+    let expected = std::cell::Cell::new(0u64);
+    // What went wrong keeping a session aside, which the walk can only carry on as an error in the file.
+    let mut failed = None;
+    let mut each = |row: Value| -> Result<()> {
+        res.sessions_read += 1;
+        spool.push("session", row).inspect_err(|e| failed = Some(anyhow::anyhow!("{e:#}")))?;
+        if res.sessions_read.is_multiple_of(500) {
+            let (done, total) = (res.sessions_read, expected.get());
+            report(&crate::i18n::t("server.import.reading_backup", &[]), (total > 0).then(|| 0.5 * done as f64 / total.max(done) as f64));
+        }
+        Ok(())
+    };
+    let walked = walk(reader, &mut each, &expected);
+    match failed {
+        Some(e) => Err(e),
+        None => Ok(walked),
+    }
 }
 
 /// Walk a backup, handing each session to `each` as it is read, one at a time and none past `import::ROW_MAX`.
@@ -346,16 +359,17 @@ fn session(conn: &Connection, d: &Value, res: &mut ImportResult, merge_window_s:
         }
         return Ok(());
     };
+    // Judged before anything of it is written: a session from no time a server ran left its person behind.
+    if !rec.could_have_run() {
+        res.unreadable_rows += 1;
+        return Ok(());
+    }
     // The export names no users of its own, so the people in the history are all it can give back.
     // Anything else about them (whether they administer the server, their picture) is Jellyfin's
     // to say, and the next sync says it.
     res.users += conn
         .prepare_cached("INSERT OR IGNORE INTO users(id, name, updated_at) VALUES (?1, ?2, 0)")?
         .execute(params![rec.user_id, rec.user_name])? as u64;
-    if !rec.could_have_run() {
-        res.unreadable_rows += 1;
-        return Ok(());
-    }
     match rec.insert_imported(conn, merge_window_s)? {
         Some(_) => res.plays_imported += 1,
         None => res.plays_skipped += 1,
@@ -816,6 +830,30 @@ mod tests {
         assert_ne!(task("import_streamystats").message.as_deref(), Some("Receiving backup"), "its own card never moved");
     }
 
+    /// A session that cannot be kept aside (the data disk is full, or the rows pass what an upload may be) is FinStats'
+    /// own trouble and is said as that. It was said as "this does not look like a Streamystats backup", of a file that was one.
+    #[test]
+    fn a_spool_that_cannot_be_written_is_not_called_a_foreign_file() {
+        let path = write("no-room.json", &export_file());
+        let mut spool = crate::import::Spool::beside(&path).unwrap().with_room(100);
+        let kept = keep_sessions(File::open(&path).unwrap(), &mut spool, &mut ImportResult::default(), &|_, _| {});
+        let said = match kept {
+            Err(e) => e.to_string(),
+            Ok(about_the_file) => format!("the file was blamed: {:?}", about_the_file.map_err(|e| e.to_string())),
+        };
+        assert_eq!(said, crate::i18n::t("server.api.upload_too_large", &[]));
+    }
+
+    /// As with a Jellystat file (`import::tests`): what is worked out after the commit may fail, and the import is in.
+    #[test]
+    fn an_import_that_is_committed_is_not_said_to_have_failed() {
+        let db = Db::open_in_memory().unwrap();
+        crate::db::regrouping_fails(&db.conn().unwrap());
+        let r = run(&db, &write("committed.json", &export_file()), None).expect("a committed import was said to have failed");
+        assert_eq!(r.plays_imported, 2);
+        assert_eq!(db.conn().unwrap().query_row("SELECT COUNT(*) FROM playbacks WHERE source = 'streamystats'", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+    }
+
     #[test]
     fn a_whole_export_becomes_history_and_the_people_it_names() {
         let db = Db::open_in_memory().unwrap();
@@ -865,6 +903,9 @@ mod tests {
         odd["startTime"] = json!("0001-01-01T00:00:00.000Z");
         let r = run(&db, &write("odd.json", &json!([odd, came_from_jellystat()]).to_string()), None).unwrap();
         assert_eq!((r.plays_imported, r.plays_skipped, r.unreadable_rows), (1, 0, 1));
+        // Nor does it name anybody: the person of a row nobody can read is nobody the history has.
+        let people: Vec<String> = db.conn().unwrap().prepare("SELECT name FROM users").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!((r.users, people), (1, vec!["bob".to_string()]));
     }
 
     #[test]

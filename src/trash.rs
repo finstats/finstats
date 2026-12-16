@@ -50,7 +50,8 @@ pub fn set_play_deleted(c: &mut Connection, id: i64, deleted: bool, now: i64, gr
     let deleted_at = deleted.then_some(now);
     // In the trash a play is in no group; the title's groups are worked out again without it, or with it once more.
     c.execute("UPDATE playbacks SET deleted_at = ?2, group_id = NULL WHERE id = ?1", params![id, deleted_at])?;
-    crate::groups::detect(c, group_window_s, Some(&item))?;
+    // The play has moved by now, and the answer says so whatever becomes of the regrouping: the caller audits what moved.
+    crate::db::after_commit(if deleted { "the play moved to the trash" } else { "the play brought back from the trash" }, crate::groups::detect(c, group_window_s, Some(&item)));
     Ok(Some(state(deleted_at, true)))
 }
 
@@ -133,6 +134,23 @@ mod tests {
         assert_eq!((visible(&c), group(&c, 7), group(&c, 5)), (2, Some(5), Some(5)), "the evening is together again");
         assert!(set_play_deleted(&mut c, 5, false, 80_000, 60).unwrap().is_none(), "a play that is not in the trash is not restored");
         assert!(set_play_deleted(&mut c, 99, true, 80_000, 60).unwrap().is_none(), "a play that never was");
+    }
+
+    /// The play is in the trash before its title is grouped again, and that can fail by itself (another writer holding
+    /// the write lock past the wait). The play is deleted all the same and the answer says so: as an error, the page
+    /// said it had failed and the audit log never heard of a play that was gone from history.
+    #[test]
+    fn a_play_that_is_in_the_trash_is_not_said_to_have_stayed() {
+        let db = two_watching_together();
+        let mut c = db.conn().unwrap();
+        crate::db::regrouping_fails(&c);
+        let gone = set_play_deleted(&mut c, 5, true, 50_000, 60).expect("a deleted play was said not to have been").unwrap();
+        assert_eq!((gone.deleted_at, gone.changed, visible_of(&c, 5)), (Some(50_000), true, 0));
+        let back = set_play_deleted(&mut c, 5, false, 70_000, 60).expect("a play brought back was said not to have been").unwrap();
+        assert_eq!((back.deleted_at, back.changed, visible_of(&c, 5)), (None, true, 1));
+    }
+    fn visible_of(c: &Connection, id: i64) -> i64 {
+        c.query_row("SELECT COUNT(*) FROM visible_playbacks WHERE id = ?1", [id], |r| r.get(0)).unwrap()
     }
 
     #[test]

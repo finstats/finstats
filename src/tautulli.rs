@@ -103,7 +103,7 @@ pub fn settle_misplaced(conn: &mut Connection, to_trash: bool, now: i64, group_w
     tx.execute("DELETE FROM settings WHERE key = ?1", [MISPLACED_KEY])?;
     tx.commit()?;
     if moved > 0 {
-        crate::groups::detect(conn, group_window_s, None)?;
+        crate::db::after_commit("the move of misplaced viewings to the trash", crate::groups::detect(conn, group_window_s, None));
     }
     Ok(moved)
 }
@@ -926,8 +926,8 @@ pub fn run(db: &Db, path: &Path, wires: &[Wire], tasks: Option<&Tasks>) -> Resul
     res.misplaced = misplaced(&tx)? as u64;
     report(&crate::i18n::t("server.import.saving", &[]), Some(0.99));
     tx.commit()?;
-    crate::groups::detect(&mut conn, settings.group_window_s, None)?;
-    conn.execute_batch("PRAGMA optimize;")?;
+    crate::db::after_commit("the Tautulli import", crate::groups::detect(&mut conn, settings.group_window_s, None));
+    crate::db::after_commit("the Tautulli import", conn.execute_batch("PRAGMA optimize;"));
     Ok(res)
 }
 
@@ -1094,17 +1094,25 @@ mod tests {
 
     /// Whatever else a file holds that makes SQLite's reading of it endless, it is given up: the import keeps its slot, and
     /// FinStats cannot stop, until it ends.
+    ///
+    /// No clock is read here. Only the endless query waits for the limit, and it ends in an error however late a busy
+    /// machine lets the limit come: opened with 200 ms to spare, the opening's own checks ran against the same limit, and
+    /// a stall during them failed the test for a backup that was never slow.
     #[test]
     fn reading_a_backup_ends_at_its_limit() {
-        let dir = temp("limit");
-        let t = open_within(&backup(&dir), std::time::Duration::from_millis(200)).unwrap();
-        let began = std::time::Instant::now();
         let endless = "WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r) SELECT COUNT(*) FROM r WHERE x < 0";
+        let plain = Connection::open_in_memory().unwrap();
+        let _open = stop_after(&plain, std::time::Duration::from_millis(50));
         // Again, since one that ends by itself leaves the next to be stopped too.
         for _ in 0..2 {
+            assert!(plain.query_row(endless, [], |r| r.get::<_, i64>(0)).is_err());
+        }
+        // A backup is opened with that limit, counted from its opening: with none left, either its opening is what
+        // ends, or the first thing asked of it.
+        let dir = temp("limit");
+        if let Ok(t) = open_within(&backup(&dir), std::time::Duration::ZERO) {
             assert!(t.query_row(endless, [], |r| r.get::<_, i64>(0)).is_err());
         }
-        assert!(began.elapsed() < std::time::Duration::from_secs(10), "{:?}", began.elapsed());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1541,6 +1549,25 @@ mod tests {
         let plays: Vec<(Option<i64>, Option<i64>)> =
             db.conn().unwrap().prepare("SELECT season_number, episode_number FROM playbacks").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
         assert_eq!(plays, [(None, None)], "the viewing from before any server ran is not imported, and the other has no numbers");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// As with a Jellystat file (`import::tests`): what is worked out after the commit may fail, and the import is in. So
+    /// is the owner's word on the viewings somebody else has too: they are in the trash, and it says how many.
+    #[test]
+    fn an_import_that_is_committed_is_not_said_to_have_failed() {
+        let dir = temp("committed");
+        let path = backup(&dir);
+        session(&Connection::open(&path).unwrap(), 0, 101, "movie", 1, "Big Buck Bunny", None, Some(2008), 1000, 1600, 0, 600_000, 600_000, "direct play");
+        let db = finstats(&dir);
+        run(&db, &path, &[wire(101, "jb")], None).unwrap();
+        crate::db::regrouping_fails(&db.conn().unwrap());
+        let res = run(&db, &path, &[wire(101, "ja")], None).expect("a committed import was said to have failed");
+        assert_eq!((res.plays_imported, res.misplaced), (1, 1));
+        let mut c = db.conn().unwrap();
+        assert_eq!(settle_misplaced(&mut c, true, 5_000, 60).expect("viewings moved to the trash were said not to have been"), 1);
+        assert_eq!(c.query_row("SELECT deleted_at FROM playbacks WHERE user_id = 'jb'", [], |r| r.get::<_, Option<i64>>(0)).unwrap(), Some(5_000));
+        drop(c);
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -344,8 +344,8 @@ pub fn run(db: &Db, path: &Path, tasks: Option<&Tasks>) -> Result<ImportResult> 
     written.settle(&tx, &mut res.plays_imported, &mut res.plays_skipped)?;
     report(&crate::i18n::t("server.import.saving", &[]), 0.99);
     tx.commit()?;
-    crate::groups::detect(&mut conn, settings.group_window_s, None)?;
-    conn.execute_batch("PRAGMA optimize;")?;
+    crate::db::after_commit("the Jellystat import", crate::groups::detect(&mut conn, settings.group_window_s, None));
+    crate::db::after_commit("the Jellystat import", conn.execute_batch("PRAGMA optimize;"));
     Ok(res)
 }
 
@@ -379,6 +379,13 @@ impl Spool {
         open(upload.with_file_name(&name))
             .or_else(|_| open(std::env::temp_dir().join(format!("finstats-{}-{}", std::process::id(), name.to_string_lossy()))))
             .context("keeping the backup's rows aside")
+    }
+
+    /// For tests: with room for only `left` bytes of rows.
+    #[cfg(test)]
+    pub(crate) fn with_room(mut self, left: u64) -> Spool {
+        self.left = left;
+        self
     }
 
     /// One row of `table`: kept when it is one that is written, else counted as unknown.
@@ -769,6 +776,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// Who watched together is worked out after the import is committed, and that can fail by itself (another writer
+    /// holding the write lock past the wait). The plays are in the history all the same, and the import says so: said to
+    /// have failed, it was shown and audited as an import that wrote nothing.
+    #[test]
+    fn an_import_that_is_committed_is_not_said_to_have_failed() {
+        let (db, file, dir) = backup("committed", JSONL);
+        crate::db::regrouping_fails(&db.conn().unwrap());
+        let res = run(&db, &file, None).expect("a committed import was said to have failed");
+        assert_eq!(res.plays_imported, 2);
+        assert_eq!(db.conn().unwrap().query_row("SELECT COUNT(*) FROM playbacks WHERE source = 'jellystat'", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// Reading the file takes no lock: the write lock is taken only once what is worth writing has been read. Held from the
     /// first line, a file of a valid head and gigabytes of lines of no known kind kept every other write waiting, and
     /// failing, until it had been read to the end.
@@ -1070,9 +1090,10 @@ mod tests {
     #[test]
     fn one_row_of_the_older_format_is_read_no_further_than_any_row_could_be() {
         let row = format!("[{{\"jf_users\":[[{}0]]}}]", "0,".repeat(ROW_MAX as usize));
-        let began = std::time::Instant::now();
-        assert!(legacy_rows(row.as_bytes(), |_, _| Ok(())).is_err(), "a row past the most a row may be");
-        assert!(began.elapsed() < std::time::Duration::from_secs(5));
+        let read = std::cell::Cell::new(0);
+        assert!(legacy_rows(Counted { inner: row.as_bytes(), read: &read }, |_, _| Ok(())).is_err(), "a row past the most a row may be");
+        // Given up where the row passed its limit: by how much of the file was read, not by how long that took.
+        assert!(read.get() <= ROW_MAX + 64, "{} bytes were read of a row that may be {ROW_MAX}", read.get());
         let skipped = format!("[[{}0],{{\"jf_users\":[{{\"Id\":\"A\"}}]}}]", "0,".repeat(ROW_MAX as usize));
         let mut seen = 0;
         legacy_rows(skipped.as_bytes(), |_, _| { seen += 1; Ok(()) }).unwrap();
