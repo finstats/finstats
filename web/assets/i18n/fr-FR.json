@@ -5253,7 +5253,8 @@
       "Stability": "Stabilité",
       "Fixed": "Corrections",
       "Removed": "Suppressions"
-    }
+    },
+    "more": "D’autres notes se chargent ici"
   },
   "welcome": {
     "title": "Bienvenue dans FinStats",

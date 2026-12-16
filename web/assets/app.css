@@ -1112,7 +1112,18 @@ button.ep[aria-disabled="true"]:hover { filter: none; outline: 0; }
 
 /* ------------------------------------------------------------ patch notes: one group per minor series */
 .cl-series { min-width: 0; }
-.cl-series + .cl-series { margin-top: 56px; padding-top: 40px; border-top: 1px solid var(--border-soft); }
+.cl-series + .cl-series, .cl-gap + .cl-series { margin-top: 56px; padding-top: 40px; border-top: 1px solid var(--border-soft); }
+/* Releases not told yet (changelog-chunks.js), in both layouts: a grey block where they will be, filled as the reader
+   gets near, and breathing only while its notes are on their way. The browser never holds it still while the page
+   grows around it, or it would stay in view for ever. */
+.cl-gap { display: flex; flex-direction: column; gap: 12px; min-width: 0; overflow-anchor: none; }
+.cl-gap-line, .cl-gap-block { display: block; background: var(--skeleton); }
+.cl-gap-line { width: 34%; height: 16px; border-radius: var(--radius-sm); }
+.cl-gap-block { height: 64px; border-radius: var(--radius-control); }
+.cl-gap[aria-busy="true"] > span { animation: cl-gap-pulse 1.6s ease-in-out infinite; }
+@keyframes cl-gap-pulse { 50% { opacity: .45; } }
+.cl-list > .cl-gap { margin-top: 44px; }
+.simple-changelog__list > .cl-gap { margin: 22px 0; }
 /* Nothing folds here, so the head is a heading and not a button: every series stands open and
    the list of versions beside the notes is what gets you about. */
 .cl-series-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
@@ -1167,7 +1178,7 @@ button.ep[aria-disabled="true"]:hover { filter: none; outline: 0; }
   .cl-series-head, .cl-date, .cl-tag, .cl-colon { display: none; }
   .cl-about { display: block; }
   .cl-series-body { margin-top: 0; }
-  .cl-series + .cl-series { margin-top: 36px; padding-top: 28px; }
+  .cl-series + .cl-series, .cl-gap + .cl-series { margin-top: 36px; padding-top: 28px; }
   .cl-version { font-size: 21px; }
   .cl-summary { margin-top: 4px; font-size: 16.5px; }
   .cl-kind { margin-bottom: 9px; font-size: 14px; letter-spacing: 0; text-transform: none; }

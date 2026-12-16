@@ -5253,7 +5253,8 @@
       "Stability": "Stabiliteit",
       "Fixed": "Opgelost",
       "Removed": "Verwijderd"
-    }
+    },
+    "more": "Meer wijzigingen worden hier geladen"
   },
   "welcome": {
     "title": "Welkom bij FinStats",

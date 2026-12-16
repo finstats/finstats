@@ -2018,8 +2018,35 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 9. Where the list of versions does not fit beside the notes (under 1180 px), FinUI's `jump-bar` stays at the top: the version
    being read, arrows to the next, and all of them in its `sheet` (owner's choice of four). On a phone a kind is said once, over
    its notes, and a note's bold name has a line of its own.
-10. A release build makes the answer once per language (`changelog::kept`), and a packaged FinUI or FinMotion file is
-    hashed once.
+10. A release build reads the notes once per language (`changelog::kept`) and cuts every answer from that reading, and a
+    packaged FinUI or FinMotion file is hashed once.
+11. **An answer tells a few releases, never all of them** (2.5.0). `GET /api/changelog` tells the two newest in full
+    (`FEW`), or `limit` of them (1 to 50, `MOST`) from the release named `from` going back in time, and with every answer
+    `versions`: each release there is in one line (version, date, first day, title, how many notes). Sent and drawn whole,
+    the notes were 156 KB (54 KB gzipped) and 8,169 elements, 750 ms from the answer to the paint on a phone-sized page
+    with the processor held to a quarter, 580 ms when they were already fetched; the first answer is now 15 KB (4 KB) and
+    804 elements, some 220 ms and 120 ms. A `from` that is no release tells none (the list says which there are); it is
+    matched as written, never ordered by number.
+12. **The page's frame comes from `versions`, and the notes are drawn into it a chunk at a time** (`changelog-chunks.js`,
+    both layouts): about forty notes (`NOTES`, counted from `versions`, so the page says how many releases to ask for),
+    when the reader comes within a screen and a half of a stretch not yet told, or goes to a version in it. A stretch not
+    told is one grey block where it will be (`.cl-gap`: after the last release drawn of its series, before the first, or
+    between two series) and fills by itself: it is no fold and nothing is pressed. It is not FinUI's skeleton, which says
+    a view is still loading: it stands still in a page that has loaded, and breathes only while its own chunk is on the
+    way. A chunk that fails says so in its block, with Try again. An answer that tells no release the page listed (the
+    server was updated under an open tab, and a version it listed is gone) stops that stretch asking and has the page
+    read its first answer again: it asked again at once, for ever.
+13. **Going to a version asks for the chunk it is in and not for what lies between**, and goes there in one step where a
+    stretch on the way is not drawn: a smooth scroll over one had it fill under the scroll and move what the scroll was on
+    its way to.
+14. **Notes put in above the reader never move what is being read.** The block is `overflow-anchor: none`: held still by the
+    browser, it stayed in view while the notes put in before it went out of sight above, and filled until nothing was
+    left. A stretch above the middle of the screen fills from its lower end, once the scroll has rested 150 ms, and what
+    lies under it is put back where it was (Chromium and Gecko hold it by themselves, WebKit does not).
+15. **The address names the version being read** (`/changelog#v2.3.0`, by `replaceState` 400 ms after it changes, nothing
+    for the newest; in Simple mode when one is picked), and the page opens on the version its address names (`#2.3.0` and
+    a heading's `#cl-2.3.0` too). With the page no longer all there, Back and a reload had nothing to scroll back into.
+    What the address names is looked up in `versions` and never sent on as it stands.
 
 ## Front-end (`web/`)
 
@@ -2295,7 +2322,8 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    `app.js` (the FinStats layout, unchanged), both ending in `boot.js`. Simple mode never fetches FinStats' pages,
    `shell.js`, `widgets.js` or FinMotion, and imports the pages it shares (sign-in, Settings, licences) only when opened.
 3. Its Patch notes are a page of its own (`simple/pages/changelog.js`: every release, each kind named once over a plain list,
-   a version list to jump by), drawing the words through `changelog-text.js` as the FinStats layout's page does.
+   a version list to jump by), drawing the words through `changelog-text.js` and a chunk at a time through
+   `changelog-chunks.js`, as the FinStats layout's page does ("Changelog" 12).
 4. **It wears FinStats' own colours**, the person's FinUI preset in the light and the dark like every other page (owner's
    decision: an orange look of its own was too close to the stats server it imitates). `simple-tokens.css` holds only what
    makes it read like a classic stats page (IBM Plex Sans, squarer corners, no card shadow) and its stillness (FinUI's

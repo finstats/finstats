@@ -73,6 +73,7 @@ const QUERIES: &[(&str, &[Field])] = &[
     ("/recap", &YEAR),
     ("/recap/cards/{chapter}", &YEAR),
     ("/recap/cards.zip", &YEAR),
+    ("/changelog", &[q("from", Kind::Text, "The release the answer begins at; nothing is the newest"), q("limit", Kind::Number, "How many releases it tells in full, 1 to 50; nothing is 2")]),
     ("/activity", &[
         DAYS, USERS, LIBRARY, PAGE, PER_PAGE, WORDS,
         q("method", Kind::Text, "How it was played, several with commas: DirectPlay, DirectStream, Transcode"),

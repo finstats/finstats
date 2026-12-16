@@ -5131,7 +5131,8 @@
       "Stability": "Stability",
       "Fixed": "Fixed",
       "Removed": "Removed"
-    }
+    },
+    "more": "More notes load here"
   },
   "welcome": {
     "title": "Welcome to FinStats",

@@ -5131,7 +5131,8 @@
       "Stability": "Stabilitet",
       "Fixed": "Rettet",
       "Removed": "Fjernet"
-    }
+    },
+    "more": "Flere endringer lastes inn her"
   },
   "welcome": {
     "title": "Velkommen til FinStats",

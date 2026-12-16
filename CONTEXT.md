@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-16 (2.5.0: ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description; 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-16 (2.5.0: ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description, Patch notes answered and drawn a chunk at a time (`changelog-chunks.js`); 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -352,6 +352,7 @@ in `openapi.rs`, and its permission in the docs' table.
 | `/me/seen`, `/me/watchlist*`, `/me/appearance`, `/me/public-profile*` | various | caller only | profile, watchlist, appearance, public |
 | `/keys`, `/keys/{id}`, `/keys/{id}/roll`, `/keys/permissions`, `/keys/verify`, `/keys/templates`, `/keys/templates/{id}` | GET/POST/PUT/DELETE | AuthUser; writes need a session, changing and rolling the key's maker; a template is its keeper's own | keys, grants |
 | `/openapi.json` | GET | AuthUser (any key) | openapi |
+| `/changelog` (`?from=<version>&limit=<n>`: the two newest releases unless asked, and every version in a line) | GET | AuthUser (any key) | changelog |
 | `/calendar.ics` | GET | CalendarKey (a key with `calendar:read` alone in `?key=`, any with it as Bearer, never cookie) | ical |
 | `/upcoming`, `/requests*` | GET | AuthUser, pinned scope | pipeline |
 | `/downloads*` | GET | DownloadsViewer | downloads, pipeline |
@@ -577,7 +578,7 @@ API's JSON trimmed by one rule (`plain`), in hours, minutes, GB and ISO times. E
 **Trash (`trash.rs`).** Deleting a play or a backup moves it to the trash for 30 days; `purge` runs on housekeeping.
 
 **Smaller modules.** `ids.rs` (the three edges of an id: `stored`, `asked`, `bare`), `servers.rs` (the `servers` table, the rules for an id inside a longer string, and `file_under`, the 2.5.0 update), `update.rs` (the screen while it runs), `upgrade.rs` (one-off data steps beyond migrations, recorded in `upgrade_steps`), `changelog.rs`
-(Patch notes, per language), `licenses.rs` (shipped licence notice), `finui.rs` / `finmotion.rs` / `appearance.rs`
+(Patch notes, per language, a few releases to an answer: `?from`, `?limit`, and `versions` with every one), `licenses.rs` (shipped licence notice), `finui.rs` / `finmotion.rs` / `appearance.rs`
 (assembled stylesheets, per-person preset), `browse.rs` (a library's titles grid, and `/people`: everybody credited), `access.rs` (library access from Jellyfin's
 policy, `Access`, `visible_items`), `artwork.rs` (image cache names and ETags by image tag, `known`, `may_show`; one fetch per
 missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 feed), `welcome.rs` (who has had the welcome), `quick_connect.rs` (signing in with a code), `keys.rs`, `grants.rs` (what an API key may open), `openapi.rs` (the API's description), `addresses.rs` (addresses and ranges as people write them), `audit.rs`, `i18n.rs`.
@@ -615,7 +616,7 @@ missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 fe
 | `prefetch.js` | Warm-up and on-intent prefetch, calling the page's own loaders |
 | `shell.js`, `sections.js`, `menus.js`, `search.js` | Layout chrome (FinUI menus, status bar, Esc), section pages, context menus, search |
 | `i18n.js` | `t(key, vars)`, `tParts`, `tOr`, `lang()`, `LANGUAGES` (24, five `checked`), `pickLanguage` (nothing it speaks, or a bare `en`, is en-US), `loadLanguage` (with en-GB beside an unchecked language), `setLanguage` |
-| Feature helpers | `watchlist.js`, `worldmap.js`, `notifications.js`, `connections.js`, `downloads.js`, `upcoming.js`, `playmodal.js`, `changelog-text.js` |
+| Feature helpers | `watchlist.js`, `worldmap.js`, `notifications.js`, `connections.js`, `downloads.js`, `upcoming.js`, `playmodal.js`, `changelog-text.js` (a note's words), `changelog-chunks.js` (Patch notes a chunk at a time, for both layouts) |
 | `simple/*` | Simple mode shell, helpers (`platform.js`, `profile.js`, `history.js`) and pages |
 | `public/profile.js` | Public page; no state, api.js, router or prefetch |
 
@@ -917,6 +918,8 @@ Never commit `qa/`. Add a check there for every bug fixed that unit tests cannot
 - Jellyfin's `/socket` cannot be asked for PascalCase; `socket.rs` re-cases keys and checks the first push against `/Sessions`.
 - Jellyfin's activity log carries no playback errors; broken files are inferred from plays.
 - Releases up to 1.0.4 predate the downgrade guard and cannot be stopped by it.
+- Patch notes are drawn a chunk at a time ("Changelog" 11 to 15), so the browser's own find-in-page and a printout reach
+  only the releases drawn so far.
 
 **Open issues found while writing this file (2026-10-12)**
 

@@ -4,13 +4,18 @@
 //! The languages the owner checks (`i18n::CHECKED`) tell every release; another may lag behind, and a release it has not
 //! told yet is shown as the source tells it. The headings (`## [x.y.z] - date`, `### Added`) stay as the source writes
 //! them: they are structure, not words.
+//!
+//! An answer tells a few releases in full and lists every one in a line: the page draws the notes a chunk at a time
+//! (`changelog-chunks.js`), and asks for the next by `from` and `limit`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::body::Bytes;
+use axum::extract::Query;
 use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::auth::AuthUser;
@@ -107,30 +112,74 @@ pub fn parse(source: &str) -> Vec<Release> {
     releases
 }
 
-/// The whole answer in `lang`, as it is sent.
-fn answer(lang: &str) -> Bytes {
-    Bytes::from(json!({ "current": env!("CARGO_PKG_VERSION"), "releases": releases_for(lang) }).to_string())
+/// How many releases an answer tells in full where the request does not say, and the most one answer tells.
+const FEW: usize = 2;
+const MOST: usize = 50;
+
+/// What a request asks of the Patch notes (`?from=2.3.0&limit=4`).
+#[derive(Deserialize, Default)]
+pub struct Asked {
+    /// The release the answer begins at; the newest where none is named.
+    from: Option<String>,
+    /// How many releases it tells, from that one going back in time.
+    limit: Option<usize>,
 }
 
-/// The answer in `lang`, made once and kept: it is the same for everybody who reads that language and cannot change
-/// while the process runs, and every opening of the tab read the source and that language's telling of it again, some
-/// 300 KB, on the async threads. At most one per language FinStats speaks.
-fn kept(lang: &str) -> Bytes {
-    static KEPT: std::sync::OnceLock<std::sync::Mutex<HashMap<&'static str, Bytes>>> = std::sync::OnceLock::new();
+/// A release as the list of every version tells it: when it was, what it is called and how much it says, without the
+/// notes themselves. It is what the page lists the versions from and reckons a chunk by.
+#[derive(Serialize)]
+struct Listed<'a> {
+    version: &'a str,
+    date: Option<&'a str>,
+    started: Option<&'a str>,
+    summary: Option<&'a str>,
+    notes: usize,
+}
+
+/// The releases an answer tells in full: so many from the one asked for, going back in time. A version there is no
+/// release of tells none; the list of versions says which there are.
+fn told_from<'a>(releases: &'a [Release], asked: &Asked) -> &'a [Release] {
+    let at = match &asked.from {
+        Some(version) => releases.iter().position(|r| &r.version == version).unwrap_or(releases.len()),
+        None => 0,
+    };
+    let end = at.saturating_add(asked.limit.unwrap_or(FEW).clamp(1, MOST)).min(releases.len());
+    &releases[at..end]
+}
+
+/// An answer, as it is sent: the running version, every release there is in a line each, and the releases asked for in
+/// full. The notes were once sent whole, every time: 150 KB that a phone then drew as 8,000 elements at once.
+fn answer(releases: &[Release], asked: &Asked) -> Bytes {
+    let versions: Vec<Listed> = releases
+        .iter()
+        .map(|r| Listed { version: &r.version, date: r.date.as_deref(), started: r.started.as_deref(), summary: r.summary.as_deref(), notes: r.groups.iter().map(|g| g.items.len()).sum() })
+        .collect();
+    Bytes::from(json!({ "current": env!("CARGO_PKG_VERSION"), "versions": versions, "releases": told_from(releases, asked) }).to_string())
+}
+
+/// The Patch notes in one language, as every request for them shares them.
+type Notes = Arc<Vec<Release>>;
+
+/// The Patch notes in `lang`, read once and kept: they are the same for everybody who reads that language and cannot
+/// change while the process runs, and every opening of the tab read the source and that language's telling of it again,
+/// some 300 KB, on the async threads. At most one per language FinStats speaks.
+fn kept(lang: &str) -> Notes {
+    static KEPT: std::sync::OnceLock<std::sync::Mutex<HashMap<&'static str, Notes>>> = std::sync::OnceLock::new();
     let lang = crate::i18n::locale(lang).unwrap_or(crate::i18n::LOCALES[0]);
     let kept = KEPT.get_or_init(Default::default);
-    if let Some(made) = kept.lock().unwrap().get(lang) {
-        return made.clone();
+    if let Some(read) = kept.lock().unwrap().get(lang) {
+        return read.clone();
     }
-    let made = answer(lang);
-    kept.lock().unwrap().entry(lang).or_insert(made).clone()
+    let read = Arc::new(releases_for(lang));
+    kept.lock().unwrap().entry(lang).or_insert(read).clone()
 }
 
-pub async fn changelog(_user: AuthUser) -> Response {
+/// `GET /api/changelog`: the newest few releases, or those asked for (`from`, `limit`), and the list of every version.
+pub async fn changelog(_user: AuthUser, Query(asked): Query<Asked>) -> Response {
     let lang = crate::i18n::current();
     // A debug build reads a language's file from disk each time, so an edit shows on the next refresh.
-    let body = if cfg!(debug_assertions) { answer(lang) } else { kept(lang) };
-    ([(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response()
+    let releases = if cfg!(debug_assertions) { Arc::new(releases_for(lang)) } else { kept(lang) };
+    ([(axum::http::header::CONTENT_TYPE, "application/json")], answer(&releases, &asked)).into_response()
 }
 
 #[cfg(test)]
@@ -258,20 +307,89 @@ mod tests {
         }
     }
 
-    /// The Patch notes in one language are the same for everybody and for as long as the process runs: the answer is
-    /// made once per language and handed out as it stands, where every opening of the tab read both files again.
+    /// The Patch notes in one language are the same for everybody and for as long as the process runs: they are read
+    /// once per language and every answer is cut from that reading, where every opening of the tab read both files again.
     #[test]
-    fn the_answer_in_a_language_is_made_once() {
+    fn the_notes_in_a_language_are_read_once() {
         for lang in ["nb-NO", "en-GB"] {
             let (first, again) = (kept(lang), kept(lang));
-            assert!(std::ptr::eq(first.as_ptr(), again.as_ptr()), "{lang} was read again");
-            assert_eq!(first, answer(lang), "{lang}");
+            assert!(Arc::ptr_eq(&first, &again), "{lang} was read again");
+            assert_eq!(*first, releases_for(lang), "{lang}");
         }
         assert_ne!(kept("nb-NO"), kept("en-GB"), "each language has its own");
-        let read: serde_json::Value = serde_json::from_slice(&kept("nb-NO")).unwrap();
+        assert!(Arc::ptr_eq(&kept("xx-YY"), &kept("en-GB")), "a language FinStats does not speak is the source, and keeps nothing of its own");
+    }
+
+    /// Four releases: a series of two, a patch on the first release, and the first.
+    const FOUR: &str = "## [1.1.1] - 2026-01-10\n### Fixed\n- six\n\n## [1.1.0] - 2026-01-05 to 2026-01-09\nA title\n### Added\n- one\n- two\n### Fixed\n- three\n\n## [1.0.1] - 2026-01-03\n### Fixed\n- four\n\n## [1.0.0] - 2026-01-02\nFirst\n### Added\n- five\n";
+
+    fn asked(from: Option<&str>, limit: Option<usize>) -> Asked {
+        Asked { from: from.map(str::to_string), limit }
+    }
+
+    fn versions_of(releases: &[Release]) -> Vec<&str> {
+        releases.iter().map(|r| r.version.as_str()).collect()
+    }
+
+    /// The page opens on a few releases, not on all of them: the notes had grown to 150 KB and 8,000 elements, drawn
+    /// at once. What it needs to list every version and to ask for any of them comes with every answer.
+    #[test]
+    fn an_answer_tells_the_newest_few_in_full_and_lists_every_version() {
+        let releases = parse(FOUR);
+        let read: serde_json::Value = serde_json::from_slice(&answer(&releases, &Asked::default())).unwrap();
         assert_eq!(read["current"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(read["releases"], serde_json::to_value(releases_for("nb-NO")).unwrap());
-        assert!(std::ptr::eq(kept("xx-YY").as_ptr(), kept("en-GB").as_ptr()), "a language FinStats does not speak is the source, and keeps nothing of its own");
+        assert_eq!(read["releases"], serde_json::to_value(&releases[..FEW]).unwrap(), "the newest, as a release was always told");
+        assert_eq!(read["versions"], json!([
+            { "version": "1.1.1", "date": "2026-01-10", "started": null, "summary": null, "notes": 1 },
+            { "version": "1.1.0", "date": "2026-01-09", "started": "2026-01-05", "summary": "A title", "notes": 3 },
+            { "version": "1.0.1", "date": "2026-01-03", "started": null, "summary": null, "notes": 1 },
+            { "version": "1.0.0", "date": "2026-01-02", "started": null, "summary": "First", "notes": 1 },
+        ]));
+        let later: serde_json::Value = serde_json::from_slice(&answer(&releases, &asked(Some("1.0.1"), Some(1)))).unwrap();
+        assert_eq!(later["releases"], serde_json::to_value(&releases[2..3]).unwrap());
+        assert_eq!(later["versions"], read["versions"], "the list is the same wherever the answer begins");
+    }
+
+    #[test]
+    fn a_chunk_begins_at_the_release_asked_for_and_is_as_long_as_asked() {
+        let releases = parse(FOUR);
+        let told = |from, limit| versions_of(told_from(&releases, &asked(from, limit)));
+        assert_eq!(told(None, None), ["1.1.1", "1.1.0"][..FEW]);
+        assert_eq!(told(Some("1.1.0"), Some(2)), ["1.1.0", "1.0.1"]);
+        assert_eq!(told(Some("1.1.1"), Some(4)), ["1.1.1", "1.1.0", "1.0.1", "1.0.0"]);
+        assert_eq!(told(Some("1.0.1"), Some(5)), ["1.0.1", "1.0.0"], "the oldest release is the end");
+        assert_eq!(told(Some("1.0.0"), None), ["1.0.0"]);
+        assert_eq!(told(None, Some(0)), ["1.1.1"], "an answer tells one release at least");
+        assert_eq!(told(Some("9.9.9"), Some(3)), Vec::<&str>::new(), "a version there is no release of tells none");
+        assert_eq!(told(Some(""), None), Vec::<&str>::new());
+    }
+
+    /// However much is asked for, an answer is so many releases at most, and the sum is never past what a number holds.
+    #[test]
+    fn an_answer_tells_so_many_releases_at_most() {
+        let many: String = (0..MOST + 9).rev().map(|n| format!("## [1.0.{n}] - 2026-01-02\n### Fixed\n- one\n\n")).collect();
+        let releases = parse(&many);
+        assert_eq!(told_from(&releases, &asked(None, Some(usize::MAX))).len(), MOST);
+        assert_eq!(versions_of(told_from(&releases, &asked(Some("1.0.3"), Some(usize::MAX)))), ["1.0.3", "1.0.2", "1.0.1", "1.0.0"]);
+    }
+
+    /// Asked a chunk at a time by the list of versions, the shipped notes are told whole: nothing twice, nothing left out.
+    #[test]
+    fn the_shipped_notes_are_all_reached_a_chunk_at_a_time() {
+        for lang in ["en-GB", "nb-NO"] {
+            let releases = releases_for(lang);
+            let (mut at, mut reached) = (0, vec![]);
+            while at < releases.len() {
+                let chunk = told_from(&releases, &asked(Some(&releases[at].version), Some(7)));
+                assert!(!chunk.is_empty(), "{lang}: nothing from {}", releases[at].version);
+                reached.extend(versions_of(chunk));
+                at += chunk.len();
+            }
+            assert_eq!(reached, versions_of(&releases), "{lang}");
+        }
+        let first = answer(&releases_for("en-GB"), &Asked::default());
+        let whole = serde_json::to_vec(&releases_for("en-GB")).unwrap();
+        assert!(first.len() * 4 < whole.len(), "the first answer ({} bytes) is no small part of the whole ({} bytes)", first.len(), whole.len());
     }
 
     #[test]

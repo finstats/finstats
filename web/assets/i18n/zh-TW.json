@@ -5653,7 +5653,8 @@
       "Stability": "穩定性",
       "Fixed": "修正",
       "Removed": "移除"
-    }
+    },
+    "more": "更多更新說明會在此載入"
   },
   "welcome": {
     "title": "歡迎使用 FinStats",

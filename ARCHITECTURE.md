@@ -393,6 +393,13 @@ Settings and Server are one section at a time (`sections.js`). Settings → API 
 the key shown once, the MCP server), `key-form.js` (the steps that make or change a key: FinStats' templates and one's own, an
 import, a form of permission rows, a summary, and the dialogs that export a key's permissions or keep them as a template) and `key-words.js` (a key in words, from the server's catalogue of permissions). Contracts: "Front-end", "Settings and Server pages".
 
+Patch notes are the one page not drawn whole. `GET /api/changelog` (`changelog.rs`) tells the newest two releases in full
+and lists every version in a line each; `changelog-chunks.js`, shared by `pages/changelog.js` and
+`simple/pages/changelog.js`, draws those into a frame built from that list (the series, the list of versions, the version
+bar) and asks for the rest about forty notes at a time (`?from=<version>&limit=<n>`), as the reader nears a stretch not
+yet told or goes to a version in it. A page gives it two things: where a release is drawn (`place`) and where the grey
+block for a stretch not told stands (`placeGap`). Contracts: "Changelog" 11 to 15.
+
 ### 15.2 FinUI and FinMotion
 
 FinUI (`finui.rs`) is FinStats' own component library, in a repository of its own (`../finui`) and a Cargo dependency by

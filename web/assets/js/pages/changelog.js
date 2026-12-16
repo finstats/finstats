@@ -1,12 +1,15 @@
-// Patch notes: every release, newest first, straight from CHANGELOG.md.
+// Patch notes: every release, newest first, straight from CHANGELOG.md, drawn a chunk at a time (changelog-chunks.js):
+// the newest few at once, the rest as the reader gets near it or goes to it by the list of versions.
 
 import { h, icon } from '../dom.js';
-import { api } from '../api.js';
 import { pageHeader, dataView, emptyState, sk } from '../components.js';
 import { jumpBar } from '../../finui/components/jump-bar/jump-bar.js';
 import { markVersionSeen } from '../state.js';
 import { inline, longDate, days, kindName } from '../changelog-text.js';
+import { loadChangelog, chunked, versionNamed, nameVersion } from '../changelog-chunks.js';
 import { t } from '../i18n.js';
+
+export { prefetchChangelog } from '../changelog-chunks.js';
 
 const KINDS = {
   Added: { icon: 'plus', cls: 'cl-added' },
@@ -72,27 +75,26 @@ function titleOf(g) {
   return { about, headline: (about.match(/^.+?[.!?](?=\s|$)/) || [about])[0] };
 }
 
-function group(g, current, anchors) {
+/** A series' heading and the place its releases are drawn in, from the list of versions alone: it stands as soon as one
+ *  of them is drawn, and says how many there are and what they were about whichever that one is. */
+function seriesSection(g, current) {
   const newest = g.releases[0];
   const oldest = g.releases[g.releases.length - 1];
   const running = g.releases.some((r) => r.version === current);
   const n = g.releases.length;
   const dates = days(oldest.started || oldest.date, newest.date);
-  const { about, headline } = titleOf(g);
-  const articles = g.releases.map((r) => release(r, current, about));
+  const { headline } = titleOf(g);
   // Nothing folds: every series stands open and the list of versions is how you get about.
   // A page that hides most of itself behind a click is worse than a long one you can jump around.
+  const body = h('div', { class: 'cl-series-body' });
   const section = h('section', { class: ['cl-series', running && 'is-current'], dataset: { key: g.key } },
     h('div', { class: 'cl-series-head' },
       h('span', { class: 'cl-series-name mono' }, `v${g.key}`),
       h('span', { class: 'cl-series-range mono' }, n > 1 ? `${oldest.version} – ${newest.version}` : newest.version),
       headline ? h('span', { class: 'cl-series-about' }, inline(headline)) : null,
       h('span', { class: 'cl-series-meta' }, t('pages.changelog.releases', { count: n }), dates ? ` · ${dates}` : '')),
-    h('div', { class: 'cl-series-body' }, articles));
-  // The newest release of a series sits directly under its own heading, so going to it means
-  // going to the series; anything older is scrolled to on its own.
-  g.releases.forEach((r, i) => anchors.set(r.version, i === 0 ? section : articles[i]));
-  return { key: g.key, section, articles };
+    body);
+  return { section, body };
 }
 
 /** The list beside the notes: every series, every version, one click to any of them. */
@@ -125,46 +127,42 @@ function versionBar(releases, groups, current, go) {
   return { node: h('div', { class: 'cl-bar' }, bar.el), show: bar.show, close: bar.close };
 }
 
-// Shared with the prefetcher, so a prefetched view has exactly the address the page asks for.
-const loadChangelog = (signal) => api.get('/changelog', null, { signal });
-export const prefetchChangelog = ({ signal }) => [() => loadChangelog(signal)];
-
 export default function changelogPage(ctx) {
   ctx.title(t('nav.patch_notes'));
   const view = h('div', { class: 'cl-page' });
   ctx.root.append(pageHeader(t('nav.patch_notes'), t('pages.changelog.sub')), view);
   let spy = null;
-  ctx.onCleanup(() => spy?.disconnect());
-  dataView({
+  let drawing = null;    // what one drawing listens with: a newer answer draws the page again
+  let opened = false;    // the address names a version once, as the page opens
+  ctx.onCleanup(() => { spy?.disconnect(); drawing?.abort(); });
+  const whole = dataView({
     container: view, signal: ctx.signal,
     skeleton: () => [sk.block(180), sk.block(56), sk.block(56)],
     fetch: () => loadChangelog(ctx.signal),
     render: (d) => {
       markVersionSeen(d.current);
-      const releases = d.releases || [];
-      if (!releases.length) return emptyState(t('pages.changelog.empty_title'), t('pages.changelog.empty_sub'));
+      const versions = d.versions || [];
+      if (!versions.length) return emptyState(t('pages.changelog.empty_title'), t('pages.changelog.empty_sub'));
+      drawing?.abort();
+      drawing = new AbortController();
+      const signal = drawing.signal;
 
-      const anchors = new Map();
-      const groups = series(releases);
-      const sections = groups.map((g) => group(g, d.current, anchors));
-      const list = h('div', { class: 'cl-list' }, sections.map((f) => f.section));
-
-      // The version asked for is the one named until the reader scrolls on: the last ones are too short to reach the top.
-      let asked = null;
-      const reach = (version) => anchors.get(version)?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
-      const toc = contents(groups, d.current, (key, version) => reach(version));
-      const bar = versionBar(releases, groups, d.current, (version) => { asked = version; reach(version); });
-      for (const on of ['wheel', 'touchmove', 'keydown']) addEventListener(on, () => { asked = null; }, { passive: true, signal: ctx.signal });
-      ctx.onCleanup(() => bar.close());
-      // It has a ground of its own only while notes pass under it: the page's is not one flat colour.
-      addEventListener('scroll', () => bar.node.classList.toggle('is-stuck', bar.node.getBoundingClientRect().top <= parseFloat(getComputedStyle(bar.node).top) + 1), { passive: true, signal: ctx.signal });
+      // The whole page's frame comes from the list of versions: its series, their headings, the list beside the notes.
+      // The notes themselves are drawn into it as they are told.
+      const groups = series(versions);
+      const groupOf = new Map(groups.flatMap((g) => g.releases.map((r) => [r.version, g])));
+      const order = versions.map((r) => r.version);
+      const list = h('div', { class: 'cl-list' });
+      const sections = new Map();   // a series' key → its section, once one of its releases is drawn
+      const articles = new Map();   // a version → its article, once drawn
 
       // Which version is being read, marked in the list, together with the series it belongs to.
-      const order = releases.map((r) => r.version);
-      const of = new Map(sections.flatMap((f) => f.articles.map((a) => [a.dataset.version, f.key])));
       const onScreen = new Set();
       const narrow = matchMedia('(max-width: 1179px)').matches;   // the bar's layout (app.css): read from just under it
+      // The version asked for is the one named until the reader scrolls on: the last ones are too short to reach the top.
+      let asked = null;
       let at = null;
+      let naming = 0;
       spy?.disconnect();
       spy = new IntersectionObserver((entries) => {
         for (const e of entries) {
@@ -175,7 +173,10 @@ export default function changelogPage(ctx) {
         if (top === at) return;
         if (at) toc.rows.get(at)?.classList.remove('is-at');
         at = top;
-        for (const [k, li] of toc.heads) li.classList.toggle('is-at', k === of.get(at));
+        // The address follows, a moment behind: a scroll past ten versions names the one it stops at.
+        clearTimeout(naming);
+        naming = setTimeout(() => { if (!signal.aborted && (asked || at)) nameVersion((asked || at) === order[0] ? null : asked || at); }, 400);
+        for (const [k, li] of toc.heads) li.classList.toggle('is-at', k === groupOf.get(at)?.key);
         const row = at && toc.rows.get(at);
         if (!row) return;
         row.classList.add('is-at');
@@ -187,9 +188,66 @@ export default function changelogPage(ctx) {
         if (r.top < b.top + 4) box.scrollTop += r.top - b.top - 4;
         else if (r.bottom > b.bottom - 4) box.scrollTop += r.bottom - b.bottom + 4;
       }, { rootMargin: narrow ? '-120px 0px -60% 0px' : '-12% 0px -72% 0px' });
-      for (const f of sections) for (const a of f.articles) spy.observe(a);
+      signal.addEventListener('abort', () => clearTimeout(naming));
+
+      const sectionOf = (g) => {
+        if (!sections.has(g.key)) {
+          const made = seriesSection(g, d.current);
+          const after = groups.slice(groups.indexOf(g) + 1).find((x) => sections.has(x.key));
+          list.insertBefore(made.section, after ? sections.get(after.key).section : null);
+          sections.set(g.key, made);
+        }
+        return sections.get(g.key);
+      };
+      const notes = chunked({
+        first: d, signal, stale: () => whole.load(),
+        place: (i, r) => {
+          const g = groupOf.get(r.version);
+          const article = release(r, d.current, titleOf(g).about);
+          const after = g.releases.slice(g.releases.findIndex((x) => x.version === r.version) + 1).find((x) => articles.has(x.version));
+          sectionOf(g).body.insertBefore(article, after ? articles.get(after.version) : null);
+          articles.set(r.version, article);
+          spy.observe(article);
+          return article;
+        },
+        // What is not told yet stands where it will be: after the last release drawn of its series when it is the rest
+        // of one, before the first when it is the start of one, and between two series otherwise.
+        placeGap: (a, b, el) => {
+          const before = versions[a - 1], after = versions[b + 1];
+          const [first, last] = [groupOf.get(versions[a].version), groupOf.get(versions[b].version)];
+          if (before && groupOf.get(before.version) === first) articles.get(before.version).after(el);
+          else if (after && first === last && groupOf.get(after.version) === last) articles.get(after.version).before(el);
+          else if (before) sections.get(groupOf.get(before.version).key).section.after(el);
+          else list.prepend(el);
+        },
+      });
+
+      // The newest release of a series sits directly under its own heading, so going to it means
+      // going to the series; anything older is scrolled to on its own.
+      let going = 0;   // the last version asked for is the one gone to, whichever answer comes first
+      const reach = async (version) => {
+        const mine = ++going;
+        const got = await notes.reach(version);
+        if (!got || signal.aborted || mine !== going) return;
+        const g = groupOf.get(version);
+        const to = got.el === articles.get(version) && g.releases[0].version === version ? sections.get(g.key).section : got.el;
+        // In one step where the way there is not all drawn: a slide over notes that are not there shows nothing of them.
+        to.scrollIntoView({ behavior: calm() || got.fresh || notes.gapOnTheWayTo(to) ? 'auto' : 'smooth', block: 'start' });
+      };
+      const toc = contents(groups, d.current, (key, version) => reach(version));
+      const bar = versionBar(versions, groups, d.current, (version) => { asked = version; reach(version); });
+      for (const on of ['wheel', 'touchmove', 'keydown']) addEventListener(on, () => { asked = null; }, { passive: true, signal });
+      signal.addEventListener('abort', () => bar.close());
+      // It has a ground of its own only while notes pass under it: the page's is not one flat colour.
+      addEventListener('scroll', () => bar.node.classList.toggle('is-stuck', bar.node.getBoundingClientRect().top <= parseFloat(getComputedStyle(bar.node).top) + 1), { passive: true, signal });
+
+      // A link to a version (`/changelog#v2.3.0`), a reload or Back: the page opens on it, once it is on the page.
+      const named = opened ? '' : versionNamed();
+      opened = true;
+      if (order.includes(named) && named !== order[0]) requestAnimationFrame(() => { if (!signal.aborted) { asked = named; bar.show(named); reach(named); } });
 
       return h('div', { class: 'cl-wrap' }, toc.node, bar.node, list);
     },
-  }).load();
+  });
+  whole.load();
 }

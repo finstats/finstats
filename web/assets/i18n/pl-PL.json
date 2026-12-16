@@ -6253,7 +6253,8 @@
       "Stability": "Stabilność",
       "Fixed": "Naprawiono",
       "Removed": "Usunięto"
-    }
+    },
+    "more": "Tutaj wczytują się kolejne zmiany"
   },
   "welcome": {
     "title": "Witaj w FinStats",

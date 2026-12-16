@@ -5253,7 +5253,8 @@
       "Stability": "Kararlılık",
       "Fixed": "Düzeltildi",
       "Removed": "Kaldırıldı"
-    }
+    },
+    "more": "Diğer notlar buraya yüklenir"
   },
   "welcome": {
     "title": "FinStats'a hoş geldiniz",
