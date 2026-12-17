@@ -4,16 +4,13 @@
 
 import { Children, type ReactNode, useEffect, useState } from 'react';
 import { RelTime } from '@/components/time';
-import { Badge } from '@/components/ui/badge';
+import { Badge, Status, type StatusProps } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Chip } from '@/components/ui/chip';
 import { PlainTable } from '@/components/ui/data-table';
 import { InlineError } from '@/components/ui/field';
-import { Icon } from '@/components/ui/icon';
 import { Meter } from '@/components/ui/meter';
 import { SkeletonCard, SkeletonRows } from '@/components/ui/skeleton';
-import { cn } from '@/finui/cn';
-import type { IconName } from '@/finui/icons';
 import { type ApiError, api, isAbort } from '@/lib/api';
 import { DataView } from '@/lib/data';
 import { duration, untilText } from '@/lib/format';
@@ -247,26 +244,25 @@ function IdleJobs({ jobs }: { jobs: Job[] }) {
   );
 }
 
-const RESULTS: Record<string, { className: string; icon: IconName; label: string }> = {
-  Completed: { className: 'sev-good', icon: 'check', label: t('pages.server.result.Completed') },
-  Failed: { className: 'sev-critical', icon: 'alert', label: t('pages.server.result.Failed') },
-  Aborted: { className: 'sev-warning', icon: 'alert', label: t('pages.server.result.Aborted') },
-  Cancelled: { className: 'sev-warning', icon: 'alert', label: t('pages.server.result.Cancelled') },
+const RESULTS: Record<string, { tone: StatusProps['tone']; label: string }> = {
+  Completed: { tone: 'good', label: t('pages.server.result.Completed') },
+  Failed: { tone: 'critical', label: t('pages.server.result.Failed') },
+  Aborted: { tone: 'warning', label: t('pages.server.result.Aborted') },
+  Cancelled: { tone: 'warning', label: t('pages.server.result.Cancelled') },
 };
 
 function LastRun({ job: { last_run_at: at, last_result: how, last_duration_s: took } }: { job: Job }) {
   // A result FinStats does not know is said in Jellyfin's own word.
-  const result = how ? RESULTS[how] ?? { className: 'sev-info', icon: 'info' as const, label: how } : null;
+  const result = how ? RESULTS[how] ?? { tone: 'info' as const, label: how } : null;
   return (
     <div className="job-cell">
       {at ? <RelTime at={at} /> : <span className="muted">{t('pages.server.jobs.never_run')}</span>}
       {result && (
         <span className="cell-sub">
-          <span className={cn('fui-badge--status', result.className)}>
-            <Icon name={result.icon} size={12} />
+          <Status tone={result.tone}>
             {result.label}
             {took != null && ` · ${duration(took)}`}
-          </span>
+          </Status>
         </span>
       )}
     </div>

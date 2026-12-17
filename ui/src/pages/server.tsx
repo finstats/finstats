@@ -161,6 +161,7 @@ function ServerHeader({ details: { info, fetched_at: at } }: { details: ServerDe
       sub={
         <>
           {info?.version ? `Jellyfin ${info.version}` : t('pages.server.your_server')}
+          {at && ' '}
           {at && tNode('pages.server.details_from', { when: <RelTime at={at} className="" /> })}
         </>
       }

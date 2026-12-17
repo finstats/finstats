@@ -5,11 +5,11 @@ import { Avatar } from '@/components/media';
 import { Nothing } from '@/components/nothing';
 import { Paged } from '@/components/paged';
 import { SearchField } from '@/components/search-field';
+import { Status, type StatusProps } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { ChipButton, RemovableChip } from '@/components/ui/chip';
 import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty';
-import { Icon } from '@/components/ui/icon';
 import { SkeletonTable } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
 import { DataView, useData } from '@/lib/data';
@@ -170,14 +170,14 @@ function Who({ entry }: { entry: AuditEntry }) {
   return <span className="muted">FinStats</span>;
 }
 
-const OUTCOMES: Record<string, { className: string; label: string }> = {
-  failed: { className: 'sev-critical', label: t('pages.audit.outcome.failed') },
-  refused: { className: 'sev-warning', label: t('pages.audit.outcome.refused') },
+const OUTCOMES: Record<string, { tone: StatusProps['tone']; label: string }> = {
+  failed: { tone: 'critical', label: t('pages.audit.outcome.failed') },
+  refused: { tone: 'warning', label: t('pages.audit.outcome.refused') },
 };
 
 /** Said only when it did not go well. */
 function Outcome({ outcome }: { outcome: string | null | undefined }) {
   const how = OUTCOMES[outcome ?? ''];
   if (!how) return null;
-  return <span className={`fui-badge--status ${how.className}`}><Icon name="alert" size={12} />{how.label}</span>;
+  return <Status tone={how.tone}>{how.label}</Status>;
 }
