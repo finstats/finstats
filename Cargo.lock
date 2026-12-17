@@ -502,7 +502,7 @@ source = "git+https://github.com/finstats/finmotion?rev=39f70437650e16c2fc9860aa
 
 [[package]]
 name = "finstats"
-version = "2.4.1"
+version = "2.5.0"
 dependencies = [
  "anyhow",
  "axum",
