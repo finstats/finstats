@@ -845,6 +845,8 @@ pub async fn overview(State(app): State<App>, user: AuthUser, Query(q): Query<Fi
         .call(move |c| {
             let scope = scope.resolve(c)?;
             let since = scope.since.unwrap_or(0);
+            // A number of our own, so it stands in the SQL itself: the parameters after the first are the people asked for.
+            let until = scope.until.unwrap_or(i64::MAX);
             // The map can be about several people at once now, so "whose" is a clause rather than
             // one bound value. Empty = everybody, which is what `1` says.
             let who = scope.user_ids.clone();
@@ -865,7 +867,7 @@ pub async fn overview(State(app): State<App>, user: AuthUser, Query(q): Query<Fi
             let mut stmt = c.prepare(&format!(
                 "SELECT {PLACE_COLS}, p.user_id, COALESCE(u.name, p.user_name), COUNT(*), COALESCE(SUM(p.duration_s), 0), MAX(p.started_at), COUNT(DISTINCT p.remote_ip)
                  FROM visible_playbacks p JOIN ip_locations l ON l.ip = p.remote_ip LEFT JOIN users u ON u.id = p.user_id
-                 WHERE COALESCE(p.is_local, 0) = 0 AND l.latitude IS NOT NULL AND p.started_at >= ?1 AND {}
+                 WHERE COALESCE(p.is_local, 0) = 0 AND l.latitude IS NOT NULL AND p.started_at >= ?1 AND p.started_at < {until} AND {}
                  GROUP BY l.latitude, l.longitude, p.user_id", whose("p.user_id")
             ))?;
             let rows = stmt.query_map(params_from_iter(with_who(since.into()).iter()), |r| Ok((place_at(r, 0)?, r.get::<_, String>(6)?, r.get::<_, String>(7)?, r.get::<_, i64>(8)?, r.get::<_, i64>(9)?, r.get::<_, i64>(10)?, r.get::<_, i64>(11)?)))?;
@@ -885,7 +887,7 @@ pub async fn overview(State(app): State<App>, user: AuthUser, Query(q): Query<Fi
                 let mut stmt = c.prepare(&format!(
                     "SELECT p.user_id, COALESCE(u.name, p.user_name), COUNT(*), COALESCE(SUM(p.duration_s), 0), MAX(p.started_at)
                      FROM visible_playbacks p LEFT JOIN users u ON u.id = p.user_id
-                     WHERE p.is_local = 1 AND p.started_at >= ?1 AND {} GROUP BY p.user_id", whose("p.user_id")
+                     WHERE p.is_local = 1 AND p.started_at >= ?1 AND p.started_at < {until} AND {} GROUP BY p.user_id", whose("p.user_id")
                 ))?;
                 let rows = stmt.query_map(params_from_iter(with_who(since.into()).iter()), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?)))?;
                 for row in rows {
@@ -903,7 +905,7 @@ pub async fn overview(State(app): State<App>, user: AuthUser, Query(q): Query<Fi
                 "SELECT {PLACE_COLS}, e.user_id, u.name, COUNT(*), MAX(e.date)
                  FROM server_events e JOIN ip_locations l ON l.ip = e.remote_ip JOIN users u ON u.id = e.user_id
                  WHERE e.type = 'AuthenticationSucceeded' AND e.remote_ip <> '' AND l.latitude IS NOT NULL
-                   AND e.remote_ip NOT IN (SELECT ip FROM home_addresses) AND e.date >= ?1 AND {}
+                   AND e.remote_ip NOT IN (SELECT ip FROM home_addresses) AND e.date >= ?1 AND e.date < {until} AND {}
                  GROUP BY l.latitude, l.longitude, e.user_id", whose("e.user_id")
             ))?;
             let rows = stmt.query_map(params_from_iter(with_who(since.into()).iter()), |r| Ok((place_at(r, 0)?, r.get::<_, String>(6)?, r.get::<_, String>(7)?, r.get::<_, i64>(8)?, r.get::<_, i64>(9)?)))?;
@@ -922,7 +924,7 @@ pub async fn overview(State(app): State<App>, user: AuthUser, Query(q): Query<Fi
                     "SELECT {PLACE_COLS}, e.name, COUNT(*), MAX(e.date)
                      FROM server_events e JOIN ip_locations l ON l.ip = e.remote_ip
                      WHERE e.type = 'AuthenticationFailed' AND e.remote_ip <> '' AND l.latitude IS NOT NULL
-                       AND e.remote_ip NOT IN (SELECT ip FROM home_addresses) AND e.date >= ?1
+                       AND e.remote_ip NOT IN (SELECT ip FROM home_addresses) AND e.date >= ?1 AND e.date < {until}
                      GROUP BY l.latitude, l.longitude, e.name ORDER BY MAX(e.date) DESC"
                 ))?;
                 let rows = stmt.query_map(params![since], |r| Ok((place_at(r, 0)?, r.get::<_, String>(6)?, r.get::<_, i64>(7)?, r.get::<_, i64>(8)?)))?;
@@ -965,7 +967,7 @@ pub async fn overview(State(app): State<App>, user: AuthUser, Query(q): Query<Fi
             let mut stmt = c.prepare(&format!(
                 "SELECT l.country_code, COALESCE(l.country, l.country_code), p.user_id, COUNT(*)
                  FROM visible_playbacks p JOIN ip_locations l ON l.ip = p.remote_ip
-                 WHERE COALESCE(p.is_local, 0) = 0 AND l.latitude IS NULL AND l.country_code IS NOT NULL AND p.started_at >= ?1 AND {}
+                 WHERE COALESCE(p.is_local, 0) = 0 AND l.latitude IS NULL AND l.country_code IS NOT NULL AND p.started_at >= ?1 AND p.started_at < {until} AND {}
                  GROUP BY l.country_code, p.user_id", whose("p.user_id")
             ))?;
             let rows = stmt.query_map(params_from_iter(with_who(since.into()).iter()), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?)))?;
@@ -1003,7 +1005,7 @@ pub async fn overview(State(app): State<App>, user: AuthUser, Query(q): Query<Fi
             )?;
             let unplaced: i64 = c.query_row(
                 &format!("SELECT COUNT(DISTINCT p.remote_ip) FROM visible_playbacks p JOIN ip_locations l ON l.ip = p.remote_ip
-                          WHERE COALESCE(p.is_local, 0) = 0 AND l.latitude IS NULL AND l.country_code IS NULL AND p.started_at >= ?1 AND {}", whose("p.user_id")),
+                          WHERE COALESCE(p.is_local, 0) = 0 AND l.latitude IS NULL AND l.country_code IS NULL AND p.started_at >= ?1 AND p.started_at < {until} AND {}", whose("p.user_id")),
                 params_from_iter(with_who(since.into()).iter()),
                 |r| r.get(0),
             )?;

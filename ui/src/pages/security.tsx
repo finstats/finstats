@@ -14,8 +14,10 @@ import { pageOf, useFilters } from '@/lib/filters';
 import { dateOnly, num } from '@/lib/format';
 import { useTitle } from '@/lib/hooks';
 import { t } from '@/lib/i18n';
+import { during, keepPeriod, type Period, periodName, periodOf } from '@/lib/period';
+import { usePresetsAhead } from '@/lib/presets-ahead';
 import type { PageProps, Prefetch } from '@/lib/router';
-import { can, rangeLong, readDays, saveDays } from '@/lib/state';
+import { can } from '@/lib/state';
 import { ALERT_STATUSES, AlertsCard, type AlertStatus } from '@/pages/security/alerts';
 import { NoDatabase } from '@/pages/security/no-database';
 import type { AlertList, SecurityOverview } from '@/pages/security/overview';
@@ -24,7 +26,7 @@ import { MapCard, PlacesCard } from '@/pages/security/places';
 const ALERTS_PER_PAGE = 5;
 
 interface Filters {
-  days: number;
+  period: Period;
   userId: string;
   /** Which alerts are listed, and the page of them. */
   status: AlertStatus;
@@ -32,18 +34,19 @@ interface Filters {
 }
 
 const filtersOf = (query: URLSearchParams): Filters => ({
-  days: readDays(query),
+  period: periodOf(query),
   userId: query.get('user_id') || '',
   status: ALERT_STATUSES.find((status) => status === query.get('alerts')) ?? 'open',
   page: pageOf(query),
 });
-const inAddress = ({ days, userId, status }: Filters) => ({ days, user_id: userId, alerts: status === 'open' ? '' : status });
+const inAddress = ({ period, userId, status }: Filters) =>
+  ({ ...during(period), user_id: userId, alerts: status === 'open' ? '' : status });
 
 /** The answer carries the filters it is of: while another is on its way, what is on screen is still of the ones before. */
 async function loadSecurity(filters: Filters, signal?: AbortSignal) {
-  const { days, userId, status, page } = filters;
+  const { period, userId, status, page } = filters;
   const [overview, alerts]: [SecurityOverview, AlertList] = await Promise.all([
-    api.get('/security', { days, user_id: userId }, { signal }),
+    api.get('/security', { ...during(period), user_id: userId }, { signal }),
     api.get('/security/alerts', { status, user_id: userId, page, per_page: ALERTS_PER_PAGE }, { signal }),
   ]);
   return { overview, alerts, filters };
@@ -55,24 +58,33 @@ export function SecurityPage({ query }: PageProps) {
   useTitle(t('nav.security'));
   const { filters, change } = useFilters(filtersOf(query), inAddress);
   const view = useData((signal) => loadSecurity(filters, signal), [filters]);
+  usePresetsAhead(
+    { settled: !!view.data, shown: filters.period, of: `${filters.userId} ${filters.status} ${filters.page}` },
+    (days, signal) => loadSecurity({ ...filters, period: days }, signal),
+  );
   const map = useRef<WorldMapHandle>(null);
   const show: WorldMapHandle['show'] = (places, options) => map.current?.show(places, options);
 
-  function changeDays(days: number) {
-    saveDays(days);
-    change({ days, page: filters.page });   // the alerts are of any time, so their page stays
+  function changePeriod(period: Period) {
+    keepPeriod(period);
+    change({ period, page: filters.page });   // the alerts are of any time, so their page stays
   }
 
   return (
     <>
       <PageHeader title={t('nav.security')} sub={t('pages.security.page_sub')} />
-      <FilterBar days={filters.days} onDays={changeDays} userId={filters.userId} onUser={(userId) => change({ userId })} />
+      <FilterBar
+        period={filters.period}
+        onPeriod={changePeriod}
+        userId={filters.userId}
+        onUser={(userId) => change({ userId })}
+      />
       <DataView view={view} className="stack" skeleton={<SecuritySkeleton />}>
         {({ overview, alerts, filters: shown }) => {
           if (!overview.database) return <NoDatabase canManage={overview.can_manage} onDownloaded={view.reload} />;
           return (
             <>
-              <Figures overview={overview} days={shown.days} ofEverybody={!shown.userId} />
+              <Figures overview={overview} period={shown.period} ofEverybody={!shown.userId} />
               <MapCard overview={overview} map={map} />
               <AlertsCard
                 alerts={alerts}
@@ -98,9 +110,9 @@ export function SecurityPage({ query }: PageProps) {
   );
 }
 
-function Figures({ overview, days, ofEverybody }: { overview: SecurityOverview; days: number; ofEverybody: boolean }) {
+function Figures({ overview, period, ofEverybody }: { overview: SecurityOverview; period: Period; ofEverybody: boolean }) {
   const { open_alerts: open, countries, places, failed } = overview;
-  const range = rangeLong(days);
+  const range = periodName(period);
   const away = places.filter((place) => !place.home).length;
   return (
     <StatTiles>

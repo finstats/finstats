@@ -5740,6 +5740,18 @@
       "none": "Żadne wiersze nie pasują.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Własny",
+      "title": "Własny zakres",
+      "from": "Od",
+      "to": "Do",
+      "days": { "one": "{count} dzień", "few": "{count} dni", "many": "{count} dni", "other": "{count} dnia" },
+      "last_day": "Teraz wybierz ostatni dzień.",
+      "wrong_way": "Ostatni dzień nie może być przed pierwszym.",
+      "recent": "Ostatnio używane",
+      "cancel": "Anuluj",
+      "apply": "Zastosuj"
+    },
     "date_picker": {
       "placeholder": "np. {example}",
       "choose": "Wybierz w kalendarzu: {label}",

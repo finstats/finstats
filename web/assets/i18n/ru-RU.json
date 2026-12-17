@@ -5740,6 +5740,18 @@
       "none": "Нет подходящих строк.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Свой",
+      "title": "Свой период",
+      "from": "С",
+      "to": "По",
+      "days": { "one": "{count} день", "few": "{count} дня", "many": "{count} дней", "other": "{count} дня" },
+      "last_day": "Теперь выберите последний день.",
+      "wrong_way": "Последний день не может быть раньше первого.",
+      "recent": "Недавние",
+      "cancel": "Отмена",
+      "apply": "Применить"
+    },
     "date_picker": {
       "placeholder": "например, {example}",
       "choose": "Выбрать в календаре: {label}",

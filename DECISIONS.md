@@ -886,6 +886,13 @@ Learned from real exports; also documented at the top of `import.rs`.
     plays.
 12. A page from the address becomes LIMIT and OFFSET only through `stats::Page` (`of`, `sized`, `limit`, `offset`): held
     to what the list gives before it is multiplied out.
+13. **Days picked by hand are a span** (`from=2026-10-01&to=2026-10-31`, the owner's wish, 2026-12-17): whole local days,
+    both ends included, in place of `days`. `Scope::resolve` makes `since`, `until` and `before` of it, so every query
+    built on `Scope::cond` obeys it; whatever reads `scope.since` by itself (the series' last day, the evenings together,
+    failed sign-ins, the Security page) reads `scope.until` too, or it would count past the end. A span is compared with
+    as many days right before it. It is held to days there can be plays on (none after today, none further back than
+    `days` goes), so that no address draws a million empty columns, and ends the other way round are the same span. A
+    profile's four figures are never narrowed (`Scope::all_time`).
 
 ## Library access (`access.rs`, migration 41, 2.3.1)
 
@@ -2161,6 +2168,12 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 8. **A new range never dims or blanks the page** (the owner, the same day: "Just wait until it loads"). What is there stays
    until the answer is here. A view fades in once: the class goes when the fade has ended, because a card that another view
    slots in again at every range (what is downloading) faded in from nothing each time.
+9. **The other ranges are fetched before they are asked for** (`presets-ahead.ts`, the owner's wish, 2026-12-17): once a
+   page with a range has its answer, 7, 30, 90 days, a year and all time are fetched one after another while the browser is
+   idle, with the page's own loader into the same cache, and a range pressed while it is on its way joins that answer. One
+   at a time, because all time is the dearest question the server is asked; none again within a minute, none while the tab
+   is hidden, on `saveData` or on 2g, and no further once one took three seconds (429,000 plays: a year 1.5 s, all time
+   2.5 s). A range on screen is still asked again behind what was remembered.
 
 ## Settings and Server pages (`pages/settings.tsx`, `settings/*.tsx`, `pages/server.tsx`, `sections.tsx`)
 

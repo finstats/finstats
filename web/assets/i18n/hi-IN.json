@@ -4755,6 +4755,18 @@
       "none": "कोई पंक्ति मेल नहीं खाती।",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "कस्टम",
+      "title": "कस्टम अवधि",
+      "from": "से",
+      "to": "तक",
+      "days": { "one": "{count} दिन", "other": "{count} दिन" },
+      "last_day": "अब अंतिम दिन चुनें।",
+      "wrong_way": "अंतिम दिन पहले दिन से पहले नहीं हो सकता।",
+      "recent": "हाल में उपयोग किए गए",
+      "cancel": "रद्द करें",
+      "apply": "लागू करें"
+    },
     "date_picker": {
       "placeholder": "जैसे {example}",
       "choose": "कैलेंडर पर {label} चुनें",

@@ -4755,6 +4755,18 @@
       "none": "Ei vastaavia rivejä.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Mukautettu",
+      "title": "Mukautettu aikaväli",
+      "from": "Alkaa",
+      "to": "Päättyy",
+      "days": { "one": "{count} päivä", "other": "{count} päivää" },
+      "last_day": "Valitse nyt viimeinen päivä.",
+      "wrong_way": "Viimeinen päivä ei voi olla ennen ensimmäistä.",
+      "recent": "Viimeksi käytetyt",
+      "cancel": "Peruuta",
+      "apply": "Käytä"
+    },
     "date_picker": {
       "placeholder": "esim. {example}",
       "choose": "Valitse kalenterista: {label}",

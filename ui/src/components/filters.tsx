@@ -2,26 +2,31 @@
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
-import { Segmented } from '@/components/ui/segmented';
+import { RangePicker } from '@/components/ui/date-range';
 import { cn } from '@/finui/cn';
+import { daysAsChosen } from '@/lib/day-fields';
 import { useListener, useSignal } from '@/lib/hooks';
 import { t } from '@/lib/i18n';
-import { can, RANGES, userList } from '@/lib/state';
+import { type Period, RANGES, recentSpans } from '@/lib/period';
+import { can, state, userList } from '@/lib/state';
 
 export interface RangeControlProps {
-  /** A number of days; 0 is all time. */
-  value: number;
-  onChange: (days: number) => void;
+  value: Period;
+  onChange: (period: Period) => void;
 }
 
-/** How far back a page looks. */
+/** How far back a page looks: one of the usual ranges, or the days somebody picks. */
 export function RangeControl({ value, onChange }: RangeControlProps) {
   return (
-    <Segmented
+    <RangePicker
       label={t('common.time_range')}
       value={value}
-      options={RANGES.map((range) => ({ value: range.value, label: range.label, title: range.long }))}
+      presets={RANGES.map((range) => ({ value: range.value, label: range.label, title: range.long }))}
+      customBefore={0}
+      min={state.user?.first_day ?? undefined}
+      recent={recentSpans()}
       onChange={onChange}
+      {...daysAsChosen()}
     />
   );
 }
@@ -47,8 +52,8 @@ export function UserPicker({ value, onChange, multiple }: UserPickerProps) {
 }
 
 export interface FilterBarProps {
-  days: number;
-  onDays: (days: number) => void;
+  period: Period;
+  onPeriod: (period: Period) => void;
   /** The people picked; without `onUser` nobody can be. */
   userId?: string | null;
   onUser?: (userId: string) => void;
@@ -56,11 +61,13 @@ export interface FilterBarProps {
   children?: ReactNode;
 }
 
-export function FilterBar({ days, onDays, userId, onUser, children }: FilterBarProps) {
+export function FilterBar({ period, onPeriod, userId, onUser, children }: FilterBarProps) {
   return (
     <StickyFilters>
-      <RangeControl value={days} onChange={onDays} />
-      {onUser && can('see_everyone') && <UserPicker value={userId ?? ''} onChange={onUser} multiple />}
+      <div className="filters-scope">
+        <RangeControl value={period} onChange={onPeriod} />
+        {onUser && can('see_everyone') && <UserPicker value={userId ?? ''} onChange={onUser} multiple />}
+      </div>
       {children}
     </StickyFilters>
   );

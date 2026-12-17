@@ -4755,6 +4755,18 @@
       "none": "Geen rijen gevonden.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Aangepast",
+      "title": "Aangepaste periode",
+      "from": "Van",
+      "to": "Tot en met",
+      "days": { "one": "{count} dag", "other": "{count} dagen" },
+      "last_day": "Kies nu de laatste dag.",
+      "wrong_way": "De laatste dag kan niet voor de eerste liggen.",
+      "recent": "Recent gebruikt",
+      "cancel": "Annuleren",
+      "apply": "Toepassen"
+    },
     "date_picker": {
       "placeholder": "bijv. {example}",
       "choose": "Kies {label} in een kalender",

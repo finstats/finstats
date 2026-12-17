@@ -5740,6 +5740,18 @@
       "none": "Жоден рядок не підходить.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Власний",
+      "title": "Власний період",
+      "from": "З",
+      "to": "По",
+      "days": { "one": "{count} день", "few": "{count} дні", "many": "{count} днів", "other": "{count} дня" },
+      "last_day": "Тепер виберіть останній день.",
+      "wrong_way": "Останній день не може бути раніше першого.",
+      "recent": "Нещодавні",
+      "cancel": "Скасувати",
+      "apply": "Застосувати"
+    },
     "date_picker": {
       "placeholder": "напр. {example}",
       "choose": "Вибрати в календарі: {label}",

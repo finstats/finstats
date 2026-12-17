@@ -22,8 +22,10 @@ import { DataView, useData } from '@/lib/data';
 import { dateTime, TRACKERS } from '@/lib/format';
 import { useTitle } from '@/lib/hooks';
 import { t } from '@/lib/i18n';
+import { during, inASentence, keepPeriod, type Period, periodOf } from '@/lib/period';
+import { usePresetsAhead } from '@/lib/presets-ahead';
 import { type PageProps, type Prefetch, replaceQuery } from '@/lib/router';
-import { can, rangeLong, readDays, saveDays } from '@/lib/state';
+import { can } from '@/lib/state';
 import type { Play, Stamp } from '@/lib/types';
 import { useKept } from '@/lib/use-kept';
 
@@ -47,7 +49,7 @@ const TYPES = [
 function filtersOf(query: URLSearchParams) {
   const get = (name: string) => query.get(name) || '';
   return {
-    days: readDays(query),
+    period: periodOf(query),
     user_id: can('see_everyone') ? get('user_id') : '',
     method: get('method'),
     type: get('type'),
@@ -77,7 +79,8 @@ interface Answer {
 
 /** The plays, and the filters they are the answer to: while others are asked for, it is still those that are shown. */
 async function loadActivity(filters: Filters, signal: AbortSignal) {
-  const answer: Answer = await api.get('/activity', { ...filters, per_page: PER_PAGE }, { signal });
+  const { period, ...others } = filters;
+  const answer: Answer = await api.get('/activity', { ...during(period), ...others, per_page: PER_PAGE }, { signal });
   return { filters, answer };
 }
 type Shown = Awaited<ReturnType<typeof loadActivity>>;
@@ -88,6 +91,11 @@ export function ActivityPage({ query }: PageProps) {
   useTitle(t('nav.activity'));
   const [filters, setFilters] = useState(() => filtersOf(query));
   const view = useData((signal) => loadActivity(filters, signal), [filters]);
+  const { period, page, ...others } = filters;
+  usePresetsAhead(
+    { settled: !!view.data, shown: period, of: JSON.stringify(others) },
+    (days, signal) => loadActivity({ ...filters, period: days, page: 1 }, signal),
+  );
   const shown = useKept(view.data);
   // The choice of tracker is of the history's; the trash leaves it as it was.
   const sources = useKept(shown?.filters.deleted ? undefined : shown?.answer.sources);
@@ -95,7 +103,8 @@ export function ActivityPage({ query }: PageProps) {
   // Another question starts at its first page.
   const change: ChangeFilters = (changes) => {
     const next = { ...filters, page: 1, ...changes };
-    replaceQuery({ ...next, page: next.page > 1 ? next.page : '' });
+    const { period: asked, ...rest } = next;
+    replaceQuery({ ...during(asked), ...rest, page: next.page > 1 ? next.page : '' });
     setFilters(next);
   };
 
@@ -120,12 +129,12 @@ export function ActivityPage({ query }: PageProps) {
 interface ActivityFiltersProps { filters: Filters; sources: string[]; onChange: ChangeFilters }
 
 function ActivityFilters({ filters, sources, onChange }: ActivityFiltersProps) {
-  const onDays = (days: number) => {
-    saveDays(days);
-    onChange({ days });
+  const onPeriod = (period: Period) => {
+    keepPeriod(period);
+    onChange({ period });
   };
   return (
-    <FilterBar days={filters.days} onDays={onDays} userId={filters.user_id} onUser={(user_id) => onChange({ user_id })}>
+    <FilterBar period={filters.period} onPeriod={onPeriod} userId={filters.user_id} onUser={(user_id) => onChange({ user_id })}>
       <MultiSelect
         label={t('pages.activity.play_method')}
         allLabel={t('pages.activity.all_methods')}
@@ -194,7 +203,7 @@ function Summary({ filters, answer, onChange }: Shown & { onChange: ChangeFilter
   }
   return (
     <>
-      {`${t('terms.play', { count: answer.total })} · ${rangeLong(filters.days).toLowerCase()}`}
+      {`${t('terms.play', { count: answer.total })} · ${inASentence(filters.period)}`}
       {!!answer.in_trash && (
         <>
           {' · '}

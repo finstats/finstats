@@ -197,6 +197,28 @@ kbd {
   background: var(--page-bg); background-attachment: fixed; border-bottom: 1px solid transparent; transition: border-color var(--ease); }
 .content > * + .filters-bar { margin-top: 12px; }
 .filters-bar.is-stuck { border-bottom-color: var(--border-soft); }
+/* The range and the people are one line on a phone too. What gives way, in this order: the word Custom (its calendar says
+   it, until there are days to say), the words All users, and beside days of one's own the calendar itself. */
+.filters-scope { display: contents; }
+@media (max-width: 560px) {
+  .filters-scope { display: flex; flex: 1 0 100%; gap: 8px; min-width: 0; container-type: inline-size; }
+  .filters-scope .fui-segmented { flex: 1 1 auto; min-width: 0; scrollbar-width: none; }
+  .filters-scope .fui-segmented__option { padding-inline: calc(var(--density) * 9px); flex: 1 0 auto; justify-content: center; }
+  .filters-scope [aria-checked="false"] .fui-segmented__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .filters-scope .fui-combobox { flex: none; }
+  .filters-scope .fui-combobox__button { max-width: 120px; }
+}
+@container (max-width: 385px) {
+  .filters-scope .fui-combobox:not(.has-value) .fui-combobox__label { display: none; }
+}
+@container (max-width: 480px) {
+  .filters-scope .fui-segmented:has([aria-haspopup][aria-checked="true"]) ~ .fui-combobox:not(.has-value) .fui-combobox__label { display: none; }
+}
+@container (max-width: 400px) {
+  .filters-scope [aria-haspopup][aria-checked="true"] .icon { display: none; }
+  .filters-scope .fui-segmented:has([aria-haspopup][aria-checked="true"]) .fui-segmented__option { padding-inline: calc(var(--density) * 7px); }
+  .filters-scope .fui-combobox.has-value .fui-combobox__button { max-width: 92px; }
+}
 @media (min-width: 821px) {
   .app.nav-command { --filters-top: var(--desktop-nav-size); }
   .app.nav-dock { --filters-top: var(--statusbar-h); }

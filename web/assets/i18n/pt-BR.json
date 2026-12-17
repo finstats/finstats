@@ -4755,6 +4755,18 @@
       "none": "Nenhuma linha encontrada.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Personalizado",
+      "title": "Período personalizado",
+      "from": "De",
+      "to": "Até",
+      "days": { "one": "{count} dia", "other": "{count} dias" },
+      "last_day": "Agora escolha o último dia.",
+      "wrong_way": "O último dia não pode ser anterior ao primeiro.",
+      "recent": "Usados recentemente",
+      "cancel": "Cancelar",
+      "apply": "Aplicar"
+    },
     "date_picker": {
       "placeholder": "ex.: {example}",
       "choose": "Escolher {label} em um calendário",

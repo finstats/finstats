@@ -4755,6 +4755,18 @@
       "none": "Keine passenden Zeilen.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Eigener",
+      "title": "Eigener Zeitraum",
+      "from": "Von",
+      "to": "Bis",
+      "days": { "one": "{count} Tag", "other": "{count} Tage" },
+      "last_day": "Wähle jetzt den letzten Tag.",
+      "wrong_way": "Der letzte Tag kann nicht vor dem ersten liegen.",
+      "recent": "Zuletzt verwendet",
+      "cancel": "Abbrechen",
+      "apply": "Anwenden"
+    },
     "date_picker": {
       "placeholder": "z. B. {example}",
       "choose": "{label} in einem Kalender wählen",

@@ -5149,6 +5149,18 @@
       "none": "沒有符合的資料列。",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "自訂",
+      "title": "自訂範圍",
+      "from": "從",
+      "to": "到",
+      "days": { "other": "{count} 天" },
+      "last_day": "現在選擇最後一天。",
+      "wrong_way": "最後一天不能早於第一天。",
+      "recent": "最近使用",
+      "cancel": "取消",
+      "apply": "套用"
+    },
     "date_picker": {
       "placeholder": "例如 {example}",
       "choose": "在行事曆上選擇{label}",

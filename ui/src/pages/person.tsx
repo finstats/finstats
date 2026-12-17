@@ -14,9 +14,11 @@ import { DataView, useData } from '@/lib/data';
 import { compact, duration, durationExact, num } from '@/lib/format';
 import { useTitle } from '@/lib/hooks';
 import { t, tNode } from '@/lib/i18n';
+import { during, type Period, periodOf } from '@/lib/period';
+import { usePresetsAhead } from '@/lib/presets-ahead';
 import type { PageProps, Prefetch } from '@/lib/router';
 import { useRange } from '@/lib/scope';
-import { can, readDays } from '@/lib/state';
+import { can } from '@/lib/state';
 import type { Stamp } from '@/lib/types';
 
 interface Person {
@@ -47,15 +49,16 @@ interface PersonAnswer {
   watchers?: Watcher[];
 }
 
-const loadPerson = (id: string, days: number, signal: AbortSignal): Promise<PersonAnswer> =>
-  api.get(`/people/${encodeURIComponent(id)}`, { days }, { signal });
+const loadPerson = (id: string, period: Period, signal: AbortSignal): Promise<PersonAnswer> =>
+  api.get(`/people/${encodeURIComponent(id)}`, during(period), { signal });
 
 export const prefetchPerson: Prefetch = ({ params, query, signal }) =>
-  [() => loadPerson(params.id!, readDays(query), signal)];
+  [() => loadPerson(params.id!, periodOf(query), signal)];
 
 export function PersonPage({ params, query }: PageProps) {
   const range = useRange(query);
-  const view = useData((signal) => loadPerson(params.id!, range.days, signal), [range.days]);
+  const view = useData((signal) => loadPerson(params.id!, range.period, signal), [range.period]);
+  usePresetsAhead({ settled: !!view.data, shown: range.period }, (days, signal) => loadPerson(params.id!, days, signal));
   useTitle(view.data?.person.name ?? t('pages.person.page_title'));
 
   return (

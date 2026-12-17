@@ -1,7 +1,7 @@
 // App-wide state: the server's status, who is signed in, and what this browser chose.
 
 import { api, clearViewCache } from './api';
-import { t, lang } from './i18n';
+import { lang } from './i18n';
 import { withServer } from './ids';
 import { shared, store, useShared } from './store';
 
@@ -19,6 +19,8 @@ export interface Me {
   features?: Record<string, any>;
   /** How many streams they are shown right now, as signing in said it. */
   now_playing?: number;
+  /** The day the history they may see begins on, as `YYYY-MM-DD`. */
+  first_day?: string | null;
   /** The address of a title's page in Jellyfin, to which its id is added. */
   jellyfin_details?: string | null;
   /** Where FinStats is reached from outside, if it has been told. */
@@ -33,27 +35,6 @@ export const me = (): Me => state.user!;
 export const isAdmin = () => !!state.user?.is_admin;
 /** What the signed-in user may see or do. The server enforces all of it; this only decides what to draw. */
 export const can = (perm: Permission) => !!(state.user?.is_admin || state.user?.permissions?.[perm]);
-
-export const RANGES = [
-  { value: 7, label: t('range.7.short'), long: t('range.7.long') },
-  { value: 30, label: t('range.30.short'), long: t('range.30.long') },
-  { value: 90, label: t('range.90.short'), long: t('range.90.long') },
-  { value: 365, label: t('range.365.short'), long: t('range.365.long') },
-  { value: 0, label: t('range.0.short'), long: t('range.0.long') },
-];
-
-const validDays = (v: number) => RANGES.some((r) => r.value === v);
-
-/** Range comes from the URL first, then the last choice, then 30 days. */
-export function readDays(query: URLSearchParams): number {
-  const q = query.get('days');
-  if (q != null && q !== '' && validDays(Number(q))) return Number(q);
-  const saved = Number(store.get('finstats.days') ?? '30');
-  return validDays(saved) ? saved : 30;
-}
-export function saveDays(days: number): void { store.set('finstats.days', String(days)); }
-
-export const rangeLong = (days: number) => (RANGES.find((r) => r.value === days) ?? RANGES[1]!).long;
 
 // Small cache so every user combobox doesn't refetch the list.
 export interface Person { id: string; name: string; [more: string]: any }

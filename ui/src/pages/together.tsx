@@ -21,6 +21,8 @@ import { DataView, useData } from '@/lib/data';
 import { compact, dateTime, duration, durationExact, episodeCode, num, pct } from '@/lib/format';
 import { useTitle } from '@/lib/hooks';
 import { t } from '@/lib/i18n';
+import { daysIn, during, type Period } from '@/lib/period';
+import { usePresetsAhead } from '@/lib/presets-ahead';
 import type { PageProps, Prefetch } from '@/lib/router';
 import { type Scope, scopeOf, useScope } from '@/lib/scope';
 import { can } from '@/lib/state';
@@ -50,7 +52,7 @@ interface PersonShare extends Member { together_s: number; alone_s: number; shar
 
 /** `/api/stats/groups`, all of it. */
 interface Company extends Pick<Groups, 'titles'> {
-  days: number;
+  period: Period;
   totals?: Totals | null;
   /** The same of the period before, where there is one to compare with. */
   previous?: Totals | null;
@@ -62,15 +64,19 @@ interface Company extends Pick<Groups, 'titles'> {
 }
 
 /** With the range it is the answer to, which the tiles name while another is on its way. */
-const loadTogether = async ({ days, userId }: Scope, signal: AbortSignal): Promise<Company> =>
-  ({ ...await api.get('/stats/groups', { days, user_id: userId }, { signal }), days });
+const loadTogether = async ({ period, userId }: Scope, signal: AbortSignal): Promise<Company> =>
+  ({ ...await api.get('/stats/groups', { ...during(period), user_id: userId }, { signal }), period });
 
 export const prefetchTogether: Prefetch = ({ query, signal }) => [() => loadTogether(scopeOf(query), signal)];
 
 export function TogetherPage({ query }: PageProps) {
   useTitle(t('nav.together'));
   const scope = useScope(query);
-  const view = useData((signal) => loadTogether(scope, signal), [scope.days, scope.userId]);
+  const view = useData((signal) => loadTogether(scope, signal), [scope.period, scope.userId]);
+  usePresetsAhead(
+    { settled: !!view.data, shown: scope.period, of: scope.userId },
+    (days, signal) => loadTogether({ ...scope, period: days }, signal),
+  );
 
   return (
     <>
@@ -79,7 +85,7 @@ export function TogetherPage({ query }: PageProps) {
       <DataView view={view} className="stack" skeleton={<TogetherSkeleton />}>
         {(company) => (company.totals?.sessions ? (
           <>
-            <Tiles totals={company.totals} previous={company.previous} days={company.days} />
+            <Tiles totals={company.totals} previous={company.previous} period={company.period} />
             <OverTime company={company} />
             <PairsCard pairs={company.pairs} />
             <div className="grid-2">
@@ -96,10 +102,11 @@ export function TogetherPage({ query }: PageProps) {
   );
 }
 
-function Tiles({ totals, previous, days }: { totals: Totals; previous: Company['previous']; days: number }) {
+function Tiles({ totals, previous, period }: { totals: Totals; previous: Company['previous']; period: Period }) {
   const everyone = can('see_everyone');
   // Whoever may only see themselves is answered their own company: the people in it are those they were with.
   const peopleIn = ({ people }: Totals) => (everyone ? people : Math.max(0, (people || 1) - 1));
+  const days = daysIn(period);
   const vsLabel = days > 0 ? t('pages.together.vs_previous', { count: days }) : '';
   const counted = (count: number) => ({ value: compact(count), title: num(count), current: count });
 

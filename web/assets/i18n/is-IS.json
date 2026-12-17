@@ -4755,6 +4755,18 @@
       "none": "Engar raðir passa.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Sérsniðið",
+      "title": "Sérsniðið tímabil",
+      "from": "Frá",
+      "to": "Til",
+      "days": { "one": "{count} dagur", "other": "{count} dagar" },
+      "last_day": "Veldu nú síðasta daginn.",
+      "wrong_way": "Síðasti dagurinn getur ekki verið á undan þeim fyrsta.",
+      "recent": "Nýlega notað",
+      "cancel": "Hætta við",
+      "apply": "Nota"
+    },
     "date_picker": {
       "placeholder": "t.d. {example}",
       "choose": "Velja {label} á dagatali",

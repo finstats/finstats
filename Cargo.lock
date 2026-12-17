@@ -543,7 +543,7 @@ dependencies = [
 [[package]]
 name = "finui"
 version = "0.1.0"
-source = "git+https://github.com/finstats/finui?rev=cf8e393638c05c228e3fbe09b62094d70bb9e29d#cf8e393638c05c228e3fbe09b62094d70bb9e29d"
+source = "git+https://github.com/finstats/finui?rev=b4693d39925f7fc48d620cfb82ddc10037ff7761#b4693d39925f7fc48d620cfb82ddc10037ff7761"
 
 [[package]]
 name = "flate2"

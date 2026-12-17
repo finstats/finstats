@@ -4632,6 +4632,18 @@
       "none": "No rows match.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Custom",
+      "title": "Custom range",
+      "from": "From",
+      "to": "To",
+      "days": { "one": "{count} day", "other": "{count} days" },
+      "last_day": "Now choose the last day.",
+      "wrong_way": "The last day cannot be before the first.",
+      "recent": "Recently used",
+      "cancel": "Cancel",
+      "apply": "Apply"
+    },
     "date_picker": {
       "placeholder": "e.g. {example}",
       "choose": "Choose {label} on a calendar",

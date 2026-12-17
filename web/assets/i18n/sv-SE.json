@@ -4755,6 +4755,18 @@
       "none": "Inga rader matchar.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Anpassad",
+      "title": "Anpassad period",
+      "from": "Från",
+      "to": "Till",
+      "days": { "one": "{count} dag", "other": "{count} dagar" },
+      "last_day": "Välj nu den sista dagen.",
+      "wrong_way": "Den sista dagen kan inte vara före den första.",
+      "recent": "Nyligen använda",
+      "cancel": "Avbryt",
+      "apply": "Använd"
+    },
     "date_picker": {
       "placeholder": "t.ex. {example}",
       "choose": "Välj {label} i en kalender",

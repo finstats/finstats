@@ -28,7 +28,8 @@ onViewCacheCleared(() => {
   shareRequestsOf(abort.signal);
 });
 
-const frugal = () => { const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection; return !!(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ''))); };
+/** Somebody on a slow or a metered connection is fetched nothing they did not ask for. */
+export const frugal = () => { const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection; return !!(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ''))); };
 const here = () => location.pathname + location.search;
 
 /** Fetch what the page at `href` needs and remember it. Resolves to the loaded data (one entry per view), or null. */
@@ -52,8 +53,8 @@ export async function prefetch(href: string): Promise<any[] | null> {
   }
 }
 
-const idle = () => new Promise<void>((done) => ('requestIdleCallback' in window ? requestIdleCallback(() => done(), { timeout: 2000 }) : setTimeout(done, 200)));
-const visible = () => new Promise<void>((done) => {
+export const idle = () => new Promise<void>((done) => ('requestIdleCallback' in window ? requestIdleCallback(() => done(), { timeout: 2000 }) : setTimeout(done, 200)));
+export const visible = () => new Promise<void>((done) => {
   if (!document.hidden) { done(); return; }
   const on = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', on); done(); } };
   document.addEventListener('visibilitychange', on);

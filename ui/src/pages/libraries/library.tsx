@@ -3,6 +3,7 @@
 import { type ReactNode, useState } from 'react';
 import { api, imgItem } from '@/lib/api';
 import { t } from '@/lib/i18n';
+import { during, type Period } from '@/lib/period';
 import type { DailyRow, Stamp, TopRow } from '@/lib/types';
 
 export interface Library {
@@ -37,8 +38,8 @@ export interface LibraryAnswer {
   recently_added?: LibraryItem[];
 }
 
-export const loadLibrary = (id: string, days: number, signal: AbortSignal): Promise<LibraryAnswer> =>
-  api.get(`/libraries/${encodeURIComponent(id)}`, { days }, { signal });
+export const loadLibrary = (id: string, period: Period, signal: AbortSignal): Promise<LibraryAnswer> =>
+  api.get(`/libraries/${encodeURIComponent(id)}`, during(period), { signal });
 
 /** For sorting: one Jellyfin no longer has goes after those it has. */
 export const removedLast = (a: Library, b: Library) => Number(!!a.removed) - Number(!!b.removed);

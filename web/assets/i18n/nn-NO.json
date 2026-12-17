@@ -4633,6 +4633,18 @@
       "none": "Ingen rader passar.",
       "filter_placeholder": "{label} …"
     },
+    "date_range": {
+      "custom": "Eigendefinert",
+      "title": "Eigendefinert periode",
+      "from": "Frå",
+      "to": "Til",
+      "days": { "one": "{count} dag", "other": "{count} dagar" },
+      "last_day": "Vel no den siste dagen.",
+      "wrong_way": "Den siste dagen kan ikkje vere før den første.",
+      "recent": "Nyleg brukt",
+      "cancel": "Avbryt",
+      "apply": "Bruk"
+    },
     "date_picker": {
       "placeholder": "t.d. {example}",
       "choose": "Vel {label} i ein kalender",

@@ -5,7 +5,7 @@ import { StatTile, StatTiles } from '@/components/ui/stat-tile';
 import { ColumnsChart, ColumnsTable, Heatmap, HeatmapTable, Sparkline } from '@/components/charts';
 import { compact, duration, durationExact, num } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { rangeLong } from '@/lib/state';
+import { daysIn, type Period, periodName } from '@/lib/period';
 import { store } from '@/lib/store';
 import type { DailyRow, HeatmapData } from '@/lib/types';
 
@@ -70,18 +70,18 @@ export interface OverviewTilesProps {
   /** The same figures of the period before, where there is one to compare with. */
   previous?: Totals | null;
   daily?: DailyRow[] | null;
-  days: number;
+  period: Period;
   /** It is about one person, so how many were active says nothing. */
   scoped?: boolean;
 }
 
 /** The figures a period comes down to, each with how it moved. */
-export function OverviewTiles({ totals, previous, daily, days, scoped }: OverviewTilesProps) {
+export function OverviewTiles({ totals, previous, daily, period, scoped }: OverviewTilesProps) {
   const tile = (key: keyof Totals) => ({
     current: totals?.[key],
     previous: previous?.[key],
-    vsLabel: days === 365 ? t('widgets.tiles.vs_year') : t('widgets.tiles.vs_days', { count: days }),
-    hint: rangeLong(days),
+    vsLabel: period === 365 ? t('widgets.tiles.vs_year') : t('widgets.tiles.vs_days', { count: daysIn(period) }),
+    hint: periodName(period),
   });
   const counted = (key: keyof Totals) => ({ ...tile(key), value: compact(totals?.[key]), title: num(totals?.[key]) });
   // A small chart that has no shape to show takes no room either.

@@ -18,6 +18,8 @@ import { api, soft } from '@/lib/api';
 import { DataView, useData } from '@/lib/data';
 import { useTitle } from '@/lib/hooks';
 import { t } from '@/lib/i18n';
+import { during } from '@/lib/period';
+import { usePresetsAhead } from '@/lib/presets-ahead';
 import type { PageProps, Prefetch } from '@/lib/router';
 import { type Scope, scopeOf, useScope } from '@/lib/scope';
 import { can, me, state } from '@/lib/state';
@@ -28,8 +30,8 @@ type Stats = Awaited<ReturnType<typeof loadStats>>;
 
 /** Everything the filters narrow. The answer carries the scope it is of: while another is on its way, what is on screen
  *  is still of the one before. */
-async function loadStats({ days, userId }: Scope, signal: AbortSignal) {
-  const get = (path: string, more = {}) => api.get(path, { days, user_id: userId, ...more }, { signal });
+async function loadStats({ period, userId }: Scope, signal: AbortSignal) {
+  const get = (path: string, more = {}) => api.get(path, { ...during(period), user_id: userId, ...more }, { signal });
   const top = (kind: string) => get('/stats/top', { kind, limit: 5 });
   const ranksPeople = can('see_everyone') && !userId;   // one person among one is no ranking, so music takes its place
 
@@ -43,7 +45,7 @@ async function loadStats({ days, userId }: Scope, signal: AbortSignal) {
     soft(get('/stats/insights')),   // the page works without these two
     soft(get('/stats/groups')),
   ]);
-  return { days, userId, ranksPeople, overview, series, movies, third, heat, recent, insights, groups };
+  return { period, userId, ranksPeople, overview, series, movies, third, heat, recent, insights, groups };
 }
 
 export const prefetchDashboard: Prefetch = ({ query, signal }) => [
@@ -55,7 +57,11 @@ export const prefetchDashboard: Prefetch = ({ query, signal }) => [
 export function DashboardPage({ query }: PageProps) {
   useTitle(t('nav.dashboard'));
   const scope = useScope(query);
-  const stats = useData((signal) => loadStats(scope, signal), [scope.days, scope.userId]);
+  const stats = useData((signal) => loadStats(scope, signal), [scope.period, scope.userId]);
+  usePresetsAhead(
+    { settled: !!stats.data, shown: scope.period, of: scope.userId },
+    (days, signal) => loadStats({ ...scope, period: days }, signal),
+  );
   // About the library and the calendar, not about plays: no filter applies, so they load once, on their own.
   const arrivals = useData(loadArrivals);
   const coming = useData(loadComing);
@@ -73,7 +79,7 @@ export function DashboardPage({ query }: PageProps) {
       <FilterBar {...scope} />
       <DataView view={stats} className="stack" skeleton={<StatsSkeleton />}>
         {(data) => {
-          const neverPlayed = data.days === 0 && !data.userId && !data.overview.totals?.plays;
+          const neverPlayed = data.period === 0 && !data.userId && !data.overview.totals?.plays;
           return (
             <>
               {neverPlayed ? <NothingYet /> : <Figures stats={data} />}
@@ -89,7 +95,7 @@ export function DashboardPage({ query }: PageProps) {
   );
 }
 
-function Figures({ stats: { days, userId, overview, insights } }: { stats: Stats }) {
+function Figures({ stats: { period, userId, overview, insights } }: { stats: Stats }) {
   const { totals, previous, daily } = overview;
   return (
     <>
@@ -97,7 +103,7 @@ function Figures({ stats: { days, userId, overview, insights } }: { stats: Stats
         totals={totals}
         previous={previous}
         daily={daily}
-        days={days}
+        period={period}
         scoped={!can('see_everyone') || !!userId}
       />
       <InsightTiles insights={insights} />

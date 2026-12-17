@@ -18,7 +18,7 @@ import { DatePicker, type DatePickerProps } from '@/components/ui/date-picker';
 import { FormField, InlineError } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/finui/cn';
-import { calendarDate, dateFormatChoice, parseDay } from '@/lib/format';
+import { daysAsChosen } from '@/lib/day-fields';
 import { t } from '@/lib/i18n';
 import { Problem } from './common';
 import {
@@ -29,7 +29,6 @@ import {
   change,
   check,
   type Checked,
-  dayAsWritten,
   type Draft,
   type Faults,
   ids,
@@ -647,10 +646,5 @@ function Days({ draft: { startDay, endDay, length }, faults, onMended }: DaysPro
 
 /** FinUI's date picker, writing and reading days in the format chosen in Appearance. */
 function DayField(props: Pick<DatePickerProps, 'id' | 'label' | 'value' | 'onChange'> & { label: string }) {
-  const format = dateFormatChoice();
-  const ours = format && {
-    format: (day: string) => calendarDate(parseDay(day)),
-    parse: (text: string) => dayAsWritten(text, format),
-  };
-  return <DatePicker {...props} {...ours} />;
+  return <DatePicker {...props} {...daysAsChosen()} />;
 }

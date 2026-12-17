@@ -4755,6 +4755,18 @@
       "none": "Nessuna riga corrispondente.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Personalizzato",
+      "title": "Intervallo personalizzato",
+      "from": "Dal",
+      "to": "Al",
+      "days": { "one": "{count} giorno", "other": "{count} giorni" },
+      "last_day": "Ora scegli l'ultimo giorno.",
+      "wrong_way": "L'ultimo giorno non può essere prima del primo.",
+      "recent": "Usati di recente",
+      "cancel": "Annulla",
+      "apply": "Applica"
+    },
     "date_picker": {
       "placeholder": "es. {example}",
       "choose": "Scegli {label} su un calendario",

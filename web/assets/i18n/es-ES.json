@@ -4755,6 +4755,18 @@
       "none": "Ninguna fila coincide.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Personalizado",
+      "title": "Intervalo personalizado",
+      "from": "Desde",
+      "to": "Hasta",
+      "days": { "one": "{count} día", "other": "{count} días" },
+      "last_day": "Elige ahora el último día.",
+      "wrong_way": "El último día no puede ser anterior al primero.",
+      "recent": "Usados recientemente",
+      "cancel": "Cancelar",
+      "apply": "Aplicar"
+    },
     "date_picker": {
       "placeholder": "p. ej., {example}",
       "choose": "Elegir {label} en un calendario",

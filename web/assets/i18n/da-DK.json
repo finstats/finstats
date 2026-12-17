@@ -4755,6 +4755,18 @@
       "none": "Ingen rækker matcher.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Tilpasset",
+      "title": "Tilpasset periode",
+      "from": "Fra",
+      "to": "Til",
+      "days": { "one": "{count} dag", "other": "{count} dage" },
+      "last_day": "Vælg nu den sidste dag.",
+      "wrong_way": "Den sidste dag kan ikke være før den første.",
+      "recent": "Senest brugt",
+      "cancel": "Annuller",
+      "apply": "Anvend"
+    },
     "date_picker": {
       "placeholder": "f.eks. {example}",
       "choose": "Vælg {label} i en kalender",

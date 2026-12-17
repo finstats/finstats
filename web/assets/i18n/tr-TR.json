@@ -4755,6 +4755,18 @@
       "none": "Eşleşen satır yok.",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "Özel",
+      "title": "Özel aralık",
+      "from": "Başlangıç",
+      "to": "Bitiş",
+      "days": { "one": "{count} gün", "other": "{count} gün" },
+      "last_day": "Şimdi son günü seçin.",
+      "wrong_way": "Son gün ilk günden önce olamaz.",
+      "recent": "Son kullanılanlar",
+      "cancel": "İptal",
+      "apply": "Uygula"
+    },
     "date_picker": {
       "placeholder": "örn. {example}",
       "choose": "Takvimden seçin: {label}",

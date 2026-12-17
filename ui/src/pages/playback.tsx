@@ -15,6 +15,8 @@ import { DataView, useData } from '@/lib/data';
 import { duration, methodLabel, num, pct } from '@/lib/format';
 import { useTitle } from '@/lib/hooks';
 import { t } from '@/lib/i18n';
+import { during } from '@/lib/period';
+import { usePresetsAhead } from '@/lib/presets-ahead';
 import type { PageProps, Prefetch } from '@/lib/router';
 import { type Scope, scopeOf, useScope } from '@/lib/scope';
 import { store } from '@/lib/store';
@@ -29,8 +31,8 @@ type Counted = Partial<Record<
   Bucket[]
 >>;
 
-async function loadPlayback({ days, userId }: Scope, signal: AbortSignal) {
-  const get = (path: string) => api.get(path, { days, user_id: userId }, { signal });
+async function loadPlayback({ period, userId }: Scope, signal: AbortSignal) {
+  const get = (path: string) => api.get(path, { ...during(period), user_id: userId }, { signal });
   const [counted, insights, files] = await Promise.all([
     get('/stats/playback') as Promise<Counted>,
     soft(get('/stats/insights')),
@@ -44,7 +46,11 @@ export const prefetchPlayback: Prefetch = ({ query, signal }) => [() => loadPlay
 export function PlaybackPage({ query }: PageProps) {
   useTitle(t('nav.playback'));
   const scope = useScope(query);
-  const view = useData((signal) => loadPlayback(scope, signal), [scope.days, scope.userId]);
+  const view = useData((signal) => loadPlayback(scope, signal), [scope.period, scope.userId]);
+  usePresetsAhead(
+    { settled: !!view.data, shown: scope.period, of: scope.userId },
+    (days, signal) => loadPlayback({ ...scope, period: days }, signal),
+  );
 
   return (
     <>

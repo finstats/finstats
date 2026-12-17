@@ -57,12 +57,12 @@ export function clearViewCache(): void {
   for (const fn of cleared) fn();
 }
 
-// GETs made on behalf of the prefetcher (recognised by its AbortSignal) can be joined: a page that asks for
-// the same address while one is on its way waits for that answer instead of asking again. Only those:
+// GETs made ahead of being asked for (recognised by their AbortSignal: the prefetcher's, and a page's other ranges) can be
+// joined: a page that asks for the same address while one is on its way waits for that answer instead of asking again. Only those:
 // joining a page's own request would tie the newcomer to a signal that dies with the page before it.
-let sharedSignal: AbortSignal | null = null;
+const shared = new WeakSet<AbortSignal>();
 const inflight = new Map<string, Promise<any>>();
-export function shareRequestsOf(signal: AbortSignal | null): void { sharedSignal = signal; inflight.clear(); }
+export function shareRequestsOf(signal: AbortSignal): void { shared.add(signal); }
 
 function request(method: string, path: string, { body, signal, params, quiet401 = false }: Request = {}): Promise<any> {
   if (method === 'GET' && recording) recording.push(path + qs(params));
@@ -79,7 +79,7 @@ function request(method: string, path: string, { body, signal, params, quiet401 
     });
   }
   const sent = send(method, path, { body, signal, params, quiet401 });
-  if (signal && signal === sharedSignal) {
+  if (signal && shared.has(signal)) {
     inflight.set(url, sent);
     const done = () => { if (inflight.get(url) === sent) inflight.delete(url); };
     sent.then(done, done);

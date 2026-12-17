@@ -41,6 +41,8 @@ const fn must(name: &'static str, kind: Kind, what: &'static str) -> Field {
 }
 
 const DAYS: Field = q("days", Kind::Number, "The last so many days; 0 or nothing is all time");
+const FROM: Field = q("from", Kind::Text, "The first day of a span, such as 2026-10-01; days in the server's time zone, and in place of days");
+const TO: Field = q("to", Kind::Text, "The last day of a span, included; nothing is today");
 const USERS: Field = q("user_id", Kind::Text, "One person's id, or several with commas; nothing is everybody the caller may see");
 const LIBRARY: Field = q("library_id", Kind::Text, "One library's id");
 const PAGE: Field = q("page", Kind::Number, "Which page, from 1");
@@ -54,17 +56,17 @@ const YEAR: [Field; 3] = [
     q("user_id", Kind::Text, "Somebody else's year, for an administrator"),
     q("scope", Kind::OneOf(&["user", "server"]), "The whole server's year, for an administrator"),
 ];
-const FILTERS: &[Field] = &[DAYS, USERS, LIBRARY];
+const FILTERS: &[Field] = &[DAYS, FROM, TO, USERS, LIBRARY];
 const OF_DAYS: &[Field] = &[DAYS];
 
 /// What each route reads from its address, where it reads anything. A test holds it to the handlers' own words for it.
 const QUERIES: &[(&str, &[Field])] = &[
     ("/stats/overview", FILTERS),
-    ("/stats/top", &[DAYS, USERS, LIBRARY, q("kind", Kind::OneOf(&crate::stats::TOP_KINDS), "The most watched of what"), q("limit", Kind::Number, "How many"), q("sort", Kind::OneOf(&crate::stats::TOP_SORTS), "By time watched, plays or viewers")]),
+    ("/stats/top", &[DAYS, FROM, TO, USERS, LIBRARY, q("kind", Kind::OneOf(&crate::stats::TOP_KINDS), "The most watched of what"), q("limit", Kind::Number, "How many"), q("sort", Kind::OneOf(&crate::stats::TOP_SORTS), "By time watched, plays or viewers")]),
     ("/stats/heatmap", FILTERS),
     ("/stats/playback", FILTERS),
-    ("/stats/insights", &[DAYS, USERS, LIBRARY, q("parts", Kind::Text, "Only these parts, with commas")]),
-    ("/stats/split", &[DAYS, USERS, LIBRARY, q("group", Kind::OneOf(&["client", "user", "source_resolution", "stream_resolution", "day", "month"]), "Plays by what; required"), q("by", Kind::OneOf(&crate::stats::SPLIT_BY), "Split by what"), q("sort", Kind::OneOf(&["plays", "watch"]), "By plays, or by time watched"), q("limit", Kind::Number, "How many rows, 1 to 50")]),
+    ("/stats/insights", &[DAYS, FROM, TO, USERS, LIBRARY, q("parts", Kind::Text, "Only these parts, with commas")]),
+    ("/stats/split", &[DAYS, FROM, TO, USERS, LIBRARY, q("group", Kind::OneOf(&["client", "user", "source_resolution", "stream_resolution", "day", "month"]), "Plays by what; required"), q("by", Kind::OneOf(&crate::stats::SPLIT_BY), "Split by what"), q("sort", Kind::OneOf(&["plays", "watch"]), "By plays, or by time watched"), q("limit", Kind::Number, "How many rows, 1 to 50")]),
     ("/stats/spans", &[USERS, LIBRARY]),
     ("/stats/files", FILTERS),
     ("/stats/groups", FILTERS),
@@ -75,7 +77,7 @@ const QUERIES: &[(&str, &[Field])] = &[
     ("/recap/cards.zip", &YEAR),
     ("/changelog", &[q("from", Kind::Text, "The release the answer begins at; nothing is the newest"), q("limit", Kind::Number, "How many releases it tells in full, 1 to 50; nothing is 2")]),
     ("/activity", &[
-        DAYS, USERS, LIBRARY, PAGE, PER_PAGE, WORDS,
+        DAYS, FROM, TO, USERS, LIBRARY, PAGE, PER_PAGE, WORDS,
         q("method", Kind::Text, "How it was played, several with commas: DirectPlay, DirectStream, Transcode"),
         q("type", Kind::Text, "What was played, several with commas: Movie, Episode, Audio, Other"),
         q("item_id", Kind::Text, "Plays of one title"),
@@ -87,14 +89,14 @@ const QUERIES: &[(&str, &[Field])] = &[
         q("watched", Kind::Number, "1 for plays that were finished"),
     ]),
     ("/users", FILTERS),
-    ("/users/{id}", &[DAYS, LIBRARY]),
+    ("/users/{id}", &[DAYS, FROM, TO, LIBRARY]),
     ("/users/{id}/timeline", &[q("before", Kind::Text, "Where the last page ended"), q("limit", Kind::Number, "How many"), q("libraries", Kind::Text, "Only these libraries, with commas")]),
-    ("/libraries", &[DAYS, USERS]),
-    ("/libraries/{id}", &[DAYS, USERS]),
+    ("/libraries", &[DAYS, FROM, TO, USERS]),
+    ("/libraries/{id}", &[DAYS, FROM, TO, USERS]),
     ("/libraries/{id}/titles", &[q("type", Kind::Text, "One kind of title"), WORDS, q("sort", Kind::OneOf(&["name", "year", "added", "size"]), "The column to sort by"), DIR, PAGE]),
-    ("/items/{id}", &[DAYS, USERS]),
+    ("/items/{id}", &[DAYS, FROM, TO, USERS]),
     ("/people", &[q("kind", Kind::Text, "Actors or directors alone"), WORDS, SORT, DIR, PAGE]),
-    ("/people/{id}", &[DAYS, USERS, LIBRARY]),
+    ("/people/{id}", &[DAYS, FROM, TO, USERS, LIBRARY]),
     ("/search", &[WORDS, q("limit", Kind::Number, "How many of each")]),
     ("/events", &[PAGE, PER_PAGE, WORDS, q("type", Kind::Text, "One kind of entry"), q("sort", Kind::OneOf(&["when", "event", "type", "user"]), "The column to sort by"), DIR]),
     ("/audit", &[PAGE, PER_PAGE, WORDS, q("kind", Kind::Text, "One kind of entry"), q("user_id", Kind::Text, "What one person did"), q("sort", Kind::OneOf(&["when", "kind", "user", "outcome"]), "The column to sort by"), DIR]),
@@ -105,7 +107,7 @@ const QUERIES: &[(&str, &[Field])] = &[
     ]),
     ("/upcoming.ics", &UPCOMING),
     ("/upcoming", &UPCOMING),
-    ("/security", &[DAYS, USERS]),
+    ("/security", &[DAYS, FROM, TO, USERS]),
     ("/security/alerts", &[q("status", Kind::OneOf(&crate::security::ALERT_STATUSES), "Which alerts; open when nothing is said"), USERS, PAGE, PER_PAGE]),
     ("/img/item/{id}", &[q("kind", Kind::OneOf(&["primary", "backdrop"]), "The poster or the backdrop"), WIDTH]),
     ("/img/user/{id}", &[WIDTH]),
@@ -318,7 +320,7 @@ mod tests {
     #[test]
     fn it_names_what_the_handlers_read() {
         // Taken with the rest of a shared struct, and no use there: the id in the path is whose page it is.
-        let unused = [("/users/{id}", "user_id"), ("/items/{id}", "library_id"), ("/libraries", "library_id"), ("/libraries/{id}", "library_id"), ("/stats/spans", "days"), ("/security", "library_id"), ("/img/user/{id}", "kind"), ("/img/arr/{service_id}/{media_id}", "kind")];
+        let unused = [("/users/{id}", "user_id"), ("/items/{id}", "library_id"), ("/libraries", "library_id"), ("/libraries/{id}", "library_id"), ("/stats/spans", "days"), ("/stats/spans", "from"), ("/stats/spans", "to"), ("/security", "library_id"), ("/img/user/{id}", "kind"), ("/img/arr/{service_id}/{media_id}", "kind")];
         for (path, fields) in QUERIES {
             assert!(grants::route("GET", path).is_some(), "{path}");
             let mut read = read_by("GET", path, "Query").unwrap_or_else(|| panic!("{path} reads nothing from its address"));

@@ -768,14 +768,16 @@ pub(crate) fn reached_by_https(app: &App, headers: &HeaderMap) -> bool {
 async fn user_json(app: &App, id: &str, name: &str, is_admin: bool, connections: bool, perms: Perms) -> Value {
     let uid = id.to_string();
     // `welcomed`: whether they have been through the welcome, on any browser.
-    let (has_image, welcomed) = app
+    // `first_day`: the day their history begins on, so a page can offer the days there are.
+    let everyone = perms.see_everyone;
+    let (has_image, welcomed, first_day) = app
         .db
         .call(move |c| {
             let image = c.query_row("SELECT image_tag IS NOT NULL FROM users WHERE id = ?1", [&uid], |r| r.get::<_, bool>(0)).optional()?.unwrap_or(false);
-            Ok((image, crate::welcome::welcomed(c, &uid)?))
+            Ok((image, crate::welcome::welcomed(c, &uid)?, crate::stats::first_day(c, (!everyone).then_some(&*uid))?))
         })
         .await
-        .unwrap_or((false, false));
+        .unwrap_or_default();
     // `features`: which optional pages have something behind them (a connected Sonarr, a Seerr, …). `jellyfin_details`:
     // a title's page in Jellyfin is this followed by its id, for a link offered where the answer had none to give (a menu).
     // The address an administrator gave for people to open Jellyfin at; the one FinStats reads it at, often inside the
@@ -786,7 +788,7 @@ async fn user_json(app: &App, id: &str, name: &str, is_admin: bool, connections:
     let public_url = Some(app.settings().public_url.trim_end_matches('/').to_string()).filter(|u| !u.is_empty());
     // `now_playing`: how many streams the dashboard will show them, so it opens at the size it will have.
     json!({ "id": id, "name": name, "is_admin": is_admin, "has_image": has_image, "welcomed": welcomed, "permissions": perms, "features": crate::services::features(app),
-            "now_playing": crate::stats::streams_of(app, id, perms.see_everyone), "jellyfin_details": jellyfin_details, "public_url": public_url })
+            "now_playing": crate::stats::streams_of(app, id, perms.see_everyone), "first_day": first_day, "jellyfin_details": jellyfin_details, "public_url": public_url })
 }
 
 /// What Jellyfin has just said about somebody it let in, written to their users row: a session reads that
@@ -1332,6 +1334,10 @@ pub async fn me(State(app): State<App>, user: AuthUser) -> ApiResult {
     // A key that may not ask who is playing is not told how many are.
     if !user.opens(Group::NowPlaying, Level::Read) {
         said["now_playing"] = Value::Null;
+    }
+    // Nor one that may read no plays, when they began.
+    if !user.opens(Group::Statistics, Level::Read) {
+        said["first_day"] = Value::Null;
     }
     Ok(Json(json!({ "user": said })))
 }
@@ -2822,6 +2828,29 @@ mod me_tests {
         assert_eq!(playing(alice(false, Credential::Session)).await, json!(1), "how many others play is not theirs to know");
         assert_eq!(playing(alice(true, key("now_playing:read"))).await, json!(3));
         assert_eq!(playing(alice(true, key("statistics:read"))).await, Value::Null, "a key that may not ask who is playing");
+    }
+
+    /// The day their history begins on, so a page can offer the days there are: their own without seeing everybody, nothing
+    /// while there is none, and nothing through a key that may read no plays.
+    #[tokio::test]
+    async fn me_says_the_day_the_history_begins() {
+        use crate::grants::{Grants, KeyGrant};
+        let app = crate::state::test_app();
+        let first = |user: AuthUser| async { me(State(app.clone()), user).await.unwrap().0["user"]["first_day"].clone() };
+        let alice = |everyone: bool, credential| AuthUser { id: "1:u1".into(), name: "alice".into(), is_admin: false, perms: Perms { see_everyone: everyone, ..Perms::default() }, credential, ip: None };
+        let key = |name: &str| Credential::Key { id: 1, grant: KeyGrant { can: Grants::parse([name]).unwrap(), everyone: true } };
+        assert_eq!(first(alice(true, Credential::Session)).await, Value::Null, "nothing played yet");
+        app.db.call(|c| {
+            c.execute_batch("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s, deleted_at) VALUES
+                ('live', '1:u2', 'bob', 'i1', 'Sintel', 'Movie', strftime('%s', '2024-03-01 12:00:00', 'utc'), strftime('%s', '2024-03-01 13:00:00', 'utc'), 3600, 1),
+                ('live', '1:u2', 'bob', 'i1', 'Sintel', 'Movie', strftime('%s', '2025-03-01 12:00:00', 'utc'), strftime('%s', '2025-03-01 13:00:00', 'utc'), 3600, NULL),
+                ('live', '1:u1', 'alice', 'i1', 'Sintel', 'Movie', strftime('%s', '2026-05-07 12:00:00', 'utc'), strftime('%s', '2026-05-07 13:00:00', 'utc'), 3600, NULL);")?;
+            Ok(())
+        }).await.unwrap();
+        assert_eq!(first(alice(true, Credential::Session)).await, json!("2025-03-01"), "the first that is not in the trash");
+        assert_eq!(first(alice(false, Credential::Session)).await, json!("2026-05-07"), "when others began is not theirs to know");
+        assert_eq!(first(alice(true, key("statistics:read"))).await, json!("2025-03-01"));
+        assert_eq!(first(alice(true, key("now_playing:read"))).await, Value::Null, "a key that may read no plays");
     }
 
     /// Everybody signed in is told the address FinStats is reached at, so a calendar feed's link is made with it. It was

@@ -25,9 +25,11 @@ import { DataView, useData } from '@/lib/data';
 import { compact, duration, durationExact, num } from '@/lib/format';
 import { useTitle } from '@/lib/hooks';
 import { t, tNode } from '@/lib/i18n';
+import { during, inLink, type Period, periodOf } from '@/lib/period';
+import { usePresetsAhead } from '@/lib/presets-ahead';
 import type { PageProps, Prefetch } from '@/lib/router';
 import { useRange } from '@/lib/scope';
-import { can, isAdmin, me, readDays, state } from '@/lib/state';
+import { can, isAdmin, me, state } from '@/lib/state';
 import type { Bucket, DailyRow, Groups, HeatmapData, Play, Stamp, TopRow } from '@/lib/types';
 import { useKept } from '@/lib/use-kept';
 import { ShowsCard, StreaksRow, useShowProgress } from './showprogress';
@@ -56,15 +58,16 @@ interface UserRow extends User {
   last_client?: string | null;
 }
 
-const loadUsers = (days: number, signal: AbortSignal): Promise<{ users?: UserRow[] }> =>
-  api.get('/users', { days }, { signal });
+const loadUsers = (period: Period, signal: AbortSignal): Promise<{ users?: UserRow[] }> =>
+  api.get('/users', during(period), { signal });
 
-export const prefetchUsers: Prefetch = ({ query, signal }) => [() => loadUsers(readDays(query), signal)];
+export const prefetchUsers: Prefetch = ({ query, signal }) => [() => loadUsers(periodOf(query), signal)];
 
 export function UsersPage({ query }: PageProps) {
   useTitle(t('nav.users'));
   const range = useRange(query);
-  const view = useData((signal) => loadUsers(range.days, signal), [range.days]);
+  const view = useData((signal) => loadUsers(range.period, signal), [range.period]);
+  usePresetsAhead({ settled: !!view.data, shown: range.period }, (days, signal) => loadUsers(days, signal));
 
   return (
     <>
@@ -167,11 +170,11 @@ interface UserDetail {
 }
 interface UserAnswer { detail: UserDetail; recent: { rows: Play[] }; groups: Groups | null }
 
-async function loadUser(id: string, days: number, signal: AbortSignal): Promise<UserAnswer> {
+async function loadUser(id: string, period: Period, signal: AbortSignal): Promise<UserAnswer> {
   const [detail, recent, groups] = await Promise.all([
-    api.get(`/users/${encodeURIComponent(id)}`, { days }, { signal }),
-    api.get('/activity', { days, user_id: id, page: 1, per_page: 10 }, { signal }),
-    soft(api.get('/stats/groups', { days, user_id: id }, { signal })),
+    api.get(`/users/${encodeURIComponent(id)}`, during(period), { signal }),
+    api.get('/activity', { ...during(period), user_id: id, page: 1, per_page: 10 }, { signal }),
+    soft(api.get('/stats/groups', { ...during(period), user_id: id }, { signal })),
   ]);
   return { detail, recent, groups };
 }
@@ -181,14 +184,15 @@ const loadComing = async (id: string, signal: AbortSignal) =>
   (state.user?.features?.upcoming ? soft(loadUpcoming({ days: 30, userId: id, mine: true }, signal)) : null);
 
 export const prefetchUser: Prefetch = ({ params, query, signal }) => [
-  () => loadUser(params.id!, readDays(query), signal),
+  () => loadUser(params.id!, periodOf(query), signal),
   () => loadComing(params.id!, signal),
 ];
 
 export function UserPage({ params, query }: PageProps) {
   const id = params.id!;
   const range = useRange(query);
-  const view = useData((signal) => loadUser(id, range.days, signal), [range.days]);
+  const view = useData((signal) => loadUser(id, range.period, signal), [range.period]);
+  usePresetsAhead({ settled: !!view.data, shown: range.period }, (days, signal) => loadUser(id, days, signal));
   // These two are of all time and of the days ahead, whatever the range, so they load once, on their own.
   const progress = useShowProgress(id);
   const coming = useData((signal) => loadComing(id, signal));
@@ -226,7 +230,7 @@ export function UserPage({ params, query }: PageProps) {
                 <AddressesTable addresses={detail.ips} />
               </Card>
             )}
-            <RecentPlays id={id} days={range.days} plays={recent.rows} onDeleted={view.reload} />
+            <RecentPlays id={id} period={range.period} plays={recent.rows} onDeleted={view.reload} />
           </>
         )}
       </DataView>
@@ -348,11 +352,11 @@ function ComingUpCard({ id, entries }: { id: string; entries: UpcomingEntry[] | 
   );
 }
 
-interface RecentPlaysProps { id: string; days: number; plays: Play[]; onDeleted: () => void }
+interface RecentPlaysProps { id: string; period: Period; plays: Play[]; onDeleted: () => void }
 
-function RecentPlays({ id, days, plays, onDeleted }: RecentPlaysProps) {
+function RecentPlays({ id, period, plays, onDeleted }: RecentPlaysProps) {
   const all = (
-    <Button variant="ghost" size="sm" href={`/activity?user_id=${encodeURIComponent(id)}&days=${days}`}>
+    <Button variant="ghost" size="sm" href={`/activity?user_id=${encodeURIComponent(id)}&${inLink(period)}`}>
       {t('pages.users.view_all')}
     </Button>
   );

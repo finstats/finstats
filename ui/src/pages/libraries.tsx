@@ -21,10 +21,12 @@ import { DataView, useData } from '@/lib/data';
 import { bytes, dateTime, num, relTime } from '@/lib/format';
 import { useTitle } from '@/lib/hooks';
 import { t, tNode } from '@/lib/i18n';
+import { during, type Period, periodOf } from '@/lib/period';
+import { usePresetsAhead } from '@/lib/presets-ahead';
 import { idPath } from '@/lib/ids';
 import type { PageProps, Prefetch } from '@/lib/router';
 import { useRange } from '@/lib/scope';
-import { can, readDays } from '@/lib/state';
+import { can } from '@/lib/state';
 import { useKept } from '@/lib/use-kept';
 import { KINDS as PROBLEMS } from '@/pages/health';
 import {
@@ -36,18 +38,19 @@ export { LibraryTitlesPage, prefetchLibraryTitles } from './libraries/titles';
 
 // ---------------------------------------------------------------- /libraries
 
-const loadLibraries = (days: number, signal: AbortSignal): Promise<{ libraries?: Library[] }> =>
-  api.get('/libraries', { days }, { signal });
+const loadLibraries = (period: Period, signal: AbortSignal): Promise<{ libraries?: Library[] }> =>
+  api.get('/libraries', during(period), { signal });
 
 export const prefetchLibraries: Prefetch = ({ query, signal }) => [
-  () => loadLibraries(readDays(query), signal),
+  () => loadLibraries(periodOf(query), signal),
   () => loadMakeUp(pickedLibraries(query), signal),
 ];
 
 export function LibrariesPage({ query }: PageProps) {
   useTitle(t('nav.libraries'));
   const range = useRange(query);
-  const view = useData((signal) => loadLibraries(range.days, signal), [range.days]);
+  const view = useData((signal) => loadLibraries(range.period, signal), [range.period]);
+  usePresetsAhead({ settled: !!view.data, shown: range.period }, (days, signal) => loadLibraries(days, signal));
 
   return (
     <>
@@ -138,7 +141,7 @@ const loadHealth = (id: string, signal: AbortSignal): Promise<Health | null> =>
 export const prefetchLibrary: Prefetch = ({ params, query, signal }) => {
   const id = params.id!;
   const jobs: ReturnType<Prefetch> = [
-    () => loadLibrary(id, readDays(query), signal),
+    () => loadLibrary(id, periodOf(query), signal),
     () => loadMakeUp(pickedLibraries(query, id), signal),
   ];
   if (can('see_server')) jobs.push(() => loadHealth(id, signal));
@@ -148,7 +151,8 @@ export const prefetchLibrary: Prefetch = ({ params, query, signal }) => {
 export function LibraryPage({ params, query }: PageProps) {
   const id = params.id!;
   const range = useRange(query);
-  const view = useData((signal) => loadLibrary(id, range.days, signal), [range.days]);
+  const view = useData((signal) => loadLibrary(id, range.period, signal), [range.period]);
+  usePresetsAhead({ settled: !!view.data, shown: range.period }, (days, signal) => loadLibrary(id, days, signal));
   const library = useKept(view.data?.library);
   useTitle(library?.name ?? t('pages.libraries.library'));
 

@@ -4,7 +4,7 @@
 use anyhow::{Context, Result};
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use crate::dates;
+use crate::dates::{self, Date};
 use jiff::ToSpan;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -92,9 +92,50 @@ pub(crate) fn one_json(conn: &Connection, sql: &str, args: &[SqlValue]) -> Resul
     Ok(conn.query_row(sql, params_from_iter(args.iter()), |r| Ok(row_json(r))).optional()?)
 }
 
+/// A local day as an address writes it: `2026-10-31`. Anything else is refused with the rest of the query.
+#[derive(Debug, Clone, Copy)]
+pub struct Day(pub Date);
+
+impl<'de> Deserialize<'de> for Day {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        dates::day(&String::deserialize(d)?).map(Day).ok_or_else(|| serde::de::Error::custom("a day is written like 2026-10-31"))
+    }
+}
+
+/// The days somebody picked, whole local ones, the first and the last included. One end alone leaves the other open.
+#[derive(Debug, Clone, Copy)]
+pub struct Span {
+    pub from: Option<Date>,
+    pub to: Option<Date>,
+}
+
+impl Span {
+    /// `from` and `to` of an address; `None` when it names neither.
+    pub fn asked(from: Option<Day>, to: Option<Day>) -> Option<Span> {
+        (from.is_some() || to.is_some()).then(|| Span { from: from.map(|d| d.0), to: to.map(|d| d.0) })
+    }
+
+    /// Its first day (none: from the beginning) and its last, held to days there can be plays on: none after today, and no
+    /// further back than `days` goes, so that no address draws a million empty columns. Two ends the other way round are
+    /// the same span.
+    fn held(self, today: Date) -> (Option<Date>, Date) {
+        let hold = |d: Date| d.clamp(today - (MOST_DAYS - 1).days(), today);
+        let last = self.to.map_or(today, hold);
+        match self.from.map(hold) {
+            Some(first) if first > last => (Some(last), first),
+            first => (first, last),
+        }
+    }
+}
+
+/// The longest window `days` or a span may ask for: a hundred years.
+const MOST_DAYS: i64 = 36_500;
+
 #[derive(Debug, Deserialize, Default, Clone)]
 pub struct FilterQuery {
     pub days: Option<i64>,
+    pub from: Option<Day>,
+    pub to: Option<Day>,
     pub user_id: Option<String>,
     pub library_id: Option<String>,
 }
@@ -148,8 +189,13 @@ impl Cond {
 #[derive(Clone)]
 pub struct Scope {
     pub days: i64,
-    /// Start of the window (local midnight `days-1` days ago); `None` = all time.
+    /// The days asked for by name, which win over `days`; `resolve` makes the window of them.
+    pub span: Option<Span>,
+    /// Start of the window (local midnight `days-1` days ago, or of a span's first day); `None` = from the beginning.
     pub since: Option<i64>,
+    /// End of the window: the local midnight a span's last day ends at. `None` = now. Whatever reads `since` by itself
+    /// reads this too.
+    pub until: Option<i64>,
     /// Start of the window of as many days right before that one, a local midnight too: not `days` times 86,400 seconds
     /// earlier, which is an hour off when the clocks changed in between.
     pub before: Option<i64>,
@@ -209,8 +255,10 @@ impl Scope {
     pub fn new(app: &App, user: &AuthUser, q: &FilterQuery) -> Self {
         let clean = |s: &Option<String>| s.as_deref().map(crate::ids::asked).filter(|s| !s.is_empty());
         Scope {
-            days: q.days.unwrap_or(0).clamp(0, 36_500),
+            days: q.days.unwrap_or(0).clamp(0, MOST_DAYS),
+            span: Span::asked(q.from, q.to),
             since: None,
+            until: None,
             before: None,
             // Without "see everyone" a request is pinned to the caller, whatever the URL asks for.
             user_ids: pinned_users(user, &many(q.user_id.as_deref())),
@@ -228,7 +276,15 @@ impl Scope {
         if let Some((id, is_admin)) = self.viewer.take() {
             self.access = crate::access::Access::of(conn, &id, is_admin)?;
         }
-        if self.days > 0 {
+        if let Some(span) = self.span {
+            let midnight = |day: Date| -> Result<i64> { Ok(conn.query_row("SELECT CAST(strftime('%s', ?1, 'utc') AS INTEGER)", [day.to_string()], |r| r.get(0))?) };
+            let today: String = conn.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?;
+            let (first, last) = span.held(dates::day(&today).context("today")?);
+            self.days = first.map_or(0, |f| dates::days_between(f, last) + 1);
+            self.since = first.map(midnight).transpose()?;
+            self.before = first.map(|f| midnight(f - self.days.days())).transpose()?;
+            self.until = Some(midnight(last + 1.days())?);
+        } else if self.days > 0 {
             let midnight = |days_ago: i64| -> Result<i64> {
                 Ok(conn.query_row("SELECT CAST(strftime('%s', date('now', 'localtime', ?1), 'utc') AS INTEGER)", [format!("-{days_ago} days")], |r| r.get(0))?)
             };
@@ -251,13 +307,21 @@ impl Scope {
         c
     }
 
-    /// The window on top of [`Scope::base_with`]: from its start on.
+    /// The window on top of [`Scope::base_with`]: from its start on, and to its end where it has one.
     fn cond_with(&self, min_len: bool) -> Cond {
         let mut c = self.base_with(min_len);
         if let Some(s) = self.since {
             c.add("p.started_at >= ?", s);
         }
+        if let Some(u) = self.until {
+            c.add("p.started_at < ?", u);
+        }
         c
+    }
+
+    /// The same rows over all time, whatever window was asked for.
+    fn all_time(&self) -> Scope {
+        Scope { days: 0, span: None, since: None, until: None, before: None, ..self.clone() }
     }
 
     /// Whose rows the caller may see at all: the permission pin on its own, with no window and no
@@ -286,6 +350,14 @@ impl Scope {
         c.add("p.started_at < ?", since);
         Some(c)
     }
+}
+
+/// The local day the history begins on, everybody's or one person's; `None` while there is none. By the first play that
+/// ended, which the index finds without reading the rest.
+pub(crate) fn first_day(conn: &Connection, whose: Option<&str>) -> Result<Option<String>> {
+    let (cond, args) = whose.map_or(("", vec![]), |u| ("WHERE user_id = ?", vec![u]));
+    let sql = format!("SELECT date(started_at, 'unixepoch', 'localtime') FROM visible_playbacks {cond} ORDER BY ended_at LIMIT 1");
+    Ok(conn.query_row(&sql, params_from_iter(args), |r| r.get(0)).optional()?)
 }
 
 async fn scoped<T, F>(app: &App, user: &AuthUser, q: &FilterQuery, f: F) -> ApiResult<T>
@@ -446,10 +518,14 @@ pub(crate) fn daily(conn: &Connection, scope: &Scope, cond: &Cond) -> Result<(Ve
 }
 
 /// A gap-free series of `{date, plays, watch_s, by}`, each part of `by` as `[plays, watch_s]`. Day buckets, or ISO weeks
-/// once the span passes 120 days; or calendar months (`date` is then `YYYY-MM`) from the first month to this one.
+/// once the span passes 120 days; or calendar months (`date` is then `YYYY-MM`) from the first month to the last.
 fn periods(conn: &Connection, scope: &Scope, cond: &Cond, by: SplitBy, monthly: bool) -> Result<(Vec<Value>, Bucket)> {
-    let today: String = conn.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?;
-    let today = dates::day(&today).context("today")?;
+    // The last day of a span, else today.
+    let last: String = match scope.until {
+        Some(u) => conn.query_row("SELECT date(?1, 'unixepoch', 'localtime')", [u - 1], |r| r.get(0))?,
+        None => conn.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?,
+    };
+    let last = dates::day(&last).context("the last day")?;
     let first: Option<String> = match scope.since {
         Some(s) => conn.query_row("SELECT date(?1, 'unixepoch', 'localtime')", [s], |r| r.get(0))?,
         None => conn.query_row(
@@ -463,7 +539,7 @@ fn periods(conn: &Connection, scope: &Scope, cond: &Cond, by: SplitBy, monthly: 
     };
     let bucket = if monthly {
         Bucket::Month
-    } else if dates::days_between(first, today) > 120 {
+    } else if dates::days_between(first, last) > 120 {
         Bucket::Week
     } else {
         Bucket::Day
@@ -485,7 +561,7 @@ fn periods(conn: &Connection, scope: &Scope, cond: &Cond, by: SplitBy, monthly: 
 
     let mut cursor = bucket.first_day(first);
     let mut out = vec![];
-    while cursor <= today {
+    while cursor <= last {
         let date = bucket.key(cursor);
         let ((plays, watch), parts) = found.remove(&date).unwrap_or_default();
         out.push(json!({ "date": date, "plays": plays, "watch_s": watch, "by": by.parts(&parts) }));
@@ -766,6 +842,8 @@ fn decorate_play(mut m: Map<String, Value>, see_network: bool, detail: bool) -> 
 pub struct ActivityQuery {
     // Not `#[serde(flatten)]`: flattening makes serde_urlencoded hand numbers over as strings.
     days: Option<i64>,
+    from: Option<Day>,
+    to: Option<Day>,
     user_id: Option<String>,
     library_id: Option<String>,
     page: Option<i64>,
@@ -889,7 +967,7 @@ pub(crate) const ACTIVITY_SORTS: [(&str, &str); 8] = [
 ];
 
 pub async fn activity(State(app): State<App>, user: AuthUser, Query(q): Query<ActivityQuery>) -> ApiResult {
-    let filter = FilterQuery { days: q.days, user_id: q.user_id.clone(), library_id: q.library_id.clone() };
+    let filter = FilterQuery { days: q.days, from: q.from, to: q.to, user_id: q.user_id.clone(), library_id: q.library_id.clone() };
     Ok(Json(scoped(&app, &user, &filter, move |c, scope| activity_page(c, scope, q)).await?))
 }
 
@@ -1073,6 +1151,8 @@ pub async fn overview(State(app): State<App>, user: AuthUser, Query(q): Query<Fi
 pub struct TopQuery {
     // Not `#[serde(flatten)]`: flattening makes serde_urlencoded hand numbers over as strings.
     days: Option<i64>,
+    from: Option<Day>,
+    to: Option<Day>,
     user_id: Option<String>,
     library_id: Option<String>,
     kind: Option<String>,
@@ -1090,7 +1170,7 @@ pub async fn top_handler(State(app): State<App>, user: AuthUser, Query(q): Query
     }
     let limit = q.limit.unwrap_or(10).clamp(1, 100);
     let rank = Rank::asked(q.sort.as_deref());
-    let filter = FilterQuery { days: q.days, user_id: q.user_id.clone(), library_id: q.library_id.clone() };
+    let filter = FilterQuery { days: q.days, from: q.from, to: q.to, user_id: q.user_id.clone(), library_id: q.library_id.clone() };
     let rows = scoped(&app, &user, &filter, move |c, scope| top(c, &scope.cond(), &kind, limit, rank)).await?;
     Ok(Json(json!({ "rows": rows })))
 }
@@ -2347,6 +2427,10 @@ fn insight_failed_logins(c: &Connection, scope: &Scope) -> Result<Vec<Map<String
         wh.push_str(" AND e.date >= ?");
         args.push(s.into());
     }
+    if let Some(u) = scope.until {
+        wh.push_str(" AND e.date < ?");
+        args.push(u.into());
+    }
     rows_json(
         c,
         &format!(
@@ -2529,6 +2613,8 @@ pub(crate) fn breakdown(conn: &Connection, scope: &Scope, group: Group, by: Spli
 pub struct SplitQuery {
     // Not `#[serde(flatten)]`: flattening makes serde_urlencoded hand numbers over as strings.
     days: Option<i64>,
+    from: Option<Day>,
+    to: Option<Day>,
     user_id: Option<String>,
     library_id: Option<String>,
     group: Option<String>,
@@ -2542,7 +2628,7 @@ pub async fn split(State(app): State<App>, user: AuthUser, Query(q): Query<Split
     let by = SplitBy::asked(q.by.as_deref());
     let rank = if q.sort.as_deref() == Some("watch") { Rank::Watch } else { Rank::Plays };
     let limit = q.limit.unwrap_or(10).clamp(1, 50) as usize;
-    let filter = FilterQuery { days: q.days, user_id: q.user_id, library_id: q.library_id };
+    let filter = FilterQuery { days: q.days, from: q.from, to: q.to, user_id: q.user_id, library_id: q.library_id };
     Ok(Json(scoped(&app, &user, &filter, move |c, s| breakdown(c, s, group, by, rank, limit)).await?))
 }
 
@@ -2554,11 +2640,12 @@ const SPANS: [i64; 4] = [1, 7, 30, 0];
 /// Plays and time watched over every one of `SPANS`, for whoever and wherever `scope` names, in one pass: a page that
 /// fetched a whole list per span to find one row in it read every person's or library's plays four times.
 pub(crate) fn spans(conn: &Connection, scope: &Scope) -> Result<Vec<Value>> {
-    let cond = Scope { days: 0, since: None, ..scope.clone() }.cond();
+    let whole = scope.all_time();
+    let cond = whole.cond();
     let mut parts = vec![];
     for days in SPANS {
         // Each span starts where the pages' own `days` would: local midnight `days - 1` days ago.
-        let since = Scope { days, ..scope.clone() }.resolve(conn)?.since;
+        let since = Scope { days, ..whole.clone() }.resolve(conn)?.since;
         let within = since.map_or("1".to_string(), |s| format!("p.started_at >= {s}"));
         parts.push(format!("COALESCE(SUM({within}), 0), COALESCE(SUM(CASE WHEN {within} THEN p.duration_s END), 0)"));
     }
@@ -2570,7 +2657,7 @@ pub(crate) fn spans(conn: &Connection, scope: &Scope) -> Result<Vec<Value>> {
 /// `/api/stats/spans`: the four figures and whose or which they are (the person's row as `/api/users` gives it, or the
 /// library's as `/api/libraries` does), so a profile is one request.
 fn spans_answer(conn: &Connection, scope: &Scope) -> Result<Value> {
-    let whole = Scope { days: 0, since: None, ..scope.clone() };
+    let whole = scope.all_time();
     let user = match scope.user_ids.as_slice() {
         [one] => user_rows(conn, &Scope { user_ids: vec![], ..whole.clone() }, Some(one))?.into_iter().next(),
         _ => None,
@@ -2583,7 +2670,7 @@ fn spans_answer(conn: &Connection, scope: &Scope) -> Result<Value> {
 }
 
 pub async fn spans_handler(State(app): State<App>, user: AuthUser, Query(q): Query<FilterQuery>) -> ApiResult {
-    Ok(Json(scoped(&app, &user, &FilterQuery { days: None, ..q }, spans_answer).await?))
+    Ok(Json(scoped(&app, &user, &FilterQuery { days: None, from: None, to: None, ..q }, spans_answer).await?))
 }
 
 /// Every part of `/api/stats/insights`, in the order they are answered.
@@ -2600,6 +2687,8 @@ fn insight_parts(asked: Option<&str>) -> Vec<&'static str> {
 pub struct InsightsQuery {
     // Not `#[serde(flatten)]`: flattening makes serde_urlencoded hand numbers over as strings.
     days: Option<i64>,
+    from: Option<Day>,
+    to: Option<Day>,
     user_id: Option<String>,
     library_id: Option<String>,
     parts: Option<String>,
@@ -2616,7 +2705,7 @@ pub async fn insights(State(app): State<App>, user: AuthUser, Query(q): Query<In
     // of their times, 4.1 s on a million plays. A group runs only for a part asked for (`parts=`).
     let parts = insight_parts(q.parts.as_deref());
     let wants = |names: &[&str]| names.iter().any(|n| parts.contains(n));
-    let filter = FilterQuery { days: q.days, user_id: q.user_id, library_id: q.library_id };
+    let filter = FilterQuery { days: q.days, from: q.from, to: q.to, user_id: q.user_id, library_id: q.library_id };
     let scope = resolved(&app, &user, &filter).await?;
     let (concurrency, genres, client_methods, people, sent) = tokio::try_join!(
         when(wants(&["concurrency"]), apart(app.clone(), scope.clone(), |c, s| concurrency(c, s, &s.cond()))),
@@ -2944,7 +3033,7 @@ mod tests {
     fn failed_sign_ins_in_the_insights_need_see_everyone_and_their_addresses_see_network() {
         use crate::auth::Perms;
         let c = server_log();
-        let scope = |perms| Scope { days: 0, since: None, before: None, user_ids: vec![], library_id: None, min_play_s: 0, perms, access: crate::access::Access::everything(), viewer: None };
+        let scope = |perms| Scope { days: 0, span: None, since: None, until: None, before: None, user_ids: vec![], library_id: None, min_play_s: 0, perms, access: crate::access::Access::everything(), viewer: None };
         let server = Perms { see_server: true, ..Default::default() };
         assert!(insight_failed_logins(&c, &scope(server)).unwrap().is_empty());
         assert!(insight_failed_logins(&c, &scope(Perms { see_network: true, ..server })).unwrap().is_empty());
@@ -3199,7 +3288,7 @@ mod tests {
     // ---- v1.8: playback insights
 
     fn everyone() -> Scope {
-        Scope { days: 0, since: None, before: None, user_ids: vec![], library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None }
+        Scope { days: 0, span: None, since: None, until: None, before: None, user_ids: vec![], library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None }
     }
 
     /// The view itself, the window before it and the plays of any length are one scope: the same people, the same
@@ -3293,6 +3382,82 @@ mod tests {
     /// today then fails.
     fn today_at_noon(c: &Connection) -> i64 {
         c.query_row("SELECT CAST(strftime('%s', date('now', 'localtime') || ' 12:00:00', 'utc') AS INTEGER)", [], |r| r.get(0)).unwrap()
+    }
+
+    fn span(from: Option<Date>, to: Option<Date>) -> Scope {
+        Scope { span: Some(Span { from, to }), ..everyone() }
+    }
+
+    /// Days somebody picked are whole local days, the first and the last included, and everything a page shows is of them
+    /// alone: the totals, the columns, the streams at once, the evenings together, the failed sign-ins.
+    #[test]
+    fn a_span_counts_both_its_ends_and_nothing_outside() {
+        let c = conn();
+        c.execute_batch("DELETE FROM playbacks; DELETE FROM server_events").unwrap();
+        let today = dates::day(&c.query_row("SELECT date('now', 'localtime')", [], |r| r.get::<_, String>(0)).unwrap()).unwrap();
+        let (first, last) = (today - 20.days(), today - 11.days());
+        let at = |day: Date, clock: &str| -> i64 { c.query_row("SELECT CAST(strftime('%s', ?1 || ' ' || ?2, 'utc') AS INTEGER)", [day.to_string(), clock.to_string()], |r| r.get(0)).unwrap() };
+        let moments = [(first - 1.days(), "23:59:00"), (first, "00:00:00"), (last, "23:59:59"), (last + 1.days(), "00:00:00"), (today, "00:00:00")];
+        for (i, (day, clock)) in moments.into_iter().enumerate() {
+            let from = at(day, clock);
+            for user in ["u1", "u2"] {
+                c.execute("INSERT INTO playbacks(source, user_id, user_name, item_id, item_name, item_type, play_method, started_at, ended_at, duration_s, group_id) VALUES ('live', ?1, ?1, 'i1', 'Sintel', 'Movie', 'DirectPlay', ?2, ?2 + 1200, 1200, ?3)",
+                    crate::db::rusqlite::params![user, from, i as i64 + 1]).unwrap();
+            }
+            c.execute("INSERT INTO server_events(id, date, name, type, severity) VALUES (?1, ?2, 'Failed login try from carol', 'AuthenticationFailed', 'Error')", crate::db::rusqlite::params![i as i64 + 1, from]).unwrap();
+        }
+
+        let scope = span(Some(first), Some(last)).resolve(&c).unwrap();
+        assert_eq!(scope.days, 10, "how many days it is of");
+        assert_eq!(totals(&c, &scope.cond()).unwrap()["plays"], 4, "the two evenings inside");
+        let (days, bucket) = daily(&c, &scope, &scope.cond()).unwrap();
+        assert_eq!((days.len(), bucket.name()), (10, "day"));
+        assert_eq!((days[0]["date"].as_str(), days[9]["date"].as_str()), (Some(first.to_string().as_str()), Some(last.to_string().as_str())), "the columns end where the span does, not today");
+        assert_eq!(concurrency(&c, &scope, &scope.cond()).unwrap()["series"].as_array().unwrap().len(), 10);
+        assert_eq!(insight_failed_logins(&c, &scope).unwrap().len(), 2);
+        let together = crate::groups::answer(&c, &scope).unwrap();
+        assert_eq!((together["totals"]["sessions"].as_i64(), together["series"].as_array().unwrap().len()), (Some(2), 10), "{together}");
+
+        // Compared with as many days right before, which end where these begin.
+        let before = scope.previous_cond().expect("a span has days before it");
+        assert_eq!(totals(&c, &before).unwrap()["plays"], 2, "the evening before the first day");
+        assert_eq!(scope.before, Some(at(first - 10.days(), "00:00:00")));
+        // A profile's four figures are of today, a week, a month and everything, whatever a page is narrowed to.
+        assert_eq!(spans(&c, &scope).unwrap().last().unwrap()["plays"], 10);
+    }
+
+    /// What an address may ask for is held to days there can be plays on, so that no address draws a million empty columns.
+    #[test]
+    fn a_span_is_held_to_days_there_are() {
+        let c = conn();
+        let today = dates::day(&c.query_row("SELECT date('now', 'localtime')", [], |r| r.get::<_, String>(0)).unwrap()).unwrap();
+        let of = |from: Option<Date>, to: Option<Date>| {
+            let s = span(from, to).resolve(&c).unwrap();
+            let day = |at: i64| c.query_row("SELECT date(?1, 'unixepoch', 'localtime')", [at], |r| r.get::<_, String>(0)).unwrap();
+            (s.since.map(day), s.until.map(|u| day(u - 1)), s.days)
+        };
+        let said = |d: Date| Some(d.to_string());
+        let week = today - 6.days();
+        assert_eq!(of(Some(week), None), (said(week), said(today), 7), "from a day on, until today");
+        assert_eq!(of(None, Some(week)), (None, said(week), 0), "everything until a day");
+        assert_eq!(of(Some(today), Some(week)), (said(week), said(today), 7), "the two ends the other way round");
+        assert_eq!(of(Some(week), Some(today + 400.days())), (said(week), said(today), 7), "nothing is played tomorrow");
+        assert_eq!(of(Some(today + 5.days()), Some(today + 9.days())), (said(today), said(today), 1));
+        assert_eq!(of(Some(dates::day("0001-01-01").unwrap()), Some(today)).2, 36_500, "no further back than `days` goes");
+        assert!(span(None, Some(week)).resolve(&c).unwrap().previous_cond().is_none(), "nothing is before everything");
+        // It wins over a number of days beside it.
+        assert_eq!(Scope { days: 30, ..span(Some(week), None) }.resolve(&c).unwrap().days, 7);
+    }
+
+    /// A day in an address is written one way; anything else is refused like a `days` that is no number.
+    #[test]
+    fn a_day_in_an_address_is_a_day() {
+        let read = |q: &str| axum::extract::Query::<FilterQuery>::try_from_uri(&format!("/api/stats/overview?{q}").parse().unwrap()).map(|q| q.0);
+        let q = read("from=2026-10-01&to=2026-10-31").unwrap();
+        assert_eq!((q.from.map(|d| d.0.to_string()), q.to.map(|d| d.0.to_string())), (Some("2026-10-01".into()), Some("2026-10-31".into())));
+        for wrong in ["from=yesterday", "from=2026-02-30", "to=31.10.2026", "from="] {
+            assert!(read(wrong).is_err(), "{wrong}");
+        }
     }
 
     /// The window before begins at a local midnight like the window itself. Counted back in days of 86,400 seconds it began
@@ -4142,7 +4307,7 @@ mod tests {
     fn a_scope_of_several_people_holds_to_those_people() {
         let c = conn();
         let two = |ids: &[&str]| -> i64 {
-            let scope = Scope { days: 0, since: None, before: None, user_ids: ids.iter().map(|s| s.to_string()).collect(), library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None };
+            let scope = Scope { days: 0, span: None, since: None, until: None, before: None, user_ids: ids.iter().map(|s| s.to_string()).collect(), library_id: None, min_play_s: 0, perms: crate::auth::Perms::ALL, access: crate::access::Access::everything(), viewer: None };
             let cond = scope.cond();
             c.query_row(&format!("SELECT COUNT(*) FROM playbacks p {}", cond.sql()), params_from_iter(cond.args.iter()), |r| r.get(0)).unwrap()
         };

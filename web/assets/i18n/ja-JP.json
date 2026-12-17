@@ -5149,6 +5149,18 @@
       "none": "一致する行はありません。",
       "filter_placeholder": "{label}…"
     },
+    "date_range": {
+      "custom": "カスタム",
+      "title": "期間を指定",
+      "from": "開始日",
+      "to": "終了日",
+      "days": { "other": "{count}日間" },
+      "last_day": "次に最後の日を選んでください。",
+      "wrong_way": "最後の日を最初の日より前にすることはできません。",
+      "recent": "最近使った期間",
+      "cancel": "キャンセル",
+      "apply": "適用"
+    },
     "date_picker": {
       "placeholder": "例：{example}",
       "choose": "カレンダーで{label}を選択",

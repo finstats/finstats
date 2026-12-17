@@ -14,9 +14,11 @@ import { DataView, useData } from '@/lib/data';
 import { compact, duration, durationExact, num } from '@/lib/format';
 import { useTitle } from '@/lib/hooks';
 import { t, tNode } from '@/lib/i18n';
+import { during, inLink, type Period, periodOf } from '@/lib/period';
+import { usePresetsAhead } from '@/lib/presets-ahead';
 import type { PageProps, Prefetch } from '@/lib/router';
 import { useRange } from '@/lib/scope';
-import { can, readDays } from '@/lib/state';
+import { can } from '@/lib/state';
 import type { Play } from '@/lib/types';
 import { CastCard, ComingCard, FileCard, MarkedPlayedCard, WatchedByCard } from './item/cards';
 import { Hero } from './item/hero';
@@ -27,20 +29,21 @@ import { SeasonsCard, WhereTheyStop, WhoKeepsWatching } from './item/watching';
 /** A show's plays are its episodes'. */
 const activityFilter = ({ item }: ItemDetail) => (item.type === 'Series' ? 'series_id' : 'item_id');
 
-async function loadItem(id: string, days: number, signal: AbortSignal) {
-  const detail: ItemDetail = await api.get(`/items/${encodeURIComponent(id)}`, { days }, { signal });
-  const latest = { days, [activityFilter(detail)]: id, page: 1, per_page: 10 };
+async function loadItem(id: string, period: Period, signal: AbortSignal) {
+  const detail: ItemDetail = await api.get(`/items/${encodeURIComponent(id)}`, during(period), { signal });
+  const latest = { ...during(period), [activityFilter(detail)]: id, page: 1, per_page: 10 };
   const recent: { rows: Play[] } = await api.get('/activity', latest, { signal });
   return { detail, recent };
 }
 
 export const prefetchItem: Prefetch = ({ params, query, signal }) =>
-  [() => loadItem(params.id!, readDays(query), signal)];
+  [() => loadItem(params.id!, periodOf(query), signal)];
 
 export function ItemPage({ params, query }: PageProps) {
   const id = params.id!;
   const range = useRange(query);
-  const view = useData((signal) => loadItem(id, range.days, signal), [range.days]);
+  const view = useData((signal) => loadItem(id, range.period, signal), [range.period]);
+  usePresetsAhead({ settled: !!view.data, shown: range.period }, (days, signal) => loadItem(id, days, signal));
   useTitle(view.data?.detail.item.name ?? t('pages.item.page_title'));
 
   return (
@@ -49,7 +52,7 @@ export function ItemPage({ params, query }: PageProps) {
       <DataView view={view} className="stack" skeleton={<ItemSkeleton />}>
         {({ detail, recent }) => {
           const { item, seasons } = detail;
-          const plays = `/activity?${activityFilter(detail)}=${encodeURIComponent(id)}&days=${range.days}`;
+          const plays = `/activity?${activityFilter(detail)}=${encodeURIComponent(id)}&${inLink(range.period)}`;
           return (
             <>
               <Hero item={item} />

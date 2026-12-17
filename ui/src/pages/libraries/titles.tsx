@@ -18,7 +18,7 @@ import { useTitle } from '@/lib/hooks';
 import { t } from '@/lib/i18n';
 import { idPath } from '@/lib/ids';
 import { type PageProps, type Prefetch, replaceQuery } from '@/lib/router';
-import { readDays } from '@/lib/state';
+import { periodOf } from '@/lib/period';
 import { useKept } from '@/lib/use-kept';
 import { loadLibrary } from './library';
 
@@ -61,18 +61,18 @@ function loadTitles(id: string, { q, type, sort }: Filters, page: number, signal
 }
 
 export const prefetchLibraryTitles: Prefetch = ({ params, query, signal }) => [
-  () => loadLibrary(params.id!, readDays(query), signal),
+  () => loadLibrary(params.id!, periodOf(query), signal),
   () => loadTitles(params.id!, filtersOf(query), 1, signal),
 ];
 
 export function LibraryTitlesPage({ params, query }: PageProps) {
   const id = params.id!;
   const [filters, setFilters] = useState(() => filtersOf(query));
-  const library = useData((signal) => loadLibrary(id, readDays(query), signal));
+  const library = useData((signal) => loadLibrary(id, periodOf(query), signal));
   const titles = useData(async (signal) => {
     const first = await loadTitles(id, filters, 1, signal);
     // A library that is not there has no titles either, and says so only when asked for by itself.
-    if (!first.items.length) await loadLibrary(id, readDays(query), signal);
+    if (!first.items.length) await loadLibrary(id, periodOf(query), signal);
     return first;
   }, [filters]);
   const shown = useKept(titles.data);
