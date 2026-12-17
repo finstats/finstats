@@ -8,7 +8,6 @@ import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { EmptyState } from '@/components/ui/empty';
 import { Icon } from '@/components/ui/icon';
 import { Segmented } from '@/components/ui/segmented';
-import { SkeletonBlock, SkeletonLine } from '@/components/ui/skeleton';
 import { cn } from '@/finui/cn';
 import { api } from '@/lib/api';
 import { DataView, useData } from '@/lib/data';
@@ -34,6 +33,7 @@ import { TopMovies, TopShows, TopTracks } from '@/recap/chapters/titles';
 import { Together } from '@/recap/chapters/together';
 import { Versus } from '@/recap/chapters/versus';
 import { reveals } from '@/recap/reveal';
+import { RecapSkeleton } from '@/recap/skeleton';
 import { playStory } from '@/recap/story';
 import type { Recap } from '@/recap/types';
 import { periodOf, useYear, voiceOf, YearProvider } from '@/recap/year';
@@ -225,30 +225,6 @@ function PersonPicker({ value, onChange }: { value: string; onChange: (id: strin
       value={value}
       onChange={onChange}
     />
-  );
-}
-
-function RecapSkeleton() {
-  const chapter = (
-    <div className="rc-chapter is-in">
-      <SkeletonLine width="120px" />
-      <SkeletonLine width="min(80%, 380px)" height={30} />
-      <SkeletonBlock height={220} />
-    </div>
-  );
-  return (
-    <>
-      <div className="rc-hero rc-sk">
-        <div className="rc-hero-text">
-          <SkeletonLine width="120px" />
-          <SkeletonLine width="min(80%, 520px)" height={64} />
-          <SkeletonLine width="min(90%, 360px)" height={16} />
-          <SkeletonBlock />
-        </div>
-      </div>
-      {chapter}
-      {chapter}
-    </>
   );
 }
 

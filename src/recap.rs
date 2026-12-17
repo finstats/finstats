@@ -198,11 +198,15 @@ fn build_in(c: &Connection, scope_user: Option<String>, min_play_s: i64, server_
         None => None,
     };
 
+    // A calendar year that is still running is one so far; the last twelve months are whole whenever they are asked for.
+    let this_year: i64 = c.query_row("SELECT CAST(strftime('%Y', 'now', 'localtime') AS INTEGER)", [], |r| r.get(0))?;
+    let in_progress = year_json.as_i64() == Some(this_year);
+
     let totals = totals_in(c, &w.wh, &w.args)?;
     let empty = totals.get("plays").and_then(Value::as_i64).unwrap_or(0) == 0;
 
     let mut out = json!({
-        "years": years, "year": year_json, "from": from, "to": to,
+        "years": years, "year": year_json, "from": from, "to": to, "in_progress": in_progress,
         "scope": { "user_id": scope_user, "user_name": user_name, "server_name": server_name },
         "empty": empty, "totals": totals, "rank": null,
         "top_series": [], "top_movies": [], "top_tracks": [], "top_genres": [], "genres": null,
@@ -1512,5 +1516,17 @@ pub(crate) mod tests {
         assert_eq!((&y["rewatch"]["sittings"], &y["rewatch"]["rewatches"]), (&json!(6), &json!(2)));
         assert_eq!((&y["records"]["most_rewatched"]["id"], &y["records"]["most_rewatched"]["plays"]), (&json!("m2"), &json!(3)));
         assert_eq!(year_of(&c, Some("ub"), "2025")["rewatch"]["rewatches"], 2, "one person's year counts as it did");
+    }
+
+    /// A year that is not over is told as one so far: the story's first and last words, which the pages have had all along
+    /// and were never asked for.
+    #[test]
+    fn a_year_that_is_not_over_says_so() {
+        let c = crate::db::test_conn();
+        let this: i64 = c.query_row("SELECT CAST(strftime('%Y', 'now', 'localtime') AS INTEGER)", [], |r| r.get(0)).unwrap();
+        let of = |year: &str| build(&c, None, 0, "Home Cinema", year, None).unwrap()["in_progress"].clone();
+        assert_eq!(of(&this.to_string()), json!(true));
+        assert_eq!(of(&(this - 1).to_string()), json!(false), "over");
+        assert_eq!(of("last12"), json!(false), "twelve months are always twelve months");
     }
 }

@@ -807,18 +807,29 @@ a.chip-link:hover { border-color: var(--accent); color: var(--text); text-decora
 .rc-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 16px; }
 .rc-hero-actions:empty { display: none; }
 .rc-hero-rank { display: inline-block; margin: 0; padding: 4px 12px; border: 1px solid color-mix(in srgb, var(--accent-hi) 35%, transparent); border-radius: 99px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text-hero); font-size: 12.5px; }
-.rc-hero.rc-sk .fui-skeleton { display: block; margin-top: 14px; max-width: 100%; }
+/* while it is read (recap/skeleton.tsx): the page's own parts, with bars where its words will be */
+.rc-sk-text, .rc-sk-word { color: transparent; user-select: none; }
+.rc-sk-text { display: inline; vertical-align: baseline; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.rc-sk-word { vertical-align: baseline; line-height: .74; }
+.rc-wave-bar.fui-skeleton, .rc-rankbar-fill.fui-skeleton { background: var(--skeleton); } /* grey: lit, they would pass for somebody's figures */
+.rc-sk-years { width: min(100%, 228px); height: 33px; }
+.rc-sk-play { width: 172px; height: 41px; border-radius: 99px; }
+.rc-sk-share { width: 194px; height: 35px; }
+.rc-sk-rank { width: min(100%, 303px); height: 29px; border-radius: 99px; }
+.rc-sk-caption { margin-top: 12px; }
+.rc-sk-fan { animation: fui-skeleton-pulse 1.6s ease-in-out infinite; }
+.rc-sk-fan > * { background: var(--placeholder); }
 
 /* the posters, held like a hand of cards */
 .rc-fan { position: relative; flex: none; width: clamp(280px, 30vw, 430px); aspect-ratio: 1.22; margin-right: clamp(0px, 2vw, 28px); }
-.rc-fan img { position: absolute; left: 50%; bottom: 4%; width: 39%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 9px; box-shadow: 0 16px 40px color-mix(in srgb, var(--shadow) 60%, transparent), 0 0 0 1px color-mix(in srgb, var(--tint) 7%, transparent);
+.rc-fan > * { position: absolute; left: 50%; bottom: 4%; width: 39%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 9px; box-shadow: 0 16px 40px color-mix(in srgb, var(--shadow) 60%, transparent), 0 0 0 1px color-mix(in srgb, var(--tint) 7%, transparent);
   transform-origin: 50% 135%; transform: translateX(-50%) rotate(var(--r, 0deg)); transition: transform 500ms cubic-bezier(.2, .8, .2, 1); }
-.rc-fan img:nth-child(1) { --r: 0deg; z-index: 5; }
-.rc-fan img:nth-child(2) { --r: -13deg; z-index: 4; filter: brightness(.86); }
-.rc-fan img:nth-child(3) { --r: 13deg; z-index: 3; filter: brightness(.86); }
-.rc-fan img:nth-child(4) { --r: -26deg; z-index: 2; filter: brightness(.7); }
-.rc-fan img:nth-child(5) { --r: 26deg; z-index: 1; filter: brightness(.7); }
-.rc-anim .rc-hero.rc-reveal:not(.is-in) .rc-fan img { transform: translateX(-50%) rotate(0deg); }
+.rc-fan > *:nth-child(1) { --r: 0deg; z-index: 5; }
+.rc-fan > *:nth-child(2) { --r: -13deg; z-index: 4; filter: brightness(.86); }
+.rc-fan > *:nth-child(3) { --r: 13deg; z-index: 3; filter: brightness(.86); }
+.rc-fan > *:nth-child(4) { --r: -26deg; z-index: 2; filter: brightness(.7); }
+.rc-fan > *:nth-child(5) { --r: 26deg; z-index: 1; filter: brightness(.7); }
+.rc-anim .rc-hero.rc-reveal:not(.is-in) .rc-fan > * { transform: translateX(-50%) rotate(0deg); }
 
 .rc-wave-wrap { margin: clamp(36px, 6vw, 80px) 0 0; min-width: 0; }
 .rc-wave { display: grid; align-items: center; gap: clamp(1px, .35vw, 4px); height: clamp(90px, 13vw, 170px); border-block: 1px solid var(--border-soft); }
@@ -962,8 +973,8 @@ a.chip-link:hover { border-color: var(--accent); color: var(--text); text-decora
 .rc-anim .rc-chapter.rc-reveal.is-in > * { opacity: 1; transform: none; transition: opacity 400ms ease, transform 400ms ease; transition-delay: calc(var(--i, 0) * 70ms); }
 @media (prefers-reduced-motion: reduce) {
   .rc-anim .rc-hero.rc-reveal .rc-hero-main, .rc-anim .rc-credits.rc-reveal .rc-credit, .rc-anim .rc-chapter.rc-reveal > * { opacity: 1; transform: none; transition: none; }
-  .rc-anim .rc-hero.rc-reveal .rc-wave-bar, .rc-anim .rc-hero.rc-reveal .rc-fan img { transform: none; transition: none; }
-  .rc-anim .rc-hero.rc-reveal .rc-fan img { transform: translateX(-50%) rotate(var(--r, 0deg)); }
+  .rc-anim .rc-hero.rc-reveal .rc-wave-bar, .rc-anim .rc-hero.rc-reveal .rc-fan > * { transform: none; transition: none; }
+  .rc-anim .rc-hero.rc-reveal .rc-fan > * { transform: translateX(-50%) rotate(var(--r, 0deg)); }
 }
 
 @media (max-width: 900px) {

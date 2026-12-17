@@ -1167,6 +1167,11 @@ Learned from real exports; also documented at the top of `import.rs`.
     plays once, never milliseconds: a stopwatch in an unoptimised test measures the machine.
 24. What `StoryYear::from_recap` reads is held to what `recap::build` writes by `the_story_reads_everything_build_writes`:
     a key renamed in one of them fails it, where it used to drop a card in silence.
+25. **`in_progress` is true for the current calendar year only.** The story says "so far" by it, at its start and its end. The
+    last twelve months are whole whenever they are asked for, so they never say it.
+26. **The recap's skeleton is the recap's own parts** (`ui/src/recap/skeleton.tsx`): its classes, its eyebrows and its tiles,
+    with bars over the page's own sentences, so that lines break where they will and nothing moves when the year arrives.
+    The waveform and the bars in it are grey: lit, they would pass for somebody's figures.
 
 ## Library health (`health.rs`, Server → Library health, `/server/health`, 2.2.0)
 

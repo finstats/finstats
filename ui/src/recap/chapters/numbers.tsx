@@ -13,6 +13,7 @@ export function Numbers() {
   const { recap, voice } = useYear();
   const { totals, rewatch } = recap;
   const streak = recap.records.longest_streak;
+  const longStreak = streak && streak.days > 1 ? streak : undefined;
   const hours = hoursOf(totals.watch_s), days = hours / 24;
   const daysSaid = days >= 10 ? Math.round(days) : Math.round(days * 10) / 10;
 
@@ -35,32 +36,52 @@ export function Numbers() {
         {orStop(days >= 1 && t('pages.recap.numbers_days', { count: daysSaid }))}
       </>}
     >
-      <div className="rc-tiles">
-        <Tile icon="play" label={t('pages.recap.plays_label')}><CountUp to={totals.plays} /></Tile>
-        <Tile icon="clock" label={t('terms.watch_time')} title={durationExact(totals.watch_s)}>
-          <CountUp to={hours} format={(n) => t('units.hours', { count: rounded(n, hours >= 10) })} />
-        </Tile>
-        <Tile icon="layers" label={t('pages.recap.tile_titles')}><CountUp to={totals.distinct_items} /></Tile>
-        <Tile icon="calendar" label={t('pages.recap.tile_days')}><CountUp to={totals.active_days} /></Tile>
-        {streak && streak.days > 1 ? (
-          <Tile icon="flame" label={t('pages.recap.tile_streak')} title={dayRange(streak.from, streak.to)}>
-            <CountUp to={streak.days} />
-          </Tile>
-        ) : <Tile icon="flame" label={t('pages.recap.tile_streak')}>{t('common.none')}</Tile>}
-        {rewatch ? (
-          <Tile
-            icon="repeat"
-            label={t('pages.recap.tile_rewatches')}
-            title={voice.form === 'you'
-              ? t('pages.recap.rewatch_you', { count: rewatch.rewatches })
-              : t('pages.recap.rewatch_other', { count: rewatch.rewatches })}
-          >
-            <CountUp to={rewatch.share * 100} format={(n) => pct(Math.round(n) / 100)} />
-          </Tile>
-        ) : <Tile icon="repeat" label={t('pages.recap.tile_rewatches')}>{t('common.none')}</Tile>}
-      </div>
+      <NumberTiles
+        figure={(tile) => {
+          switch (tile) {
+            case 'plays': return <CountUp to={totals.plays} />;
+            case 'time': return <CountUp to={hours} format={(n) => t('units.hours', { count: rounded(n, hours >= 10) })} />;
+            case 'titles': return <CountUp to={totals.distinct_items} />;
+            case 'days': return <CountUp to={totals.active_days} />;
+            case 'streak': return longStreak ? <CountUp to={longStreak.days} /> : t('common.none');
+            case 'rewatches':
+              return rewatch ? <CountUp to={rewatch.share * 100} format={(n) => pct(Math.round(n) / 100)} /> : t('common.none');
+          }
+        }}
+        hints={{
+          time: durationExact(totals.watch_s),
+          streak: longStreak && dayRange(longStreak.from, longStreak.to),
+          rewatches: rewatch && t(`pages.recap.rewatch_${voice.form === 'you' ? 'you' : 'other'}`, { count: rewatch.rewatches }),
+        }}
+      />
       <MadeOf totals={totals} />
     </Chapter>
+  );
+}
+
+type TileName = 'plays' | 'time' | 'titles' | 'days' | 'streak' | 'rewatches';
+
+interface NumberTilesProps {
+  figure: (tile: TileName) => ReactNode;
+  hints?: Partial<Record<TileName, string | null>>;
+}
+
+/** What the year is counted in. */
+export function NumberTiles({ figure, hints = {} }: NumberTilesProps) {
+  const tiles: [TileName, IconName, string][] = [
+    ['plays', 'play', t('pages.recap.plays_label')],
+    ['time', 'clock', t('terms.watch_time')],
+    ['titles', 'layers', t('pages.recap.tile_titles')],
+    ['days', 'calendar', t('pages.recap.tile_days')],
+    ['streak', 'flame', t('pages.recap.tile_streak')],
+    ['rewatches', 'repeat', t('pages.recap.tile_rewatches')],
+  ];
+  return (
+    <div className="rc-tiles">
+      {tiles.map(([name, icon, label]) => (
+        <Tile key={name} icon={icon} label={label} title={hints[name] ?? undefined}>{figure(name)}</Tile>
+      ))}
+    </div>
   );
 }
 
