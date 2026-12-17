@@ -85,7 +85,7 @@ use state::{AppState, JfConfig, Settings};
 const USAGE: &str = "FinStats: playback statistics for Jellyfin
 
 USAGE:
-    FinStats                            Run the server
+    finstats                            Run the server
     finstats import-jellystat <file>    Import a Jellystat backup (.jsonl / .json), then exit
     finstats import-streamystats <file> Import a Streamystats backup (.json), then exit
     finstats backup                     Write a backup into <data dir>/backups, then exit
@@ -1201,6 +1201,17 @@ mod tests {
         assert!(matches!(parse(&["restore", "--with-settings", "c.jsonl.gz"]).unwrap(), Command::Restore(p, true) if p == std::path::Path::new("c.jsonl.gz")));
         assert!(parse(&["restore", "c.jsonl.gz", "--with-setting"]).is_err(), "a mistyped flag was taken for nothing");
         assert!(USAGE.contains("restore <file> [--with-settings]"));
+    }
+
+    /// The name is FinStats; the command is `finstats`, and that is what somebody types. The line for running the
+    /// server said `FinStats`, which no shell finds.
+    #[test]
+    fn the_usage_names_every_command_as_it_is_typed() {
+        let commands: Vec<&str> = USAGE.lines().skip_while(|l| *l != "USAGE:").skip(1).take_while(|l| !l.is_empty()).filter(|l| l.starts_with("    ") && !l.starts_with("     ")).collect();
+        assert!(commands.len() >= 6, "{commands:?}");
+        for line in commands {
+            assert!(line.trim_start().starts_with("finstats"), "{line}");
+        }
     }
 
     /// `docker exec finstats finstats backup` runs as root, past the entrypoint that drops to the data folder's owner,
