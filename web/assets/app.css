@@ -1233,7 +1233,9 @@ button.ep[aria-disabled="true"]:hover { filter: none; outline: 0; }
 /* same head height with or without artwork, so the numbers line up across a row of cards */
 .lib-card .lib-head { min-height: 46px; }
 .lib-art-lg { width: 176px; height: 99px; border-radius: 8px; }
-@media (max-width: 560px) { .lib-art-lg { width: 120px; height: 68px; } }
+/* …and on its own page, where the header would go up under the reader once the picture turned out not to be there */
+.lib-page-header { min-height: 99px; }
+@media (max-width: 560px) { .lib-art-lg { width: 120px; height: 68px; } .lib-page-header { min-height: 68px; } }
 
 /* ---------------------------------------------------------------- security: world map & alerts */
 .stack-sm > * + * { margin-top: 14px; }

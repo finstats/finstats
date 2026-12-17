@@ -191,10 +191,11 @@ export function LibraryPage({ params, query }: PageProps) {
 }
 
 function LibraryHeader({ library, failed }: { library: Library | undefined; failed: boolean }) {
-  if (!library && failed) return <PageHeader title={t('pages.libraries.library')} />;
+  if (!library && failed) return <PageHeader className="lib-page-header" title={t('pages.libraries.library')} />;
   if (!library) {
     return (
       <PageHeader
+        className="lib-page-header"
         title={<SkeletonLine width="200px" height={22} />}
         sub={<SkeletonLine width="260px" height={10} />}
         right={<Skeleton className="lib-art lib-art-lg" />}
@@ -203,6 +204,7 @@ function LibraryHeader({ library, failed }: { library: Library | undefined; fail
   }
   return (
     <PageHeader
+      className="lib-page-header"
       title={library.name}
       sub={listed(
         kindLabel(library),

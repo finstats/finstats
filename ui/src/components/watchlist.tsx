@@ -41,6 +41,7 @@ const offered = (title: Title) =>
 
 const listed = shared<Entry[] | null>(null);
 let asked: Promise<Entry[]> | null = null;   // the list, on its way or here; null: ask again
+let arrived: Promise<Entry[]> | null = null;   // the one whose answer is here
 // Any write may have changed it (and a sign-out certainly has): it is asked for again next time.
 onViewCacheCleared(() => { asked = null; });
 
@@ -49,6 +50,7 @@ function entries(): Promise<Entry[]> {
   const mine: Promise<Entry[]> = api.get('/me/watchlist/keys').then(
     (answer) => {
       const list = answer.entries || [];
+      arrived = mine;
       if (!asked || asked === mine) listed.set(list);   // else a newer answer is on its way
       return list;
     },
@@ -58,6 +60,14 @@ function entries(): Promise<Entry[]> {
     },
   );
   return asked = mine;
+}
+
+/** Is it known what is on the list? Asked for, when it is not. An answer that never comes leaves it unknown, and so does a
+ *  server without one. */
+export function useWatchlistKnown(): boolean {
+  const [known, setKnown] = useState(() => asked !== null && asked === arrived);
+  useEffect(() => { if (hasWatchlist()) entries().then(() => setKnown(true), () => {}); }, []);
+  return known;
 }
 
 const same = (a: string | null, b: string | number | null | undefined) => b != null && a === String(b);
@@ -139,10 +149,9 @@ export function WatchToggle(props: WatchToggleProps) {
 
 function Toggle({ title, compact, name, keepFocus, ofShow }: WatchToggleProps) {
   const list = useShared(listed);
-  const [known, setKnown] = useState(false);
+  const known = useWatchlistKnown();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState('');
-  useEffect(() => { entries().then(() => setKnown(true), () => {}); }, []);   // an answer that never comes leaves it hidden
 
   const entry = list ? entryFor(list, title) : undefined;
   const add = ofShow ? t('watchlist_toggle.add_show') : t('watchlist_toggle.add');

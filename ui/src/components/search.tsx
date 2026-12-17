@@ -5,7 +5,7 @@ import { type Ref, type RefObject, useEffect, useMemo, useState } from 'react';
 import { Avatar, Poster } from '@/components/media';
 import { Icon } from '@/components/ui/icon';
 import { type SearchGroup, SearchPanel, type SearchRow } from '@/components/ui/search';
-import { watchable, WatchToggle } from '@/components/watchlist';
+import { useWatchlistKnown, watchable, WatchToggle } from '@/components/watchlist';
 import { api, type ApiError, isAbort } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { type NavItem, navItems } from '@/lib/nav';
@@ -52,7 +52,8 @@ function pagesFor(words: string, pages: NavItem[]): Group {
   };
 }
 
-function groupsOf({ users = [], items = [], people = [] }: Found): Group[] {
+/** `canList`: a title can go on the watchlist. Not before the list is known, or the foot would offer keys that do nothing. */
+function groupsOf({ users = [], items = [], people = [] }: Found, canList: boolean): Group[] {
   return [
     {
       title: t('search.users'),
@@ -65,7 +66,7 @@ function groupsOf({ users = [], items = [], people = [] }: Found): Group[] {
         href: `/items/${item.id}`,
         sub: [TYPE[item.type] || item.type, item.sub || item.year].filter(Boolean).join(' · '),
         thumb: <Poster id={item.image_item_id || item.id} name={item.name} size="xs" />,
-        keep: watchable(item.type) && <WatchToggle title={{ item_id: item.id }} compact name={item.name} keepFocus />,
+        keep: canList && watchable(item.type) && <WatchToggle title={{ item_id: item.id }} compact name={item.name} keepFocus />,
       })),
     },
     {
@@ -81,17 +82,16 @@ function groupsOf({ users = [], items = [], people = [] }: Found): Group[] {
 }
 
 /** What the server found for `words`, a moment after they were typed; null until it has answered these words. */
-function useFound(words: string): { groups: Group[]; failed?: boolean } | null {
-  const [answer, setAnswer] = useState<{ words: string; groups: Group[]; failed?: boolean } | null>(null);
+function useFound(words: string): { found: Found; failed?: boolean } | null {
+  const [answer, setAnswer] = useState<{ words: string; found: Found; failed?: boolean } | null>(null);
   useEffect(() => {
     if (!words) return;
     const abort = new AbortController();
     const typed = setTimeout(async () => {
       try {
-        const found = await api.get('/search', { q: words, limit: 12 }, { signal: abort.signal });
-        setAnswer({ words, groups: groupsOf(found) });
+        setAnswer({ words, found: await api.get('/search', { q: words, limit: 12 }, { signal: abort.signal }) });
       } catch (e) {
-        if (!isAbort(e) && (e as ApiError).status !== 401) setAnswer({ words, groups: [], failed: true });
+        if (!isAbort(e) && (e as ApiError).status !== 401) setAnswer({ words, found: {}, failed: true });
       }
     }, TYPING_MS);
     return () => { clearTimeout(typed); abort.abort(); };
@@ -112,10 +112,12 @@ export function FinStatsSearch({ onPick, onEscape, ref, inputRef }: FinStatsSear
   const [typed, setTyped] = useState('');
   const words = typed.trim();
   const pages = useMemo(navItems, []);
-  const found = useFound(words);
+  const answer = useFound(words);
+  const listKnown = useWatchlistKnown();
+  const groups = useMemo(() => (answer ? groupsOf(answer.found, listKnown) : []), [answer, listKnown]);
 
   let note = t('search.searching');
-  if (found) note = found.failed ? t('search.unavailable') : t('search.no_match', { query: words });
+  if (answer) note = answer.failed ? t('search.unavailable') : t('search.no_match', { query: words });
 
   return (
     <SearchPanel<Row>
@@ -125,7 +127,7 @@ export function FinStatsSearch({ onPick, onEscape, ref, inputRef }: FinStatsSear
       label={t('search.label')}
       value={typed}
       onChange={setTyped}
-      groups={[pagesFor(words, pages), ...(found?.groups ?? [])]}
+      groups={[pagesFor(words, pages), ...groups]}
       note={words ? note : undefined}
       onPick={(row) => onPick(row.href)}
       onEscape={onEscape}
