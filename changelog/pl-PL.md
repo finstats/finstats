@@ -10,6 +10,74 @@ na zmianę. Bezpieczeństwo to coś, co ktoś mógł wykorzystać w złej wierze
 Stabilność to coś, co nie może już ulec awarii, zatrzymać się, wyciekać ani tracić danych, a Naprawiono to coś, co dawało
 błędną odpowiedź. Wydanie `x.y.0` ma pod nagłówkiem krótki wiersz tytułowy: aplikacja używa go jako nagłówka całej serii.
 
+## [2.5.0] - 2026-12-14
+
+FinUI w TypeScripcie, ulepszone API + serwer MCP
+
+### Added
+- **FinUI jest teraz w TypeScripcie**: komponenty, z których zbudowany jest FinStats, zostały napisane od nowa jako komponenty React w ścisłym TypeScripcie, podobnie jak FinMotion, który nadaje im ruch, i każda strona FinStats. Wygląda to jak wcześniej, a wybrany preset zachowuje swój kod. Budujesz coś własnego? Możesz je skopiować z `finui.finstats.no`, a dokumentacja ma przykład każdego z nich.
+- **Uprawnienia kluczy API**: klucz otwiera tylko to, co dla niego wybierzesz, wiersz po wierszu: Aktywność, Biblioteka, Zadania, Kopie zapasowe i dwadzieścia innych, każde do odczytu albo, tam gdzie jest co zmieniać, do edycji. Wybierz, czy czyta Twoje własne dane, czy dane wszystkich, z jakich adresów można go używać oraz kiedy zaczyna i przestaje działać. Zacznij od szablonu (kalendarz, pulpit, asystent AI, skrypt kopii zapasowych) albo od zera i zobacz wszystko prostymi słowami, zanim klucz powstanie. Klucz nigdy nie może więcej niż Ty.
+- **Zmiana i odnawianie klucza**: klucz można zmienić po utworzeniu. Po odnowieniu ten sam klucz dostaje nowy sekret, a stary od razu przestaje działać.
+- **Serwer MCP**: asystent AI może odpowiadać na pytania o to, co się tu ogląda, pod adresem `/mcp`, używając jednego z Twoich kluczy API. Dostaje tylko te narzędzia, które otwiera ten klucz. W Ustawienia → API i MCP jest adres i to, co trzeba wkleić do asystenta. To, co asystent czyta, trafia do firmy, która za nim stoi.
+- **Logowanie przez szybkie łączenie (Quick Connect)**: strona logowania pokazuje kod, zatwierdzasz go w Jellyfin tam, gdzie masz już otwartą sesję, i nie wpisujesz żadnego hasła. Jest dostępne, gdy szybkie łączenie jest włączone w Jellyfin.
+- **API opisuje się samo**: `/api/openapi.json` wymienia każdy punkt końcowy z uprawnieniem, którego wymaga, a `/api/keys/verify` mówi kluczowi, co może robić.
+- **Własne szablony kluczy API**: *Zapisz jako szablon…* zachowuje pod wybraną nazwą uprawnienia klucza i to, czyje dane czyta, a szablon pojawia się w sekcji *Twoje szablony* przy tworzeniu klucza, obok tych, które FinStats ma od początku.
+- **Eksport i import uprawnień klucza**: to, co klucz może robić, jako kilka wierszy JSON do skopiowania lub pobrania, nigdy sam klucz. *Importuj uprawnienia* wypełnia nimi formularz i nic nie powstaje, dopóki wszystkiego nie przejrzysz.
+- **Ekran na czas aktualizacji bazy danych**: gdy aktualizacja zmienia strukturę bazy danych, każda strona pokazuje, jak daleko zaszła, krok po kroku, razem z pozostałym czasem, a FinStats otwiera się sam, gdy jest gotowa. Dotąd w tym czasie nic nie odpowiadało.
+- **Dokładnie te dni, które chcesz**: obok stałych zakresów *Własny* otwiera kalendarz z suwakiem obejmującym całą historię. Wpisz pierwszy i ostatni dzień, naciśnij je albo przeciągnij, a potem *Zastosuj*; ostatnio używane zakresy tam zostają. Porównanie obejmuje tyle samo dni tuż przed, a adres to pamięta.
+
+### Changed
+- Ustawienia → Klucze API to teraz API i MCP. Twoje dotychczasowe klucze działają jak wcześniej, z dwoma wyjątkami: zdjęcie cudzego profilu publicznego i przywrócenie kopii zapasowej z kosza wymagają teraz zalogowanej przeglądarki.
+- Dla skryptów, które czytają `/api/keys`: pola `scope` już nie ma, a `permissions` i `people` mówią, co otwiera klucz.
+- **Nowa, przyszłościowa struktura bazy danych**: pierwsze uruchomienie 2.5.0 przenosi do niej każde odtworzenie, każdy tytuł i każde konto, jeden raz. Najpierw powstaje kopia bazy danych, jak przed każdą aktualizacją, a aktualizacja wykonuje się w całości albo wcale: zatrzymana w połowie zostawia bazę taką, jaka była. Cztery miliony odtworzeń zajęły około minuty na szybkim dysku. Potrzebuje wolnego miejsca mniej więcej wielkości bazy danych i jednej dziesiątej więcej, a gdy jest go mniej, mówi o tym, zanim czegokolwiek dotknie.
+- Dla skryptów, które czytają API: identyfikatory osób, tytułów, bibliotek i obsady zaczynają się teraz od `1:` (`1:c41d77aa…`). Identyfikator bez tego początku jest nadal przyjmowany wszędzie tam, gdzie się o niego prosi, więc zapisane odnośniki i skrypty działają dalej.
+- Kopii zapasowej utworzonej przez 2.5.0 nie przywróci starszy FinStats. Kopia zapasowa ze starszego FinStats przywraca się jak wcześniej.
+- **Inny okres przenosi stronę do siebie**: słupki wykresu przesuwają się na nowe miejsca, liczby się obracają, a ich litery stoją spokojnie, i strona nie ciemnieje już podczas wczytywania.
+
+### Performance
+- Strony otwierają się, wczytując mniej: pulpit pobiera około połowy dotychczasowego JavaScriptu, w siódmej części plików, a układ *W stylu Tautulli* mniej niż połowę.
+- Karty Podsumowania i ich archiwum ZIP są rysowane szybciej: nie czytają już danych pełnoekranowej historii, których żadna karta nie pokazuje.
+- Odczyt biblioteki, import i przywracanie nie zapisują już od nowa każdego odtworzenia, którego tytułu nie ma w bibliotece, więc przy dużej historii baza danych jest zablokowana krócej.
+- *Strumienie naraz* potrzebują przy dużej historii ósmej części pamięci.
+- Pliki FinUI i FinMotion, arkusz stylów presetu i Lista zmian kosztują serwer znacznie mniej przy każdej odpowiedzi.
+- Lista zmian nie wczytuje już i nie rysuje wszystkich wersji naraz, co urosło do 150 KB i 8000 elementów na stronie: otwiera się na najnowszych wersjach i pobiera starsze, gdy do nich przewijasz albo wybierasz jedną z listy wersji. Adres wskazuje wersję, którą czytasz (`/changelog#v2.3.0`), więc odnośnik, ponowne wczytanie i przejście wstecz wracają do niej. `GET /api/changelog` odpowiada dwiema najnowszymi wersjami i listą wszystkich wersji, a resztę podaje po `from` i `limit`.
+- Kopia robiona przed aktualizacją powstaje szybciej, zwłaszcza na dysku twardym: plik bazy danych jest kopiowany taki, jaki jest, a tam, gdzie dysk potrafi współdzielić dane między dwoma plikami (Btrfs, XFS), nie zajmuje to ani czasu, ani miejsca.
+- Pozostałe zakresy strony są pobierane, gdy oglądasz pierwszy, więc pojawiają się od razu.
+
+### Stability
+- FinStats nie zajmuje już jednego rdzenia procesora nawet przez godzinę po tym, jak połączenie zostało zerwane, wróciło i zostało zerwane ponownie.
+- Przywracanie, które przerwano i uruchomiono ponownie, przynosi teraz osie czasu wstrzymań i przewinięć dla odtworzeń zapisanych przy pierwszym uruchomieniu.
+- Kopia zapasowa z niemożliwym numerem sezonu lub odcinka jest przywracana bez tego numeru i nie zatrzymuje się już na ostatnim kroku, a oś czasu nie zawodzi już przy takich numerach.
+- Zapis ustawień, którego połączenie zostało zerwane, nie jest już stosowany w połowie: strona pokazywała stare wartości aż do ponownego uruchomienia.
+- Pętla działająca w tle, która ulegnie awarii, jest zapisywana w dzienniku i uruchamiana ponownie, a wcześniej nie działała aż do ponownego uruchomienia.
+- Po porzuceniu wstrzymanego odtwarzania FinStats mógł przez kilka minut pytać Jellyfin o sesje mniej więcej raz na sekundę, choć nic nie było odtwarzane. Teraz pozostaje bezczynny.
+- Powolnego Jellyfin nie pytają już o jego zadania wszystkie otwarte strony Serwer naraz, a Sonarr lub Radarr, który się zawiesił, nie opóźnia już informacji *gotowe do obejrzenia*.
+- Wczytanie nowej bazy geolokalizacji nie blokuje już serwera na maszynie z jednym rdzeniem, a ukończone pobieranie nie jest już odrzucane, gdy harmonogram sprawdza je w tej samej chwili.
+- Karty są rysowane po dwie naraz, a dla opublikowanych linków po jednej, także wtedy, gdy żądanie karty zostanie porzucone, a narysowana karta jest zachowywana dla następnego żądania.
+- Podczas odtwarzania Jellyfin jest znów pytany raz na sekundę. Po godzinach bez odtwarzania mógł być pytany dwa razy, aż limit zostawiał luki, w których pauza lub przeskok były zauważane późno.
+- Zakończone odtwarzanie nie jest już zgłaszane jako rozpoczęte i zatrzymane kilka razy z rzędu, co mogła powodować stara lista z Jellyfina.
+
+### Fixed
+- Usługa, która wróciła dwa razy w krótkim odstępie, mogła zostać z *nie odpowiada* jako ostatnim powiadomieniem.
+- *Jellyfin znowu odpowiada* jest wysyłane, gdy FinStats uruchomiono ponownie w czasie awarii, a o usuniętym połączeniu nie jest wysyłana żadna wiadomość.
+- Historia powiadomień pokazuje tyle zdarzeń, o ile poproszono, gdy miejsc docelowych jest więcej niż cztery.
+- E-mail nie jest już wysyłany dwa razy, gdy serwer poczty wolno zamyka połączenie.
+- Teraz odtwarzane nadąża za strumieniami podczas długiego importu lub przywracania, a wcześniej stało w miejscu, dopóki nie dało się znów pisać do bazy danych.
+- Import, przywracanie ani usunięte odtworzenie nie są już zgłaszane jako nieudane, gdy nie powiodło się tylko późniejsze ustalanie, kto oglądał razem, a usunięte odtworzenie zawsze trafia do dziennika audytu.
+- Import Streamystats, któremu zabraknie miejsca, mówi o tym, zamiast twierdzić, że plik nie jest kopią zapasową Streamystats, a sesja z niemożliwą datą nie dodaje już swojej osoby.
+- Historia pobierania jest odczytywana ponownie po masowej zmianie nazw w Sonarr lub po długiej przerwie i nie zawodzi już na niemożliwych rozmiarach.
+- Kolejka pobierania opróżnia się po usunięciu ostatniego Sonarr lub Radarr, a tytuł, o który poproszono ponownie po jego usunięciu, jest sprawdzany ponownie w ciągu kwadransa.
+- Półka *Ostatnio dodane* nie zawodzi już u wszystkich, gdy jeden plik ma datę z dalekiej przyszłości.
+- Zaimportowane odtworzenie odcinka zachowuje swój sezon, gdy biblioteka nie ma dla niego numerów.
+- *Pobierz brakujące portrety* podaje *bez odpowiedzi* dla osób, o które nie udało się zapytać Jellyfin, a wcześniej podawało *bez zdjęcia gdziekolwiek*.
+- Pierwsze użycie nowego klucza API jest zapisywane w dzienniku audytu raz, także wtedy, gdy pierwsze żądania przychodzą jednocześnie.
+- Menedżer, któremu odmówiono zapisu lub zadania, nie musi już czekać minuty, aby spróbować ponownie.
+- W Ustawieniach *Spróbuj ponownie* działa po nieudanym wczytaniu ustawień, *Niepowiązane multimedia* mówią, że listy nie udało się odczytać, zamiast twierdzić, że wszystko jest powiązane, a strona, której pliki nie dotarły, proponuje ponowne wczytanie.
+- Opublikowany profil nie pokazuje już tytułu bez nazwy jako pustego wiersza.
+- Strona nie przesuwa się już, gdy pojawiają się liczby: to, co podczas wczytywania zastępuje kafelki, nagłówki i *Teraz odtwarzane*, ma rozmiar tego, co nadejdzie, a *Teraz odtwarzane* nie wygląda już tak, jakby ktoś coś oglądał, gdy nikt nie ogląda.
+- *Teraz pobierane* na pulpicie nie miga już przy zmianie okresu.
+- Opowieść w podsumowaniu mówi *jak dotąd*, dopóki rok się nie skończył, a wyniki zadań i audytu są zielone, żółte lub czerwone, tak jak miało być.
+
 ## [2.4.1] - 2026-12-14
 
 ### Changed

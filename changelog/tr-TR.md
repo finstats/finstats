@@ -10,6 +10,74 @@ hafif hale gelen bir şey; Kararlılık, artık çökmeyen, durmayan, sızıntı
 Düzeltildi ise yanlış yanıt veren bir şey. Bir `x.y.0` sürümü başlığının altında kısa bir başlık satırı taşır: uygulama
 bu başlığı tüm serinin manşeti olarak kullanır.
 
+## [2.5.0] - 2026-12-14
+
+TypeScript ile FinUI, geliştirilmiş API + MCP sunucusu
+
+### Added
+- **FinUI artık TypeScript**: FinStats'ı oluşturan bileşenler katı TypeScript ile React bileşenleri olarak yeniden yazıldı; onlara hareket veren FinMotion ve FinStats'ın her sayfası da öyle. Görünüm eskisi gibi, seçtiğiniz ön ayar da kodunu koruyor. Kendiniz bir şey mi geliştiriyorsunuz? Onları `finui.finstats.no` adresinden kopyalayabilirsiniz; belgelerde her birinin bir örneği var.
+- **API anahtarları için izinler**: bir anahtar yalnızca onun için seçtiklerinizi açar, her seferinde bir satır: Etkinlik, Kütüphane, Görevler, Yedekler ve yirmi tane daha; her biri okumak ya da değiştirilecek bir şey varsa düzenlemek için. Kendi verilerinizi mi yoksa herkesinkini mi okuyacağını, hangi adreslerden kullanılabileceğini ve ne zaman başlayıp biteceğini seçin. Bir şablonla (takvim, gösterge paneli, yapay zekâ asistanı, yedekleme betiği) ya da boştan başlayın ve anahtar oluşturulmadan önce hepsini açık bir dille görün. Bir anahtar asla sizin yapabildiğinizden fazlasını yapmaz.
+- **Anahtarı değiştirme ya da yenileme**: bir anahtar oluşturulduktan sonra değiştirilebilir. Yenilendiğinde aynı anahtar yeni bir gizli değer alır ve eskisi hemen çalışmayı bırakır.
+- **MCP sunucusu**: bir yapay zekâ asistanı, API anahtarlarınızdan biriyle `/mcp` adresinde burada izlenenler hakkındaki soruları yanıtlayabilir. Yalnızca o anahtarın açtığı araçları alır. Adres ve asistana yapıştıracaklarınız Ayarlar → API ve MCP bölümündedir. Asistanın okudukları, arkasındaki şirkete gider.
+- **Hızlı Bağlan (Quick Connect) ile oturum açma**: oturum açma sayfası bir kod gösterir, onu zaten oturum açmış olduğunuz Jellyfin’de onaylarsınız ve parola yazılmaz. Jellyfin’de Hızlı Bağlan açıksa sunulur.
+- **API kendini tanıtıyor**: `/api/openapi.json` her uç noktayı gerektirdiği izinle listeler, `/api/keys/verify` ise bir anahtara neler yapabileceğini söyler.
+- **API anahtarları için kendi şablonlarınız**: *Şablon olarak kaydet…* bir anahtarın izinlerini ve kimin verilerini okuduğunu bir adla saklar; bu şablon, anahtar oluştururken FinStats ile gelenlerin yanında *Şablonlarınız* altında durur.
+- **Bir anahtarın izinlerini dışa ve içe aktarma**: bir anahtarın neler yapabileceği, kopyalanacak ya da indirilecek birkaç satırlık JSON olarak; anahtarın kendisi asla. *İzinleri içe aktar* formu bununla doldurur ve siz gözden geçirene kadar hiçbir şey oluşturulmaz.
+- **Veritabanı güncellenirken bir ekran**: bir güncelleme veritabanının yapısını değiştirdiğinde her sayfa, güncellemenin nereye vardığını adım adım ve kalan süreyle birlikte gösterir; bittiğinde FinStats kendiliğinden açılır. Şimdiye kadar bu sürerken hiçbir şey yanıt vermiyordu.
+- **İstediğin günler**: hazır aralıkların yanındaki *Özel*, tüm geçmişi kapsayan kaydırıcılı bir takvim açar. İlk ve son günü yaz, üzerlerine bas ya da sürükle, sonra *Uygula*; son kullandıkların orada kalır. Hemen önceki aynı sayıda günle karşılaştırılır ve adres bunu hatırlar.
+
+### Changed
+- Ayarlar → API anahtarları artık API ve MCP adını taşıyor. Elinizdeki anahtarlar iki istisna dışında eskisi gibi çalışır: başka birinin herkese açık profilini kaldırmak ve bir yedeği çöp kutusundan geri getirmek artık oturum açılmış bir tarayıcı gerektirir.
+- `/api/keys` okuyan betikler için: `scope` kalktı; bir anahtarın neyi açtığını `permissions` ve `people` söyler.
+- **Veritabanı için yeni, geleceğe hazır bir yapı**: 2.5.0 sürümünün ilk başlatılışı her oynatmayı, içeriği ve hesabı bir kereliğine bu yapıya taşır. Her güncellemeden önce olduğu gibi önce veritabanının bir kopyası alınır ve güncelleme ya hep ya hiçtir: yarıda durdurulursa veritabanı eskisi gibi kalır. Dört milyon oynatma hızlı bir diskte yaklaşık bir dakika sürdü. Yaklaşık veritabanının boyutu ve onda biri kadar daha boş alana ihtiyaç duyar; daha azı varsa hiçbir şeye dokunmadan önce bunu söyler.
+- API’yi okuyan betikler için: kişilerin, içeriklerin, kütüphanelerin ve oyuncuların kimlikleri artık `1:` ile başlar (`1:c41d77aa…`). Bu ön eki taşımayan bir kimlik, kimlik istenen her yerde hâlâ kabul edilir; böylece kaydedilmiş bağlantılar ve betikler çalışmaya devam eder.
+- 2.5.0 ile alınan bir yedek, daha eski bir FinStats ile geri yüklenemez. Daha eski bir FinStats’tan alınan yedek eskisi gibi geri yüklenir.
+- **Başka bir aralık sayfayı oraya taşır**: grafiğin sütunları yeni yerlerine kayar, sayılar harfleri sabit kalırken döner ve sayfa yüklenirken artık kararmaz.
+
+### Performance
+- Sayfalar daha az şey yükleyerek açılıyor: pano eskisinin yaklaşık yarısı kadar JavaScript'i, dosya sayısının yedide biriyle alıyor; *Tautulli tarzı* düzeni ise yarısından azını.
+- Yıl özeti kartları ve bunların ZIP dosyası daha çabuk çizilir: artık hiçbir kartın göstermediği tam ekran hikâyenin verilerini okumazlar.
+- Kütüphane okuması, içe aktarma ve geri yükleme artık içeriği kütüphanede olmayan her oynatmayı yeniden yazmaz; böylece büyük bir geçmişte veritabanı daha kısa süre kilitli kalır.
+- *Aynı anda akışlar* büyük bir geçmişte belleğin sekizde birine ihtiyaç duyar.
+- FinUI ve FinMotion dosyalarını, bir hazır ayarın stil sayfasını ve Sürüm notlarını yanıtlamak sunucuya çok daha aza mal olur.
+- Sürüm notları artık bütün sürümleri bir kerede yükleyip çizmiyor; bu, 150 KB’a ve sayfada 8000 öğeye ulaşmıştı: sayfa en yeni sürümlerle açılır ve eskilerini, onlara kaydırdıkça ya da sürüm listesinden birini seçtikçe getirir. Adres, okuduğunuz sürümü gösterir (`/changelog#v2.3.0`); böylece bir bağlantı, yeniden yükleme ve Geri oraya döner. `GET /api/changelog` en yeni iki sürümü ve bütün sürümlerin listesini yanıtlar, kalanı için `from` ve `limit` alır.
+- Güncellemeden önce alınan kopya daha çabuk hazırlanır, en çok da sabit diskte: veritabanının dosyası olduğu gibi kopyalanır ve diskin verileri iki dosya arasında paylaşabildiği yerde (Btrfs, XFS) ne zaman ne de yer alır.
+- Bir sayfanın diğer aralıkları sen ilkine bakarken yüklenir, bu yüzden hemen görünür.
+
+### Stability
+- FinStats, bir bağlantı kesilip geri geldikten ve yeniden kesildikten sonra artık bir işlemci çekirdeğini bir saate kadar meşgul etmez.
+- Yarıda kesilip yeniden çalıştırılan bir geri yükleme, ilk çalıştırmanın yazdığı oynatmaların duraklatma ve sarma zaman çizelgelerini artık getirir.
+- İmkânsız bir sezon ya da bölüm numarası taşıyan bir yedek o numara olmadan geri yüklenir ve artık son adımında durmaz; bir zaman çizelgesi de böyle numaralarda artık hata vermez.
+- Bağlantısı kopan bir ayar kaydı artık yarım uygulanmaz: sayfa, yeniden başlatılana kadar eski değerleri gösteriyordu.
+- Çöken bir arka plan döngüsü günlüğe yazılır ve yeniden başlatılır; eskiden yeniden başlatmaya kadar kapalı kalıyordu.
+- Duraklatılmış bir oynatma terk edildikten sonra FinStats, hiçbir şey oynatılmazken Jellyfin’e birkaç dakika boyunca yaklaşık saniyede bir oturumları sorabiliyordu. Artık boşta bekler.
+- Yavaş bir Jellyfin’e görevleri artık açık olan her Sunucu sayfası tarafından aynı anda sorulmaz ve takılan bir Sonarr ya da Radarr artık *izlemeye hazır* bilgisini bekletmez.
+- Yeni bir konum veritabanının devreye alınması tek çekirdekli bir makinede artık sunucuyu durdurmaz ve zamanlayıcı aynı anda baktığında tamamlanmış bir indirme artık atılmaz.
+- Kartlar ikişer ikişer, yayımlanmış bağlantılar için birer birer çizilir; bir kart isteği terk edildiğinde de böyledir ve çizilen kart bir sonraki istek için saklanır.
+- Bir şey oynatılırken Jellyfin'e yeniden saniyede bir kez soruluyor. Saatlerce oynatma olmadığında bu iki kez olabiliyordu; sonunda bir sınır, duraklatmanın veya atlamanın geç fark edildiği boşluklar bırakıyordu.
+- Bitmiş bir oynatmanın art arda birkaç kez başlayıp durduğu artık söylenmiyor; buna Jellyfin'den gelen eski bir liste yol açabiliyordu.
+
+### Fixed
+- Kısa aralıkla iki kez geri gelen bir hizmetin son bildirimi *yanıt vermiyor* olarak kalabiliyordu.
+- FinStats kesinti sırasında yeniden başlatıldıysa da *Jellyfin yeniden yanıt veriyor* gönderilir ve kaldırılmış bir bağlantı hakkında bildirim gönderilmez.
+- Bildirim geçmişi, dörtten fazla hedef olduğunda da istenen sayıda olayı gösterir.
+- Posta sunucusu bağlantıyı kapatmakta ağır kaldığında bir e-posta artık iki kez gönderilmez.
+- Şimdi oynatılıyor, uzun bir içe aktarma ya da geri yükleme sırasında akışları izler; eskiden veritabanına yeniden yazılabilene kadar yerinde sayıyordu.
+- Bir içe aktarma, geri yükleme ya da silinen bir oynatma, yalnızca sonrasında kimin birlikte izlediğinin hesaplanması başarısız olduysa artık başarısız diye bildirilmez ve silinen bir oynatma her zaman denetim günlüğünde yer alır.
+- Yeri tükenen bir Streamystats içe aktarması, dosyanın bir Streamystats yedeği olmadığını değil, yerin tükendiğini söyler ve imkânsız bir tarih taşıyan bir oturum artık kişisini eklemez.
+- İndirme geçmişi, Sonarr’da toplu bir yeniden adlandırmadan ya da uzun bir duruştan sonra yeniden okunur ve artık imkânsız boyutlarda hata vermez.
+- Son Sonarr ya da Radarr kaldırıldığında indirme kuyruğu boşalır ve silindikten sonra yeniden istenen bir içeriğe çeyrek saat içinde yeniden bakılır.
+- Tek bir dosya çok uzak gelecekte bir tarih taşıdığında *Son eklenenler* rafı artık herkes için hata vermez.
+- İçe aktarılan bir bölüm oynatması, kütüphanede o bölümün numaraları yoksa da sezonunu korur.
+- *Eksik portreleri getir*, Jellyfin’den okunamayan kişiler için *yanıt alınamayan* der; eskiden *hiçbir yerde fotoğrafı olmayan* diyordu.
+- Yeni bir API anahtarının ilk kullanımı, ilk istekleri birlikte geldiğinde de denetim günlüğüne bir kez yazılır.
+- Kaydı ya da işi reddedilen bir yöneticinin yeniden denemek için artık bir dakika beklemesi gerekmez.
+- Ayarlar’da *Tekrar dene*, ayarlar yüklenemedikten sonra da çalışır; *Bağlanmamış medya*, listesi okunamadığında her şeyin bağlı olduğunu söylemek yerine bunu belirtir; dosyaları ulaşmayan bir sayfa da yeniden yüklemeyi önerir.
+- Yayımlanmış bir profil artık adı olmayan bir içeriği boş bir satır olarak listelemez.
+- Sayılar geldiğinde sayfa artık kaymaz: yüklenirken kutuların, başlıkların ve *Şimdi oynatılıyor* bölümünün yerinde duran şey, gelecek olanla aynı boyuttadır ve *Şimdi oynatılıyor* artık kimse bir şey izlemiyorken biri izliyormuş gibi görünmez.
+- Panodaki *Şimdi indirilenler* bölümü, aralık değiştiğinde artık yanıp sönmez.
+- Yıl bitmemişse özetin hikâyesi *şimdiye kadar* diyor; iş ve denetim sonuçları da amaçlandığı gibi yeşil, sarı veya kırmızı.
+
 ## [2.4.1] - 2026-12-14
 
 ### Changed

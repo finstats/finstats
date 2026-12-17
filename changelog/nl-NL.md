@@ -11,6 +11,74 @@ geworden, Stabiliteit iets wat niet meer kan crashen, vastlopen, lekken of gegev
 verkeerd antwoord gaf. Een `x.y.0`-versie heeft onder de kop een korte titelregel: die titel gebruikt de app als kop van
 de hele reeks.
 
+## [2.5.0] - 2026-12-14
+
+FinUI in TypeScript, verbeterde API + MCP-server
+
+### Added
+- **FinUI is nu TypeScript**: de onderdelen waaruit FinStats is gebouwd, zijn herschreven als React-componenten in strikt TypeScript, net als FinMotion, dat ze laat bewegen, en elke pagina van FinStats. Het ziet eruit als voorheen, en de preset die je koos, houdt zijn code. Bouw je zelf iets? Kopieer ze van `finui.finstats.no`; de documentatie heeft van elk een voorbeeld.
+- **Rechten voor API-sleutels**: een sleutel opent alleen wat je ervoor kiest, regel voor regel: Activiteit, Bibliotheek, Taken, Back-ups en nog twintig, elk om te lezen of, waar iets te wijzigen valt, te bewerken. Kies of hij je eigen gegevens leest of die van iedereen, vanaf welke adressen hij mag worden gebruikt, en wanneer hij begint en eindigt. Begin met een sjabloon (een agenda, een dashboard, een AI-assistent, een back-upscript) of met niets, en zie alles in gewone woorden voordat de sleutel wordt gemaakt. Een sleutel doet nooit meer dan je zelf mag.
+- **Een sleutel wijzigen of vernieuwen**: een sleutel kan worden gewijzigd nadat hij is gemaakt. Bij vernieuwen krijgt dezelfde sleutel een nieuw geheim, en het oude werkt meteen niet meer.
+- **MCP-server**: een AI-assistent kan vragen beantwoorden over wat hier wordt gekeken, op `/mcp`, met een van je API-sleutels. Hij krijgt alleen de hulpmiddelen die die sleutel opent. Bij Instellingen → API en MCP staan het adres en wat je in de assistent plakt. Wat de assistent leest, gaat naar het bedrijf erachter.
+- **Aanmelden met Quick Connect**: de aanmeldpagina toont een code, je keurt die goed in Jellyfin waar je al bent aangemeld, en er wordt geen wachtwoord ingevoerd. Het wordt aangeboden als Quick Connect in Jellyfin aanstaat.
+- **De API beschrijft zichzelf**: `/api/openapi.json` somt elk endpoint op met het recht dat het vraagt, en `/api/keys/verify` vertelt een sleutel wat hij mag.
+- **Eigen sjablonen voor API-sleutels**: *Opslaan als sjabloon…* bewaart de rechten van een sleutel en wiens gegevens onder een naam, en het staat onder *Je sjablonen* als je een sleutel maakt, naast de sjablonen die FinStats meelevert.
+- **De rechten van een sleutel exporteren en importeren**: wat een sleutel mag, als een paar regels JSON om te kopiëren of te downloaden, nooit de sleutel zelf. *Rechten importeren* vult het formulier in vanuit zo'n export, en er wordt niets gemaakt voordat je het hebt nagekeken.
+- **Een scherm terwijl de database wordt bijgewerkt**: wanneer een update de structuur van de database verandert, toont elke pagina hoe ver het is, stap voor stap, met de resterende tijd, en FinStats opent vanzelf wanneer het klaar is. Tot nu toe antwoordde er niets zolang dat liep.
+- **Precies de dagen die je wilt**: naast de vaste perioden opent *Aangepast* een kalender met een schuifregelaar over de hele geschiedenis. Typ de eerste en de laatste dag, druk erop of sleep ernaartoe, en kies *Toepassen*; de laatst gebruikte perioden staan daar. Er wordt vergeleken met evenveel dagen ervoor, en het adres onthoudt het.
+
+### Changed
+- Instellingen → API-sleutels heet nu API en MCP. De sleutels die je hebt blijven werken zoals voorheen, met twee uitzonderingen: iemands openbare profiel offline halen en een back-up uit de prullenbak terughalen vragen nu een aangemelde browser.
+- Voor scripts die `/api/keys` lezen: `scope` is weg, en `permissions` en `people` zeggen wat een sleutel opent.
+- **Een nieuwe, toekomstbestendige structuur voor de database**: de eerste start van 2.5.0 zet elke weergave, elke titel en elk account erin over, één keer. Eerst wordt een kopie van de database gemaakt, zoals vóór elke update, en de update is alles of niets: halverwege gestopt is de database zoals hij was. Vier miljoen weergaven duurden ongeveer een minuut op een snelle schijf. Er is vrije ruimte nodig van ongeveer de grootte van de database en een tiende erbij, en de update zegt dat voordat hij iets aanraakt wanneer er minder is.
+- Voor scripts die de API lezen: de id’s van personen, titels, bibliotheken en cast beginnen nu met `1:` (`1:c41d77aa…`). Een id zonder dat begin wordt nog steeds overal geaccepteerd waar er een wordt gevraagd, zodat opgeslagen links en scripts blijven werken.
+- Een back-up die door 2.5.0 is gemaakt, kan niet worden teruggezet door een oudere FinStats. Een back-up van een oudere FinStats wordt teruggezet zoals voorheen.
+- **Een andere periode brengt de pagina daarheen**: de kolommen van een grafiek schuiven naar hun nieuwe plaats, getallen rollen terwijl hun letters stil blijven staan, en de pagina wordt niet meer donkerder tijdens het laden.
+
+### Performance
+- Pagina's openen met minder om te laden: het dashboard haalt ongeveer half zoveel JavaScript op als eerst, in een zevende van de bestanden, en de indeling *Tautulli-stijl* minder dan de helft.
+- De Terugblik-kaarten en de ZIP ervan worden sneller getekend: ze lezen niet langer de gegevens van het verhaal op het volledige scherm, die geen enkele kaart toont.
+- Een leesronde van de bibliotheek, een import en een herstel herschrijven niet langer elke weergave waarvan de titel niet in de bibliotheek staat, zodat de database bij een grote geschiedenis korter vergrendeld is.
+- *Streams tegelijk* heeft bij een grote geschiedenis een achtste van het geheugen nodig.
+- De bestanden van FinUI en FinMotion, het stijlblad van een voorinstelling en de Wijzigingslog kosten veel minder om te beantwoorden.
+- De Wijzigingslog laadt en tekent niet langer alle versies in één keer, wat was gegroeid tot 150 KB en 8000 elementen op de pagina: hij opent met de nieuwste versies en haalt oudere op naarmate je ernaartoe scrolt of er een kiest uit de lijst met versies. Het adres noemt de versie die je leest (`/changelog#v2.3.0`), zodat een link, opnieuw laden en Terug er weer naartoe gaan. `GET /api/changelog` antwoordt met de twee nieuwste versies en een lijst van alle versies, en neemt `from` en `limit` voor de rest.
+- De kopie die vóór een update wordt gemaakt, is sneller, vooral op een harde schijf: het bestand van de database wordt gekopieerd zoals het is, en waar de schijf de gegevens tussen twee bestanden kan delen (Btrfs, XFS) kost dat geen tijd en geen ruimte.
+- De andere perioden van een pagina worden opgehaald terwijl je de eerste bekijkt, en verschijnen dus meteen.
+
+### Stability
+- FinStats houdt niet langer tot een uur lang één processorkern bezet nadat een verbinding wegviel, terugkwam en opnieuw wegviel.
+- Een herstel dat werd onderbroken en opnieuw werd uitgevoerd, brengt nu de tijdlijnen met pauzes en sprongen mee van de weergaven die de eerste ronde al had geschreven.
+- Een back-up met een onmogelijk seizoens- of afleveringsnummer wordt zonder dat nummer teruggezet en stopt niet langer bij de laatste stap, en een tijdlijn loopt niet langer stuk op zulke nummers.
+- Het opslaan van instellingen waarbij de verbinding wegviel, wordt niet langer half doorgevoerd: de pagina toonde de oude waarden tot een herstart.
+- Een achtergrondlus die crasht, wordt gelogd en opnieuw gestart, waar die eerst tot een herstart stil bleef liggen.
+- Nadat een gepauzeerde weergave was achtergelaten, kon FinStats Jellyfin minutenlang ongeveer één keer per seconde om de sessies vragen terwijl er niets speelde. Het blijft nu in rust.
+- Een trage Jellyfin wordt niet langer door elke open pagina Server tegelijk om zijn taken gevraagd, en een Sonarr of Radarr die blijft hangen, houdt *klaar om te kijken* niet langer op.
+- Het in gebruik nemen van een nieuwe geolocatiedatabase laat de server op een machine met één kern niet langer haperen, en een voltooide download wordt niet langer weggegooid als de planning op hetzelfde moment kijkt.
+- Kaarten worden met twee tegelijk getekend, één voor gepubliceerde links, ook als het verzoek om een kaart wordt opgegeven, en een getekende kaart wordt bewaard voor het volgende verzoek.
+- Terwijl er iets speelt, wordt Jellyfin weer één keer per seconde gevraagd. Na uren zonder afspelen kon dat twee keer zijn, tot een limiet gaten liet waarin een pauze of sprong laat werd opgemerkt.
+- Van een afgelopen weergave wordt niet langer gezegd dat ze meerdere keren achter elkaar start en stopt, wat een oude lijst van Jellyfin kon veroorzaken.
+
+### Fixed
+- Een dienst die twee keer kort na elkaar terugkwam, kon blijven zitten met *antwoordt niet* als laatste melding.
+- *Jellyfin antwoordt weer* wordt verzonden als FinStats tijdens de storing opnieuw is gestart, en er wordt geen melding verzonden over een verbinding die is verwijderd.
+- De meldingsgeschiedenis toont zoveel gebeurtenissen als er is gevraagd wanneer er meer dan vier bestemmingen zijn.
+- Een e-mail wordt niet langer twee keer verzonden als de mailserver traag is met het sluiten van de verbinding.
+- Speelt nu volgt de streams tijdens een lange import of een lang herstel, waar het eerst stilstond tot er weer naar de database kon worden geschreven.
+- Een import, een herstel of een verwijderde weergave wordt niet langer als mislukt gemeld wanneer alleen het uitzoeken achteraf van wie samen keek mislukte, en een verwijderde weergave staat altijd in het auditlogboek.
+- Een Streamystats-import die zonder ruimte komt te zitten, zegt dat, en niet dat het bestand geen Streamystats-back-up is, en een sessie met een onmogelijke datum voegt haar persoon niet langer toe.
+- De downloadgeschiedenis wordt opnieuw gelezen na een massale hernoeming in Sonarr of een lange stilstand, en loopt niet langer stuk op onmogelijke groottes.
+- De downloadwachtrij loopt leeg als de laatste Sonarr of Radarr wordt verwijderd, en een titel die opnieuw wordt aangevraagd nadat hij was verwijderd, wordt binnen een kwartier opnieuw bekeken.
+- De plank *Onlangs toegevoegd* loopt niet langer voor iedereen stuk als één bestand een datum ver in de toekomst draagt.
+- Een geïmporteerde weergave van een aflevering behoudt haar seizoen als de bibliotheek er geen nummers voor heeft.
+- *Ontbrekende portretten ophalen* zegt *geen antwoord* voor personen waarvoor Jellyfin niet kon worden gelezen, waar het eerst *nergens een foto* zei.
+- Het eerste gebruik van een nieuwe API-sleutel wordt één keer in het auditlogboek geschreven, ook als de eerste verzoeken tegelijk binnenkomen.
+- Wie FinStats beheert en een opslagactie of taak geweigerd zag, hoeft niet langer een minuut te wachten om het opnieuw te proberen.
+- In Instellingen werkt *Opnieuw proberen* nadat de instellingen niet konden worden geladen, zegt *Niet-gekoppelde media* wanneer de lijst niet kon worden gelezen in plaats van dat alles gekoppeld is, en biedt een pagina waarvan de bestanden niet aankwamen aan om opnieuw te laden.
+- Een gepubliceerd profiel toont een titel zonder naam niet langer als een lege regel.
+- Een pagina verschuift niet meer als de cijfers binnenkomen: wat tijdens het laden de plaats inneemt van tegels, kopteksten en *Speelt nu* is even groot als wat er komt, en *Speelt nu* ziet er niet meer uit alsof iemand kijkt wanneer niemand dat doet.
+- *Nu aan het downloaden* op het dashboard knippert niet meer als de periode verandert.
+- Het verhaal van het jaaroverzicht zegt *tot nu toe* zolang het jaar niet voorbij is, en de resultaten bij taken en audit zijn groen, geel of rood, zoals bedoeld.
+
 ## [2.4.1] - 2026-12-14
 
 ### Changed

@@ -12,6 +12,74 @@ fuir ou perdre de données, Corrections ce qui donnait une réponse fausse. Une 
 courte ligne de titre sous son en-tête : c’est ce titre que l’application utilise comme intitulé de toute
 la série.
 
+## [2.5.0] - 2026-12-14
+
+FinUI en TypeScript, API améliorée + serveur MCP
+
+### Added
+- **FinUI est désormais en TypeScript** : les composants dont FinStats est fait ont été réécrits en composants React en TypeScript strict, tout comme FinMotion, qui les anime, et chaque page de FinStats. L'apparence ne change pas, et le préréglage que vous avez choisi garde son code. Vous construisez quelque chose ? Copiez-les sur `finui.finstats.no` ; la documentation donne un exemple de chacun.
+- **Des autorisations pour les clés API** : une clé n’ouvre que ce que vous choisissez pour elle, ligne par ligne : Activité, Médiathèque, Tâches, Sauvegardes et vingt autres, chacune en lecture ou, là où il y a quelque chose à changer, en modification. Choisissez si elle lit vos propres données ou celles de tout le monde, depuis quelles adresses elle peut servir, et quand elle commence et se termine. Partez d’un modèle (un calendrier, un tableau de bord, un assistant IA, un script de sauvegarde) ou de rien, et voyez le tout en mots simples avant de créer la clé. Une clé n’en fait jamais plus que ce que vous avez le droit de faire.
+- **Modifier ou renouveler une clé** : une clé peut être modifiée après sa création. La renouveler donne un nouveau secret à la même clé, et l’ancien cesse aussitôt de fonctionner.
+- **Serveur MCP** : un assistant IA peut répondre aux questions sur ce qui est regardé ici, à l’adresse `/mcp`, avec l’une de vos clés API. Il ne reçoit que les outils que cette clé ouvre. Paramètres → API et MCP donne l’adresse et ce qu’il faut coller dans l’assistant. Ce que l’assistant lit part chez l’entreprise qui est derrière lui.
+- **Se connecter avec la connexion rapide (Quick Connect)** : la page de connexion affiche un code, vous l’approuvez dans Jellyfin là où vous êtes déjà connecté, et aucun mot de passe n’est saisi. Elle est proposée lorsque la connexion rapide est activée dans Jellyfin.
+- **L’API se décrit elle-même** : `/api/openapi.json` liste chaque point d’accès avec l’autorisation qu’il demande, et `/api/keys/verify` dit à une clé ce qu’elle peut faire.
+- **Vos propres modèles pour les clés API** : *Enregistrer comme modèle…* garde sous un nom les autorisations d’une clé et les données de qui elle lit, et le modèle figure sous *Vos modèles* quand vous créez une clé, à côté de ceux fournis avec FinStats.
+- **Exporter et importer les autorisations d’une clé** : ce qu’une clé peut faire, en quelques lignes de JSON à copier ou à télécharger, jamais la clé elle-même. *Importer des autorisations* remplit le formulaire à partir d’une exportation, et rien n’est créé tant que vous ne l’avez pas relu.
+- **Un écran pendant la mise à jour de la base de données** : quand une mise à jour change la structure de la base de données, chaque page montre où elle en est, étape par étape, avec le temps restant, et FinStats s’ouvre tout seul quand c’est terminé. Jusqu’ici, rien ne répondait pendant ce temps.
+- **Les jours de votre choix** : à côté des périodes fixes, *Personnalisé* ouvre un calendrier avec un curseur sur tout l'historique. Saisissez le premier et le dernier jour, cliquez dessus ou faites glisser, puis *Appliquer* ; les dernières périodes utilisées y restent. La comparaison se fait avec autant de jours juste avant, et l'adresse la garde.
+
+### Changed
+- Paramètres → Clés API s’appelle désormais API et MCP. Vos clés actuelles fonctionnent comme avant, à deux exceptions près : retirer le profil public de quelqu’un d’autre et récupérer une sauvegarde dans la corbeille demandent désormais un navigateur connecté.
+- Pour les scripts qui lisent `/api/keys` : `scope` a disparu, et `permissions` et `people` disent ce qu’une clé ouvre.
+- **Une nouvelle structure pérenne pour la base de données** : le premier démarrage de la 2.5.0 y déplace chaque lecture, chaque titre et chaque compte, une seule fois. Une copie de la base de données est d’abord prise, comme avant chaque mise à jour, et la mise à jour se fait entièrement ou pas du tout : arrêtée à mi-chemin, la base de données est telle qu’elle était. Quatre millions de lectures ont pris environ une minute sur un disque rapide. Il lui faut un espace libre d’environ la taille de la base de données plus un dixième, et elle le dit avant de toucher à quoi que ce soit quand il y en a moins.
+- Pour les scripts qui lisent l’API : les identifiants des personnes, des titres, des médiathèques et de la distribution commencent désormais par `1:` (`1:c41d77aa…`). Un identifiant sans ce préfixe est toujours accepté partout où l’on en demande un, si bien que les liens et les scripts enregistrés continuent de fonctionner.
+- Une sauvegarde faite par la 2.5.0 ne peut pas être restaurée par un FinStats plus ancien. Une sauvegarde d’un FinStats plus ancien se restaure comme avant.
+- **Une autre période y amène la page** : les colonnes d’un graphique glissent vers leur nouvelle place, les nombres défilent pendant que leurs lettres restent stables, et la page ne s’assombrit plus pendant le chargement.
+
+### Performance
+- Les pages s'ouvrent avec moins à charger : le tableau de bord récupère environ deux fois moins de JavaScript, en sept fois moins de fichiers, et la disposition *Style Tautulli* moins de la moitié.
+- Les cartes du bilan et leur ZIP sont dessinés plus vite : ils ne lisent plus les données de l’histoire en plein écran, qu’aucune carte n’affiche.
+- Une lecture de la médiathèque, une importation et une restauration ne réécrivent plus chaque lecture dont le titre n’est pas dans la médiathèque, si bien que la base de données reste verrouillée moins longtemps avec un grand historique.
+- *Flux simultanés* demande huit fois moins de mémoire avec un grand historique.
+- Les fichiers de FinUI et de FinMotion, la feuille de style d’un préréglage et les Notes de version coûtent bien moins cher à servir.
+- Les Notes de version ne chargent et ne dessinent plus toutes les versions d’un coup, ce qui avait atteint 150 Ko et 8000 éléments dans la page : elles s’ouvrent sur les versions les plus récentes et vont chercher les plus anciennes à mesure que vous défilez jusqu’à elles ou que vous en choisissez une dans la liste des versions. L’adresse indique la version que vous lisez (`/changelog#v2.3.0`), si bien qu’un lien, un rechargement et un retour en arrière y reviennent. `GET /api/changelog` répond avec les deux versions les plus récentes et une liste de toutes les versions, et accepte `from` et `limit` pour le reste.
+- La copie prise avant une mise à jour est plus rapide, surtout sur un disque dur : le fichier de la base de données est copié tel quel, et là où le disque peut partager les données entre deux fichiers (Btrfs, XFS), elle ne prend ni temps ni place.
+- Les autres périodes d'une page sont chargées pendant que vous regardez la première, et s'affichent donc aussitôt.
+
+### Stability
+- FinStats n’occupe plus un cœur de processeur pendant une heure au plus après qu’une connexion est tombée, revenue, puis retombée.
+- Une restauration interrompue puis relancée apporte désormais les chronologies des pauses et des sauts des lectures que la première tentative avait écrites.
+- Une sauvegarde contenant un numéro de saison ou d’épisode impossible est restaurée sans ce numéro et ne s’arrête plus à sa dernière étape, et une chronologie n’échoue plus sur de tels numéros.
+- Un enregistrement des paramètres dont la connexion a été coupée n’est plus appliqué à moitié : la page affichait les anciennes valeurs jusqu’à un redémarrage.
+- Une boucle d’arrière-plan qui plante est consignée dans le journal et relancée, alors qu’elle restait arrêtée jusqu’à un redémarrage.
+- Après l’abandon d’une lecture en pause, FinStats pouvait demander les sessions à Jellyfin environ une fois par seconde pendant plusieurs minutes alors que rien n’était en lecture. Il reste désormais au repos.
+- Un Jellyfin lent ne se voit plus demander ses tâches par toutes les pages Serveur ouvertes à la fois, et un Sonarr ou un Radarr qui ne répond plus ne retarde plus *prêt à regarder*.
+- La prise en compte d’une nouvelle base de géolocalisation ne fige plus le serveur sur une machine à un seul cœur, et un téléchargement terminé n’est plus jeté quand le planificateur regarde au même instant.
+- Les cartes sont dessinées deux à la fois, une seule pour les liens publiés, y compris quand la demande d’une carte est abandonnée, et une carte dessinée est gardée pour la demande suivante.
+- Pendant une lecture, Jellyfin est de nouveau interrogé une fois par seconde. Après des heures sans lecture, il pouvait l'être deux fois, jusqu'à ce qu'une limite laisse des trous où une pause ou un saut était remarqué tard.
+- Une lecture terminée n'est plus annoncée comme démarrée puis arrêtée plusieurs fois de suite, ce qu'une ancienne liste de Jellyfin pouvait provoquer.
+
+### Fixed
+- Un service revenu deux fois coup sur coup pouvait rester avec *ne répond pas* comme dernière notification.
+- *Jellyfin répond de nouveau* est envoyé quand FinStats a été redémarré pendant la panne, et aucun avis n’est envoyé au sujet d’une connexion qui a été supprimée.
+- L’historique des notifications affiche autant d’événements que demandé quand il y a plus de quatre destinations.
+- Un e-mail n’est plus envoyé deux fois quand le serveur de messagerie tarde à fermer la connexion.
+- En cours de lecture suit les flux pendant une longue importation ou restauration, alors qu’il restait figé jusqu’à ce que la base de données puisse de nouveau être écrite.
+- Une importation, une restauration ou une lecture supprimée n’est plus signalée comme un échec quand seul le calcul, ensuite, de qui a regardé ensemble a échoué, et une lecture supprimée figure toujours dans le journal d’audit.
+- Une importation Streamystats qui manque de place le dit, au lieu de dire que le fichier n’est pas une sauvegarde Streamystats, et une session à la date impossible n’ajoute plus sa personne.
+- L’historique des téléchargements est relu après un renommage en masse dans Sonarr ou un long arrêt, et n’échoue plus sur des tailles impossibles.
+- La file de téléchargement se vide quand le dernier Sonarr ou Radarr est supprimé, et un titre redemandé après sa suppression est réexaminé dans le quart d’heure.
+- La rangée *Ajouts récents* n’échoue plus pour tout le monde quand un fichier porte une date très lointaine dans le futur.
+- La lecture importée d’un épisode garde sa saison quand la médiathèque n’a pas de numéros pour lui.
+- *Récupérer les portraits manquants* dit *sans réponse* pour les personnes pour lesquelles Jellyfin n’a pas pu être lu, là où il disait *aucune image nulle part*.
+- La première utilisation d’une nouvelle clé API est écrite une seule fois dans le journal d’audit, même quand ses premières requêtes arrivent ensemble.
+- Quiconque gère FinStats n’a plus à attendre une minute pour réessayer après le refus d’un enregistrement ou d’une tâche.
+- Dans Paramètres, *Réessayer* fonctionne après un échec du chargement des paramètres, *Médias non liés* dit quand sa liste n’a pas pu être lue au lieu de dire que tout est lié, et une page dont les fichiers ne sont pas arrivés propose de recharger.
+- Un profil publié ne liste plus un titre sans nom comme une ligne vide.
+- Une page ne bouge plus quand ses chiffres arrivent : ce qui tient lieu de tuiles, d’en-têtes et de *En cours de lecture* pendant le chargement a la taille de ce qui vient, et *En cours de lecture* ne laisse plus croire que quelqu’un regarde quand il n’y a personne.
+- *En téléchargement* sur le tableau de bord ne clignote plus quand la période change.
+- Le récit de la rétrospective dit *jusqu'ici* tant que l'année n'est pas finie, et les résultats des tâches et de l'audit sont verts, jaunes ou rouges, comme prévu.
+
 ## [2.4.1] - 2026-12-14
 
 ### Changed

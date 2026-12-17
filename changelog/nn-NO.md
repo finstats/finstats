@@ -11,6 +11,74 @@ vart raskare eller lettare, Stabilitet noko som ikkje lenger kan krasje, stanse,
 som gav feil svar. Ei `x.y.0`-utgjeving har ei kort tittellinje under overskrifta si: den tittelen brukar appen
 som overskrift for heile serien.
 
+## [2.5.0] - 2026-12-14
+
+FinUI i TypeScript, betre API + MCP-tenar
+
+### Added
+- **FinUI er TypeScript no**: komponentane FinStats er bygd av, er skrivne om til React-komponentar i streng TypeScript, og det same er FinMotion, som gjev dei rørsle, og kvar einaste side i FinStats. Det ser ut som før, og førehandsvalet ditt held på koden sin. Byggjer du noko eige? Du kan kopiere dei frå `finui.finstats.no`, og dokumentasjonen har eit døme på kvar av dei.
+- **Løyve for API-nøklar**: ein nøkkel opnar berre det du vel for han, éi linje om gongen: Aktivitet, Bibliotek, Oppgåver, Tryggingskopiar og tjue til, kvart av dei for å lese eller, der det er noko å endre, redigere. Vel om han les dine eigne data eller alle sine, kva adresser han kan brukast frå, og når han startar og sluttar. Byrja med ein mal (ein kalender, eit dashbord, ein KI-assistent, eit skript for tryggingskopiar) eller med ingenting, og sjå alt i klartekst før nøkkelen blir laga. Ein nøkkel gjer aldri meir enn du sjølv har lov til.
+- **Endre eller byt ein nøkkel**: ein nøkkel kan endrast etter at han er laga. Når du byter han, får den same nøkkelen ein ny løyndom, og den gamle sluttar å verke med ein gong.
+- **MCP-tenar**: ein KI-assistent kan svare på spørsmål om det som blir sett her, på `/mcp`, med ein av API-nøklane dine. Han får berre dei verktøya nøkkelen opnar. Innstillingar → API og MCP har adressa og det du limer inn i assistenten. Det assistenten les, går til selskapet bak han.
+- **Logg inn med hurtigtilkopling (Quick Connect)**: innloggingssida viser ein kode, du godkjenner han i Jellyfin der du alt er logga inn, og ingen passord blir skrivne inn. Det blir tilbode der hurtigtilkopling er slått på i Jellyfin.
+- **API-et skildrar seg sjølv**: `/api/openapi.json` listar kvart endepunkt med løyvet det krev, og `/api/keys/verify` fortel ein nøkkel kva han har lov til.
+- **Eigne malar for API-nøklar**: *Lagre som mal …* tek vare på løyva til ein nøkkel og kven sine data under eit namn, og malen står under *Malane dine* når du lagar ein nøkkel, ved sida av dei FinStats kjem med.
+- **Eksporter og importer løyva til ein nøkkel**: det ein nøkkel kan gjere, som nokre linjer JSON du kan kopiere eller laste ned, aldri sjølve nøkkelen. *Importer løyve* fyller ut skjemaet frå ein slik eksport, og ingenting blir laga før du har sett over det.
+- **Ein skjerm medan databasen blir oppdatert**: når ei oppdatering endrar strukturen i databasen, viser kvar side kor langt ho har kome, steg for steg, med tida som er att, og FinStats opnar seg sjølv når ho er ferdig. Til no svara ingenting medan det gjekk føre seg.
+- **Akkurat dei dagane du vil**: ved sida av 7d, 30d, 90d, 1 år og Alt opnar *Eigendefinert* ein kalender med ein glidebrytar over heile historikken. Skriv den første og den siste dagen, trykk på dei eller dra til dei, og vel *Bruk*; periodane du brukte sist, ligg der. Han blir samanlikna med like mange dagar rett før, og adressa hugsar han, så ei lenkje viser dei same dagane.
+
+### Changed
+- Innstillingar → API-nøklar heiter no API og MCP. Nøklane du har, verkar som før, med to unntak: å ta ned nokon sin offentlege profil og å hente ein tryggingskopi tilbake frå papirkorga krev no ein innlogga nettlesar.
+- For skript som les `/api/keys`: `scope` er borte, og `permissions` og `people` seier kva ein nøkkel opnar.
+- **Ein ny og framtidsretta struktur for databasen**: første oppstart av 2.5.0 flyttar kvar avspeling, tittel og konto dit, éin gong. Det blir først teke ein kopi av databasen, som før kvar oppdatering, og oppdateringa er alt eller ingenting: blir ho stoppa halvvegs, er databasen som han var. Fire millionar avspelingar tok om lag eitt minutt på ein rask disk. Ho treng ledig plass på om lag storleiken til databasen og ein tidel til, og seier frå før ho rører noko når det er mindre.
+- For skript som les API-et: ID-ane til personar, titlar, bibliotek og medverkande byrjar no med `1:` (`1:c41d77aa…`). Ein ID utan det blir framleis godteken overalt der det blir spurt etter ein, så lagra lenkjer og skript verkar som før.
+- Ein tryggingskopi laga av 2.5.0 kan ikkje gjenopprettast av ein eldre FinStats. Ein tryggingskopi frå ein eldre FinStats blir gjenoppretta som før.
+- **Eit anna tidsrom flyttar sida dit**: søylene i eit diagram glir til dei nye plassane sine, tala rullar medan bokstavane står i ro, og sida blir ikkje lenger mørkare medan ho lastar.
+
+### Performance
+- Sidene opnar med mindre å laste: oversikta hentar om lag halvparten så mykje JavaScript som før, i ein sjuandedel av filene, og oppsettet *Tautulli-stil* under halvparten.
+- Korta frå tilbakeblikket og ZIP-fila med dei blir teikna raskare: dei les ikkje lenger dataa til forteljinga i fullskjerm, som ingen kort viser.
+- Ei lesing av biblioteket, ein import og ei gjenoppretting skriv ikkje lenger om kvar avspeling med ein tittel som ikkje er i biblioteket, så databasen er låst kortare på ein stor historikk.
+- *Straumar samtidig* treng ein åttedel av minnet på ein stor historikk.
+- Det kostar langt mindre å svare med filene til FinUI og FinMotion, stilarket til eit førehandsval og endringsloggen.
+- Endringsloggen lastar og teiknar ikkje lenger alle versjonane på ein gong, noko som hadde vakse til 150 KB og 8000 element på sida: han opnar med dei nyaste versjonane og hentar eldre etter kvart som du rullar til dei eller vel ein frå lista over versjonar. Adressa seier kva versjon du les (`/changelog#v2.3.0`), så ei lenkje, ei ny innlasting og Tilbake kjem dit att. `GET /api/changelog` svarar med dei to nyaste versjonane og ei liste over alle versjonane, og tek `from` og `limit` for resten.
+- Kopien som blir teken før ei oppdatering, går raskare, aller mest på ein harddisk: databasefila blir kopiert som ho står, og der disken kan dele dataa mellom to filer (Btrfs, XFS), tek det verken tid eller plass.
+- Dei andre periodane på ei side blir henta medan du ser på den første, så dei viser seg med ein gong du trykkjer på dei.
+
+### Stability
+- FinStats held ikkje lenger éi prosessorkjerne oppteken i opptil ein time etter at ei tilkopling gjekk ned, kom tilbake og gjekk ned igjen.
+- Ei gjenoppretting som vart avbroten og køyrd på nytt, hentar no tidslinjene for pausar og spoling til avspelingane den første køyringa hadde skrive.
+- Ein tryggingskopi med eit umogleg sesong- eller episodenummer blir gjenoppretta utan det nummeret og stoppar ikkje lenger på det siste steget, og ei tidslinje feilar ikkje lenger på slike nummer.
+- Ei lagring av innstillingar der tilkoplinga fall ut, blir ikkje lenger teken i bruk halvvegs: sida viste dei gamle verdiane til ein omstart.
+- Ei bakgrunnsløkke som krasjar, blir logga og starta på nytt, der ho før låg nede til ein omstart.
+- Etter at ei avspeling på pause vart forlaten, kunne FinStats spørje Jellyfin om økter om lag éin gong i sekundet i fleire minutt utan at noko vart spela. No held det seg i ro.
+- Ein treg Jellyfin blir ikkje lenger spurd om jobbane sine av kvar opne Server-side på éin gong, og ein Sonarr eller Radarr som heng, held ikkje lenger att *klar til å sjåast*.
+- Å ta i bruk ein ny geolokasjonsdatabase stansar ikkje lenger serveren på ei maskin med éi kjerne, og ei ferdig nedlasting blir ikkje lenger kasta når planleggjaren ser etter i same augneblinken.
+- Kort blir teikna to om gongen, eitt for publiserte lenkjer, også når førespurnaden om eit kort blir forlaten, og eit teikna kort blir teke vare på til neste førespurnad.
+- Medan noko blir spela av, blir Jellyfin spurd éin gong i sekundet igjen. Etter timar utan avspeling kunne det bli to, til ei grense gav hol der ein pause eller eit hopp vart oppdaga seint.
+- Ei avspeling som er over, blir ikkje lenger meld som starta og stoppa fleire gonger på rad, noko ei gammal liste frå Jellyfin kunne føre til.
+
+### Fixed
+- Ei teneste som kom tilbake to gonger rett etter kvarandre, kunne bli ståande med *svarar ikkje* som det siste varselet sitt.
+- *Jellyfin svarar igjen* blir sendt når FinStats vart starta på nytt under utfallet, og det blir ikkje sendt noko varsel om ei tilkopling som er fjerna.
+- Varselhistorikken viser så mange hendingar som det vart bede om, når det er fleire enn fire mål.
+- Ein e-post blir ikkje lenger sendt to gonger når e-postserveren er treg til å lukke tilkoplinga.
+- Spelast no følgjer straumane under ein lang import eller ei lang gjenoppretting, der det stod stille til databasen kunne skrivast til igjen.
+- Ein import, ei gjenoppretting eller ei sletta avspeling blir ikkje lenger meld som mislukka når det berre var utrekninga av kven som såg saman etterpå, som feila, og ei sletta avspeling står alltid i revisjonsloggen.
+- Ein Streamystats-import som går tom for plass, seier det, ikkje at fila ikkje er ein tryggingskopi frå Streamystats, og ei økt med ein umogleg dato legg ikkje lenger til personen sin.
+- Nedlastingshistorikken blir lesen på nytt etter ei masseomdøyping i Sonarr eller ein lang stans, og feilar ikkje lenger på umoglege storleikar.
+- Nedlastingskøen blir tømd når den siste Sonarr eller Radarr blir fjerna, og ein tittel som vart beden om på nytt etter at han var sletta, blir sett på igjen innan eit kvarter.
+- Hylla *Nyleg lagt til* feilar ikkje lenger for alle når éi fil har ein dato langt inn i framtida.
+- Ei importert avspeling av ein episode held på sesongen sin når biblioteket ikkje har nummer for han.
+- *Hent manglande portrett* seier *ikkje svara* for personar Jellyfin ikkje kunne lesast for, der det sa *ikkje noko bilete å finne*.
+- Den første bruken av ein ny API-nøkkel blir skriven til revisjonsloggen éin gong, også når dei første førespurnadene kjem samtidig.
+- Den som har løyvet Administrere, og som fekk ei lagring eller ein jobb avvist, treng ikkje lenger å vente eit minutt for å prøve igjen.
+- I Innstillingar verkar *Prøv igjen* etter at innstillingane ikkje lét seg laste, *Ukopla media* seier frå når lista ikkje kunne lesast, i staden for at alt er kopla, og ei side der filene ikkje kom fram, tilbyr å laste inn på nytt.
+- Ein publisert profil listar ikkje lenger ein tittel utan namn som ei tom linje.
+- Ei side flyttar seg ikkje lenger når tala kjem: det som står i staden for felt, overskrifter og *Spelast no* medan dei lastar, er like stort som det som kjem, og *Spelast no* ser ikkje lenger ut som om nokon ser på noko når ingen gjer det.
+- *Vert lasta ned no* på oversikta blinkar ikkje lenger når tidsrommet blir endra.
+- Forteljinga i tilbakeblikket seier *så langt* når året ikkje er over, og resultata under *Jobbar* og *Revisjonslogg* er grøne, gule eller raude, slik begge delar var meinte.
+
 ## [2.4.1] - 2026-12-14
 
 ### Changed

@@ -10,6 +10,74 @@ breytingu. Öryggi er eitthvað sem einhver hefði getað misnotað, Afköst eru
 hrunið, stöðvast, lekið eða glatað gögnum, og Lagfært eitthvað sem gaf rangt svar. Útgáfa `x.y.0` ber
 stutta titillínu undir fyrirsögn sinni: þann titil notar forritið sem fyrirsögn allrar raðarinnar.
 
+## [2.5.0] - 2026-12-14
+
+FinUI í TypeScript, betra API + MCP-þjónn
+
+### Added
+- **FinUI er nú TypeScript**: einingarnar sem FinStats er byggt úr voru endurskrifaðar sem React-einingar í ströngu TypeScript, og sömuleiðis FinMotion, sem hreyfir þær, og hver síða í FinStats. Allt lítur út eins og áður og forstillingin sem þú valdir heldur kóðanum sínum. Viltu smíða eitthvað eigið? Afritaðu þær af `finui.finstats.no`, og í leiðbeiningunum er dæmi um hverja þeirra.
+- **Heimildir fyrir API-lykla**: lykill opnar aðeins það sem þú velur fyrir hann, eina línu í einu: Virkni, Safn, Verkefni, Öryggisafrit og tuttugu í viðbót, hvert til að lesa eða, þar sem einhverju má breyta, til að breyta. Veldu hvort hann les þín eigin gögn eða gögn allra, frá hvaða vistföngum má nota hann og hvenær hann tekur gildi og rennur út. Byrjaðu á sniðmáti (dagatal, mælaborð, gervigreindaraðstoð, skrifta fyrir öryggisafrit) eða frá grunni, og sjáðu allt á skýru máli áður en lykillinn er búinn til. Lykill gerir aldrei meira en þú mátt gera.
+- **Breyta lykli eða endurnýja hann**: hægt er að breyta lykli eftir að hann er búinn til. Sé hann endurnýjaður fær sami lykill nýtt leyndarmál og það gamla hættir strax að virka.
+- **MCP-þjónn**: gervigreindaraðstoð getur svarað spurningum um það sem horft er á hér, á `/mcp`, með einum af API-lyklunum þínum. Hún fær aðeins þau verkfæri sem sá lykill opnar. Undir Stillingar → API og MCP er vistfangið og það sem líma þarf inn í aðstoðina. Það sem hún les fer til fyrirtækisins á bak við hana.
+- **Innskráning með hraðtengingu (Quick Connect)**: innskráningarsíðan sýnir kóða, þú samþykkir hann í Jellyfin þar sem þú ert þegar með opna innskráningu og ekkert lykilorð er slegið inn. Þetta býðst þar sem kveikt er á hraðtengingu í Jellyfin.
+- **API-ið lýsir sér sjálft**: `/api/openapi.json` telur upp alla endapunkta með heimildinni sem hver þeirra krefst, og `/api/keys/verify` segir lykli hvað hann má gera.
+- **Þín eigin sniðmát fyrir API-lykla**: *Vista sem sniðmát…* geymir heimildir lykils og gögn hverra undir heiti, og það stendur undir *Sniðmátin þín* þegar þú býrð til lykil, við hlið þeirra sem fylgja FinStats.
+- **Flytja heimildir lykils út og inn**: það sem lykill má gera sem fáeinar línur af JSON til að afrita eða sækja, aldrei lykillinn sjálfur. *Flytja inn heimildir* fyllir út eyðublaðið eftir slíkum útflutningi, og ekkert er búið til fyrr en þú hefur farið yfir það.
+- **Skjár á meðan gagnagrunnurinn er uppfærður**: þegar uppfærsla breytir uppbyggingu gagnagrunnsins sýnir hver síða hversu langt hún er komin, skref fyrir skref, ásamt tímanum sem eftir er, og FinStats opnast af sjálfu sér þegar henni er lokið. Hingað til svaraði ekkert á meðan á því stóð.
+- **Nákvæmlega þeir dagar sem þú vilt**: við hlið föstu tímabilanna opnar *Sérsniðið* dagatal með sleða yfir alla söguna. Skrifaðu fyrsta og síðasta daginn, ýttu á þá eða dragðu að þeim, og veldu *Nota*; síðustu tímabilin eru geymd þar. Borið er saman við jafnmarga daga rétt á undan og slóðin man það.
+
+### Changed
+- Stillingar → API-lyklar heitir nú API og MCP. Lyklarnir sem þú átt virka áfram eins og áður, með tveimur undantekningum: að taka niður opinberan prófíl annarra og að sækja öryggisafrit aftur úr ruslinu krefst nú innskráðs vafra.
+- Fyrir skriftur sem lesa `/api/keys`: `scope` er horfið, og `permissions` og `people` segja hvað lykill opnar.
+- **Ný uppbygging gagnagrunnsins sem endist til framtíðar**: fyrsta ræsing 2.5.0 færir hverja spilun, hvern titil og hvern aðgang yfir í hana, einu sinni. Fyrst er tekið afrit af gagnagrunninum, eins og fyrir hverja uppfærslu, og uppfærslan er allt eða ekkert: sé hún stöðvuð í miðju kafi er gagnagrunnurinn eins og hann var. Fjórar milljónir spilana tóku um eina mínútu á hröðum diski. Hún þarf laust pláss sem nemur um það bil stærð gagnagrunnsins og tíunda hluta til viðbótar, og segir frá því áður en hún snertir nokkuð þegar minna er til.
+- Fyrir skriftur sem lesa API-ið: auðkenni fólks, titla, safna og leikara byrja nú á `1:` (`1:c41d77aa…`). Auðkenni án þess er áfram tekið gilt hvar sem beðið er um slíkt, svo vistaðir tenglar og skriftur virka áfram.
+- Öryggisafrit sem 2.5.0 býr til er ekki hægt að endurheimta með eldri útgáfu af FinStats. Öryggisafrit úr eldri útgáfu af FinStats er endurheimt eins og áður.
+- **Annað tímabil færir síðuna þangað**: súlurnar í línuriti renna á nýja staði, tölur rúlla á meðan stafirnir standa kyrrir og síðan dofnar ekki lengur á meðan hún hleðst.
+
+### Performance
+- Síður opnast með minna að sækja: yfirlitið sækir um helming þess JavaScript sem áður var, í sjöunda hluta skránna, og framsetningin *Tautulli-stíll* innan við helming.
+- Uppgjörsspjöldin og ZIP-skráin með þeim eru teiknuð fyrr: þau lesa ekki lengur gögn sögunnar á öllum skjánum, sem ekkert spjald sýnir.
+- Lestur safnsins, innflutningur og endurheimt endurskrifa ekki lengur hverja spilun þar sem titillinn er ekki í safninu, svo gagnagrunnurinn er læstur skemur þegar ferillinn er stór.
+- *Streymi í einu* þarf áttunda hluta minnisins þegar ferillinn er stór.
+- Mun ódýrara er að svara með skrám FinUI og FinMotion, stílblaði forstillingar og Útgáfulýsingum.
+- Útgáfulýsingar hlaða ekki lengur og teikna allar útgáfur í einu, sem var orðið 150 KB og 8000 einingar á síðunni: síðan opnast á nýjustu útgáfunum og sækir eldri eftir því sem þú flettir að þeim eða velur eina af útgáfulistanum. Slóðin segir hvaða útgáfu þú ert að lesa (`/changelog#v2.3.0`), svo tengill, endurhleðsla og það að fara til baka koma þangað aftur. `GET /api/changelog` svarar með tveimur nýjustu útgáfunum og lista yfir allar útgáfur, og tekur `from` og `limit` fyrir hinar.
+- Afritið sem tekið er fyrir uppfærslu tekur skemmri tíma, einkum á hörðum diski: skrá gagnagrunnsins er afrituð eins og hún er, og þar sem diskurinn getur deilt gögnunum milli tveggja skráa (Btrfs, XFS) tekur það hvorki tíma né pláss.
+- Hin tímabil síðunnar eru sótt meðan þú skoðar það fyrsta og birtast því strax.
+
+### Stability
+- FinStats heldur ekki lengur einum örgjörvakjarna uppteknum í allt að klukkustund eftir að tenging fór niður, kom aftur og fór niður á ný.
+- Endurheimt sem var rofin og keyrð aftur sækir nú tímalínur hléa og spólunar fyrir þær spilanir sem fyrri keyrslan hafði skrifað.
+- Öryggisafrit með ómögulegu seríu- eða þáttarnúmeri er endurheimt án þess númers og stöðvast ekki lengur á síðasta skrefinu, og tímalína bregst ekki lengur vegna slíkra númera.
+- Vistun stillinga þar sem tengingin slitnaði er ekki lengur hálfkláruð: síðan sýndi gömlu gildin fram að endurræsingu.
+- Bakgrunnslykkja sem hrynur er skráð og ræst aftur, en áður lá hún niðri fram að endurræsingu.
+- Eftir að spilun í bið var yfirgefin gat FinStats spurt Jellyfin um lotur um það bil einu sinni á sekúndu í nokkrar mínútur þótt ekkert væri í spilun. Nú helst það í hvíld.
+- Hægur Jellyfin er ekki lengur spurður um verk sín af öllum opnum síðum Þjóns í einu, og Sonarr eða Radarr sem hangir tefur ekki lengur *tilbúið til áhorfs*.
+- Að taka nýjan staðsetningargagnagrunn í notkun stöðvar ekki lengur þjóninn á vél með einn kjarna, og niðurhali sem er lokið er ekki lengur hent þegar verkefnaáætlunin gáir á sama augnabliki.
+- Spjöld eru teiknuð tvö í einu, eitt fyrir opinbera tengla, líka þegar hætt er við beiðnina um eitt þeirra, og teiknað spjald er geymt fyrir næstu beiðni.
+- Á meðan eitthvað er spilað er Jellyfin aftur spurt einu sinni á sekúndu. Eftir marga klukkutíma án spilunar gat það orðið tvisvar, þar til mörk skildu eftir eyður þar sem hlé eða stökk sást seint.
+- Spilun sem er lokið er ekki lengur sögð byrja og stöðvast mörgum sinnum í röð, sem gamall listi frá Jellyfin gat valdið.
+
+### Fixed
+- Þjónusta sem kom aftur tvisvar með stuttu millibili gat setið uppi með *svarar ekki* sem síðustu tilkynningu sína.
+- *Jellyfin svarar aftur* er sent þegar FinStats var endurræst meðan á sambandsleysinu stóð, og engin tilkynning er send um tengingu sem hefur verið fjarlægð.
+- Tilkynningaferillinn sýnir jafnmarga atburði og beðið var um þegar viðtakendur eru fleiri en fjórir.
+- Tölvupóstur er ekki lengur sendur tvisvar þegar póstþjónninn er seinn að loka tengingunni.
+- Í spilun núna fylgir streymunum meðan á löngum innflutningi eða endurheimt stendur, en áður stóð það kyrrt þar til hægt var að skrifa í gagnagrunninn aftur.
+- Innflutningur, endurheimt eða eydd spilun er ekki lengur tilkynnt sem misheppnuð þegar aðeins mistókst að finna út á eftir hverjir horfðu saman, og eydd spilun er alltaf í endurskoðunarskránni.
+- Streamystats-innflutningur sem verður uppiskroppa með pláss segir það, ekki að skráin sé ekki Streamystats-afrit, og lota með ómögulegri dagsetningu bætir ekki lengur við einstaklingnum sínum.
+- Niðurhalsferillinn er lesinn aftur eftir fjöldaendurnefningu í Sonarr eða langt stopp, og bregst ekki lengur vegna ómögulegra stærða.
+- Niðurhalsbiðröðin tæmist þegar síðasti Sonarr eða Radarr er fjarlægður, og titill sem beðið er um aftur eftir að honum var eytt er skoðaður aftur innan stundarfjórðungs.
+- Hillan *Nýlega bætt við* bregst ekki lengur hjá öllum þegar ein skrá ber dagsetningu langt fram í tímann.
+- Innflutt spilun þáttar heldur seríunni sinni þegar safnið hefur engin númer fyrir hann.
+- *Sækja andlitsmyndir sem vantar* segir *ekkert svar* um fólk sem ekki tókst að lesa hjá Jellyfin, en áður sagði það *engin mynd til*.
+- Fyrsta notkun nýs API-lykils er skrifuð einu sinni í endurskoðunarskrána, líka þegar fyrstu beiðnir hans berast samtímis.
+- Sá sem má stjórna FinStats og fékk vistun eða verki hafnað þarf ekki lengur að bíða í mínútu til að reyna aftur.
+- Í Stillingum virkar *Reyna aftur* eftir að ekki tókst að hlaða stillingunum, *Ótengt efni* segir frá því þegar ekki tókst að lesa listann í stað þess að segja að allt sé tengt, og síða sem fékk ekki skrárnar sínar býður upp á að hlaða aftur.
+- Opinber prófíll telur ekki lengur upp titil án heitis sem auða línu.
+- Síða færist ekki lengur til þegar tölurnar koma: það sem stendur fyrir reiti, fyrirsagnir og *Í spilun núna* á meðan þau hlaðast er jafnstórt og það sem kemur, og *Í spilun núna* lítur ekki lengur út eins og einhver sé að horfa þegar enginn er það.
+- *Í niðurhali núna* á yfirlitinu blikkar ekki lengur þegar tímabilinu er breytt.
+- Saga ársyfirlitsins segir *hingað til* á meðan árið er ekki liðið, og niðurstöður verka og endurskoðunar eru grænar, gular eða rauðar eins og til stóð.
+
 ## [2.4.1] - 2026-12-14
 
 ### Changed

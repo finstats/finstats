@@ -10,6 +10,74 @@ käyttää jotakin väärin, Suorituskyky, että jokin nopeutui tai keveni, Vaka
 pysähtyä, vuotaa tai hukata tietoja, ja Korjattu, että jokin antoi väärän vastauksen. `x.y.0`-julkaisun
 otsikon alla on lyhyt otsikkorivi: sitä sovellus käyttää koko sarjan pääotsikkona.
 
+## [2.5.0] - 2026-12-14
+
+FinUI TypeScriptillä, parempi API + MCP-palvelin
+
+### Added
+- **FinUI on nyt TypeScriptiä**: komponentit, joista FinStats on rakennettu, on kirjoitettu uudelleen React-komponenteiksi tiukalla TypeScriptillä, samoin niitä liikuttava FinMotion ja FinStatsin jokainen sivu. Kaikki näyttää samalta kuin ennen, ja valitsemasi esiasetus säilyttää koodinsa. Rakennatko jotain omaa? Voit kopioida ne osoitteesta `finui.finstats.no`, ja ohjeissa on esimerkki jokaisesta.
+- **Oikeudet API-avaimille**: avain avaa vain sen, mitä sille valitset, rivi kerrallaan: Toiminta, Kirjasto, Tehtävät, Varmuuskopiot ja kaksikymmentä muuta, kukin luettavaksi tai, jos on jotain muutettavaa, muokattavaksi. Valitse, lukeeko se omia tietojasi vai kaikkien, mistä osoitteista sitä saa käyttää ja milloin se alkaa ja päättyy. Aloita mallista (kalenteri, koontinäyttö, tekoälyavustaja, varmuuskopioskripti) tai tyhjästä, ja näe kaikki selkokielellä ennen kuin avain luodaan. Avain ei koskaan tee enempää kuin sinä itse saat.
+- **Muuta avainta tai vaihda se**: avainta voi muuttaa luomisen jälkeen. Kun vaihdat sen, sama avain saa uuden salaisuuden, ja vanha lakkaa toimimasta heti.
+- **MCP-palvelin**: tekoälyavustaja voi vastata kysymyksiin siitä, mitä täällä katsotaan, osoitteessa `/mcp` jollakin API-avaimistasi. Se saa vain ne työkalut, jotka avain avaa. Kohdassa Asetukset → API ja MCP on osoite ja se, mitä avustajaan liitetään. Se, mitä avustaja lukee, menee sen takana olevalle yritykselle.
+- **Kirjaudu Pikayhdistyksellä (Quick Connect)**: kirjautumissivu näyttää koodin, hyväksyt sen Jellyfinissä siellä, missä olet jo kirjautuneena, eikä salasanaa tarvitse kirjoittaa. Sitä tarjotaan, kun Pikayhdistys on käytössä Jellyfinissä.
+- **API kuvaa itsensä**: `/api/openapi.json` luettelee jokaisen päätepisteen ja sen vaatiman oikeuden, ja `/api/keys/verify` kertoo avaimelle, mitä se saa tehdä.
+- **Omat mallit API-avaimille**: *Tallenna malliksi…* säilyttää avaimen oikeudet ja sen, kenen tiedot, nimellä, ja se näkyy kohdassa *Omat mallisi*, kun luot avaimen, FinStatsin omien mallien rinnalla.
+- **Vie ja tuo avaimen oikeudet**: se, mitä avain saa tehdä, muutamana JSON-rivinä kopioitavaksi tai ladattavaksi, ei koskaan itse avain. *Tuo oikeudet* täyttää lomakkeen viennistä, eikä mitään luoda ennen kuin olet katsonut sen läpi.
+- **Näyttö tietokannan päivityksen ajaksi**: kun päivitys muuttaa tietokannan rakennetta, jokainen sivu näyttää vaihe vaiheelta, kuinka pitkällä se on ja paljonko aikaa on jäljellä, ja FinStats avautuu itsestään, kun se on valmis. Tähän asti mikään ei vastannut sen aikana.
+- **Juuri ne päivät jotka haluat**: valmiiden aikavälien vieressä *Mukautettu* avaa kalenterin, jossa on liukusäädin koko historian yli. Kirjoita ensimmäinen ja viimeinen päivä, paina niitä tai vedä niihin, ja valitse *Käytä*; viimeksi käytetyt ovat tallessa. Sitä verrataan yhtä moneen päivään juuri ennen, ja osoite muistaa sen.
+
+### Changed
+- Asetukset → API-avaimet on nyt nimeltään API ja MCP. Nykyiset avaimesi toimivat kuten ennenkin, kahta poikkeusta lukuun ottamatta: toisen julkisen profiilin poistaminen julkaisusta ja varmuuskopion palauttaminen roskakorista vaativat nyt kirjautuneen selaimen.
+- Skripteille, jotka lukevat osoitetta `/api/keys`: `scope` on poistunut, ja `permissions` ja `people` kertovat, mitä avain avaa.
+- **Uusi, tulevaisuuden kestävä rakenne tietokannalle**: version 2.5.0 ensimmäinen käynnistys siirtää siihen jokaisen toiston, nimikkeen ja tilin, yhden kerran. Tietokannasta otetaan ensin kopio, kuten ennen jokaista päivitystä, ja päivitys tapahtuu kokonaan tai ei lainkaan: jos se pysäytetään kesken, tietokanta on ennallaan. Neljä miljoonaa toistoa vei noin minuutin nopealla levyllä. Se tarvitsee vapaata tilaa suunnilleen tietokannan koon ja kymmenesosan lisää, ja kertoo siitä ennen kuin koskee mihinkään, jos tilaa on vähemmän.
+- Skripteille, jotka lukevat API:a: henkilöiden, nimikkeiden, kirjastojen sekä näyttelijöiden ja tekijöiden tunnisteet alkavat nyt merkeillä `1:` (`1:c41d77aa…`). Tunniste ilman sitä hyväksytään edelleen kaikkialla, missä tunnistetta kysytään, joten tallennetut linkit ja skriptit toimivat edelleen.
+- Version 2.5.0 tekemää varmuuskopiota ei voi palauttaa vanhemmalla FinStatsilla. Vanhemman FinStatsin varmuuskopio palautuu kuten ennenkin.
+- **Toinen aikaväli siirtää sivun siihen**: kaavion pylväät liukuvat uusille paikoilleen, luvut pyörivät kirjainten pysyessä paikallaan, eikä sivu enää himmene ladatessaan.
+
+### Performance
+- Sivut avautuvat kevyemmin: yleiskatsaus lataa noin puolet aiemmasta JavaScriptistä, seitsemäsosassa tiedostoista, ja asettelu *Tautulli-tyyli* alle puolet.
+- Vuosikatsaus-kortit ja niiden ZIP piirretään nopeammin: ne eivät enää lue koko näytön tarinan tietoja, joita mikään kortti ei näytä.
+- Kirjaston luenta, tuonti ja palautus eivät enää kirjoita uudelleen jokaista toistoa, jonka nimike ei ole kirjastossa, joten tietokanta on lukittuna lyhyemmän aikaa, kun historia on suuri.
+- *Samanaikaiset toistot* tarvitsee kahdeksasosan muistista, kun historia on suuri.
+- FinUI:n ja FinMotionin tiedostojen, esiasetuksen tyylitiedoston ja Muutoslokin lähettäminen on paljon kevyempää.
+- Muutosloki ei enää lataa ja piirrä kaikkia versioita kerralla, mikä oli kasvanut 150 kilotavuun ja 8000 elementtiin sivulla: se avautuu uusimpiin versioihin ja hakee vanhempia sitä mukaa kuin vierität niiden kohdalle tai valitset jonkin versioluettelosta. Osoite kertoo, mitä versiota luet (`/changelog#v2.3.0`), joten linkki, uudelleenlataus ja Takaisin-painallus palaavat siihen. `GET /api/changelog` vastaa kahdella uusimmalla versiolla ja luettelolla kaikista versioista ja antaa loput parametreilla `from` ja `limit`.
+- Ennen päivitystä otettava kopio valmistuu nopeammin, etenkin kiintolevyllä: tietokannan tiedosto kopioidaan sellaisenaan, ja jos levy osaa jakaa tiedot kahden tiedoston kesken (Btrfs, XFS), kopio ei vie aikaa eikä tilaa.
+- Sivun muut aikavälit haetaan, kun katsot ensimmäistä, joten ne näkyvät heti.
+
+### Stability
+- FinStats ei enää pidä yhtä suoritinydintä kuormitettuna jopa tuntia sen jälkeen, kun yhteys katkesi, palasi ja katkesi uudelleen.
+- Keskeytynyt ja uudelleen ajettu palautus tuo nyt taukojen ja siirtymien aikajanat niille toistoille, jotka ensimmäinen ajo oli kirjoittanut.
+- Varmuuskopio, jossa on mahdoton kauden tai jakson numero, palautetaan ilman sitä numeroa eikä se enää pysähdy viimeiseen vaiheeseensa, eikä aikajana enää kaadu sellaisiin numeroihin.
+- Asetusten tallennus, jonka yhteys katkesi, ei enää jää puoliksi voimaan: sivu näytti vanhoja arvoja uudelleenkäynnistykseen asti.
+- Kaatuva taustasilmukka kirjataan lokiin ja käynnistetään uudelleen, kun se ennen pysyi alhaalla uudelleenkäynnistykseen asti.
+- Kun tauolla ollut toisto jätettiin kesken, FinStats saattoi kysyä Jellyfiniltä istuntoja noin kerran sekunnissa useiden minuuttien ajan, vaikka mitään ei toistettu. Nyt se pysyy levossa.
+- Hitaalta Jellyfiniltä ei enää kysy sen töitä jokainen avoin Palvelin-sivu yhtä aikaa, eikä jumiutunut Sonarr tai Radarr enää viivästä *katseluvalmis*-ilmoitusta.
+- Uuden sijaintitietokannan käyttöönotto ei enää pysäytä palvelinta yhden ytimen koneella, eikä valmista latausta enää hylätä, kun ajastin katsoo samalla hetkellä.
+- Kortteja piirretään kaksi kerrallaan, julkaistuille linkeille yksi, myös silloin, kun kortin pyyntö jätetään kesken, ja piirretty kortti säilytetään seuraavaa pyyntöä varten.
+- Kun jotain toistetaan, Jellyfiniltä kysytään taas kerran sekunnissa. Tuntien hiljaisuuden jälkeen kysyttiin joskus kahdesti, kunnes raja jätti aukkoja, joissa tauko tai hyppy huomattiin myöhään.
+- Päättyneen toiston ei enää sanota alkavan ja loppuvan monta kertaa peräkkäin, minkä vanha luettelo Jellyfiniltä saattoi aiheuttaa.
+
+### Fixed
+- Palvelu, joka palasi kahdesti lyhyen ajan sisällä, saattoi jäädä tilaan, jossa sen viimeinen ilmoitus oli *ei vastaa*.
+- *Jellyfin vastaa taas* lähetetään, kun FinStats käynnistettiin uudelleen katkoksen aikana, eikä poistetusta yhteydestä lähetetä ilmoitusta.
+- Ilmoitushistoria näyttää niin monta tapahtumaa kuin pyydettiin, kun kohteita on enemmän kuin neljä.
+- Sähköpostia ei enää lähetetä kahdesti, kun sähköpostipalvelin sulkee yhteyden hitaasti.
+- Nyt toistossa seuraa suoratoistoja pitkän tuonnin tai palautuksen aikana, kun se ennen pysyi paikallaan, kunnes tietokantaan voitiin taas kirjoittaa.
+- Tuontia, palautusta tai poistettua toistoa ei enää ilmoiteta epäonnistuneeksi, kun vain sen jälkeinen selvitys siitä, ketkä katsoivat yhdessä, epäonnistui, ja poistettu toisto on aina tarkastuslokissa.
+- Streamystats-tuonti, jolta tila loppuu, kertoo sen eikä väitä, ettei tiedosto ole Streamystats-varmuuskopio, eikä istunto, jonka päivämäärä on mahdoton, enää lisää henkilöään.
+- Lataushistoria luetaan uudelleen Sonarrin joukkouudelleennimeämisen tai pitkän katkon jälkeen, eikä se enää kaadu mahdottomiin kokoihin.
+- Latausjono tyhjenee, kun viimeinen Sonarr tai Radarr poistetaan, ja nimike, jota pyydetään uudelleen sen poistamisen jälkeen, tarkistetaan uudelleen vartin kuluessa.
+- *Viimeksi lisätyt* -hylly ei enää kaadu kaikilta, kun yhdellä tiedostolla on päivämäärä kaukana tulevaisuudessa.
+- Tuotu jakson toisto säilyttää kautensa, kun kirjastossa ei ole sille numeroita.
+- *Hae puuttuvat henkilökuvat* sanoo *ei vastausta* henkilöistä, joiden tietoja ei voitu lukea Jellyfinistä, kun se ennen sanoi *ei kuvaa missään*.
+- Uuden API-avaimen ensimmäinen käyttö kirjoitetaan tarkastuslokiin kerran, myös silloin, kun sen ensimmäiset pyynnöt saapuvat yhtä aikaa.
+- FinStatsia hallinnoivan, jonka tallennus tai työ hylättiin, ei enää tarvitse odottaa minuuttia yrittääkseen uudelleen.
+- Asetuksissa *Yritä uudelleen* toimii, kun asetusten lataus epäonnistui, *Linkittämätön media* kertoo, jos sen luetteloa ei voitu lukea, eikä väitä, että kaikki on linkitetty, ja sivu, jonka tiedostot eivät saapuneet, tarjoaa uudelleenlatausta.
+- Julkaistu profiili ei enää näytä nimetöntä nimikettä tyhjänä rivinä.
+- Sivu ei enää siirry, kun sen luvut saapuvat: ruutujen, otsikoiden ja kohdan *Nyt toistossa* paikalla latauksen ajan oleva on saman kokoinen kuin se, mikä tulee, eikä *Nyt toistossa* enää näytä siltä kuin joku katselisi, kun kukaan ei katsele.
+- *Latautuu nyt* yleiskatsauksessa ei enää välähdä, kun aikaväliä vaihdetaan.
+- Katsauksen tarina sanoo *tähän mennessä*, kun vuosi on kesken, ja töiden ja tarkastuslokin tulokset ovat vihreitä, keltaisia tai punaisia, kuten oli tarkoitus.
+
 ## [2.4.1] - 2026-12-14
 
 ### Changed

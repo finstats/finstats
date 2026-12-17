@@ -11,6 +11,74 @@ ou mais leve, Estabilidade algo que não pode mais travar, parar, vazar ou perde
 resposta errada. Uma versão `x.y.0` traz uma linha curta de título sob o cabeçalho: esse título é o que o app usa como
 manchete de toda a série.
 
+## [2.5.0] - 2026-12-14
+
+FinUI em TypeScript, API melhorada + servidor MCP
+
+### Added
+- **O FinUI agora é TypeScript**: os componentes de que o FinStats é feito foram reescritos como componentes React em TypeScript estrito, assim como o FinMotion, que lhes dá movimento, e todas as páginas do FinStats. A aparência é a mesma, e a predefinição que você escolheu mantém o código. Está construindo algo seu? Copie-os em `finui.finstats.no`; a documentação tem um exemplo de cada um.
+- **Permissões para chaves de API**: uma chave abre só o que você escolhe para ela, uma linha de cada vez: Atividade, Biblioteca, Tarefas, Backups e mais vinte, cada uma para ler ou, onde há algo a mudar, editar. Escolha se ela lê os seus próprios dados ou os de todos, de quais endereços pode ser usada e quando começa e termina. Comece com um modelo (um calendário, um painel, um assistente de IA, um script de backup) ou do zero, e veja tudo em palavras simples antes de criar a chave. Uma chave nunca faz mais do que você pode fazer.
+- **Alterar ou renovar uma chave**: uma chave pode ser alterada depois de criada. Ao renová-la, a mesma chave recebe um novo segredo, e o antigo para de funcionar na hora.
+- **Servidor MCP**: um assistente de IA pode responder perguntas sobre o que é assistido aqui, em `/mcp`, com uma das suas chaves de API. Ele recebe só as ferramentas que essa chave abre. Configurações → API e MCP tem o endereço e o que colar no assistente. O que o assistente lê vai para a empresa por trás dele.
+- **Entrar com a Conexão Rápida (Quick Connect)**: a página de login mostra um código, você o aprova no Jellyfin onde já entrou, e nenhuma senha é digitada. Ela é oferecida quando a Conexão Rápida está ativada no Jellyfin.
+- **A API descreve a si mesma**: `/api/openapi.json` lista todos os endpoints com a permissão que cada um exige, e `/api/keys/verify` diz a uma chave o que ela pode fazer.
+- **Modelos próprios para chaves de API**: *Salvar como modelo…* guarda com um nome as permissões de uma chave e os dados de quem ela lê, e o modelo aparece em *Seus modelos* quando você cria uma chave, ao lado dos que vêm com o FinStats.
+- **Exportar e importar as permissões de uma chave**: o que uma chave pode fazer, em poucas linhas de JSON para copiar ou baixar, nunca a chave em si. *Importar permissões* preenche o formulário a partir de uma exportação, e nada é criado até você conferir.
+- **Uma tela enquanto o banco de dados é atualizado**: quando uma atualização muda a estrutura do banco de dados, toda página mostra em que ponto ela está, etapa por etapa, com o tempo restante, e o FinStats abre sozinho quando termina. Até agora nada respondia enquanto isso rodava.
+- **Os dias que você quiser**: ao lado dos períodos fixos, *Personalizado* abre um calendário com um controle deslizante sobre todo o histórico. Digite o primeiro e o último dia, toque neles ou arraste até eles, e *Aplicar*; os últimos usados ficam ali. A comparação é com o mesmo número de dias logo antes, e o endereço guarda a escolha.
+
+### Changed
+- Configurações → Chaves de API agora se chama API e MCP. As chaves que você tem continuam funcionando como antes, com duas exceções: tirar do ar o perfil público de outra pessoa e trazer um backup de volta da lixeira agora exigem um navegador com sessão iniciada.
+- Para scripts que leem `/api/keys`: `scope` não existe mais, e `permissions` e `people` dizem o que uma chave abre.
+- **Uma estrutura nova e preparada para o futuro no banco de dados**: a primeira inicialização da 2.5.0 leva cada reprodução, título e conta para ela, uma única vez. Primeiro é feita uma cópia do banco de dados, como antes de toda atualização, e a atualização é tudo ou nada: interrompida no meio, o banco de dados fica como estava. Quatro milhões de reproduções levaram cerca de um minuto num disco rápido. Ela precisa de espaço livre de mais ou menos o tamanho do banco de dados e um décimo a mais, e avisa antes de tocar em qualquer coisa quando há menos.
+- Para scripts que leem a API: os ids de pessoas, títulos, bibliotecas e elenco agora começam com `1:` (`1:c41d77aa…`). Um id sem esse começo ainda é aceito onde quer que um seja pedido, então links e scripts salvos continuam funcionando.
+- Um backup feito pela 2.5.0 não pode ser restaurado por um FinStats mais antigo. Um backup de um FinStats mais antigo é restaurado como antes.
+- **Outro período leva a página até ele**: as colunas de um gráfico deslizam para o novo lugar, os números giram enquanto suas letras ficam firmes e a página não escurece mais enquanto carrega.
+
+### Performance
+- As páginas abrem com menos para carregar: o painel busca cerca de metade do JavaScript de antes, em um sétimo dos arquivos, e o layout *Estilo Tautulli* menos da metade.
+- Os cartões da Retrospectiva e o ZIP deles são desenhados mais rápido: não leem mais os dados da história em tela cheia, que nenhum cartão mostra.
+- Uma leitura da biblioteca, uma importação e uma restauração não regravam mais cada reprodução cujo título não está na biblioteca, então o banco de dados fica bloqueado por menos tempo num histórico grande.
+- *Streams ao mesmo tempo* precisa de um oitavo da memória num histórico grande.
+- Os arquivos do FinUI e do FinMotion, a folha de estilos de uma predefinição e as Notas da versão custam bem menos para servir.
+- As Notas da versão não carregam nem desenham mais todas as versões de uma vez, o que havia crescido para 150 KB e 8000 elementos na página: elas abrem nas versões mais recentes e buscam as anteriores conforme você rola até elas ou escolhe uma na lista de versões. O endereço indica a versão que você está lendo (`/changelog#v2.3.0`), então um link, uma recarga e Voltar retornam a ela. `GET /api/changelog` responde com as duas versões mais recentes e uma lista de todas as versões, e aceita `from` e `limit` para o restante.
+- A cópia feita antes de uma atualização é mais rápida, principalmente num disco rígido: o arquivo do banco de dados é copiado como está, e onde o disco consegue compartilhar os dados entre dois arquivos (Btrfs, XFS) ela não leva tempo nem ocupa espaço.
+- Os outros períodos de uma página são carregados enquanto você vê o primeiro, então aparecem na hora.
+
+### Stability
+- O FinStats não mantém mais um núcleo do processador ocupado por até uma hora depois que uma conexão caiu, voltou e caiu de novo.
+- Uma restauração que foi interrompida e rodada de novo agora traz as linhas do tempo de pausas e saltos das reproduções que a primeira rodada tinha gravado.
+- Um backup com um número de temporada ou de episódio impossível é restaurado sem esse número e não para mais na última etapa, e uma linha do tempo não falha mais com números assim.
+- Um salvamento de configurações cuja conexão caiu não é mais aplicado pela metade: a página mostrava os valores antigos até uma reinicialização.
+- Um laço em segundo plano que trava é registrado no log e iniciado de novo; antes ficava parado até uma reinicialização.
+- Depois que uma reprodução pausada era abandonada, o FinStats podia pedir as sessões ao Jellyfin cerca de uma vez por segundo durante vários minutos sem nada tocando. Agora ele fica ocioso.
+- Um Jellyfin lento não é mais consultado sobre suas tarefas por todas as páginas Servidor abertas ao mesmo tempo, e um Sonarr ou Radarr que trava não segura mais o *pronto para assistir*.
+- Carregar um novo banco de dados de geolocalização não trava mais o servidor numa máquina de um só núcleo, e um download concluído não é mais descartado quando o agendador olha no mesmo instante.
+- Os cartões são desenhados dois por vez, um por vez para links publicados, também quando a requisição de um deles é abandonada, e um cartão desenhado é guardado para a próxima requisição.
+- Enquanto algo é reproduzido, o Jellyfin volta a ser consultado uma vez por segundo. Depois de horas sem reprodução podiam ser duas, até um limite deixar lacunas em que uma pausa ou um salto era notado tarde.
+- Uma reprodução encerrada não é mais informada como iniciada e parada várias vezes seguidas, o que uma lista antiga do Jellyfin podia causar.
+
+### Fixed
+- Um serviço que voltava duas vezes em seguida podia ficar com *não responde* como última notificação.
+- *Jellyfin voltou a responder* é enviada quando o FinStats foi reiniciado durante a queda, e nenhum aviso é enviado sobre uma conexão que foi removida.
+- O histórico de notificações mostra tantos eventos quantos foram pedidos quando há mais de quatro destinos.
+- Um e-mail não é mais enviado duas vezes quando o servidor de e-mail demora para fechar a conexão.
+- Reproduzindo agora acompanha os streams durante uma importação ou restauração longa; antes ficava parado até o banco de dados poder ser gravado de novo.
+- Uma importação, uma restauração ou uma reprodução excluída não é mais informada como falha quando só falhou, depois, descobrir quem assistiu junto, e uma reprodução excluída sempre fica no log de auditoria.
+- Uma importação do Streamystats que fica sem espaço diz isso, em vez de dizer que o arquivo não é um backup do Streamystats, e uma sessão com uma data impossível não adiciona mais a pessoa dela.
+- O histórico de downloads é lido de novo depois de uma renomeação em massa no Sonarr ou de uma parada longa, e não falha mais com tamanhos impossíveis.
+- A fila de downloads esvazia quando o último Sonarr ou Radarr é removido, e um título pedido de novo depois de excluído é verificado outra vez em até quinze minutos.
+- A prateleira *Adicionados recentemente* não falha mais para todos quando um arquivo traz uma data num futuro distante.
+- Uma reprodução importada de um episódio mantém a temporada quando a biblioteca não tem números para ele.
+- *Buscar retratos que faltam* diz *sem resposta* para as pessoas sobre as quais o Jellyfin não pôde ser lido, onde antes dizia *sem imagem em lugar nenhum*.
+- O primeiro uso de uma nova chave de API é gravado uma vez no log de auditoria, também quando as primeiras requisições dela chegam juntas.
+- Quem gerencia o FinStats não precisa mais esperar um minuto para tentar de novo depois que um salvamento ou uma tarefa foi recusado.
+- Em Configurações, *Tentar de novo* funciona depois que as configurações não carregaram, *Mídia sem vínculo* avisa quando a lista não pôde ser lida em vez de dizer que tudo está vinculado, e uma página cujos arquivos não chegaram oferece carregar de novo.
+- Um perfil publicado não lista mais um título sem nome como uma linha vazia.
+- Uma página não se desloca mais quando os números chegam: o que fica no lugar dos blocos, dos cabeçalhos e de *Reproduzindo agora* durante o carregamento tem o tamanho do que vem, e *Reproduzindo agora* não parece mais que alguém está assistindo quando não há ninguém.
+- *Baixando agora* no painel não pisca mais quando o período muda.
+- A história da retrospectiva diz *até agora* enquanto o ano não acabou, e os resultados de tarefas e auditoria são verdes, amarelos ou vermelhos, como era a intenção.
+
 ## [2.4.1] - 2026-12-14
 
 ### Changed

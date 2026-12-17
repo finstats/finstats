@@ -11,6 +11,74 @@ Stabilitet noget, der ikke længere kan gå ned, standse, lække eller miste dat
 forkert svar. En `x.y.0`-version har en kort titellinje under overskriften: den titel bruger appen som
 overskrift for hele serien.
 
+## [2.5.0] - 2026-12-14
+
+FinUI i TypeScript, bedre API + MCP-server
+
+### Added
+- **FinUI er TypeScript nu**: komponenterne, FinStats er bygget af, er skrevet om til React-komponenter i streng TypeScript, og det samme er FinMotion, som giver dem bevægelse, og hver eneste side i FinStats. Det ser ud som før, og den forudindstilling, du valgte, beholder sin kode. Bygger du noget selv? Du kan kopiere dem fra `finui.finstats.no`, og dokumentationen har et eksempel på hver af dem.
+- **Tilladelser til API-nøgler**: en nøgle åbner kun det, du vælger til den, én linje ad gangen: Aktivitet, Bibliotek, Opgaver, Sikkerhedskopier og tyve mere, hver til at læse eller, hvor der er noget at ændre, redigere. Vælg, om den læser dine egne data eller alles, hvilke adresser den må bruges fra, og hvornår den begynder og slutter. Begynd med en skabelon (en kalender, et dashboard, en AI-assistent, et script til sikkerhedskopier) eller med ingenting, og se det hele i klare ord, før nøglen laves. En nøgle gør aldrig mere, end du selv må.
+- **Ændr eller forny en nøgle**: en nøgle kan ændres, efter den er lavet. Når du fornyer den, får den samme nøgle en ny hemmelighed, og den gamle holder straks op med at virke.
+- **MCP-server**: en AI-assistent kan svare på spørgsmål om det, der bliver set her, på `/mcp`, med en af dine API-nøgler. Den får kun de værktøjer, nøglen åbner. Indstillinger → API og MCP har adressen og det, du skal indsætte i assistenten. Det, assistenten læser, går til virksomheden bag den.
+- **Log ind med Lyn-forbind (Quick Connect)**: loginsiden viser en kode, du godkender den i Jellyfin, hvor du allerede er logget ind, og der indtastes ingen adgangskode. Det tilbydes, hvor Lyn-forbind er slået til i Jellyfin.
+- **API’et beskriver sig selv**: `/api/openapi.json` viser hvert endpoint med den tilladelse, det kræver, og `/api/keys/verify` fortæller en nøgle, hvad den må.
+- **Dine egne skabeloner til API-nøgler**: *Gem som skabelon…* gemmer en nøgles tilladelser og hvis data under et navn, og den står under *Dine skabeloner*, når du laver en nøgle, ved siden af dem, FinStats kommer med.
+- **Eksportér og importér en nøgles tilladelser**: hvad en nøgle må, som nogle få linjer JSON til at kopiere eller downloade, aldrig selve nøglen. *Importér tilladelser* udfylder formularen ud fra en eksport, og intet laves, før du har set det igennem.
+- **En skærm, mens databasen opdateres**: når en opdatering ændrer databasens struktur, viser hver side, hvor langt den er nået, trin for trin, med den tid, der er tilbage, og FinStats åbner af sig selv, når den er færdig. Indtil nu svarede intet, mens det stod på.
+- **Præcis de dage du vil**: ved siden af de faste perioder åbner *Tilpasset* en kalender med en skyder over hele historikken. Skriv den første og den sidste dag, tryk på dem eller træk til dem, og vælg *Anvend*; de senest brugte perioder ligger der. Den sammenlignes med lige så mange dage lige før, og adressen husker den.
+
+### Changed
+- Indstillinger → API-nøgler hedder nu API og MCP. De nøgler, du har, virker som før, med to undtagelser: at tage en andens offentlige profil ned og at hente en sikkerhedskopi tilbage fra papirkurven kræver nu en browser, der er logget ind.
+- For scripts, der læser `/api/keys`: `scope` er væk, og `permissions` og `people` siger, hvad en nøgle åbner.
+- **En ny, fremtidssikret struktur til databasen**: den første start af 2.5.0 flytter hver afspilning, titel og konto over i den, én gang. Der tages først en kopi af databasen, som før hver opdatering, og opdateringen er alt eller intet: stoppes den halvvejs, er databasen, som den var. Fire millioner afspilninger tog omkring et minut på en hurtig disk. Den kræver ledig plads på omtrent databasens størrelse og en tiendedel mere og siger til, før den rører noget, når der er mindre.
+- For scripts, der læser API’et: id’erne for personer, titler, biblioteker og medvirkende begynder nu med `1:` (`1:c41d77aa…`). Et id uden det accepteres stadig, overalt hvor der bedes om et, så gemte links og scripts bliver ved med at virke.
+- En sikkerhedskopi lavet af 2.5.0 kan ikke gendannes af en ældre FinStats. En sikkerhedskopi fra en ældre FinStats gendannes som før.
+- **Et andet tidsrum flytter siden derhen**: søjlerne i et diagram glider til deres nye pladser, tallene ruller, mens bogstaverne står stille, og siden bliver ikke længere mørkere, mens den indlæses.
+
+### Performance
+- Siderne åbner med mindre at hente: oversigten henter omkring halvt så meget JavaScript som før, i en syvendedel af filerne, og layoutet *Tautulli-stil* under halvdelen.
+- Tilbageblik-kortene og ZIP-filen med dem tegnes hurtigere: de læser ikke længere dataene til fuldskærmshistorien, som intet kort viser.
+- En læsning af biblioteket, en import og en gendannelse skriver ikke længere hver afspilning om, hvis titel ikke er i biblioteket, så databasen er låst i kortere tid ved en stor historik.
+- *Streams på én gang* bruger en ottendedel af hukommelsen ved en stor historik.
+- FinUI's og FinMotions filer, en forudindstillings typografiark og Ændringsloggen koster langt mindre at svare med.
+- Ændringsloggen indlæser og tegner ikke længere alle versioner på én gang, hvilket var vokset til 150 KB og 8000 elementer på siden: den åbner med de nyeste versioner og henter ældre, efterhånden som du ruller til dem eller vælger en på listen over versioner. Adressen siger, hvilken version du læser (`/changelog#v2.3.0`), så et link, en genindlæsning og Tilbage fører dertil igen. `GET /api/changelog` svarer med de to nyeste versioner og en liste over alle versioner og tager `from` og `limit` for resten.
+- Kopien, der tages før en opdatering, er hurtigere, mest af alt på en harddisk: databasens fil kopieres, som den står, og hvor disken kan dele dataene mellem to filer (Btrfs, XFS), tager det hverken tid eller plads.
+- En sides andre perioder hentes, mens du ser på den første, så de vises med det samme.
+
+### Stability
+- FinStats holder ikke længere én processorkerne travlt optaget i op til en time, efter at en forbindelse gik ned, kom tilbage og gik ned igen.
+- En gendannelse, der blev afbrudt og kørt igen, henter nu tidslinjerne for pauser og spoling til de afspilninger, den første kørsel havde skrevet.
+- En sikkerhedskopi med et umuligt sæson- eller episodenummer gendannes uden det nummer og stopper ikke længere ved sit sidste trin, og en tidslinje fejler ikke længere på sådanne numre.
+- En lagring af indstillinger, hvis forbindelse blev afbrudt, bliver ikke længere halvt gennemført: siden viste de gamle værdier indtil en genstart.
+- En baggrundsløkke, der bryder sammen, logges og startes igen, hvor den før lå nede indtil en genstart.
+- Efter at en afspilning på pause blev forladt, kunne FinStats spørge Jellyfin efter sessioner omkring en gang i sekundet i flere minutter, uden at noget blev afspillet. Nu forbliver den i ro.
+- En langsom Jellyfin bliver ikke længere spurgt om sine job af hver åben Server-side på én gang, og en Sonarr eller Radarr, der hænger, holder ikke længere *klar til at blive set* tilbage.
+- At tage en ny geolokationsdatabase i brug får ikke længere serveren til at gå i stå på en maskine med én kerne, og en færdig download kasseres ikke længere, når planlæggeren kigger i samme øjeblik.
+- Kort tegnes to ad gangen, ét for offentliggjorte links, også når forespørgslen på et af dem opgives, og et tegnet kort gemmes til den næste forespørgsel.
+- Mens noget afspilles, spørges Jellyfin igen én gang i sekundet. Efter timer uden afspilning kunne det blive to, indtil en grænse gav huller, hvor en pause eller et spring blev opdaget sent.
+- En afspilning, der er slut, meldes ikke længere som startet og stoppet flere gange i træk, hvilket en gammel liste fra Jellyfin kunne medføre.
+
+### Fixed
+- En tjeneste, der kom tilbage to gange hurtigt efter hinanden, kunne stå tilbage med *svarer ikke* som sin seneste notifikation.
+- *Jellyfin svarer igen* sendes, når FinStats blev genstartet under nedbruddet, og der sendes ingen besked om en forbindelse, der er fjernet.
+- Notifikationshistorikken viser så mange hændelser, som der blev bedt om, når der er flere end fire modtagere.
+- En e-mail sendes ikke længere to gange, når mailserveren er langsom til at lukke forbindelsen.
+- Afspilles nu følger streamene under en lang import eller gendannelse, hvor den før stod stille, indtil databasen kunne skrives igen.
+- En import, en gendannelse eller en slettet afspilning meldes ikke længere som mislykket, når kun det at finde ud af, hvem der så sammen, bagefter mislykkedes, og en slettet afspilning står altid i revisionsloggen.
+- En Streamystats-import, der løber tør for plads, siger det, og ikke at filen ikke er en Streamystats-sikkerhedskopi, og en session med en umulig dato tilføjer ikke længere sin person.
+- Downloadhistorikken læses igen efter en masseomdøbning i Sonarr eller et langt stop og fejler ikke længere på umulige størrelser.
+- Downloadkøen tømmes, når den sidste Sonarr eller Radarr fjernes, og en titel, der bliver bedt om igen, efter at den blev slettet, ses efter igen inden for et kvarter.
+- Hylden *Tilføjet for nylig* fejler ikke længere for alle, når én fil har en dato langt ude i fremtiden.
+- En importeret afspilning af en episode beholder sin sæson, når biblioteket ikke har numre til den.
+- *Hent manglende portrætter* siger *ikke besvaret* for personer, Jellyfin ikke kunne læses for, hvor den før sagde *intet billede nogen steder*.
+- En ny API-nøgles første brug skrives én gang i revisionsloggen, også når dens første forespørgsler ankommer samtidig.
+- Den, der administrerer FinStats og fik en lagring eller et job afvist, skal ikke længere vente et minut på at prøve igen.
+- I Indstillinger virker *Prøv igen*, efter at indstillingerne ikke kunne indlæses, *Ikke-tilknyttede medier* siger, når listen ikke kunne læses, i stedet for at alt er tilknyttet, og en side, hvis filer ikke nåede frem, tilbyder at indlæse igen.
+- En offentliggjort profil viser ikke længere en titel uden navn som en tom linje.
+- En side flytter sig ikke længere, når tallene kommer: det, der står i stedet for felter, overskrifter og *Afspilles nu*, mens de indlæses, har samme størrelse som det, der kommer, og *Afspilles nu* ligner ikke længere, at nogen ser noget, når ingen gør.
+- *Downloades nu* på oversigten blinker ikke længere, når tidsrummet ændres.
+- Tilbageblikkets historie siger *indtil videre*, når året ikke er omme, og resultaterne under job og revision er grønne, gule eller røde, som det var meningen.
+
 ## [2.4.1] - 2026-12-14
 
 ### Changed
