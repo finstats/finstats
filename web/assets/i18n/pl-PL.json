@@ -5156,7 +5156,7 @@
       },
       "bundled": {
         "title": "Dołączone do FinStats",
-        "sub": "Czcionki, dane mapy i baza geolokalizacji: nie kod, ale też dostarczane lub odczytywane"
+        "sub": "Preact, czcionki, dane mapy i baza geolokalizacji: nie Rust, ale też dostarczane lub odczytywane"
       },
       "crates": {
         "title": "Crate'y Rusta",
@@ -5668,6 +5668,9 @@
     "updated": "zaktualizowano {when}"
   },
   "finui": {
+    "button": {
+      "working": "Przetwarzanie…"
+    },
     "avatar_group": {
       "and_more": "{names} i jeszcze {count}"
     },

@@ -6,7 +6,7 @@
 //! them: they are structure, not words.
 //!
 //! An answer tells a few releases in full and lists every one in a line: the page draws the notes a chunk at a time
-//! (`changelog-chunks.js`), and asks for the next by `from` and `limit`.
+//! (`changelog-chunks.ts`), and asks for the next by `from` and `limit`.
 
 use std::collections::HashMap;
 use std::sync::Arc;

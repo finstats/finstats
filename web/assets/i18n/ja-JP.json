@@ -4646,7 +4646,7 @@
       },
       "bundled": {
         "title": "FinStatsに同梱",
-        "sub": "フォント、地図データ、位置情報データベース。コードではありませんが、同梱または読み込まれるものです"
+        "sub": "Preact、フォント、地図データ、位置情報データベース。Rustではありませんが、同梱または読み込まれるものです"
       },
       "crates": {
         "title": "Rustクレート",
@@ -5080,6 +5080,9 @@
     "updated": "{when}に更新"
   },
   "finui": {
+    "button": {
+      "working": "処理中…"
+    },
     "avatar_group": {
       "and_more": "{names}ほか{count}人"
     },

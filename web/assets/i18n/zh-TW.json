@@ -4646,7 +4646,7 @@
       },
       "bundled": {
         "title": "隨 FinStats 附帶",
-        "sub": "字型、地圖資料和地理位置資料庫：雖然不是程式碼，但同樣會隨附或被讀取"
+        "sub": "Preact、字型、地圖資料和地理位置資料庫：雖然不是 Rust，但同樣會隨附或被讀取"
       },
       "crates": {
         "title": "Rust crate",
@@ -5080,6 +5080,9 @@
     "updated": "{when}更新"
   },
   "finui": {
+    "button": {
+      "working": "處理中…"
+    },
     "avatar_group": {
       "and_more": "{names} 及另外 {count} 人"
     },

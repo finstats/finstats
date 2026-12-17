@@ -4184,7 +4184,7 @@
       },
       "bundled": {
         "title": "Bundled with FinStats",
-        "sub": "Fonts, map data and the geolocation database: not code, but shipped or read all the same"
+        "sub": "Preact, fonts, map data and the geolocation database: not Rust, but shipped or read all the same"
       },
       "crates": {
         "title": "Rust crates",
@@ -4566,6 +4566,9 @@
     "updated": "updated {when}"
   },
   "finui": {
+    "button": {
+      "working": "Working…"
+    },
     "avatar_group": {
       "and_more": "{names} and {count} more"
     },

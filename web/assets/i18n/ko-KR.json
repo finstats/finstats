@@ -4646,7 +4646,7 @@
       },
       "bundled": {
         "title": "FinStats에 포함된 것",
-        "sub": "글꼴, 지도 데이터, 위치 데이터베이스: 코드는 아니지만 함께 배포되거나 읽어 들이는 것"
+        "sub": "Preact, 글꼴, 지도 데이터, 위치 데이터베이스: Rust는 아니지만 함께 배포되거나 읽어 들이는 것"
       },
       "crates": {
         "title": "Rust 크레이트",
@@ -5080,6 +5080,9 @@
     "updated": "{when} 업데이트됨"
   },
   "finui": {
+    "button": {
+      "working": "처리 중…"
+    },
     "avatar_group": {
       "and_more": "{names} 외 {count}명"
     },

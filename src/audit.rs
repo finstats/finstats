@@ -27,7 +27,7 @@ pub const KEEP_S: i64 = 365 * 86_400;
 
 /// Every kind an entry can be, for the tests that hold the code to it: nothing asks it at run time, and the list is
 /// asked for a kind as given, so a kind missing here is still found (`list`). A new kind is added here and to the page's
-/// own list (`pages/audit.js`), which has its words.
+/// own list (`pages/audit/detail.ts`), which has its words.
 #[cfg(test)]
 pub const KINDS: [&str; 43] = [
     "sign_in", "sign_in_failed", "sign_in_refused", "sign_out", "setup_completed",

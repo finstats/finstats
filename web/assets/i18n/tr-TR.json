@@ -4306,7 +4306,7 @@
       },
       "bundled": {
         "title": "FinStats ile birlikte gelenler",
-        "sub": "Yazı tipleri, harita verileri ve konum veritabanı: kod değiller, ama yine de birlikte gelir ya da okunurlar"
+        "sub": "Preact, yazı tipleri, harita verileri ve konum veritabanı: Rust değiller, ama yine de birlikte gelir ya da okunurlar"
       },
       "crates": {
         "title": "Rust paketleri",
@@ -4688,6 +4688,9 @@
     "updated": "güncellendi: {when}"
   },
   "finui": {
+    "button": {
+      "working": "İşleniyor…"
+    },
     "avatar_group": {
       "and_more": "{names} ve {count} kişi daha"
     },

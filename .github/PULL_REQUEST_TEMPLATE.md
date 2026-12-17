@@ -15,7 +15,7 @@
 ## Checklist
 
 - [ ] `cargo test` passes, and a test was added if this fixes a bug
-- [ ] the web UI still parses (`node --check` loop), and I did **not** run `cargo fmt`
+- [ ] `npm run check` passes in `ui/`, and I did **not** run `cargo fmt`
 - [ ] UI changes were looked at on a desktop *and* at phone width, as an administrator *and* as a user without permissions
 - [ ] an endpoint change comes with its HTTP API change in [finstats/docs](https://github.com/finstats/docs) (`docs/finstats/api.md`)
 - [ ] nothing from a real server is in the code, tests, docs, screenshots or commit messages

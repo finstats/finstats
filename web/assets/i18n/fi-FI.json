@@ -4306,7 +4306,7 @@
       },
       "bundled": {
         "title": "FinStatsin mukana",
-        "sub": "Fontit, karttadata ja sijaintitietokanta: eivät koodia, mutta silti mukana toimitettuja tai luettuja"
+        "sub": "Preact, fontit, karttadata ja sijaintitietokanta: eivät Rustia, mutta silti mukana toimitettuja tai luettuja"
       },
       "crates": {
         "title": "Rust-paketit",
@@ -4688,6 +4688,9 @@
     "updated": "päivitetty {when}"
   },
   "finui": {
+    "button": {
+      "working": "Työstetään…"
+    },
     "avatar_group": {
       "and_more": "{names} ja {count} muuta"
     },

@@ -4306,7 +4306,7 @@
       },
       "bundled": {
         "title": "Mit FinStats gebündelt",
-        "sub": "Schriften, Kartendaten und die Geolokalisierungs-Datenbank: kein Code, aber trotzdem mitgeliefert oder gelesen"
+        "sub": "Preact, Schriften, Kartendaten und die Geolokalisierungs-Datenbank: kein Rust, aber trotzdem mitgeliefert oder gelesen"
       },
       "crates": {
         "title": "Rust-Crates",
@@ -4688,6 +4688,9 @@
     "updated": "aktualisiert {when}"
   },
   "finui": {
+    "button": {
+      "working": "Wird bearbeitet…"
+    },
     "avatar_group": {
       "and_more": "{names} und {count} weitere"
     },

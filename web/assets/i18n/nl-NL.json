@@ -4306,7 +4306,7 @@
       },
       "bundled": {
         "title": "Meegeleverd met FinStats",
-        "sub": "Lettertypen, kaartgegevens en de geolocatiedatabase: geen code, maar toch meegeleverd of gelezen"
+        "sub": "Preact, lettertypen, kaartgegevens en de geolocatiedatabase: geen Rust, maar toch meegeleverd of gelezen"
       },
       "crates": {
         "title": "Rust-crates",
@@ -4688,6 +4688,9 @@
     "updated": "bijgewerkt {when}"
   },
   "finui": {
+    "button": {
+      "working": "Bezig…"
+    },
     "avatar_group": {
       "and_more": "{names} en nog {count}"
     },

@@ -37,3 +37,9 @@ ux-rules.md
 # Python tooling bytecode
 __pycache__/
 .pytest_cache/
+
+# The web UI as built from ui/ (npm run build)
+/web/assets/js/
+
+# FinUI and FinMotion from the checkouts beside this one (DECISIONS, "FinUI" 5): for this machine alone
+/.cargo/

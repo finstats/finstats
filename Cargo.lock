@@ -498,7 +498,7 @@ checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 [[package]]
 name = "finmotion"
 version = "0.1.0"
-source = "git+https://github.com/finstats/finmotion?rev=41a1463f74176d7286002060176b6f36206c510e#41a1463f74176d7286002060176b6f36206c510e"
+source = "git+https://github.com/finstats/finmotion?rev=39f70437650e16c2fc9860aa45cceb9307505ebc#39f70437650e16c2fc9860aa45cceb9307505ebc"
 
 [[package]]
 name = "finstats"
@@ -543,7 +543,7 @@ dependencies = [
 [[package]]
 name = "finui"
 version = "0.1.0"
-source = "git+https://github.com/finstats/finui?rev=6a6ffc11d0898b32fdb3a299cd2859c7d9bd66c8#6a6ffc11d0898b32fdb3a299cd2859c7d9bd66c8"
+source = "git+https://github.com/finstats/finui?rev=cf8e393638c05c228e3fbe09b62094d70bb9e29d#cf8e393638c05c228e3fbe09b62094d70bb9e29d"
 
 [[package]]
 name = "flate2"

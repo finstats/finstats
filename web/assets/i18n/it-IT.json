@@ -4306,7 +4306,7 @@
       },
       "bundled": {
         "title": "Inclusi in FinStats",
-        "sub": "Caratteri, dati cartografici e il database di geolocalizzazione: non codice, ma comunque distribuiti o letti"
+        "sub": "Preact, caratteri, dati cartografici e il database di geolocalizzazione: non Rust, ma comunque distribuiti o letti"
       },
       "crates": {
         "title": "Crate Rust",
@@ -4688,6 +4688,9 @@
     "updated": "aggiornato {when}"
   },
   "finui": {
+    "button": {
+      "working": "In corso…"
+    },
     "avatar_group": {
       "and_more": "{names} e altri {count}"
     },

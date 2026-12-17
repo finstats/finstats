@@ -4306,7 +4306,7 @@
       },
       "bundled": {
         "title": "Incluído no FinStats",
-        "sub": "Fontes, dados de mapa e o banco de dados de geolocalização: não são código, mas são distribuídos ou lidos do mesmo jeito"
+        "sub": "Preact, fontes, dados de mapa e o banco de dados de geolocalização: não são Rust, mas são distribuídos ou lidos do mesmo jeito"
       },
       "crates": {
         "title": "Crates Rust",
@@ -4688,6 +4688,9 @@
     "updated": "atualizado {when}"
   },
   "finui": {
+    "button": {
+      "working": "Processando…"
+    },
     "avatar_group": {
       "and_more": "{names} e mais {count}"
     },

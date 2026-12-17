@@ -4306,7 +4306,7 @@
       },
       "bundled": {
         "title": "Medföljer FinStats",
-        "sub": "Typsnitt, kartdata och geolokaliseringsdatabasen: inte kod, men levererade eller lästa ändå"
+        "sub": "Preact, typsnitt, kartdata och geolokaliseringsdatabasen: inte Rust, men levererade eller lästa ändå"
       },
       "crates": {
         "title": "Rust-paket",
@@ -4688,6 +4688,9 @@
     "updated": "uppdaterad {when}"
   },
   "finui": {
+    "button": {
+      "working": "Arbetar…"
+    },
     "avatar_group": {
       "and_more": "{names} och {count} till"
     },

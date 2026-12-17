@@ -327,8 +327,8 @@ fn harden(path: &str, h: &mut HeaderMap) {
 
 // ---------------------------------------------------------------- web UI
 
-/// An asset and its ETag. Every one but a font is sent `no-cache`, so a browser asks again at each load: one that already
-/// holds this version is answered 304 and nothing else, or every stylesheet and module came down in full each time.
+/// An asset and its ETag. What is sent `no-cache` (`web::kept`) a browser asks about at each load: one that already holds
+/// this version is answered 304 and nothing else, or every stylesheet came down in full each time.
 fn asset(headers: &HeaderMap, etag: &str, mime: &str, cache: &str, vary: Option<&str>, body: impl FnOnce() -> Body) -> Response {
     let mut r = Response::builder().header(CACHE_CONTROL, cache).header("etag", etag);
     if let Some(v) = vary {
@@ -366,8 +366,7 @@ async fn static_handler(State(app): State<App>, headers: HeaderMap, uri: Uri) ->
     // The public page is a template with holes in it; it is only ever served filled, from `/u/{token}`.
     if let Some(file) = web::file(path).filter(|_| !path.is_empty() && path != "public.html") {
         let mime = mime_guess::from_path(path).first_or_octet_stream();
-        // Fonts never change; everything else revalidates so upgrades show up immediately.
-        let cache = if path.starts_with("assets/fonts/") { "public, max-age=31536000, immutable" } else { "no-cache" };
+        let cache = web::kept(path);
         let etag = file.etag;
         if !worth_gzip(mime.as_ref()) || file.data.len() < 256 {
             return asset(&headers, &etag, mime.as_ref(), cache, None, || Body::from(file.data.into_owned()));
@@ -2236,23 +2235,41 @@ mod tests {
         let app = crate::state::test_app();
         let mut headers = HeaderMap::new();
         headers.insert(axum::http::header::ACCEPT_ENCODING, HeaderValue::from_static("gzip, br"));
-        let r = static_handler(State(app.clone()), headers.clone(), Uri::from_static("/assets/js/dom.js")).await;
+        let r = static_handler(State(app.clone()), headers.clone(), Uri::from_static("/assets/js/main.js")).await;
         assert_eq!(r.headers().get("content-encoding").map(|v| v.to_str().unwrap()), Some("gzip"));
         assert!(r.headers().get("vary").is_some_and(|v| v.to_str().unwrap().contains("Accept-Encoding")));
         let sent = axum::body::to_bytes(r.into_body(), 1 << 24).await.unwrap();
         let mut plain = String::new();
         std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&sent[..]), &mut plain).unwrap();
-        assert_eq!(plain.as_bytes(), &web::file("assets/js/dom.js").unwrap().data[..]);
-        let file = web::file("assets/js/dom.js").unwrap();
+        assert_eq!(plain.as_bytes(), &web::file("assets/js/main.js").unwrap().data[..]);
+        let file = web::file("assets/js/main.js").unwrap();
         let etag = file.etag;
-        assert!(std::sync::Arc::ptr_eq(&gzipped("assets/js/dom.js", &etag, &file.data), &gzipped("assets/js/dom.js", &etag, &file.data)), "compressed again");
-        let plain_asked = static_handler(State(app), HeaderMap::new(), Uri::from_static("/assets/js/dom.js")).await;
+        assert!(std::sync::Arc::ptr_eq(&gzipped("assets/js/main.js", &etag, &file.data), &gzipped("assets/js/main.js", &etag, &file.data)), "compressed again");
+        let plain_asked = static_handler(State(app), HeaderMap::new(), Uri::from_static("/assets/js/main.js")).await;
         assert!(plain_asked.headers().get("content-encoding").is_none(), "a browser that asked for no gzip was sent it");
 
         let font = Response::builder().header(CONTENT_TYPE, "font/woff2").body(Body::from(vec![0u8; 4096])).unwrap();
         assert!(!compress_when().should_compress(&font), "a font was compressed again");
         let json = Response::builder().header(CONTENT_TYPE, "application/json").body(Body::from(vec![b'1'; 4096])).unwrap();
         assert!(compress_when().should_compress(&json));
+    }
+
+    /// A chunk of the pages' script is named after what is in it, so it is fetched once and never asked about again; the file
+    /// that names the chunks is asked about at every load.
+    #[tokio::test]
+    async fn a_chunk_is_kept_for_good_and_the_script_that_names_it_is_asked_about() {
+        let app = crate::state::test_app();
+        let chunk = web::WebAssets::iter().find(|f| f.starts_with("assets/js/chunks/")).expect("the script has no chunks");
+        for (path, cache) in [(chunk.as_ref(), "public, max-age=31536000, immutable"), ("assets/js/main.js", "no-cache")] {
+            let r = static_handler(State(app.clone()), HeaderMap::new(), format!("/{path}").parse().unwrap()).await;
+            assert_eq!((r.status(), r.headers()[CACHE_CONTROL].to_str().unwrap()), (StatusCode::OK, cache), "{path}");
+            assert!(r.headers()[CONTENT_TYPE].to_str().unwrap().contains("javascript"), "{path}");
+            let mut holding = HeaderMap::new();
+            holding.insert(axum::http::header::IF_NONE_MATCH, r.headers()["etag"].clone());
+            assert_eq!(static_handler(State(app.clone()), holding, format!("/{path}").parse().unwrap()).await.status(), StatusCode::NOT_MODIFIED, "{path}");
+        }
+        let gone = static_handler(State(app), HeaderMap::new(), Uri::from_static("/assets/js/chunks/app-00000000.js")).await;
+        assert_eq!(gone.status(), StatusCode::NOT_FOUND, "a chunk of another version");
     }
 
     /// FinUI's stylesheet is asked about at every page load: a browser that holds it is answered from its tag alone.

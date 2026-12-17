@@ -2,8 +2,13 @@
 
 # Pinned by digest, with the tag beside it. The pin is moved by hand, with a release.
 FROM rust:1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS build
-RUN apk add --no-cache musl-dev
+# Node and npm build the web UI here and go no further: the image below has neither.
+RUN apk add --no-cache musl-dev nodejs npm
 WORKDIR /src
+
+# What the web UI is built with, as package-lock.json pins it.
+COPY ui/package.json ui/package-lock.json ui/.npmrc ./ui/
+RUN --mount=type=cache,target=/root/.npm,id=finstats-npm npm --prefix ui ci --no-audit --no-fund
 
 # Dependencies first, so editing finstats itself doesn't rebuild the world. The two cache mounts make
 # even that incremental between builds on one machine: the crates, FinUI's and FinMotion's repositories and the target directory
@@ -20,7 +25,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,id=finstats-registry \
     && rm -rf src target/release/deps/finstats-* target/release/finstats
 
 COPY src ./src
+COPY build.rs ./
 COPY web ./web
+COPY ui ./ui
 # The typeface the shareable cards are drawn in (the web UI's own is woff2, which the renderer cannot read).
 COPY fonts ./fonts
 # Compiled into the binary: the in-app patch notes, and the licences: finstats' own and
@@ -28,6 +35,10 @@ COPY fonts ./fonts
 COPY CHANGELOG.md LICENSE THIRD-PARTY.json ./
 # The Patch notes in every other language, compiled in beside CHANGELOG.md.
 COPY changelog ./changelog
+# The web UI first, with FinUI and FinMotion from where the step above had cargo put them: the binary holds it.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,id=finstats-registry \
+    --mount=type=cache,target=/usr/local/cargo/git,id=finstats-git \
+    npm --prefix ui run build
 # The copied sources are older than the dependency step's placeholder `main.rs`, so on a warm target cache cargo could
 # take the placeholder for up to date: `touch` makes finstats itself build, and the version check refuses an image
 # whose binary is not this finstats.
@@ -37,7 +48,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,id=finstats-registry \
     touch src/main.rs && cargo build --release --locked && cp target/release/finstats /finstats \
     && /finstats --version | grep -qx "FinStats $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS image
 # Ties the published image to its source; the release workflow adds version, revision and date.
 LABEL org.opencontainers.image.title="finstats" \
       org.opencontainers.image.description="Lightweight playback statistics for Jellyfin" \

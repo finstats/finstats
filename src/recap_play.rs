@@ -1,4 +1,4 @@
-//! What the recap's full-screen story ("Play your year", `web/assets/js/recap/`) needs beyond the recap itself: `play`
+//! What the recap's full-screen story ("Play your year", `ui/src/recap/`) needs beyond the recap itself: `play`
 //! in `GET /api/recap`. The top shows with the months and weeks they were watched in, the top films, the actors with
 //! the facts their cards show, a title for each top genre, the era the year's titles came from, the posters for the
 //! wall, the shows met for the first time and the years before. Built from plays alone, within the recap's own

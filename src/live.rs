@@ -27,7 +27,7 @@ pub const TOPICS: [&str; 3] = ["now_playing", "downloads", "summary"];
 /// The version every frame carries, per topic. A frame's `data` is exactly what the topic's GET answers.
 pub const FRAME_V: u32 = 1;
 
-/// How far ahead of the clock a page shows the server may be before a push corrects it (`AHEAD_OK_S` in `widgets.js`).
+/// How far ahead of the clock a page shows the server may be before a push corrects it (`AHEAD_OK_S` in `play-clock.ts`).
 const AHEAD_OK_S: i64 = 3;
 /// And how far behind: clients report to Jellyfin about every 10 s, so a position trails by that much (`BEHIND_OK_S`).
 const BEHIND_OK_S: i64 = 15;
@@ -50,7 +50,7 @@ pub fn frame(topic: &str, data: &Value) -> String {
     json!({ "type": topic, "v": FRAME_V, "data": data }).to_string()
 }
 
-/// Everything a now-playing card draws, minus the numbers that move every second (`shapeOf` in `widgets.js`): the
+/// Everything a now-playing card draws, minus the numbers that move every second (`<NowPlayingCard>` in `now-playing.tsx`): the
 /// position, the time watched and how far a transcode has got. Two readings of the same shape need no push.
 pub fn shape(sessions: &[Value]) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -89,7 +89,7 @@ pub struct Course(HashMap<String, Shown>);
 
 impl Course {
     /// Remember what was just pushed. A stream still on its course keeps the clock it had, as the page does
-    /// (`nowplaying.js`): begun again at every push, another stream's pauses hid how far this one had drifted.
+    /// (`play-clock.ts`): begun again at every push, another stream's pauses hid how far this one had drifted.
     pub fn set(&mut self, sessions: &[Value], now: i64) {
         let old = std::mem::take(&mut self.0);
         self.0 = sessions
@@ -240,7 +240,7 @@ const CLOSE_SIGNED_OUT: u16 = 4401;
 const CLOSE_REPLACED: u16 = 4429;
 /// …and: the page sent more than [`MESSAGES_PER_S`] allows (a policy violation).
 const CLOSE_TOO_FAST: u16 = 1008;
-/// What a page may send, on average and at once. `live.js` sends two messages when a tab is shown or hidden and at most
+/// What a page may send, on average and at once. `live.ts` sends two messages when a tab is shown or hidden and at most
 /// four when it changes page; each message is work for the server, and a script sending them as fast as it could kept a
 /// core busy for as long as it liked.
 const MESSAGES_PER_S: f64 = 20.0;
@@ -929,7 +929,7 @@ mod tests {
         assert!(!course.moved(&[stream("k1", 605)], 1_010), "the new course");
     }
 
-    /// A page that is sent a stream still on its course keeps counting from where it was (`nowplaying.js`), so the course
+    /// A page that is sent a stream still on its course keeps counting from where it was (`play-clock.ts`), so the course
     /// is not begun again either: somebody else's pause, again and again, hid a drift that grew past what a page allows.
     #[test]
     fn a_push_for_another_stream_does_not_hide_this_ones_drift() {

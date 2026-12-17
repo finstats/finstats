@@ -4306,7 +4306,7 @@
       },
       "bundled": {
         "title": "Fourni avec FinStats",
-        "sub": "Polices, données cartographiques et base de géolocalisation : pas du code, mais livrés ou lus tout de même"
+        "sub": "Preact, polices, données cartographiques et base de géolocalisation : pas du Rust, mais livrés ou lus tout de même"
       },
       "crates": {
         "title": "Crates Rust",
@@ -4688,6 +4688,9 @@
     "updated": "mis à jour {when}"
   },
   "finui": {
+    "button": {
+      "working": "En cours…"
+    },
     "avatar_group": {
       "and_more": "{names} et {count} de plus"
     },

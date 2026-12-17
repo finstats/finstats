@@ -353,8 +353,7 @@ async fn page(headers: HeaderMap, uri: Uri) -> Response {
     }
     if let Some(f) = crate::web::file(path).filter(|_| !path.is_empty() && !path.ends_with(".html")) {
         let mime = mime_guess::from_path(path).first_or_octet_stream();
-        let cache = if path.starts_with("assets/fonts/") { "public, max-age=31536000, immutable" } else { "no-cache" };
-        return file(&f.etag, mime.as_ref(), cache, f.data.into_owned());
+        return file(&f.etag, mime.as_ref(), crate::web::kept(path), f.data.into_owned());
     }
     if path.starts_with("assets/") {
         return StatusCode::NOT_FOUND.into_response();

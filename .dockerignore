@@ -20,6 +20,11 @@ finstats-backup-*
 .env.*
 docs
 
+# Made in the image's own build, never taken from this machine
+web/assets/js
+ui/node_modules
+ui/.linked
+
 # Local tools and references: never part of an image
 qa/
 ux-rules.md

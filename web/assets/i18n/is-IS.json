@@ -4306,7 +4306,7 @@
       },
       "bundled": {
         "title": "Fylgir FinStats",
-        "sub": "Letur, kortagögn og staðsetningargagnagrunnurinn: ekki kóði, en samt sent með eða lesið"
+        "sub": "Preact, letur, kortagögn og staðsetningargagnagrunnurinn: ekki Rust, en samt sent með eða lesið"
       },
       "crates": {
         "title": "Rust-pakkar",
@@ -4688,6 +4688,9 @@
     "updated": "uppfært {when}"
   },
   "finui": {
+    "button": {
+      "working": "Augnablik…"
+    },
     "avatar_group": {
       "and_more": "{names} og {count} í viðbót"
     },

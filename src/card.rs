@@ -3,9 +3,9 @@
 //!
 //! The card is SVG built here as text and rasterised with resvg, with Inter bundled (`fonts/card/`) so
 //! it looks the same on every machine and never reads a system font. The browser's charts cannot run
-//! here (`charts.js` builds DOM with tooltips and observers), so the one shape the card shares with
+//! here (`charts.tsx` draws in a browser, with tooltips and observers), so the one shape the card shares with
 //! the page, the weekday × hour grid, is drawn from the same colours (`HEAT_EMPTY`, `HEAT_RAMP` in
-//! `charts.js`; change them together). Only a `PublicProfile` goes in, so a card can say nothing the
+//! `charts.tsx`; change them together). Only a `PublicProfile` goes in, so a card can say nothing the
 //! published page does not.
 
 use std::collections::HashMap;
@@ -165,7 +165,7 @@ pub(crate) const MUTED: &str = "#a8a8a8";
 pub(crate) const FAINT: &str = "#7d7d7d";
 pub(crate) const ACCENT: &str = "#8a5cf5";
 pub(crate) const ACCENT_HI: &str = "#a68af9";
-// The weekday × hour grid's colours, as `charts.js` has them.
+// The weekday × hour grid's colours, as `charts.tsx` has them.
 pub(crate) const HEAT_EMPTY: &str = "#2f2f2f";
 pub(crate) const HEAT_RAMP: [&str; 6] = ["#3a3358", "#4b3f80", "#5e4ba8", "#7459d0", "#8f6ff0", "#b49dfb"];
 /// The weekdays, Monday first as the grid's rows are, by their keys in the catalogue (`server.card.weekday.<key>`).

@@ -66,6 +66,8 @@ mod sync;
 mod tautulli;
 mod timeline;
 mod trash;
+#[cfg(test)]
+mod tsx;
 mod update;
 mod upgrade;
 mod watchlist;

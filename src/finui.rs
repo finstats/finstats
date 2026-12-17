@@ -1,8 +1,7 @@
-//! FinUI (`github.com/finstats/finui`), the component library the pages are built from, held by its package (`web.rs`). A
-//! component is a module and its CSS, described by the module's own `meta` and listed in `registry.json`, and FinStats serves
-//! their styles as one stylesheet, `/assets/finui.css`: the foundation (tokens, base) and every component's CSS in the
-//! registry's order, read through the same embed as every other file. One request on the critical path and no build
-//! step; the files stay one per component. The tests below hold the registry to what the package has.
+//! FinUI (`github.com/finstats/finui`), the component library the pages are built from. Its components are TypeScript, which
+//! `ui/build.mjs` bundles into the pages from the package's folder; its styles and presets are held by the package
+//! (`web.rs`), and FinStats serves the styles as one stylesheet, `/assets/finui.css`: the foundation (tokens, base) and
+//! every component's CSS in `registry.json`'s order. The tests below hold the registry to what FinUI has.
 
 use serde::Deserialize;
 
@@ -15,7 +14,7 @@ pub struct Registry {
     pub name: String,
     pub license: String,
     pub prefix: String,
-    /// Paths under `finui/`, served first: the tokens, the base styles, the core modules.
+    /// The tokens, the base styles and what every component leans on (`lib/`), first.
     pub foundation: Vec<String>,
     pub components: Vec<Component>,
 }
@@ -28,7 +27,7 @@ pub struct Component {
     pub files: Vec<String>,
     /// Every token its CSS reads.
     pub tokens: Vec<String>,
-    /// Other FinUI components (or "core") it is built from.
+    /// Other FinUI components it is built from.
     pub requires: Vec<String>,
 }
 
@@ -77,6 +76,7 @@ pub fn served_with(preset: &str) -> anyhow::Result<Worn> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tsx;
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};
 
@@ -106,9 +106,17 @@ mod tests {
         out.sort();
         out
     }
-    /// Every file the package has, by its path.
+    /// Every file FinUI's package serves, by its path.
     fn held() -> Vec<String> {
         ::finui::FILES.iter().map(|(p, _)| p.to_string()).collect()
+    }
+    /// The TypeScript the pages are built from, with where it is: their own, FinUI's and FinMotion's.
+    fn scripts() -> Vec<(String, PathBuf)> {
+        let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/src");
+        let (finui, finmotion) = (finui(), PathBuf::from(::finmotion::DIR));
+        let folders = [("ui/src", ui), ("finui/components", finui.join("components")), ("finui/lib", finui.join("lib")),
+            ("finmotion/components", finmotion.join("components")), ("finmotion/lib", finmotion.join("lib")), ("finmotion/parts", finmotion.join("parts"))];
+        folders.iter().flat_map(|(name, dir)| tsx::files(dir).into_iter().map(move |f| (format!("{name}/{f}"), dir.join(&f)))).collect()
     }
     fn listed(r: &Registry) -> Vec<String> {
         r.foundation.iter().cloned().chain(r.components.iter().flat_map(|c| c.files.iter().cloned())).collect()
@@ -123,10 +131,6 @@ mod tests {
         }
         out + rest
     }
-    /// The JS of a file without its comments.
-    fn js_code(js: &str) -> String {
-        uncommented(js).lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
-    }
 
     #[test]
     fn the_registry_is_finui_s_and_carries_the_repository_s_licence() {
@@ -138,22 +142,25 @@ mod tests {
         assert_eq!(names.len(), r.components.len(), "a component is listed twice");
         for c in &r.components {
             for need in &c.requires {
-                assert!(need == "core" || names.contains(need.as_str()), "{} requires {need}, which finui does not have", c.name);
+                assert!(names.contains(need.as_str()), "{} requires {need}, which finui does not have", c.name);
             }
         }
     }
 
+    /// Every file a component is made of is in the registry and there, and everything the package serves but the registry
+    /// itself and the looks (`create/presets.json`, `p/<axis>/<option>.css`, held to FinUI's own by the QA stage `finui`)
+    /// is a stylesheet it lists.
     #[test]
     fn every_listed_file_exists_and_every_file_is_listed() {
-        let r = registry().unwrap();
-        let listed: BTreeSet<String> = listed(&r).into_iter().collect();
-        // FinUI's site files a preset is made of (create/presets.json, p/<axis>/<option>.css) are not components: the
-        // QA stage `finui` holds them to FinUI's own.
-        let on_disk: BTreeSet<String> = held().into_iter().filter(|f| f != "registry.json" && !f.starts_with("p/") && !f.starts_with("create/")).collect();
-        let missing: Vec<_> = listed.difference(&on_disk).collect();
-        let unlisted: Vec<_> = on_disk.difference(&listed).collect();
-        assert!(missing.is_empty(), "listed in registry.json but not there: {missing:?}");
-        assert!(unlisted.is_empty(), "in finui/ but not in registry.json: {unlisted:?}");
+        let listed: BTreeSet<String> = listed(&registry().unwrap()).into_iter().collect();
+        let there: BTreeSet<String> = ["components", "lib"].iter().flat_map(|dir| files_under(&finui().join(dir)).into_iter().map(move |f| format!("{dir}/{f}")))
+            .chain(["tokens.css".to_string(), "base.css".to_string()]).collect();
+        assert!(there.len() > 100, "FinUI has {} files", there.len());
+        assert_eq!(listed.difference(&there).collect::<Vec<_>>(), [] as [&String; 0], "listed in registry.json but not there");
+        assert_eq!(there.difference(&listed).collect::<Vec<_>>(), [] as [&String; 0], "in FinUI but not in registry.json");
+
+        let served: BTreeSet<String> = held().into_iter().filter(|f| f != "registry.json" && !f.starts_with("p/") && !f.starts_with("create/")).collect();
+        assert_eq!(served, listed.into_iter().filter(|f| f.ends_with(".css")).collect(), "the package serves FinUI's stylesheets and no script");
     }
 
     /// What one person is sent: the stylesheet as it ships under its own tag, or with their preset's tokens after it
@@ -186,51 +193,74 @@ mod tests {
         assert!(css.starts_with("/* FinUI"), "finui.css says what it is, by its name");
     }
 
+    /// A component copied into any React project works there: it imports React and what is beside it in FinUI, nothing else.
     #[test]
     fn finui_imports_nothing_from_outside_finui() {
         let root = finui().canonicalize().unwrap();
-        for f in held().iter().filter(|f| f.ends_with(".js")) {
-            let path = finui().join(f);
-            let code = js_code(&read(&path));
-            for spec in code.split(['\'', '"', '`']).skip(1).step_by(2).filter(|s| s.starts_with('.') || s.starts_with('/')) {
-                let follows_import = code.contains(&format!("from '{spec}'")) || code.contains(&format!("import('{spec}')")) || code.contains(&format!("from \"{spec}\""));
-                if !follows_import {
+        let mut checked = 0;
+        for (file, path) in scripts().into_iter().filter(|(f, _)| f.starts_with("finui/")) {
+            for from in imports(&file, &read(&path)) {
+                checked += 1;
+                if ["react", "react-dom", "react-dom/client"].contains(&from.as_str()) {
                     continue;
                 }
-                let target = if spec.starts_with('/') { web().join(spec.trim_start_matches('/')) } else { path.parent().unwrap().join(spec) };
-                let target = target.canonicalize().unwrap_or_else(|_| panic!("{f} imports {spec}, which is not there"));
-                assert!(target.starts_with(&root), "{f} imports {spec}: FinUI imports nothing from outside finui");
+                assert!(from.starts_with('.'), "{file} imports {from}: FinUI imports React and its own files only");
+                let target = path.parent().unwrap().join(&from);
+                let found = ["ts", "tsx"].iter().find_map(|x| PathBuf::from(format!("{}.{x}", target.display())).canonicalize().ok());
+                let found = found.unwrap_or_else(|| panic!("{file} imports {from}, which is not there"));
+                assert!(found.starts_with(&root), "{file} imports {from}: FinUI imports nothing from outside FinUI");
             }
         }
+        assert!(checked > 100, "only {checked} imports were found");
+    }
+
+    /// The modules a file imports, types included.
+    fn imports(file: &str, source: &str) -> Vec<String> {
+        let code = tsx::read(file, source).code;
+        let quoted = |after: &str| {
+            let quote = after.chars().next().filter(|c| ['\'', '"'].contains(c))?;
+            after[1..].split(quote).next().map(str::to_string)
+        };
+        ["from ", "import ", "import("].iter().flat_map(|word| code.match_indices(word).map(|(at, _)| &code[at + word.len()..])).filter_map(quoted).collect()
     }
 
     /// A colour is a token, and every token is `light-dark(light, dark)`, in `tokens.css` alone (and in a preset's tokens,
     /// `finui/p/`): a literal anywhere else is right in one theme and wrong in the other. Simple mode wears FinStats' own
-    /// colours, so its token file is held to this too.
+    /// colours, so its token file is held to this too. The scripts are read as they are written, not as bundled.
     #[test]
     fn no_colour_literal_outside_the_tokens() {
         let assets = web().join("assets");
+        let own = files_under(&assets).into_iter().filter(|f| !f.starts_with("js/")).map(|f| (f.clone(), assets.join(f)));
+        let packaged = held().into_iter().filter(|f| f != "tokens.css" && !f.starts_with("p/")).map(|f| (format!("finui/{f}"), finui().join(f)));
+        let moving = ::finmotion::FILES.iter().map(|(f, _)| (format!("finmotion/{f}"), Path::new(::finmotion::DIR).join(f)));
         let mut found = vec![];
-        let own = files_under(&assets).into_iter().map(|f| (assets.join(&f), f));
-        let packaged = held().into_iter().filter(|f| f != "tokens.css" && !f.starts_with("p/")).map(|f| (finui().join(&f), format!("finui/{f}")));
-        let moving = ::finmotion::FILES.iter().map(|(f, _)| (Path::new(::finmotion::DIR).join(f), format!("finmotion/{f}")));
-        for (path, f) in own.chain(packaged).chain(moving).filter(|(_, f)| f.ends_with(".css") || f.ends_with(".js")) {
+        for (f, path) in own.chain(packaged).chain(moving).filter(|(f, _)| f.ends_with(".css")).chain(scripts()) {
             let text = read(&path);
-            let code = if f.ends_with(".css") { uncommented(&text) } else { js_code(&text) };
-            for (n, line) in code.lines().enumerate() {
-                let hex = line.match_indices('#').any(|(i, _)| {
-                    let run: String = line[i + 1..].chars().take_while(char::is_ascii_hexdigit).collect();
-                    let next = line[i + 1 + run.len()..].chars().next();
-                    matches!(run.len(), 3 | 4 | 6 | 8) && !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-                        && (f.ends_with(".css") || line[..i].ends_with(['\'', '"', ' ', ':']))
-                });
-                let function = ["rgb(", "rgba(", "hsl(", "hsla(", "light-dark("].iter().any(|k| line.contains(k));
-                if hex || function {
-                    found.push(format!("{f}:{}: {}", n + 1, line.trim()));
-                }
-            }
+            let code = if f.ends_with(".css") { uncommented(&text) } else { tsx::read(&f, &text).code };
+            found.extend(colours(&f, &code));
         }
         assert!(found.is_empty(), "colours that are not tokens:\n{}", found.join("\n"));
+    }
+
+    /// The lines of a file's code that write a colour out.
+    fn colours(f: &str, code: &str) -> Vec<String> {
+        let written = |line: &str| {
+            let hex = line.match_indices('#').any(|(i, _)| {
+                let run: String = line[i + 1..].chars().take_while(char::is_ascii_hexdigit).collect();
+                let next = line[i + 1 + run.len()..].chars().next();
+                matches!(run.len(), 3 | 4 | 6 | 8) && !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                    && (f.ends_with(".css") || line[..i].ends_with(['\'', '"', '`', ' ', ':']))
+            });
+            hex || ["rgb(", "rgba(", "hsl(", "hsla(", "light-dark("].iter().any(|k| line.contains(k))
+        };
+        code.lines().enumerate().filter(|(_, line)| written(line)).map(|(n, line)| format!("{f}:{}: {}", n + 1, line.trim())).collect()
+    }
+
+    #[test]
+    fn a_colour_is_found_in_jsx_and_in_a_string_and_not_in_a_comment() {
+        let source = "// #fff\nconst a = <rect fill=\"#a1b2c3\" style={{ color: 'rgb(1, 2, 3)' }} />;\n/* rgba(0,0,0,1)\n#000 */ const b = `#${id} #abc`;\nconst c = <a href=\"#add\">var(--text)</a>;\nconst d = '#section-fade';";
+        let lines: Vec<String> = colours("a.tsx", &tsx::read("a.tsx", source).code).into_iter().map(|l| l.split(':').nth(1).unwrap().to_string()).collect();
+        assert_eq!(lines, ["2", "4", "5"], "an address that could be a colour is taken for one");
     }
 
     /// A class `fui-x`, `fui-x--variant` or `fui-x__part` is styled by component x's CSS and nowhere else.

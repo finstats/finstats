@@ -4646,7 +4646,7 @@
       },
       "bundled": {
         "title": "随 FinStats 附带",
-        "sub": "字体、地图数据和地理位置数据库：不是代码，但同样随附或被读取"
+        "sub": "Preact、字体、地图数据和地理位置数据库：不是 Rust，但同样随附或被读取"
       },
       "crates": {
         "title": "Rust crate",
@@ -5080,6 +5080,9 @@
     "updated": "{when}更新"
   },
   "finui": {
+    "button": {
+      "working": "处理中…"
+    },
     "avatar_group": {
       "and_more": "{names} 等另外 {count} 人"
     },

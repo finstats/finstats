@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "preserveSymlinks": true,
+    "allowImportingTsExtensions": true,
+    "types": ["react", "react-dom"],
+    // .linked/ holds links to the FinUI and FinMotion commits Cargo.toml names (build.mjs makes them).
+    "paths": {
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "react-dom": ["./node_modules/@types/react-dom"],
+      "react-dom/*": ["./node_modules/@types/react-dom/*"],
+      "@/components/ui/*": ["./.linked/finui/components/ui/*"],
+      "@/finui/*": ["./.linked/finui/lib/*"],
+      "@/components/motion/*": ["./.linked/finmotion/components/motion/*"],
+      "@/finmotion/*": ["./.linked/finmotion/lib/*"],
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["src"]
+}

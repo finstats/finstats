@@ -5,7 +5,7 @@
 //! `Intl.PluralRules` and filled from `{count}`. `$meta` says which language a file is and what it falls back to. The
 //! tests below hold the catalogues to each other.
 //!
-//! The page says which language it reads in `Accept-Language` (`api.js` sends the one this browser chose), and
+//! The page says which language it reads in `Accept-Language` (`api.ts` sends the one this browser chose), and
 //! `middleware` keeps it for the request (`current()`), so whatever answers in words answers in that one.
 
 use axum::extract::Request;
@@ -218,7 +218,7 @@ pub fn within<R>(lang: &'static str, f: impl FnOnce() -> R) -> R {
     LANG.sync_scope(lang, f)
 }
 
-/// The language a request asks for: the page's own (`X-FinStats-Language`, which `api.js` sends, since the cookie is
+/// The language a request asks for: the page's own (`X-FinStats-Language`, which `api.ts` sends, since the cookie is
 /// shared by every tab and another may have chosen since), else the one chosen in FinStats (the `finstats_lang` cookie
 /// the pages keep, which a picture or a download fetched by the browser itself carries too), else `Accept-Language`.
 pub const PAGE_HEADER: &str = "x-finstats-language";
@@ -242,114 +242,88 @@ pub async fn middleware(req: Request, next: Next) -> Response {
     LANG.scope(lang, next.run(req)).await
 }
 
-/// The pages hold up their side: every key they ask for has a text, and no English sentence is left in them outside one.
+/// The pages hold up their side: every key they ask for has a text, and no English is left in them outside one.
 #[cfg(test)]
 mod pages_tests {
     use super::*;
-    use std::path::{Path, PathBuf};
+    use crate::tsx::{self, At, Source, Text};
+    use std::path::Path;
 
-    fn web() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("web/assets")
-    }
-    fn js_files(dir: &Path) -> Vec<PathBuf> {
-        let mut out = vec![];
-        let mut todo = vec![dir.to_path_buf()];
-        while let Some(d) = todo.pop() {
-            for e in std::fs::read_dir(&d).unwrap().flatten() {
-                let p = e.path();
-                if p.is_dir() { todo.push(p) } else if p.extension().is_some_and(|x| x == "js") { out.push(p) }
-            }
-        }
-        out.sort();
-        out
-    }
-    /// The interface's code: FinStats' modules and FinUI's components, not FinUI create or its gallery.
-    fn interface() -> Vec<(String, String)> {
-        let w = web();
-        let finui = ::finui::FILES.iter().filter(|(p, _)| p.starts_with("components/") && p.ends_with(".js"));
-        js_files(&w.join("js")).into_iter()
-            .map(|p| (p.strip_prefix(&w).unwrap().to_string_lossy().replace('\\', "/"), std::fs::read_to_string(&p).unwrap()))
-            .chain(finui.map(|(p, js)| (format!("finui/{p}"), String::from_utf8(js.to_vec()).unwrap())))
-            .collect()
-    }
-    /// The code without comments and without FinUI's `meta` (its gallery's documentation, never shown in FinStats).
-    fn code(js: &str) -> String {
-        // FinUI's gallery: `meta`, and the demo data its pages are drawn with, after the component's last function.
-        let js = match js.find("export const meta") { Some(at) => js[..at].rfind("\n}\n").map_or(&js[..at], |end| &js[..end + 3]), None => js };
-        let mut out = String::new();
-        let mut rest = js;
-        while let Some(at) = rest.find("/*") {
-            out.push_str(&rest[..at]);
-            rest = rest[at..].find("*/").map_or("", |end| &rest[at + end + 2..]);
-        }
-        out.push_str(rest);
-        out.lines().map(|l| match l.find("// ") { Some(at) if !l[..at].ends_with(':') && l[..at].matches('\'').count() % 2 == 0 && l[..at].matches('`').count() % 2 == 0 => &l[..at], _ => l }).collect::<Vec<_>>().join("\n")
-    }
-    /// Every string literal of a line, with what stands before it on that line.
-    fn literals(line: &str) -> Vec<(String, String)> {
-        let b = line.as_bytes();
-        let mut out = vec![];
-        let mut i = 0;
-        while i < b.len() {
-            let q = b[i];
-            if q == b'\'' || q == b'"' || q == b'`' {
-                let start = i;
-                i += 1;
-                let mut s = String::new();
-                while i < b.len() && b[i] != q {
-                    if b[i] == b'\\' { i += 1; }
-                    if i < b.len() { s.push(b[i] as char); }
-                    i += 1;
-                }
-                out.push((line[..start].to_string(), String::from_utf8_lossy(&line.as_bytes()[start + 1..i.min(b.len())]).into_owned()));
-            }
-            i += 1;
-        }
-        out
+    /// The interface's code: FinStats' own, FinUI's components and what FinMotion adds, not their galleries and sites.
+    fn interface() -> Vec<(String, Source)> {
+        let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/src");
+        let (finui, finmotion) = (Path::new(::finui::DIR), Path::new(::finmotion::DIR));
+        let folders = [("", ui), ("finui/components/", finui.join("components")), ("finui/lib/", finui.join("lib")),
+            ("finmotion/components/", finmotion.join("components")), ("finmotion/parts/", finmotion.join("parts"))];
+        let files: Vec<_> = folders.iter().flat_map(|(name, dir)| {
+            tsx::files(dir).into_iter().map(move |f| (format!("{name}{f}"), tsx::read(&f, &std::fs::read_to_string(dir.join(&f)).unwrap())))
+        }).collect();
+        assert!(files.len() > 100, "the pages' source is not where it was: {} files", files.len());
+        files
     }
     fn has_text(cat: &serde_json::Value, key: &str) -> bool {
-        let mut v = cat;
-        for part in key.split('.') {
-            match v.get(part) { Some(x) => v = x, None => return false }
-        }
-        v.is_string() || v.get("other").is_some_and(|o| o.is_string())
+        let found = key.split('.').try_fold(cat, |v, part| v.get(part));
+        found.is_some_and(|v| v.is_string() || v.get("other").is_some_and(|o| o.is_string()))
     }
-    fn has_branch(cat: &serde_json::Value, key: &str) -> bool {
-        let mut v = cat;
-        for part in key.trim_end_matches('.').split('.') {
-            match v.get(part) { Some(x) => v = x, None => return false }
+    /// Whether a key put together can have a text: some key begins as it does (`pages.playback.per_` has `per_day`).
+    fn has_some(cat: &serde_json::Value, stem: &str) -> bool {
+        let (branch, begins) = stem.rsplit_once('.').unwrap_or(("", stem));
+        let found = branch.split('.').filter(|p| !p.is_empty()).try_fold(cat, |v, part| v.get(part));
+        found.and_then(|v| v.as_object()).is_some_and(|v| v.keys().any(|k| k.starts_with(begins)))
+    }
+    /// The function a text is an argument of, without what it belongs to, and which argument.
+    fn argument(t: &Text) -> Option<(&str, usize)> {
+        match &t.at {
+            At::Call(name, n) => Some((name.as_str(), *n)),
+            _ => None,
         }
-        v.is_object()
+    }
+
+    /// Every key asked for outright, as the catalogue has it; one put together (`` `pages.audit.kind.${kind}` ``) ends
+    /// where its first hole is.
+    fn keys(source: &Source) -> Vec<String> {
+        let asked = source.texts.iter().filter(|t| !t.compared).filter_map(|t| match argument(t)? {
+            ("t" | "tNode", 0) => Some(t.text.clone()),
+            ("say", 0) => Some(format!("finui.{}", t.text)),
+            _ => None,
+        });
+        asked.filter(|key| !key.contains(char::is_whitespace) && !key.is_empty() && !key.starts_with("${")).map(|key| {
+            // FinUI's `units` are not a section of its own: `speak` hands it the catalogue's `units`, and
+            // `pages.person.of_total` as `of`, so the table reader reads numbers back as the pages wrote them.
+            match key.strip_prefix("finui.units.") {
+                Some("of") => "pages.person.of_total".to_string(),
+                Some(unit) => format!("units.{unit}"),
+                None => key,
+            }
+        }).collect()
     }
 
     #[test]
     fn every_key_the_pages_ask_for_has_a_text() {
         let cat = catalogue("en-GB");
         let mut missing = vec![];
-        for (file, js) in interface() {
-            for line in code(&js).lines() {
-                for (before, lit) in literals(line) {
-                    let b = before.trim_end();
-                    let call = ["tParts(", "t(", "tr(", "say("].into_iter().find(|c| b.ends_with(c) && !b[..b.len() - c.len()].ends_with(|x: char| x.is_alphanumeric() || x == '.' || x == '_' || x == '$'));
-                    let Some(call) = call else { continue };
-                    if lit.contains(char::is_whitespace) || lit.is_empty() || lit.starts_with("${") { continue }
-                    let key = if call == "say(" { format!("finui.{lit}") } else { lit.clone() };
-                    // FinUI's `units` are not a section of its own: `useCatalogue` hands it the catalogue's `units`, and
-                    // `pages.person.of_total` as `of`, so the table reader reads numbers back as the pages wrote them.
-                    let key = match key.strip_prefix("finui.units.") {
-                        Some("of") => "pages.person.of_total".to_string(),
-                        Some(unit) => format!("units.{unit}"),
-                        None => key,
-                    };
-                    let ok = match key.split_once("${") {
-                        Some((stem, _)) => has_branch(cat, stem) || has_text(cat, stem.trim_end_matches('.')),
-                        None => has_text(cat, &key),
-                    };
-                    if !ok { missing.push(format!("{file}: {key}")); }
+        for (file, source) in interface() {
+            for key in keys(&source) {
+                let ok = match key.split_once("${") {
+                    Some((stem, _)) => has_some(cat, stem),
+                    None => has_text(cat, &key),
+                };
+                if !ok {
+                    missing.push(format!("{file}: {key}"));
                 }
             }
         }
         assert!(missing.is_empty(), "keys with no text in en-GB:\n  {}", missing.join("\n  "));
+    }
+
+    #[test]
+    fn a_key_is_found_wherever_it_is_asked_for() {
+        let source = tsx::read(
+            "a.tsx",
+            "const a = t('nav.home');\n<p title={t(on ? 'a.on' : 'a.off')}>{tNode('b.c', { who: <b>{t(`kind.${k}.x`)}</b> })}</p>;\n\
+             say(\n  'card.more',\n  'More',\n); say('units.of', '{a} of {b}'); tOr('d.maybe', name); format('not.a.key'); t(kind === 'user' ? 'e.f' : other);",
+        );
+        assert_eq!(keys(&source), ["nav.home", "a.on", "a.off", "b.c", "kind.${}.x", "finui.card.more", "pages.person.of_total", "e.f"]);
     }
 
     /// Single words the code compares or sends rather than shows: ids from Jellyfin and the API (item, person and
@@ -361,72 +335,126 @@ mod pages_tests {
         "Transcode", "DirectPlay", "DirectStream", "Software", "Hardware", "None", "Other", "Unknown", "Remote", "Local",
         "Escape", "Enter", "Tab", "Home", "End", "Space", "Backspace", "Delete", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Control", "Shift", "Meta", "Alt",
         "Active", "Restart", "Deleted", "Superceded", "Malfunctioned", "NotSupported", "Disabled", "Cancelling", "Running", "Idle", "Off",
-        "Ctrl", "Esc", "Accept", "Mbps", "kbps", "Jellyfin", "Jellystat", "Streamystats", "Tautulli", "Sonarr", "Radarr", "Seerr", "Plex", "FinStats", "FinUI", "GitHub", "Discord", "Telegram", "Gotify", "Pushover", "Pushbullet",
+        "Accept",
+    ];
+    /// Names that are the same in every language, and so may stand in a page as they are.
+    const NAMES: &[&str] = &[
+        "Ctrl", "Esc", "Mbps", "kbps", "Jellyfin", "Jellystat", "Streamystats", "Tautulli", "Sonarr", "Radarr", "Seerr", "Plex", "FinStats", "FinUI", "GitHub", "JSON", "Discord", "Telegram", "Gotify", "Pushover", "Pushbullet",
     ];
     /// What may stay English in the code, each with why: names, and words the code reads rather than shows.
     const ENGLISH_ON_PURPOSE: &[&str] = &[
-        // Each language by its own name, in i18n.js's list.
-        "js/i18n.js:Norsk Bokmål", "js/i18n.js:Norsk Nynorsk", "js/i18n.js:Dansk", "js/i18n.js:Deutsch", "js/i18n.js:Español",
-        "js/i18n.js:Suomi", "js/i18n.js:Français", "js/i18n.js:Íslenska", "js/i18n.js:Italiano", "js/i18n.js:Nederlands",
-        "js/i18n.js:Polski", "js/i18n.js:Русский", "js/i18n.js:Svenska", "js/i18n.js:Türkçe", "js/i18n.js:Українська",
-        "js/i18n.js:Português (Brasil)",
-        "js/state.js:not all", // a media query
+        // Each language by its own name, in the list of them.
+        "lib/i18n.tsx:Norsk Bokmål", "lib/i18n.tsx:Norsk Nynorsk", "lib/i18n.tsx:Dansk", "lib/i18n.tsx:Deutsch", "lib/i18n.tsx:Español",
+        "lib/i18n.tsx:Suomi", "lib/i18n.tsx:Français", "lib/i18n.tsx:Íslenska", "lib/i18n.tsx:Italiano", "lib/i18n.tsx:Nederlands",
+        "lib/i18n.tsx:Polski", "lib/i18n.tsx:Русский", "lib/i18n.tsx:Svenska", "lib/i18n.tsx:Türkçe", "lib/i18n.tsx:Українська",
+        "lib/i18n.tsx:Português (Brasil)",
+        "lib/state.ts:not all", // a media query
+        "settings/backups.tsx:backups", // the folder the copies are in
+        "pages/security.tsx:IP Geolocation by DB-IP", // the credit DB-IP's licence asks for, as it words it
+        "finui/components/ui/swatch.tsx:Aa", // letters to see a typeface by
+        "finui/components/ui/bar-chart.tsx:${}: ${} ${}, the highest ${}", // handed to say() on the lines below it
         // The time formats by their patterns, which the code reads; a person sees each written out.
-        "js/when.js:HH:mm", "js/when.js:H:mm", "js/when.js:hh:mm a", "js/when.js:h:mm a",
+        "lib/when.ts:HH:mm", "lib/when.ts:H:mm", "lib/when.ts:hh:mm a", "lib/when.ts:h:mm a",
         // The buttons and menus of Jellystat's, Streamystats' and Tautulli's own (English) pages, named in the import steps.
-        "js/settings/import.js:Settings", "js/settings/import.js:Backup", "js/settings/import.js:Activity", "js/settings/import.js:Backups",
-        "js/settings/import.js:Actions", "js/settings/import.js:Download",
+        "settings/import.tsx:Settings", "settings/import.tsx:Backup", "settings/import.tsx:Activity", "settings/import.tsx:Backups",
+        "settings/import.tsx:Actions", "settings/import.tsx:Download",
         // Commands to paste into a terminal, and a header's value.
-        "js/settings/keys.js:claude mcp add --transport http finstats ${mcpUrl()} --header \"Authorization: Bearer ${key}\"", "js/settings/keys.js:Bearer ${key}",
-        "js/settings/keys.js:curl -H \"Authorization: Bearer ${key}\" ${base()}/api/keys/verify",
+        "settings/keys.tsx:claude mcp add --transport http finstats ${} --header \"Authorization: Bearer ${}\"", "settings/keys.tsx:Bearer ${}",
+        "settings/keys.tsx:curl -H \"Authorization: Bearer ${}\" ${}/api/keys/verify",
     ];
+
+    /// Attributes and properties a person reads or hears: any word of a language in one is English left behind.
+    const SHOWN: &[&str] = &["title", "alt", "placeholder", "label", "sub", "hint", "help", "caption", "aria-label", "aria-description", "aria-valuetext", "aria-roledescription", "aria-placeholder"];
+    /// What is given to the browser or the code by name, never shown.
+    const NOT_WORDS: &[&str] = &["className", "class", "rel", "querySelector", "querySelectorAll", "closest", "matches", "cn"];
+
+    /// A word of a language, rather than a unit's letter, a sign or a name: `isn't`, `Settings…`.
+    fn word(w: &str) -> bool {
+        w.chars().all(|c| c.is_alphabetic() || "’'.,:?!…".contains(c)) && w.chars().any(char::is_alphabetic) && !w.trim_end_matches(['.', ',', ':', '?', '!', '…']).contains('.')
+    }
+
+    /// The English a file would show: its line and what it says.
+    fn english(source: &Source) -> Vec<(usize, String)> {
+        let mut found = vec![];
+        for t in &source.texts {
+            let handed_over = match argument(t) {
+                Some(("t" | "tNode" | "tOr", n)) => n == 0,
+                Some(("say", n)) => n <= 1,
+                Some((f, _)) => f.starts_with("console.") || f.contains("classList.") || f.ends_with("Error") || NOT_WORDS.contains(&f.rsplit('.').next().unwrap()),
+                None => false,
+            };
+            let named = match &t.at {
+                At::Attribute(name) | At::Property(name) => name.as_str(),
+                _ => "",
+            };
+            let shader = t.text.contains("void main()");
+            if t.compared || handed_over || shader || NOT_WORDS.contains(&named) || named.ends_with("ClassName") {
+                continue;
+            }
+            // A character by its name (`&nbsp;`) is no word, nor is what stands in a hole.
+            let mut said = t.text.replace("${}", " ");
+            while let Some((at, end)) = said.find('&').and_then(|at| Some((at, at + said[at..].find(';')?))).filter(|(at, end)| !said[*at..*end].contains(' ')) {
+                said.replace_range(at..=end, " ");
+            }
+            let shown = t.between_tags || t.at == At::Child || SHOWN.contains(&named);
+            let address = said.starts_with('/') || (said.contains('[') && said.contains(']')) || (said.ends_with(')') && said.split('(').next().is_some_and(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_lowercase() || c == '-')));
+            let known = |w: &str| { let w = w.trim_matches(|c: char| !c.is_alphanumeric()); NAMES.contains(&w) || (!t.between_tags && IDS.contains(&w)) };
+            let words: Vec<&str> = said.split_whitespace().filter(|w| !known(w)).collect();
+            let is_english = if shown {
+                words.iter().map(|w| w.trim_matches(['(', ')', ';'])).any(|w| word(w) && w.chars().filter(|c| c.is_alphabetic()).count() >= 2)
+            } else {
+                let prose = words.iter().filter(|w| word(w)).count() >= 2 && words.iter().any(|w| w.len() >= 3 && w.starts_with(char::is_lowercase) && word(w));
+                let label = words.len() == 1 && word(words[0]) && words[0].len() >= 3 && words[0].starts_with(char::is_uppercase) && words[0].chars().skip(1).all(|c| c.is_lowercase() || "’'.:…".contains(c));
+                !address && (prose || label)
+            };
+            if is_english {
+                found.push((t.line, t.text.split_whitespace().collect::<Vec<_>>().join(" ")));
+            }
+        }
+        found
+    }
 
     #[test]
     fn no_english_sentence_is_left_in_the_pages() {
         let mut found = vec![];
-        for (file, js) in interface() {
-            let whole = code(&js);
-            let starts: Vec<usize> = std::iter::once(0).chain(whole.match_indices('\n').map(|(i, _)| i + 1)).collect();
-            for (n, line) in whole.lines().enumerate() {
-                if line.contains("console.") || line.trim_start().starts_with("import ") { continue }
-                for (before, lit) in literals(line) {
-                    let b = before.trim_end();
-                    // FinUI's English beside its key, `say('key', '…'` (the call may run over lines).
-                    let upto = &whole[..starts[n] + before.len()];
-                    let mut from = upto.len().saturating_sub(400);
-                    while !upto.is_char_boundary(from) { from -= 1; }
-                    let tail = upto[from..].trim_end();
-                    if tail.ends_with(',') && tail.rfind("say(").is_some_and(|at| { let call = &tail[at + 4..tail.len() - 1]; let c = call.trim(); c.len() >= 2 && (c.starts_with('\'') || c.starts_with('`')) && c.ends_with(c.chars().next().unwrap()) && !c[1..c.len() - 1].contains(['\'', '`', '(']) }) { continue }
-                    // Words handed to the catalogue (FinUI's English fallback beside its key, a fallback for an id) are its.
-                    if ["t(", "tParts(", "tr(", "say(", "tOr("].iter().any(|c| b.ends_with(c) && !b[..b.len() - c.len()].ends_with(|x: char| x.is_alphanumeric() || x == '.' || x == '_' || x == '$')) { continue }
-                    if b.contains("say(") && b.ends_with(',') && b.matches("say(").count() > b.matches(')').count() { continue }
-                    // Classes, selectors and attributes are not words.
-                    if b.ends_with("class:") || b.ends_with("className =") || b.contains("querySelector") || b.contains("classList") || b.ends_with("closest(") || b.ends_with("matches(") || b.ends_with("rel:") || b.ends_with("noopener") || b.ends_with('?') && b.contains("rel:") || b.ends_with("Error(") { continue }
-                    if IDS.contains(&lit.trim()) { continue }
-                    // Addresses, selectors and CSS values are not words.
-                    if lit.starts_with('/') || (lit.contains('[') && lit.contains(']')) || (lit.ends_with(')') && lit.split('(').next().is_some_and(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_lowercase() || c == '-'))) { continue }
-                    // What a template says once its ${…} (however nested) are taken out.
-                    let bare: String = {
-                        let (mut out, mut depth, mut chars) = (String::new(), 0, lit.chars().peekable());
-                        while let Some(c) = chars.next() {
-                            if c == '$' && chars.peek() == Some(&'{') { chars.next(); depth += 1; out.push(' '); }
-                            else if depth > 0 && c == '{' { depth += 1 }
-                            else if depth > 0 && c == '}' { depth -= 1 }
-                            else if depth == 0 { out.push(c) }
-                        }
-                        out
-                    };
-                    let words: Vec<&str> = bare.split_whitespace().filter(|w| !IDS.contains(w)).collect();
-                    let worded = |w: &&str| w.chars().all(|c| c.is_alphabetic() || "’'.,:?!…".contains(c)) && w.chars().any(char::is_alphabetic) && !w.trim_end_matches(['.', ',', ':', '?', '!', '…']).contains('.');
-                    let prose = words.len() >= 2 && words.iter().filter(|w| worded(w)).count() >= 2 && words.iter().any(|w| w.len() >= 3 && w.chars().next().is_some_and(char::is_lowercase) && worded(w));
-                    let label = words.len() == 1 && worded(&words[0]) && words[0].len() >= 3 && words[0].chars().next().is_some_and(char::is_uppercase) && words[0].chars().skip(1).all(|c| c.is_lowercase() || "’'.:…".contains(c));
-                    if (prose || label) && !ENGLISH_ON_PURPOSE.contains(&format!("{file}:{lit}").as_str()) {
-                        found.push(format!("{file}:{}: {lit}", n + 1));
-                    }
+        for (file, source) in interface() {
+            for (line, text) in english(&source) {
+                if !ENGLISH_ON_PURPOSE.contains(&format!("{file}:{text}").as_str()) {
+                    found.push(format!("{file}:{line}: {text}"));
                 }
             }
         }
-        assert!(found.is_empty(), "{} English text(s) outside the catalogue (t(), tParts(), or FinUI's say()):\n  {}", found.len(), found.join("\n  "));
+        assert!(found.is_empty(), "{} English text(s) outside the catalogue (t(), tNode(), or FinUI's say()):\n  {}", found.len(), found.join("\n  "));
+    }
+
+    /// A sentence planted in every place a page could show one from is found, and what the code says to itself is not.
+    #[test]
+    fn english_is_found_wherever_a_page_would_show_it() {
+        let planted = r#"
+            const Page = () => (
+              <section title="Some words" className="stack wide open" aria-label={busy ? 'working' : t('a.b')}>
+                <p>Some words{' '}</p>
+                <b>plays</b> {count} &nbsp; {late ? 'late' : null}
+                <Card title={`${count} titles`} sub={<>Nothing here</>} onOpen={() => toast('It was saved for later')} />
+                {tOr('kind.x', 'A fallback of words')}
+              </section>
+            );
+            const columns = [{ key: 'title', label: 'watch time' }, { label: cond ? 'Episodes' : t('c') }];
+            toast({ text: 'Could not save it' });
+            const head = 'Settings';"#;
+        let found: Vec<String> = english(&tsx::read("a.tsx", planted)).into_iter().map(|(line, text)| format!("{line}: {text}")).collect();
+        assert_eq!(found, [
+            "3: Some words", "3: working", "4: Some words", "5: plays", "5: late", "6: ${} titles", "6: Nothing here", "6: It was saved for later",
+            "7: A fallback of words", "10: watch time", "10: Episodes", "11: Could not save it", "12: Settings",
+        ]);
+        let quiet = r#"
+            // Some words about the code
+            import { a } from 'some words';
+            const el = <a className={cn('some plain classes', open && 'other words')} title={t('a')} href="/a/path" rel="noopener noreferrer">FinStats &middot; {t('b')} · 3 x</a>;
+            if (kind === 'Some words' || e.key === 'Escape') console.warn('some words said to the console');
+            throw new Error('words for the code');
+            root.querySelector('main section article'); say('card.more', 'Show more of them');"#;
+        assert_eq!(english(&tsx::read("a.tsx", quiet)), []);
     }
 }
 

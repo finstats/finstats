@@ -96,7 +96,7 @@ pub struct Genre {
     pub watch_s: i64,
 }
 
-/// `[weekday Monday = 0][hour]`, over all time: the shape `charts.js`'s `heatmap` draws.
+/// `[weekday Monday = 0][hour]`, over all time: the shape `<Heatmap>` in `charts.tsx` draws.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Heat {
     pub plays: Vec<Vec<i64>>,

@@ -56,6 +56,10 @@ fix (Green). Do not add production behaviour that no test named, and do not dele
 ## Commands
 
 ```sh
+cd ui && npm ci && npm run build           # the web UI, before any cargo command: web/assets/js/ is made, not committed
+npm run dev                                # in ui/: again at every change, for a debug FinStats (refresh the page)
+npm run check                              # in ui/: the types
+
 cargo build --release                      # release binary embeds web/ and CHANGELOG.md
 cargo test                                 # all unit tests
 cargo test relink                          # tests whose name/module matches "relink"
@@ -68,21 +72,21 @@ cargo run -- import-streamystats <backup.json>                       # the other
 cargo run -- relink                                                  # re-attach history to renamed items, then exit
 cargo run -- restore <backup.jsonl.gz> [--with-settings]             # the history only; settings and grants with the flag
 
-for f in $(find web/assets/js -name "*.js"); do node --check "$f"; done   # the only JS check there is
 docker build -t finstats:latest .        # local image; the published one is ghcr.io/finstats/finstats
 ```
 
 - **Do not run `cargo fmt`.** The code is deliberately not rustfmt-formatted (hundreds of long lines); formatting would
   rewrite every file. Match the surrounding style by hand.
-- Debug builds read `web/` from disk at runtime (rust-embed), so UI edits only need a browser refresh. Release builds embed
-  it, so rebuild to see UI changes. `CHANGELOG.md` is `include_str!`'d, so it always needs a rebuild.
+- Debug builds read `web/` from disk at runtime (rust-embed), so with `npm run dev` running a UI edit only needs a browser
+  refresh. Release builds embed it, so rebuild to see UI changes. `CHANGELOG.md` is `include_str!`'d, so it always needs a rebuild.
 - Env: `FINSTATS_DATA_DIR`, `FINSTATS_BIND`, `FINSTATS_TRUST_PROXY`, `FINSTATS_PUBLIC_IP_URL`, `FINSTATS_GEOIP_DB`,
   `FINSTATS_ALLOW_LIBRARY_SHRINK`, `FINSTATS_SKIP_PREUPDATE_BACKUP`, `JELLYFIN_URL` + `JELLYFIN_API_KEY` (skip the
   wizard), `TZ`, `RUST_LOG`. `FINSTATS_TRUST_PROXY` is a list of the proxies' addresses or CIDR ranges (comma or space
   between them); `1`/`true` still works and believes only a peer on this machine or a private network, one hop; a list it
   cannot read stops the start.
-- Generated files: `tools/make-third-party.py` (`THIRD-PARTY.json`, after any dependency change), `tools/make-languages.py`
-  (`.github/languages.svg`, after any language change), `tools/make-world-map.py` (`web/assets/geo/world.json`).
+- Generated files: `tools/make-third-party.py` (`THIRD-PARTY.json`, after any dependency change, of cargo's or of npm's),
+  `tools/make-languages.py` (`.github/languages.svg`, after any language change), `tools/make-world-map.py`
+  (`web/assets/geo/world.json`).
 
 ## How the pieces fit
 
@@ -105,8 +109,9 @@ Sonarr/Radarr queues ───────────────────�
   build their answers with the same functions.
 - **Derived data is computed after a library read, stored, and only read by pages** (`backfill_playbacks`, relink,
   watchlist, Library health, Capacity).
-- **The web UI** is vanilla ES modules (no build step, no dependencies, no CDN) on FinUI (FinStats' component library,
-  also `../finui`) and FinMotion (`../finmotion`), in 23 languages from `web/assets/i18n/`.
+- **The web UI** (`ui/src/`) is TypeScript and JSX written as React and run on Preact, built in one step by esbuild
+  (`ui/build.mjs`), with no other dependency in the page and no CDN. It stands on FinUI (FinStats' component library, also
+  `../finui`) and FinMotion (`../finmotion`), and speaks 23 languages from `web/assets/i18n/`.
 
 ## Rules the code enforces
 
@@ -127,7 +132,7 @@ Each has its full reason in DECISIONS.md.
   a stored secret goes only to the place it was saved for, and errors never carry an upstream body ("Pipeline",
   "Notifications", "Backups").
 - **A stranger's text never shapes a log line, a message or the DOM**: logged escaped, escaped before it is cut, reached
-  the DOM only through `h()`/`textContent` ("Logging", "Notifications" 16, "Front-end" 3).
+  the DOM only as a child or a checked address, never as markup ("Logging", "Notifications" 16, "Front-end" 19, 20).
 - **Nothing that was not measured is shown as if it were** (an ETA, a "dubbed", a busiest moment of somebody else's
   evening) ("Jellyfin's jobs" 3, "Track languages" 3, "Capacity" 8).
 - **Every word a person reads comes from a catalogue**, and a new text lands in the four checked languages in the same
@@ -219,7 +224,7 @@ every place it ends up.
 9. the browser side (every DOM sink, headers, `href`/`src`, the CSP);
 10. concurrency and races, the Docker/CI/dependency side.
 
-11. supply chain: `Cargo.lock` against RustSec advisories, `unsafe` in our code and in dependencies, build scripts,
+11. supply chain: `Cargo.lock` against RustSec advisories, `ui/package-lock.json` against npm's, `unsafe` in our code and in dependencies, build scripts,
     `.github/workflows/` (action pinning, token permissions, what a pull request can run), the Dockerfile and image;
 12. the sister repositories FinStats ships or points people at: `../finui` (its `install.sh`, piped to `sh`),
     `../finmotion`, `../docs` (the published site), and the `demo` branch;
@@ -228,7 +233,7 @@ every place it ends up.
 **Going further.** When the owner says "further", "even further", "exhaustive" or "max", an audit does more than
 "deep":
 - **Passes repeat** until a whole pass finds nothing new. Each pass is told everything found so far.
-- **Variant analysis**: every finding becomes a pattern, and the whole tree (`src/`, `web/`, FinUI, the QA mocks'
+- **Variant analysis**: every finding becomes a pattern, and the whole tree (`src/`, `ui/src/`, `web/`, FinUI, the QA mocks'
   assumptions) is searched for other instances of it.
 - **Chains**: Low and Info findings are combined to see whether together they reach something Medium or worse. A chain
   is reported as its own finding.
@@ -310,10 +315,10 @@ must build and pass `cargo test` on its own.
 
 ## Licensing
 
-FinStats is `GPL-3.0-only` (`LICENSE`, `Cargo.toml`). A new dependency must carry a GPL-3.0-compatible license (MIT,
-Apache-2.0, BSD, ISC, Zlib, MPL-2.0 and similar are fine; check with `cargo metadata`), and `tools/make-third-party.py` is
-re-run ("Licence notice"). The bundled fonts are OFL-1.1 and their license texts live next to them in `web/assets/fonts/`;
-keep them together.
+FinStats is `GPL-3.0-only` (`LICENSE`, `Cargo.toml`, `ui/package.json`). A new dependency, a crate or an npm package, must
+carry a GPL-3.0-compatible license (MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0 and similar are fine; check with `cargo
+metadata`), and `tools/make-third-party.py` is re-run ("Licence notice"). The bundled fonts are OFL-1.1 and their license
+texts live next to them in `web/assets/fonts/`; keep them together.
 
 ## Publishing
 

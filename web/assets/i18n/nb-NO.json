@@ -4184,7 +4184,7 @@
       },
       "bundled": {
         "title": "Følger med FinStats",
-        "sub": "Skrifter, kartdata og geolokaliseringsdatabasen: ikke kode, men levert eller lest likevel"
+        "sub": "Preact, skrifter, kartdata og geolokaliseringsdatabasen: ikke Rust, men levert eller lest likevel"
       },
       "crates": {
         "title": "Rust-crates",
@@ -4566,6 +4566,9 @@
     "updated": "oppdatert {when}"
   },
   "finui": {
+    "button": {
+      "working": "Jobber …"
+    },
     "avatar_group": {
       "and_more": "{names} og {count} andre"
     },

@@ -1503,7 +1503,7 @@ span.shelf-card { cursor: default; }
 .key-mcp__what { max-width: 70ch; color: var(--text-muted); }
 
 /* Making one. */
-.key-stage .fui-card__title:focus { outline: none; }
+.key-stage .fui-card__title :focus { outline: none; }
 .key-stage .section-label { margin-top: 22px; }
 .key-stage .fui-callout + .section-label, .key-stage .fui-card__body > .section-label:first-child { margin-top: 0; }
 

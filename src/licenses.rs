@@ -202,6 +202,28 @@ mod tests {
         }
     }
 
+    /// The pages' script is bundled from packages of npm's: each that is in it, and none that only builds it, is in the
+    /// notice with its licence text. Run `tools/make-third-party.py` after `ui/package-lock.json` changes.
+    #[test]
+    fn the_notice_covers_every_package_in_the_pages_script() {
+        let n = notice();
+        let lock: serde_json::Value = serde_json::from_str(include_str!("../ui/package-lock.json")).unwrap();
+        let mut shipped = 0;
+        for (path, package) in lock["packages"].as_object().unwrap().iter().filter(|(path, _)| !path.is_empty()) {
+            let (name, version) = (path.rsplit("node_modules/").next().unwrap(), package["version"].as_str().unwrap());
+            let listed = n.components.iter().find(|c| c.kind == "bundled" && c.name == name && c.version == version);
+            if package["dev"] == true {
+                assert!(listed.is_none(), "{name} only builds the pages and is not shipped");
+                continue;
+            }
+            shipped += 1;
+            let listed = listed.unwrap_or_else(|| panic!("{name} {version} is in the pages' script with no licence recorded: run tools/make-third-party.py"));
+            assert_eq!(listed.license, package["license"].as_str().unwrap(), "{name}");
+            assert!(listed.notices.iter().any(|&i| n.notices[i].text.len() > 500), "{name} ships its licence text; the notice must carry it");
+        }
+        assert!(shipped >= 1, "Preact at least");
+    }
+
     /// `[[package]]` blocks, as `name` and `version`.
     fn lockfile(source: &str) -> Vec<(&str, &str)> {
         fn value(line: &str) -> &str {
