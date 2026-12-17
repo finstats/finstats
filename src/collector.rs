@@ -841,6 +841,8 @@ pub struct Pass<'g> {
     /// The subscription as the *wire* last had it, because that is the only thing a silence window
     /// may be measured from: asking for one and it reaching Jellyfin are two moments.
     subscribed: bool,
+    /// When the last read that was answered began.
+    answered: Option<Instant>,
     /// The gate its reads take their slots from.
     gate: &'g Mutex<Reads>,
 }
@@ -855,7 +857,7 @@ impl Pass<'static> {
 impl<'g> Pass<'g> {
     /// On a gate of the caller's own: a test's, whose clock is made up.
     fn on(now: Instant, gate: &'g Mutex<Reads>) -> Self {
-        Self { decide: Decide::default(), net: Net::new(now), subscribed: false, gate }
+        Self { decide: Decide::default(), net: Net::new(now), subscribed: false, answered: None, gate }
     }
 
     /// One session list, pushed or asked for. `tick()` cannot tell which and neither can this.
@@ -881,6 +883,17 @@ impl<'g> Pass<'g> {
     /// A pushed list: the socket is carrying, which is what silence is the absence of.
     pub fn pushed(&mut self, now: Instant) {
         self.net.pushed(now);
+    }
+
+    /// A read begun at `at` has been answered.
+    pub fn answered(&mut self, at: Instant) {
+        self.answered = Some(at);
+    }
+
+    /// Whether a list heard at `at` is news: one from before the last read began is an older picture than its answer. One
+    /// heard while the read was on its way is kept, since Jellyfin pushes a change once and it may not be in the answer.
+    pub fn is_news(&self, at: Instant) -> bool {
+        self.answered.is_none_or(|read| at >= read)
     }
 
     /// When the next one-shot read falls due, `ZERO` meaning now.
@@ -1183,7 +1196,7 @@ pub async fn run(app: App) {
                 // A read of our own answers what a push would have said, and more recently: the beat
                 // during a play is why a pause that follows three minutes of it asks for nothing at
                 // all for the next minute.
-                Ok(()) => Some((Source::Poll, jf.sessions().await)),
+                Ok(()) => Some((Source::Poll, read_sessions(&jf, &mut pass).await)),
                 // Over budget, which above this line means a bug. Wait out the gate rather than
                 // spinning on it; one missed second of a play is a gap, and a gap is only ever
                 // attributed to the state the play was already in.
@@ -1201,9 +1214,9 @@ pub async fn run(app: App) {
                 let wait = due.min(SOCKET_IDLE_WAKE);
                 tokio::select! {
                     event = handle.recv() => match event {
-                        Some(crate::socket::Event::Snapshot(sessions)) => {
+                        Some(crate::socket::Event::Snapshot { list, heard }) => {
                             pass.pushed(Instant::now());
-                            Some((Source::Push, Ok(sessions)))
+                            pass.is_news(heard).then_some((Source::Push, Ok(list)))
                         }
                         Some(crate::socket::Event::Trusted) => None, // already carrying
                         Some(crate::socket::Event::Alive) => {
@@ -1231,7 +1244,7 @@ pub async fn run(app: App) {
                             match pass.take_read(Instant::now(), "safety", mode_now) {
                                 Ok(()) => {
                                     tracing::debug!("safety poll: {active} loaded, none running, {}s of silence", silence.as_secs());
-                                    Some((Source::Safety, jf.sessions().await))
+                                    Some((Source::Safety, read_sessions(&jf, &mut pass).await))
                                 }
                                 Err(_) => None,
                             }
@@ -1372,13 +1385,13 @@ pub async fn run(app: App) {
                                 }
                                 (socket_live, socket_error, trusted_unproven) = (true, None, true);
                             }
-                            Some(crate::socket::Event::Snapshot(sessions)) => {
+                            Some(crate::socket::Event::Snapshot { list, heard }) => {
                                 if socket_error.is_some() || !socket_live {
                                     tracing::info!("Jellyfin is pushing what is playing");
                                 }
                                 (socket_live, socket_error) = (true, None);
                                 pass.pushed(Instant::now());
-                                pending = Some(sessions);
+                                pending = pass.is_news(heard).then_some(list);
                                 let mut st = app.collector.write().unwrap();
                                 (st.socket_live, st.socket_error) = (true, None);
                             }
@@ -1397,6 +1410,14 @@ pub async fn run(app: App) {
             }
         }
     }
+}
+
+/// What is playing, asked for by the loop. A list pushed before this read began says nothing once it is answered.
+async fn read_sessions(jf: &Jellyfin, pass: &mut Pass<'_>) -> Result<Vec<Value>> {
+    let begun = Instant::now();
+    let sessions = jf.sessions().await?;
+    pass.answered(begun);
+    Ok(sessions)
 }
 
 /// One session list, pushed or asked for: what it changes is written (`record`), and Now playing is then what is
@@ -1741,6 +1762,22 @@ mod tests {
                 assert_eq!(session_mode(true, Mode::Listen, active), SessionMode::IdleSocket);
             }
         }
+    }
+
+    /// Lists pushed while a play was being read waited in the queue, and once the play had ended each was believed in its
+    /// turn: it was said to start and stop nine times in six seconds, seventeen seconds after it had ended.
+    #[test]
+    fn a_list_heard_before_the_last_read_began_is_an_older_picture() {
+        let gate = Mutex::new(Reads::new());
+        let t = Instant::now();
+        let at = |s: u64| t + Duration::from_secs(s);
+        let mut pass = Pass::on(t, &gate);
+        assert!(pass.is_news(at(0)), "nothing has been read");
+        pass.answered(at(10));
+        assert!(!pass.is_news(at(3)), "from before the read");
+        assert!(pass.is_news(at(10)) && pass.is_news(at(11)), "heard while it was on its way, or after: it may say what the answer does not");
+        pass.answered(at(20));
+        assert!(!pass.is_news(at(11)));
     }
 
     /// A play has a key exactly when a row can be made of it, and the key is its session's id, or its device's without one.

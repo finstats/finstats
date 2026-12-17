@@ -578,6 +578,16 @@ Contents:
     failed write must not freeze it. A device is marked written only once `remember_devices` succeeded.
 31. The mode is `SessionMode`; only `as_str()` is text. A socket whose task ended is not live, whichever half of the loop
     hears of it (`socket_down`).
+32. **Asking again for pushes ends the subscription there may be first** (`SESSIONS_AGAIN`, 2.5.0). Jellyfin keeps a list: a
+    second `SessionsStart` is a second subscription, and one `SessionsStop` ends only the first. On a server where nothing
+    had played since the connection was made FinStats asked again every five minutes, so when a play began it was still
+    sent a list by each of them. Every one cut short the wait for the next read: `/Sessions` was asked twice a second, and
+    `READS_PER_MIN` then refused a third of it, for up to half a minute at a time. The limit did its work and its warning
+    is how it was found; the pretend Jellyfin replaced a subscription where the real one adds, so no check could.
+33. **A pushed list heard before the last answered read began is an older picture, and is passed over** (`Pass::is_news`,
+    2.5.0). Lists wait in a queue while the loop waits for its turn at `/Sessions`, and once a play had ended each was
+    believed in turn: it was said to start and stop nine times in six seconds. One heard while the read was on its way is
+    kept, since Jellyfin pushes a change once and it may not be in the answer.
 
 ## Live channel (`live.rs`, `live.ts`, `GET /api/live`, 2.3.0)
 

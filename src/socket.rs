@@ -46,6 +46,9 @@ const SESSIONS_START: &str = r#"{"MessageType":"SessionsStart","Data":"0,1500"}"
 /// even compressed. The connection stays open and keeps answering `KeepAlive`, so it costs nothing and
 /// is one message away from carrying again the moment the last play ends.
 const SESSIONS_STOP: &str = r#"{"MessageType":"SessionsStop","Data":""}"#;
+/// Ask again on a connection that has asked already. Jellyfin counts: a second start is a second subscription beside the
+/// first, and a stop ends only one of them. So the one there may be is ended first.
+const SESSIONS_AGAIN: &[&str] = &[SESSIONS_STOP, SESSIONS_START];
 const KEEP_ALIVE: &str = r#"{"MessageType":"KeepAlive"}"#;
 /// How long to wait for the list that proves the socket carries before saying so and letting the
 /// collector poll meanwhile. **Not a verdict.** A Jellyfin normally answers `SessionsStart` at once
@@ -76,7 +79,8 @@ const LARGE: usize = 256 << 10;
 /// observed before the last snapshot that arrived before it.
 #[derive(Debug)]
 pub enum Event {
-    Snapshot(Vec<Value>),
+    /// A list, and when it was heard: it may wait behind others, and be older by then than what the collector has read.
+    Snapshot { list: Vec<Value>, heard: Instant },
     /// Subscribed, the server answering, and nothing pushed yet. A Jellyfin that has nothing to report
     /// sometimes says nothing at all rather than sending an empty list, so waiting for one is waiting
     /// for something that may never come: the connection is healthy, so the subscription is believed,
@@ -484,7 +488,8 @@ async fn serve(jf: &Jellyfin, tx: &mpsc::Sender<Event>, want: &mut watch::Receiv
                 None => return Ok(End::Broken(Why::Closed)),
                 Some(Err(e)) => return Ok(End::Broken(Why::Failed(e.to_string()))),
                 Some(Ok(Message::Text(text))) => {
-                    heard = Some(Instant::now());
+                    let now = Instant::now();
+                    heard = Some(now);
                     let said = match text.len() > LARGE {
                         true => tokio::task::spawn_blocking(move || parse(text.as_str())).await.unwrap_or(Msg::Unreadable),
                         false => parse(text.as_str()),
@@ -511,7 +516,7 @@ async fn serve(jf: &Jellyfin, tx: &mpsc::Sender<Event>, want: &mut watch::Receiv
                         }
                         subscribed = Some(Instant::now());
                         // A newer picture is on its way in a moment; dropping one is better than waiting.
-                        if let Err(mpsc::error::TrySendError::Closed(_)) = tx.try_send(Event::Snapshot(list)) {
+                        if let Err(mpsc::error::TrySendError::Closed(_)) = tx.try_send(Event::Snapshot { list, heard: now }) {
                             return Ok(End::Broken(Why::CollectorGone));
                         }
                     }
@@ -576,8 +581,10 @@ async fn serve(jf: &Jellyfin, tx: &mpsc::Sender<Event>, want: &mut watch::Receiv
                 if listening && subscribed.is_none() && asked_at.elapsed() > PROBE_EVERY {
                     asked_at = Instant::now();
                     tracing::info!("socket: still nothing pushed; subscribing again");
-                    if let Err(e) = ws.send(Message::Text(SESSIONS_START.into())).await {
-                        return Ok(End::Broken(Why::Failed(e.to_string())));
+                    for message in SESSIONS_AGAIN {
+                        if let Err(e) = ws.send(Message::Text((*message).into())).await {
+                            return Ok(End::Broken(Why::Failed(e.to_string())));
+                        }
                     }
                 }
                 let lost = lost_after(period);
@@ -593,6 +600,28 @@ async fn serve(jf: &Jellyfin, tx: &mpsc::Sender<Event>, want: &mut watch::Receiv
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// What a connection is subscribed to, as Jellyfin keeps it (`BasePeriodicWebSocketListener`, 10.10 and 10.11): every
+    /// `SessionsStart` is one subscription more, each pushing for itself, and a `SessionsStop` ends the first of them.
+    fn subscriptions<'a>(said: impl IntoIterator<Item = &'a str>) -> usize {
+        said.into_iter().fold(0, |n, m| match serde_json::from_str::<Value>(m).unwrap()["MessageType"].as_str() {
+            Some("SessionsStart") => n + 1,
+            Some("SessionsStop") => n.saturating_sub(1),
+            _ => n,
+        })
+    }
+
+    /// On a server where nothing plays for hours FinStats asks again every five minutes. Asked nineteen times over, the
+    /// one stop sent when a play began left nineteen subscriptions pushing: each push cut the wait for the next read
+    /// short, `/Sessions` was asked twice a second, and the limit then left gaps in the play.
+    #[test]
+    fn asking_again_leaves_one_subscription_which_one_stop_ends() {
+        for times in [1, 2, 19] {
+            let asked: Vec<&str> = std::iter::once(SESSIONS_START).chain(std::iter::repeat_n(SESSIONS_AGAIN, times).flatten().copied()).collect();
+            assert_eq!(subscriptions(asked.iter().copied()), 1, "asked again {times} times");
+            assert_eq!(subscriptions(asked.into_iter().chain([SESSIONS_STOP])), 0, "a play began after {times}");
+        }
+    }
 
     /// A frame of the socket is held to what an answer of `/Sessions` is: eight megabytes of one-key objects were built,
     /// twice over, into more than a gigabyte.
