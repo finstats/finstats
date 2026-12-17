@@ -18,6 +18,7 @@ The short version:
 - A vulnerability is reported privately; see [`SECURITY.md`](SECURITY.md).
 - **Never attach** `finstats.db`, a backup or a tracker export, and blur names, titles and addresses in logs and
   screenshots. Code, tests, docs and commit messages use invented data only.
+- From source, the web UI is built first: `cd ui && npm ci && npm run build` (Node 22 or newer), then `cargo run`.
 - Documentation lives in [its own repository](https://github.com/finstats/docs): a change that a page describes comes
   with a pull request there too.
 - Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). By contributing you agree that your

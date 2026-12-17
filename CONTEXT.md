@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-17 (2.5.0: pages that hold still while they load and charts that move into another range (`columns.js`, `morph.js`), ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description, Patch notes answered and drawn a chunk at a time (`changelog-chunks.js`); 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-17 (2.5.0: the web UI, FinUI and FinMotion written as React in TypeScript and bundled in one step (`ui/`, `build.rs`, `tsx.rs`), pages that hold still while they load and charts that move into another range (`columns.tsx`, `morph.ts`), ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description, Patch notes answered and drawn a chunk at a time (`changelog-chunks.ts`); 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -33,7 +33,7 @@ the administrator-only "Fetch missing portraits" job (`portraits.rs`, 2.4.0), po
 | Image cards | `resvg` rasterising hand-built SVG, Inter TTFs in `fonts/card/` |
 | GeoIP | `maxminddb` (mmap of a private copy) |
 | Errors / logs | `anyhow` internally, `ApiError` at the HTTP edge; `tracing` |
-| Frontend | Vanilla ES modules, **no build step, no npm dependencies, no CDN**, served from the binary via `rust-embed` |
+| Frontend | TypeScript and JSX in `ui/`, written as React, run on Preact; **one build step** (`ui/build.mjs`, esbuild), **one npm package shipped, no CDN**; served from the binary via `rust-embed` |
 | Component library | FinUI (its own repo `../finui`, a Cargo dependency by commit) |
 | Motion | FinMotion (its own repo `../finmotion`, likewise) |
 | Packaging | Docker image `ghcr.io/finstats/finstats` (amd64 + arm64), Alpine runtime |
@@ -50,8 +50,14 @@ the administrator-only "Fetch missing portraits" job (`portraits.rs`, 2.4.0), po
 finstats/
 ├── Cargo.toml / Cargo.lock      Crate manifest; release profile thin-LTO + strip + overflow-checks. No dev-dependencies.
 ├── src/                          The whole server. Flat: one module per subsystem (see §3 and §7).
-│   ├── web.rs                    Every file of the UI: web/, and FinUI's and FinMotion's from their packages.
+│   ├── web.rs                    Every file of the UI: web/, and FinUI's and FinMotion's styles from their packages.
+│   ├── tsx.rs                    Tests only: reads the pages' TypeScript for the tests that hold them to their rules.
 │   └── finui/preset.rs           Decodes a FinUI preset code into token-file overlays.
+├── build.rs                      Refuses to build while web/assets/js/ is missing, and says what to run
+├── ui/                           The web UI's source (see §8)
+│   ├── build.mjs                 src/ + FinUI + FinMotion → web/assets/js/ (esbuild); links both from cargo into .linked/
+│   ├── package.json, -lock       Preact is shipped; esbuild, TypeScript and the types only build
+│   └── src/                      main.ts, app.tsx, lib/, components/, pages/, settings/, recap/, simple/, public/
 ├── web/                          Embedded UI (debug builds read it from disk; release builds embed it)
 │   ├── index.html                SPA shell (finui.css, finmotion.css, app.css, theme.js, main.js)
 │   ├── public.html               Public profile page /u/:token (server-templated, outside the app)
@@ -60,11 +66,7 @@ finstats/
 │   └── assets/
 │       ├── app.css               FinStats' own layout rules (no colour tokens of its own)
 │       ├── simple.css, simple-tokens.css   Simple mode only
-│       ├── js/                   The application (see §8)
-│       │   ├── pages/            One module per FinStats-layout page
-│       │   ├── settings/         One module per Settings section
-│       │   ├── simple/           Simple mode (Tautulli-like layout) and its pages/
-│       │   └── public/           Public profile page script
+│       ├── js/                   Made by ui/build.mjs, in no commit: main, public, theme, update and chunks/<name>-<hash>.js
 │       ├── i18n/                 UI catalogues, one JSON per language (24; en-GB the source)
 │       ├── fonts/                Bundled woff2 families + their OFL licences (preset-selectable)
 │       ├── geo/world.json        Pre-projected Natural Earth map for the Security page
@@ -72,7 +74,7 @@ finstats/
 ├── fonts/card/                   Inter TTFs for server-rendered PNG cards (resvg cannot read woff2)
 ├── CHANGELOG.md                  Patch notes source (en-GB); include_str!'d, parsed by changelog.rs
 ├── changelog/                    Translations of CHANGELOG.md, one per language (embedded)
-├── THIRD-PARTY.json              Generated licence notice for every crate in Cargo.lock
+├── THIRD-PARTY.json              Generated licence notice for every crate in Cargo.lock and Preact
 ├── tools/                        make-third-party.py (licence notice), make-world-map.py (world.json), make-languages.py (README's languages picture), make-benchmark-chart.py (combined measured resource graph), idle_benchmark.py and playback_benchmark.py + test_*_benchmark.py
 ├── Dockerfile, docker-entrypoint.sh, docker-compose.yml, .dockerignore
 ├── .github/                      workflows/docker.yml (test, build, publish, release), issue/discussion/PR templates
@@ -440,7 +442,7 @@ in `openapi.rs`, and its permission in the docs' table.
   `see_network` for IPs/devices/`is_local`, `see_server` for file paths and failed sign-ins. The recap is the documented
   exception (own year for everyone; any user or the server for Jellyfin admins), and its rank is left out without
   `see_everyone`.
-- **UI** mirrors this with `can('perm')` from `state.js`; it is cosmetic. Every rule is enforced server-side.
+- **UI** mirrors this with `can('perm')` from `state.ts`; it is cosmetic. Every rule is enforced server-side.
 - **A manager is not an administrator** (`api::Changer`): settings whose value changes are judged key by key, so a form may
   send what it may not change, unchanged. Work started by hand (a job, the public-address lookup, a regroup, the location
   database) goes through `api::by_hand`: a manager once a minute, an administrator not held.
@@ -511,9 +513,9 @@ only of companions who started with them, and a stream following one of the same
 
 **Recap and story (`recap.rs`, `story.rs`, `recap_play.rs`).** One person's year (or the server's); story cards drawn from the typed
 `StoryYear`, which has no field for another person's name, a rank or an app. No rank without `see_everyone`. "Play your
-year" (2.4.0) is the year as a full-screen story in the browser (`web/assets/js/recap/`: `story.js` the player and its
-scenes, `backdrop.js` one WebGL shader for every slide, `pace.js` how much is drawn on a slow device, `cube.js` the persona's ray-marched cube, `pack.js` the actors'
-card pack, `sound.js` theme songs and a synthesised pad, `share.js` the card to save), fed by `play` in `GET /api/recap`
+year" (2.4.0) is the year as a full-screen story in the browser (`ui/src/recap/`: `story.tsx` the player and its
+scenes, `backdrop.ts` one WebGL shader for every slide, `pace.ts` how much is drawn on a slow device, `cube.ts` the persona's ray-marched cube, `pack.ts` the actors'
+card pack, `sound.ts` theme songs and a synthesised pad, `share.ts` the card to save), fed by `play` in `GET /api/recap`
 (`recap_play.rs`: top shows with their months and weeks, top films, actors with their cards' facts, genres with a title,
 the era, the wall's posters, new shows, the years before), app only. Theme songs come through `GET /api/theme/item/{id}`
 (Jellyfin's `ThemeSongs`, `static` stream, library access as for pictures).
@@ -565,7 +567,7 @@ Slack, email, ntfy, Gotify, Pushover, Pushbullet, webhook.
 **Outbound registry (`outbound.rs`).** Every destination FinStats can reach. A new outbound destination must be added
 there and to the privacy sentences in `README.md` and the docs' `privacy.md` / `security.md` in the same change.
 
-**Live channel (`live.rs`, `live.js`).** One WebSocket per tab; topics `now_playing`, `downloads`, `summary`, each frame
+**Live channel (`live.rs`, `live.ts`).** One WebSocket per tab; topics `now_playing`, `downloads`, `summary`, each frame
 built by the same function its GET uses, per person, pushed only on change. Permissions re-checked every 30 s and on
 `Feed::recheck` (everybody), `recheck_person` or `recheck_key` (close 4401); 20 per person, oldest closed with 4429; a frame
 at most 4 KB. The fallback is the old polling.
@@ -589,37 +591,49 @@ missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 fe
 
 ### 8.1 Boot
 
-1. `theme.js` (classic, blocking, in `<head>`): sets `data-theme`, `data-layout="simple"` (+ writes Simple mode's
+1. `theme.ts` (a classic, blocking script in `<head>`): sets `data-theme`, `data-layout="simple"` (+ writes Simple mode's
    stylesheets), `<html lang>` and preloads the language catalogue, all from `localStorage`.
-2. `main.js`: `await loadLanguage()`, then imports `simple/app.js` or `app.js` (FinStats layout).
-3. `app.js` / `simple/app.js`: register routes `route(path, page, { perm?, prefetch?, bare? })`, set the layout shell.
-4. `boot.js` (shared): 401 handler, `/status`, `/auth/me`, prefetch warm-up, router start.
+2. `main.ts`: `await loadLanguage()`, then imports `simple/app.tsx` or `app.tsx` (FinStats layout), each a chunk of its own.
+3. `app.tsx` / `simple/app.tsx`: register routes `route(path, Page, { perm?, prefetch?, bare? })`, name the layout's shell.
+4. `lib/boot.tsx` (shared): 401 handler, `/status`, `/auth/me`, then draws the router, the dialogs and the toasts, and
+   starts the prefetcher.
 
-### 8.2 Core modules (`web/assets/js/`)
+### 8.2 Where things are (`ui/src/`)
 
-| Module | Role |
+Imports go by alias, never `../..`: `@/components/ui/…` and `@/finui/…` are FinUI's components and its `lib/`,
+`@/components/motion/…` and `@/finmotion/…` FinMotion's, every other `@/…` is `ui/src/`. A file named `<name>.plan.ts`, and
+`when.ts`, `play-clock.ts` and `ids.ts`, is rules alone, with nothing of the page in it, so node can test it.
+
+| File | Role |
 |---|---|
-| `dom.js` | `h()` element builder (from FinUI), icons, all formatters (durations, bytes, dates via `Intl`), `safeHttps`, `store` |
-| `api.js` | `api.get/post/put/del` (prefix `/api`, throw `ApiError`), `soft()`, view cache (cleared by any non-GET), `Accept-Language` |
-| `router.js` | History-API router; guard (setup / login / perm); `ctx = {params, query, signal, root, onCleanup, every, title}`; refuses a parameter that decodes to a separator, `.`, `..`, `?` or `#` (loaders encode parameters into API paths) |
-| `state.js` | `state.user`, `can(perm)`, ranges, all `finstats.*` localStorage keys (theme, layout, language, menus, …; `welcomed()` is the server's `user.welcomed`; the date and time formats are `dom.js`'s) |
-| `components.js` | `dataView()` (stale-while-revalidate page loader), `setBusy`, `openModal`, filters, plays table, FinUI re-exports |
-| `tables.js` | Re-export of FinUI data-table (`dataTable`, `plainTable`, `chartTable`, `sortable`) |
-| `charts.js` | Hand-rolled SVG charts; colours by entity (`TYPES`), as `'var(--series-n)'` |
-| `columns.js`, `morph.js` | The columns both column charts draw, and how a chart, a figure or a sparkline drawn again goes from what it showed (`takeOver`, `morph`, `MOVES` for FinMotion) |
-| `widgets.js` | Larger shared cards (activity, heatmap, now playing, insights, …) |
-| `live.js` | `follow(topic, {poll, every, onData, signal})`: WebSocket with polling fallback |
-| `ids.js` | An id as FinStats keeps it (`withServer`), as Jellyfin knows it (`bareId`), in an address (`idPath`), in a query (`idList`) |
-| `update.js` | The update's screen (`web/update.html`): asks `/api/update` twice a second, opens FinStats by itself when it is back |
-| `when.js` | Pure: a date or time in a chosen format (`writeDate`, `writeTime`); `dom.js`'s `clockTime` / `calendarDate` use it |
-| `welcome.js` | The welcome (`/welcome`) and the same card at the end of setup: language, formats, colours, layout; Skip keeps `DEFAULTS`; `finstatsWelcome()` in the console (`boot.js`) opens it again |
-| `nowplaying.js` | Now-playing view with a 1 s ticker clock (polls only correct, never repaint); how many streams to expect before the answer (`expectPlaying`) |
-| `prefetch.js` | Warm-up and on-intent prefetch, calling the page's own loaders |
-| `shell.js`, `sections.js`, `menus.js`, `search.js` | Layout chrome (FinUI menus, status bar, Esc), section pages, context menus, search |
-| `i18n.js` | `t(key, vars)`, `tParts`, `tOr`, `lang()`, `LANGUAGES` (24, five `checked`), `pickLanguage` (nothing it speaks, or a bare `en`, is en-US), `loadLanguage` (with en-GB beside an unchecked language), `setLanguage` |
-| Feature helpers | `watchlist.js`, `worldmap.js`, `notifications.js`, `connections.js`, `downloads.js`, `upcoming.js`, `playmodal.js`, `changelog-text.js` (a note's words), `changelog-chunks.js` (Patch notes a chunk at a time, for both layouts) |
-| `simple/*` | Simple mode shell, helpers (`platform.js`, `profile.js`, `history.js`) and pages |
-| `public/profile.js` | Public page; no state, api.js, router or prefetch |
+| `lib/api.ts` | `api.get/post/put/del` (prefix `/api`, throw `ApiError`), `soft()`, view cache (cleared by any non-GET), `Accept-Language` |
+| `lib/data.tsx` | `useData(load, deps)` and `<DataView>`: stale-while-revalidate loading, skeletons, errors to try again from; `useLeaveEmptyPage` |
+| `lib/hooks.ts` | What a page starts and what ends with it: `useTitle`, `useSignal`, `useEvery`, `useFollow`, `useListener` |
+| `lib/router.tsx` | History-API router; guard (setup / login / perm); a page is a component given `{ params, query }`, mounted afresh at every navigation; refuses a parameter that decodes to a separator, `.`, `..`, `?` or `#` (loaders encode parameters into API paths) |
+| `lib/state.ts`, `lib/store.ts` | `state.user`, `can(perm)`, ranges, all `finstats.*` localStorage keys (theme, layout, language, menus, …; `welcomed()` is the server's `user.welcomed`); `shared` values the app redraws for |
+| `lib/format.ts`, `lib/when.ts` | All formatters (durations, bytes, dates via `Intl`), `safeHttps`; a date or time in a chosen format (`writeDate`, `writeTime`, through `clockTime` / `calendarDate`) |
+| `lib/i18n.tsx` | `t(key, vars)`, `tNode` (a placeholder is an element), `tOr`, `lang()`, `LANGUAGES` (23, four `checked`), `pickLanguage` (nothing it speaks, or a bare `en`, is en-US), `loadLanguage` (with en-GB beside an unchecked language), `setLanguage` |
+| `lib/guard.ts` | Lets an address attribute through only when it is http(s) or relative; imported before anything is drawn |
+| `lib/ids.ts` | An id as FinStats keeps it (`withServer`), as Jellyfin knows it (`bareId`), in an address (`idPath`), in a query (`idList`) |
+| `lib/live.ts` | `follow(topic, {poll, every, onData, signal})`: WebSocket with polling fallback; pages use `useFollow` |
+| `lib/prefetch.ts` | Warm-up and on-intent prefetch, calling the page's own loaders |
+| `lib/morph.ts`, `lib/figures.ts` | What is drawn again goes from what it showed: `useMorph`, `useSame`, `useMove`, the figures of the tiles; `MOVES` for FinMotion |
+| `lib/dialogs.tsx`, `lib/esc.ts`, `lib/sections.tsx` | `openDialog` from anywhere, Esc stepping back out of a page, pages of one section at a time |
+| `lib/scope.ts`, `lib/filters.ts` | A page's range and person, and a paged list's filters, kept in its address |
+| `lib/types.ts` | What the API answers, where more than one page reads it |
+| `lib/changelog-chunks.ts`, `lib/changelog-text.tsx` | Patch notes a chunk at a time, for both layouts; a note's words |
+| `components/charts.tsx` (+ `charts/`, `columns.tsx`) | Hand-drawn SVG charts, each with a table twin; colours by entity, as `'var(--series-n)'` |
+| `components/cards.tsx` (+ `cards/`) | Larger shared cards (activity, heatmap, insights, genres, groups, shelf, …) |
+| `components/now-playing.tsx`, `lib/play-clock.ts` | `useNowPlaying` and the view; the one-second clocks (polls only correct them); how many streams to expect before the answer (`expectPlaying`) |
+| `components/filters.tsx`, `plays-table.tsx`, `media.tsx`, `time.tsx`, `top-list.tsx`, `people.tsx` | The pieces pages are made of: range and person, plays, posters and avatars, times, ranked lists |
+| `components/shell.tsx`, `status-bar.tsx`, `menus.tsx`, `search.tsx`, `search-host.tsx`, `lib/nav.ts` | Layout chrome (FinUI menus, status bar), context menus, search, the list of pages |
+| `components/` besides | `play-modal`, `watchlist`, `world-map`, `notifications`, `connections`, `downloads`, `upcoming`, `endless`, `paged` |
+| `pages/*` | One file per FinStats-layout page, its cards in a folder of its name where there are many |
+| `settings/*` | One file per Settings section, on `settings/common.tsx` |
+| `recap/*` | The recap's chapters, and the year as a story |
+| `simple/*` | Simple mode's shell, helpers (`platform.tsx`, `profile.tsx`, `history.tsx`) and pages |
+| `public/*` | Public page; no state, api.ts, router or prefetch |
+| `update.ts` | The update's screen (`web/update.html`): asks `/api/update` twice a second, opens FinStats by itself when it is back |
 
 ### 8.3 Pages
 
@@ -627,41 +641,43 @@ FinStats layout: `/` dashboard, `/recap`, `/activity`, `/together`, `/users` (`s
 `/timeline`, `/watchlist`), `/libraries` (+ `/:id`, `/:id/titles`), `/items/:id`, `/people` (everybody credited), `/people/:id`, `/playback`,
 `/pipeline`, `/server/:section` (`see_server`: overview, jobs, devices, plugins, capacity, health, log, audit),
 `/security` (`see_network`), `/settings/:section` (+ `/settings/tasks/:task`, `/settings/keys/new`, `/settings/keys/:id`), `/changelog`, `/licenses`, `/setup`,
-`/login`, `/welcome`. Settings sections live in `settings/*.js` and export
-`{ key, label, sub, group, icon, visible, entries, render(slot, store) }`.
+`/login`, `/welcome`. Settings sections live in `settings/*.tsx`, each exporting a
+`SettingsSection` (`key`, `label`, `sub`, `group`, `icon`, `visible`, `entries`, `Section`).
 
 Simple mode: `/`, `/history`, `/libraries(/:id)`, `/users(/:id)`, `/items/:id`, `/graphs`, plus shared settings, sign-in,
 licences and its own changelog, loaded lazily. It never loads the FinStats layout's pages, shell or FinMotion.
 
-### 8.4 Shape of a page module
+### 8.4 Shape of a page
 
-```js
-const loadPerson = (id, days, signal) => api.get(`/people/${id}`, { days }, { signal });
-export const prefetchPerson = ({ params, query, signal }) => [() => loadPerson(params.id, readDays(query), signal)];
+```tsx
+const loadPerson = (id: string, days: number, signal: AbortSignal) =>
+  api.get(`/people/${encodeURIComponent(id)}`, { days }, { signal });
+export const prefetchPerson: Prefetch = ({ params, query, signal }) => [() => loadPerson(params.id, readDays(query), signal)];
 
-export default function personPage(ctx) {
-  const view = h('div', { class: 'stack' });
-  const dv = dataView({ container: view, signal: ctx.signal,
-    skeleton: () => [sk.tiles(3)],
-    fetch: () => loadPerson(ctx.params.id, days, ctx.signal),      // GETs fired synchronously = cache key
-    render: (d) => [ /* cards; null for a card whose data is missing */ ] });
-  ctx.root.append(view);
-  dv.load();
+export function PersonPage({ params, query }: PageProps) {
+  const [days, setDays] = useState(() => readDays(query));
+  const view = useData((signal) => loadPerson(params.id, days, signal), [days]);   // GETs fired synchronously = cache key
+  useTitle(view.data?.person.name);
+  return (
+    <DataView view={view} className="stack" skeleton={<SkeletonTiles count={3} />}>
+      {(data) => <>{/* cards; null for a card whose data is missing */}</>}
+    </DataView>
+  );
 }
-// app.js: route('/people/:id', personPage, { prefetch: prefetchPerson });
+// app.tsx: route('/people/:id', PersonPage, { prefetch: prefetchPerson });
 ```
 
 ### 8.5 FinUI and FinMotion
 
-- **FinUI** (`../finui`, served under `/assets/finui/`): `registry.json` lists foundation files (`tokens.css`, `base.css`, `core.js`,
-  `format.js`, `i18n.js`; `core.js`'s `h()`/`s()` set an address only when it is http(s) or relative, never `srcdoc`) and components (`components/<name>/` with `<name>.js` exporting a builder + `meta`,
-  `<name>.css` styling only `fui-<name>`, often a pure `plan.js`). The server concatenates every CSS file in registry
-  order into `/assets/finui.css`, then appends the person's preset overlay (`create/presets.json` axes; token files
-  `p/<axis>/<option>.css`; a preset code is one base-36 digit per axis).
-- **FinMotion** (`../finmotion`, served under `/assets/finmotion/`): springs (`--spring-settle|snap|drift|glide`) paced by FinUI's Motion
-  choice; parts that enhance FinUI components by their classes; `motion(root)` called once. Served as `/assets/finmotion.css`.
+- **FinUI** (`../finui`): `components/ui/<name>.tsx` with its `<name>.css` styling only `fui-<name>`, often pure rules in
+  `<name>.<plan>.ts`; `lib/` (`cn`, `format`, `i18n`, `icons`); `registry.json` lists them all, `tokens.css` and `base.css`
+  first. `ui/build.mjs` bundles the components into the pages. The server concatenates every CSS file in registry order into
+  `/assets/finui.css`, then appends the person's preset overlay (`create/presets.json` axes, which the browser reads from
+  `/assets/finui/`; token files `p/<axis>/<option>.css`; a preset code is one base-36 digit per axis).
+- **FinMotion** (`../finmotion`): springs (`--spring-settle|snap|drift|glide`) paced by FinUI's Motion choice; parts that
+  move FinUI components by their classes; `<Motion>` drawn once in `app.tsx`. Its styles are `/assets/finmotion.css`.
 - **Both are developed in their own repositories and come as Cargo dependencies by commit** (`Cargo.toml`; `web.rs` answers
-  their files): push there first (branch `dev`), then name the commit here. QA fails while the two differ. FinUI imports nothing from outside `finui/`; FinMotion imports nothing from FinUI.
+  their styles, `ui/build.mjs` bundles the rest): push there first (branch `dev`), then name the commit here. QA fails while the two differ. FinUI imports React and its own files; FinMotion imports nothing from FinUI.
 
 ### 8.6 CSS
 
@@ -731,17 +747,17 @@ let (a, b) = tokio::try_join!(apart(app.clone(), scope.clone(), |c, s| totals(c,
 
 ### 9.3 Frontend rules
 
-1. API and user strings reach the DOM only through `h()` / `textContent`; never `innerHTML` with data. A route parameter put
-   into an API path is encoded.
-2. Pass possibly-absent nodes through `h()` (native `append(null)` prints "null").
-3. Everything a page starts dies with `ctx.signal` (fetches, `follow`, listeners on `window`/`document`, timers via
-   `ctx.every`). `stickyFilters` throws without a signal.
-4. Each page exports `prefetchX(ctx)` beside the loader its `dataView` uses; loaders fire GETs synchronously.
+1. API and user strings reach the DOM as children and attributes, never as markup (`dangerouslySetInnerHTML` is FinUI's
+   icons' alone). A route parameter put into an API path is encoded.
+2. Code is written to be read: real JSX, small components, typed props, no nested ternaries; state in hooks, effects only for
+   what is outside React, a ref rather than a query for one's own markup. Lists are keyed by id.
+3. Everything a page starts ends with it: `useData`'s signal, `useSignal`, `useEvery`, `useFollow`, `useListener`.
+4. Each page exports `prefetchX` beside the loader its `useData` uses; loaders fire GETs synchronously.
 5. Every card hides itself when its data is missing (older servers, non-admins, imported plays).
-6. Tables go through `tables.js`; paginated lists sort on the server (`server: {key, dir, onSort}`).
-7. No inline styles (CSP); `el.style.x` from JS is fine. Every colour is a token, reached as `'var(--x)'`.
-8. Live data uses `follow()`, never a bare `setInterval`.
-9. Overlays stop propagation of their own Esc; `shell.js` handles Esc globally.
+6. Tables are FinUI's `<DataTable>` and its kin; paginated lists sort on the server (`server: {key, dir, onSort}`).
+7. No `style=""` in HTML and no `<style>` (CSP); JSX's `style={{…}}` is set from script and is fine. Every colour is a token, reached as `'var(--x)'`.
+8. Live data uses `useFollow()`, never a bare `setInterval`.
+9. Overlays stop propagation of their own Esc; `lib/esc.ts` handles Esc globally.
 10. Every word a person reads comes from `t('key')`. A new key lands in the four checked catalogues (en-GB, en-US, nb-NO,
     nn-NO) in the same change; the other nineteen say it in en-GB until translated (see `DECISIONS.md`, Languages).
 11. Content stays visible: no folds; use navigation and jump lists instead.
@@ -763,6 +779,9 @@ let (a, b) = tokio::try_join!(apart(app.clone(), scope.clone(), |c, s| totals(c,
 
 ```sh
 # Build and run
+cd ui && npm ci && npm run build                        # the web UI first, into web/assets/js/ (Node 22 or newer)
+npm run dev                                             # in ui/: again at every change, for a debug FinStats
+npm run check                                           # in ui/: the types
 cargo build --release                                   # embeds web/, CHANGELOG.md, changelog/*.md
 FINSTATS_DATA_DIR=./data FINSTATS_BIND=127.0.0.1:8088 cargo run        # serve (debug reads web/ from disk)
 cargo run -- import-jellystat <backup.jsonl>
@@ -774,7 +793,6 @@ cargo test                                              # all unit tests (~0.5 s
 cargo test relink                                       # tests whose path matches
 cargo test recap::tests::persona_prefers_the_most_distinctive_habit -- --exact
 cargo clippy --all-targets                              # warning budget in qa/baseline.json; add none
-for f in $(find web/assets/js -name "*.js"); do node --check "$f"; done   # the only JS check
 
 # Local release gate (git-ignored qa/)
 qa/run.sh                                               # everyday gate (~70 s)
@@ -787,15 +805,17 @@ python3 -m unittest discover -s tools -p 'test_*benchmark.py'
 python3 tools/playback_benchmark.py --jellyfin-image jellyfin/jellyfin:12.4 --finstats-image FinStats=finstats:latest --output /tmp/playback-run
 
 # Generated files
-cargo fetch && python3 tools/make-third-party.py        # after any dependency change
+cargo fetch && (cd ui && npm ci) && python3 tools/make-third-party.py   # after any dependency change, cargo's or npm's
 python3 tools/make-benchmark-chart.py                   # sanitized idle/playback JSON to combined README graph; --check detects stale output
 python3 tools/make-languages.py                         # after a catalogue, changelog translation or language changes (--check: QA)
 python3 tools/make-world-map.py <ne_50m.geojson> web/assets/geo/world.json
-node ../finui/tools/build-looks.mjs                     # in FinUI, after a change to create/presets.json or preset.js
-cargo run --config 'patch."https://github.com/finstats/finui".finui.path="../finui"'   # FinStats on the FinUI beside it
+node ../finui/tools/build-looks.mjs                     # in FinUI, after a change to create/presets.json or preset.ts
+# FinStats on the FinUI beside it: .cargo/config.toml with [patch."https://github.com/finstats/finui"] finui = { path = "../finui" }
+# (the UI's build follows it too; never commit it, nor the Cargo.lock it changes)
 
 # Docker
 docker build -t finstats:latest .
+qa/local-image.sh finstats:local                        # the same with FinUI and FinMotion from the checkouts beside this one
 ```
 
 The owner's own install runs as a container named `finstats` built from this checkout; finishing a change means
@@ -820,8 +840,9 @@ checking `/api/status`, the log and the health state. A command inside the conta
     (`recap::tests::steps`), an injected `Instant`. A wall-clock bound in a unit test failed release builds at random.
   - `EXPLAIN QUERY PLAN` assertions pin index use (dedupe ranges, `recent`'s `+i.type`, trash purge, watchlist,
     pipeline, browse, health, stats rows that must not scan `playbacks`).
-  - Repository-wide scans: reads of `playbacks` vs the trash; FinUI colour literals, radii, class ownership, token lists;
-    `card.rs` colours vs dark tokens; licence notice vs `Cargo.lock` and fonts; every catalogue's keys, placeholders and
+  - Repository-wide scans: reads of `playbacks` vs the trash; the pages' TypeScript (`tsx.rs`: keys with no text, English
+    outside the catalogue, markup made of a text, colours); FinUI colour literals, radii, class ownership, token lists;
+    `card.rs` colours vs dark tokens; licence notice vs `Cargo.lock`, `ui/package-lock.json` and fonts; every catalogue's keys, placeholders and
     plurals vs en-GB; changelog translations vs `CHANGELOG.md`; released migrations' hash.
   - Pure simulations (the collector walking minutes of simulated time in microseconds).
   - Contract tests between modules (e.g. health's copy groups vs `watchlist::find_title`).
@@ -899,7 +920,7 @@ Never commit `qa/`. Add a check there for every bug fixed that unit tests cannot
   series, but `qa/run.sh i18n` fails until every one tells every release the source does, so none ships behind.
 - History shape: logical commits (backend before UI, `fix(...)` on their own, then `docs:`), then
   `chore(release): x.y.z` bumping `Cargo.toml` + `Cargo.lock`, then an annotated tag `vX.Y.Z`.
-- CI (`.github/workflows/docker.yml`): on push to `main`, tags, PRs. `test` (cargo test, node --check, tag vs version vs
+- CI (`.github/workflows/docker.yml`): on push to `main`, tags, PRs. `test` (the UI's types and build, cargo test, tag vs version vs
   changelog), `build` (amd64 + arm64 natively), `publish` (`:edge` from main; `:dev` from dev; `:X.Y.Z`, `:X.Y`, `:X`, `:latest` from a
   tag), `release` (GitHub release from that changelog section), `prerelease` (from dev: `X.Y.Z-dev`, kept up to date).
 - Bug fixes after an `x.y.0` get their own `x.y.1`; otherwise the owner prefers larger releases.
@@ -912,7 +933,7 @@ Never commit `qa/`. Add a check there for every bug fixed that unit tests cannot
 
 - FinStats never writes to Jellyfin (except creating its API key and the administrator's "Fetch missing portraits" job)
   and never connects download clients.
-- No frontend build step or JS dependencies; the only JS check is `node --check`.
+- One front-end build step and one npm package in the pages (Preact); nothing from a CDN.
 - No HTTP/2; 2 tokio worker threads; a 6-connection pool. Heavy work belongs in `db.call` / `spawn_blocking`.
 - The code is not rustfmt-formatted, on purpose.
 - `/api/status` is unauthenticated by the owner's decision (shape only, plus the server's name and version).
@@ -929,8 +950,6 @@ Never commit `qa/`. Add a check there for every bug fixed that unit tests cannot
   Chinese and Hindi readers' cards in en-GB, because the card font (Inter) has no CJK or Devanagari letters.
 - **Notification messages stay English** (they are sent outside any request, to external services), and stored texts
   written by scheduled runs (a task's error) are in en-GB.
-- **CI's `node --check` covers only `web/assets/js/*.js` and `pages/*.js`**, not `settings/`, `simple/`, `public/`,
-  FinUI or FinMotion (the QA static stage covers everything).
 - Libraries (unlike users) are still marked removed by timestamp rather than by id.
 
 **Open findings from the 2.3.0 bug hunt, left for 2.3.1 (2026-10-26)**

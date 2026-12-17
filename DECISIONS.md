@@ -184,7 +184,7 @@ Contents:
     (`ids::asked`) does name the server, and one that is not followed has nothing under it; the number is read from the
     id as written, before a dash is taken out of it (`-1:…` is not server 1).
 
-## Update screen (`update.rs`, `web/update.html`, `js/update.js`, `update.css`, 2.5.0)
+## Update screen (`update.rs`, `web/update.html`, `ui/src/update.ts`, `update.css`, 2.5.0)
 
 1. **While an update rewrites the history, FinStats listens and every address answers with one page** that says where
    the update is; nothing answered until now, a browser showed a refused connection, and whatever watches the container
@@ -250,6 +250,11 @@ Contents:
 9. **The seven background loops are started through `main::keep`**: one that panics is logged as an error naming it and
    started again after 5 s (`AGAIN_AFTER`). Unwatched, a panic (6) ended the loop for the life of the process while HTTP
    kept answering. Restarted rather than halted; a loop that panicked holding a lock would say so every 5 s.
+10. **A browser keeps for good only what its name says the content of** (`web::kept`): the fonts, and the chunks of the
+    pages' script (`/assets/js/chunks/<name>-<hash>.js`), which the build names after what is in them. `main.js`,
+    `public.js`, `theme.js` and `update.js`, the stylesheets and the catalogues keep their names from one version to the
+    next, so they are asked about at every load and answered 304 (2.5.0; before it every module was asked about at each
+    load).
 
 ## Logging
 
@@ -452,7 +457,7 @@ Contents:
    the count is `media::language_counts`, shared with Library health), which is what shows a dub that stops half way.
 3. FinStats never claims "dubbed" about a title's files: it lists the languages and lets the reader decide. What it can
    compare since 2.4.0 is what was heard with what the title was made in (6).
-4. Names come from the browser (`languageName` in `dom.js`: `Intl.DisplayNames` plus the bibliographic codes it lacks),
+4. Names come from the browser (`languageName` in `format.ts`: `Intl.DisplayNames` plus the bibliographic codes it lacks),
    so no language table is shipped.
 5. On the title page the hero names at most four languages per kind, one line each that never wraps, and the Languages
    card (`#languages`, only when the hero could not say it all) lists every one with its episodes: a long show carries two
@@ -574,10 +579,10 @@ Contents:
 31. The mode is `SessionMode`; only `as_str()` is text. A socket whose task ended is not live, whichever half of the loop
     hears of it (`socket_down`).
 
-## Live channel (`live.rs`, `live.js`, `GET /api/live`, 2.3.0)
+## Live channel (`live.rs`, `live.ts`, `GET /api/live`, 2.3.0)
 
 1. One WebSocket per tab, from FinStats to its own pages, carrying what changes on its own (`now_playing`, `downloads`,
-   `summary`). Page loads stay on HTTP (`dataView`'s cache, prefetch, ETags and the API contract all rest on plain GETs);
+   `summary`). Page loads stay on HTTP (`useData`'s cache, prefetch, ETags and the API contract all rest on plain GETs);
    the socket only says that something a page already shows has changed. `/api/now-playing`, `/api/downloads` and
    `/api/summary` stay as they are, for scripts and as the fallback.
 2. **One function per topic, two transports**: a frame's `data` is built by the very function the GET calls
@@ -607,7 +612,7 @@ Contents:
    could be made to hold 16 MB.
 9. **One person holds at most 20 (`PER_PERSON`), the oldest giving way** with 4429, as the oldest session does: a page in a
    browser's back/forward cache keeps its socket until the browser lets it go, and refusing the newest instead locked out
-   somebody loading page after page in four tabs. `live.js` also gives the socket up on `pagehide`.
+   somebody loading page after page in four tabs. `live.ts` also gives the socket up on `pagehide`.
 10. **The fallback is today's polling**: `follow(topic, {poll, every, onData, signal})` runs the page's old poll (same
     endpoint, interval and `visibleOnly`) whenever the socket is not live and stops it when the socket is back,
     reconnecting with backoff (1 s to 15 s); nobody is told. `/api/status` says nothing about it.
@@ -616,7 +621,7 @@ Contents:
     away at a recheck, is sent whole again at the recheck that allows it. The page is told `denied` once and never asks
     again, so a grant given back while it was open left it standing still until a reload.
 13. **A connection is held to a rate** (2.3.3): 20 messages a second with a burst of 40, or it is closed with 1008
-    (`live.js` falls back to polling and reconnects with backoff). What a page's `subscribe` and `visible` messages ask
+    (`live.ts` falls back to polling and reconnects with backoff). What a page's `subscribe` and `visible` messages ask
     for is answered afresh at most once a second (`ANSWER_PAGE_EVERY`); a request in between is answered at the end of
     that second, and the first after connecting at once. The real client sends a handful a page change, so neither limit
     is near it.
@@ -723,7 +728,7 @@ Learned from real exports; also documented at the top of `import.rs`.
 1. It is Plex's history, so nothing in it shares an id with Jellyfin, and nothing is guessed.
 2. **Two steps.** `POST /api/import/tautulli` only stores the backup (`.db`, or the zip Tautulli's download gives; `unpack`
    reads the one `.db` out of the central directory, stored or deflated, its entry inflated no further than its size,
-   `inflate`) as `tautulli-upload.db` and answers the **wiring board** (`settings/wiring.js`: Plex users left, Jellyfin
+   `inflate`) as `tautulli-upload.db` and answers the **wiring board** (`settings/wiring.tsx`: Plex users left, Jellyfin
    users right; the owner drags a cable from each, or clicks, or uses Enter and the arrows). `POST …/run` with the wires
    imports.
 3. A Plex user **without a wire is not imported**, and several may go into one Jellyfin user (`check_wires`: one wire per
@@ -997,7 +1002,7 @@ Learned from real exports; also documented at the top of `import.rs`.
 
 1. `/api/search` scores every library title in Rust instead of using `LIKE`: normalised (case, accents, punctuation,
    leading article), every typed word must match some word of the title (exact > prefix > substring > typo; typos only for
-   words of 4+ letters, with swapped letters as one slip). ~70 ms over 5.5k titles; the search (`search.js`) debounces.
+   words of 4+ letters, with swapped letters as one slip). ~70 ms over 5.5k titles; the search (`search.tsx`) debounces.
 2. The same query also scores the ~10k names in `item_people` (`people` in the answer): bare names first, details only for
    the best 60, because grouping and counting every person's titles up front took 350 ms.
 3. The Activity and Server-log `q` filters stay in SQL, but word by word too.
@@ -1038,7 +1043,7 @@ Learned from real exports; also documented at the top of `import.rs`.
 6. At most `MAX_ENTRIES` (1,000) per person. In `backup::TABLES`, merged per person and title on restore.
 7. The page and every toggle (a film's or show's page, and an episode's or season's for its show; Pipeline's Upcoming rows;
    the dashboard's Coming up and Recently added cards; search with Ctrl+Enter) read `/api/me/watchlist/keys` once per
-   visit (`watchlist.js`), never a request per poster.
+   visit (`watchlist.tsx`), never a request per poster.
 8. On a dashboard poster the toggle shows on hover or keyboard focus, and always where `(hover: none) and (pointer:
    coarse)`, not `(hover: hover)` for the opposite, which headless browsers do not report, so the QA journey could not see
    the rule work.
@@ -1057,7 +1062,7 @@ Learned from real exports; also documented at the top of `import.rs`.
    season, album + artist, else the item) are one stop.
 2. Pages use a `(started_at, id)` cursor and only give out a stop once the play after it has been read, so a stop is never
    split and the stops do not depend on the page size.
-3. In the UI (`pages/timeline.js`) the column count comes from a `ResizeObserver`: rows alternate direction by being
+3. In the UI (`pages/timeline.tsx`) the column count comes from a `ResizeObserver`: rows alternate direction by being
    `direction: rtl` (their cards reset to `ltr`), a bend joins each row to the next, and below 620 px it becomes one
    straight line (`.is-line`). DOM order stays chronological, so keyboard and screen readers follow the trail.
 4. A run of episodes is told by a checked difference, and a page's libraries are bound values, not text in the statement.
@@ -1082,7 +1087,7 @@ Learned from real exports; also documented at the top of `import.rs`.
    ~270 ms on a 23k-episode library; a test asserts the plan.
 4. Scoped to what Jellyfin lets the caller see, still walking its date index; its notification goes to a personal
    destination only for a title the owner may see (`notify::owner_sees_title`).
-5. The shelf scrolls by hand (`shelf()` in `pages/dashboard.js`): one glide towards a target for Shift+wheel, keys and the
+5. The shelf scrolls by hand (`ShelfCard` in `components/cards/shelf.tsx`): one glide towards a target for Shift+wheel, keys and the
    arrows. No CSS scroll-snap on a row like this: a wheel notch shorter than half a card springs back, so Firefox users
    could barely move it.
 6. An arrival whose moment has no local date in SQLite (past the year 9999) is left off the shelf, not an error for
@@ -1124,7 +1129,7 @@ Learned from real exports; also documented at the top of `import.rs`.
     the file is fetched `static` (never transcoded) and capped at `THEME_MAX`. Only an id FinStats holds is asked about
     (`artwork::known`, as for a picture): the key reaches every library. At most `THEMES_AT_ONCE` songs are in memory, and
     a song's place is given back when its reader has taken it, not when it was fetched; past that, `503` and the pad.
-14. **The saved card names nobody** (`share.js`), as every card FinStats draws (6): no login name, not even the owner's.
+14. **The saved card names nobody** (`share.ts`), as every card FinStats draws (6): no login name, not even the owner's.
 15. **The story shows the mute button alone, and its slider while a pointer is on it** (the owner's decision,
     2026-12-14; first it was always out). It slides out to the left, so the button never moves. A phone has only the
     button; the keyboard brings the slider out with Tab. At nothing it is muted, and unmuting goes back to the last
@@ -1138,10 +1143,10 @@ Learned from real exports; also documented at the top of `import.rs`.
 18. **Back closes the story and stays on the page** (`router.openLayer`: an entry of its own at the page's address,
     which a page opened from the story takes over). A hidden tab pauses the story's sound (`setAway`). Both the owner's
     decisions, 2026-12-14.
-19. **Noise in a shader is counted in whole numbers below 2^24** (`perm`, `hash` in `backdrop.js` and `pack.js`), never
+19. **Noise in a shader is counted in whole numbers below 2^24** (`perm`, `hash` in `backdrop.ts` and `pack.ts`), never
     from `fract(sin(x) * 43758.5)`: squares that meet in a corner must agree on it, and graphics cards differ in a
     sine's last bit, which that blows up to the whole range. Seen in Firefox as boxes in the story's bands.
-20. **The story draws less only where a device falls behind, and only what cannot be told apart** (`pace.js`): fewer
+20. **The story draws less only where a device falls behind, and only what cannot be told apart** (`pace.ts`): fewer
     pixels for the backdrop, which is soft light, and for the finest edges of the cube and the pack. Every device starts
     with everything; a lower level that does not make it quicker is undone. Glows that breathe are layers that fade,
     never shadows that change, and nothing has blurred glass where only the backdrop is behind it.
@@ -1502,7 +1507,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    history, and the location database download, which also needs `security::gate`). An administrator is not held by it,
    so a manager cannot keep them from it.
 6. Test notifications are counted per sender (`test_too_soon`).
-7. The UI mirrors this with `can('perm')` from `state.js`; it is cosmetic, and every rule is enforced server-side.
+7. The UI mirrors this with `can('perm')` from `state.ts`; it is cosmetic, and every rule is enforced server-side.
 8. What somebody holds now is read by `auth::perms_now` wherever it is asked (a session, a key, its maker, a published
    profile, the owner of a destination), and the four gated extractors (`ServerViewer`, `DownloadsViewer`, `Manager`,
    `JellyfinAdmin`) are written by one macro (`gated!`).
@@ -1543,9 +1548,9 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 10. Cards are SVG built from the `PublicProfile` alone and rasterised with resvg using Inter TTFs in `fonts/card/` (the web
     woff2 cannot be read; no system font, and `<image>` may only be the card's own `data:`), cached by link + kind + a hash
     of what they say, two drawn at once.
-11. `charts.js` cannot run server-side, so the card's grid copies its colours; change them together. The server-rendered
+11. `charts.tsx` cannot run server-side, so the card's grid copies its colours; change them together. The server-rendered
     cards stay dark.
-12. The page (`web/public.html` + `js/public/profile.js`) is outside the app: no state, api.js, router or prefetch, so
+12. The page (`web/public.html` + `ui/src/public/`) is outside the app: no state, api.ts, router or prefetch, so
     nothing there can send a stranger to /login.
 13. `public_profiles` is not in backups.
 14. **A poster is drawn on a card only if its header says it is drawable** (`card::drawable`, 2.3.3): at most 4,096
@@ -1571,7 +1576,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    (`home_for_who_is_kept_home`), never a `manual` home address: those decide how plays are counted, and a manager who may
    set them could otherwise open the house to any address they liked, which is Jellyfin's decision ("Permissions" 3).
 
-## Security (`geo.rs`, `security.rs`, `worldmap.js`, `/security`)
+## Security (`geo.rs`, `security.rs`, `world-map.tsx`, `/security`)
 
 1. `geo.rs` reads a MaxMind-format city database through a memory map (`Geo` in `AppState`, swapped whole when a newer file
    appears) of a **private copy** (`private_copy`: copied into `<data>/geoip`, opened, its name removed), never of the file
@@ -1607,9 +1612,9 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     waits the `geoip` job's minute for a manager (`by_hand`), and places plays again only when a file was loaded that was
     not before.
 13. Reads need `see_network` **and** `see_everyone`, writes also `manage`; failed sign-ins additionally `see_server`.
-14. The map (`worldmap.js`) is hand-drawn SVG over `web/assets/geo/world.json` (Natural Earth, pre-projected by
+14. The map (`world-map.tsx`) is hand-drawn SVG over `web/assets/geo/world.json` (Natural Earth, pre-projected by
     `tools/make-world-map.py`; Mercator, because an equal-area projection leans the north and the owner read it as a tilted
-    map; the formula there and in `worldmap.js` must match). No tiles, no map service.
+    map; the formula there and in `world-map.tsx` must match). No tiles, no map service.
 15. The plain wheel scrolls the page; Ctrl+wheel, the buttons and the keys zoom.
 16. **Drawing the coastline is what costs** (445 kB of path): a gesture only transforms the picture already drawn
     (`.wm-stage`, twice the frame each way so a drag uncovers land) and the viewBox is set once it settles (`draw`).
@@ -1929,10 +1934,10 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    trash, and a restore carries `deleted_at` but keeps the state of a row already here: it never undeletes. A restored
    deletion is no later than the restore, and the purge day is added without wrapping.
 
-## Languages (`i18n.rs`, `web/assets/js/i18n.js`, `web/assets/i18n/`, 2.3.0)
+## Languages (`i18n.rs`, `ui/src/lib/i18n.tsx`, `web/assets/i18n/`, 2.3.0)
 
 1. **FinStats speaks 23 languages, and every word a person reads comes from a catalogue**: one JSON file per BCP 47 tag
-   (`i18n::LOCALES` and `LANGUAGES` in `i18n.js` are the same list, and `theme.js` repeats the tags). **British English is
+   (`i18n::LOCALES` and `LANGUAGES` in `i18n.tsx` are the same list, and `theme.ts` repeats the tags). **British English is
    the source.**
 2. **Four are checked by the owner, who reads them (`i18n::CHECKED`: en-GB, en-US, nb-NO, nn-NO), and are whole in every
    change.** The other nineteen are translations nobody here can check: they may lag behind and say what they lack in
@@ -1940,34 +1945,34 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    far each has come, and the Settings list and the README say they are unchecked.
 3. **Synnmørsk (`nn-NO-synnmore`)**, the owner's dialect, was a language of its own in 2.3.0 and was removed in 2.3.1
    (owner's decision): a browser that chose it, or a cookie or header that names it, reads Nynorsk (`i18n::pick`,
-   `languageOf` in `i18n.js` and `theme.js` alike).
+   `languageOf` in `i18n.tsx` and `theme.ts` alike).
 4. Every catalogue answers to the source (`i18n::tests`): no key the source lacks, the same `{placeholders}`, plural objects
    of exactly the CLDR forms the language has (`one`/`few`/`many`/`other` for Russian, Ukrainian and Polish, `other` alone
    for Japanese, Korean and Chinese; `i18n::plural` is the server's copy of the rules), no em-dash, each English spelled its
    own way.
 5. A key says where it is used (`pages.watchlist.empty_title`, `settings.sections.backups.sub`, `server.not_found.play`); a
    sentence is one key, never glued from translated pieces, because Norwegian orders words differently.
-6. **The browser side**: `t(key, vars)` (numbers in `vars` are written the language's way), `tParts` when a placeholder is
+6. **The browser side**: `t(key, vars)` (numbers in `vars` are written the language's way), `tNode` when a placeholder is
    an element, `tOr(key, fallback)` for an id from the server the catalogue may not know, `lang()` for every `Intl` call and
    `localeCompare` (never `undefined`, `'en'` or `'en-US'`).
 7. **The language is the browser's** (Settings → Appearance → Language, `finstats.language`; nothing stored follows
    `navigator.languages`). A browser asking only for languages FinStats does not speak, or for an `en` that names no
-   country, gets **American English** (`i18n::DEFAULT`, `DEFAULT` in `i18n.js`, `theme.js`), while British English stays
+   country, gets **American English** (`i18n::DEFAULT`, `DEFAULT` in `i18n.tsx`, `theme.ts`), while British English stays
    the source, what a catalogue lacks is said in, and what work outside a request (a test, a scheduled run) speaks.
-   `theme.js` decides the same way to preload the file and set `<html lang>`.
-8. `i18n.js` keeps the language in the `finstats_lang` cookie, which `i18n::asked` prefers to `Accept-Language`, because a
+   `theme.ts` decides the same way to preload the file and set `<html lang>`.
+8. `i18n.tsx` keeps the language in the `finstats_lang` cookie, which `i18n::asked` prefers to `Accept-Language`, because a
    picture or a download the browser fetches by itself carries the browser's own languages. The cookie is every tab's, so
    a page's own requests say `X-FinStats-Language` and its socket `?lang=`, which beat it. Choosing another reloads.
-9. `main.js` puts the catalogue in use **before** importing either layout, so a module may say `t()` at its top level; the
+9. `main.ts` puts the catalogue in use **before** importing either layout, so a module may say `t()` at its top level; the
    public profile does the same before its own imports.
-10. FinUI's components speak through `finui/i18n.js` (`say(key, english)`, `locale()`), fed the catalogue's `finui` section.
-11. Numbers follow the language everywhere (FinUI's `num`, `dom.js`'s formatters), and FinUI's table reader parses them
+10. FinUI's components speak through its `lib/i18n.ts` (`say(key, english)`, `locale()`), fed the catalogue's `finui` section.
+11. Numbers follow the language everywhere (FinUI's `num`, `format.ts`'s formatters), and FinUI's table reader parses them
     back with that language's separators, its units and "5 of 26", which `useCatalogue` hands FinUI as `units` (the
     catalogue's `units` and `pages.person.of_total`). Tables read numbers as `num()` prints them, never with the browser's
     own separators.
 12. A word beside a number goes through a plural key, never `n === 1 ? a : b`; one that is the word alone beside a number
     the page draws (`…_word`, `unit…`) may leave `{count}` out.
-13. **The server side**: `api.js` sends the page's language as `Accept-Language` and `X-FinStats-Language`;
+13. **The server side**: `api.ts` sends the page's language as `Accept-Language` and `X-FinStats-Language`;
     `i18n::middleware` keeps it for the request (`i18n::current`, a task-local; `i18n::pick` is `pickLanguage`'s rule);
     `i18n::t` says a catalogue text in it (the same files, `include_str!`'d); `i18n::carry` hands it to work spawned from a
     request, and `i18n::within` to a blocking thread (`Db::call` and `api.rs`'s `blocking` do, so `db.call` and imports keep it).
@@ -1976,9 +1981,12 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     code's English exactly.
 15. Ids, kinds and states in answers never change with the language: the pages translate them by id
     (``t(`pages.audit.kind.${k}`)``).
-16. Two guards in `i18n::pages_tests` hold the pages to it: every literal key a page asks for has an en-GB text, and no
-    English sentence or capitalised label is left in `web/assets/js` or FinUI's components outside
-    `t()`/`tParts()`/`say()` (`IDS` and `ENGLISH_ON_PURPOSE` list the exceptions, each with its reason).
+16. Two guards in `i18n::pages_tests` hold the pages to it: every literal key a page asks for has an en-GB text (one put
+    together, `` `pages.audit.kind.${kind}` ``, some text that begins as it does), and no English is left in `ui/src`,
+    FinUI's components or FinMotion's outside `t()`/`tNode()`/`say()`. They read the source as it is written (`src/tsx.rs`:
+    strings, templates, JSX text and attributes, with where each stands). Between two tags and in an attribute a person
+    reads or hears (`title`, `label`, `aria-label`…) one word is enough; elsewhere it takes a sentence or a capitalised
+    label. `IDS`, `NAMES` and `ENGLISH_ON_PURPOSE` list the exceptions, each with its reason.
 17. **A new text is a key in the four checked catalogues in the same change** (the others may follow, and say it in English
     until they do), written in Bokmål and Nynorsk by the glossary the existing catalogues set (play = avspilling/avspeling,
     watch time = visningstid/visingstid, watchlist = Min liste / Lista mi, Recap = Tilbakeblikk, Pipeline = På vei/På veg);
@@ -1988,7 +1996,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     changelogs by `tools/make-languages.py`, which redraws both; run it whenever a language changes, and the QA static stage
     runs it with `--check`, which fails while either is out of date. It and the measured idle graph ("Idle comparisons" 9)
     are generated README pictures kept here; screenshots remain in the docs repository.
-19. The local QA stage `i18n` runs `i18n.js`'s rules in node; the browser stage pins its pages to en-GB (it overrides
+19. The local QA stage `i18n` runs `i18n.tsx`'s rules in node; the browser stage pins its pages to en-GB (it overrides
     `navigator.languages`, since headless Chromium says en-US whatever `--lang` says) and sweeps every page in Bokmål and
     Nynorsk for a missing key.
 
@@ -2011,7 +2019,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    "Security:"); **Performance** is quicker or lighter; **Stability** is something that can no longer crash, halt, leak or
    lose data; **Fixed** is something that gave a wrong answer. A speed-up filed as a fix reads as a bug nobody had.
 7. An `x.y.0` entry opens with a **short title line** and nothing else ("Notifications", "WebSocket session tracking"),
-   which the app shows as that whole series' headline (`changelog.js` takes the summary's first sentence, or all of it when
+   which the app shows as that whole series' headline (`changelog.tsx` takes the summary's first sentence, or all of it when
    there is no full stop, so a title stays whole); a test enforces that an `x.y.0` has one.
 8. Notes are terse and factual, in the shape of a GitHub changelog: what changed, and the fact that makes it make sense.
    Nothing a release did not do.
@@ -2027,7 +2035,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     with the processor held to a quarter, 580 ms when they were already fetched; the first answer is now 15 KB (4 KB) and
     804 elements, some 220 ms and 120 ms. A `from` that is no release tells none (the list says which there are); it is
     matched as written, never ordered by number.
-12. **The page's frame comes from `versions`, and the notes are drawn into it a chunk at a time** (`changelog-chunks.js`,
+12. **The page's frame comes from `versions`, and the notes are drawn into it a chunk at a time** (`changelog-chunks.ts`,
     both layouts): about forty notes (`NOTES`, counted from `versions`, so the page says how many releases to ask for),
     when the reader comes within a screen and a half of a stretch not yet told, or goes to a version in it. A stretch not
     told is one grey block where it will be (`.cl-gap`: after the last release drawn of its series, before the first, or
@@ -2050,20 +2058,23 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 
 ## Front-end (`web/`)
 
-1. No build step, no dependencies, no CDN: vanilla ES modules served from the binary, fonts bundled. `dom.js` (`h()`
+1. **Superseded** by 16, 17 and 18 (2.5.0). No build step, no dependencies, no CDN: vanilla ES modules served from the binary, fonts bundled. `dom.js` (`h()`
    element builder, icon map, formatters), `api.js`, `router.js` (History API; the server returns `index.html` for any
    non-`/api`, non-`/assets` path), `components.js`, `charts.js` (hand-rolled SVG), `pages/*.js`. The only JS check is
    `node --check`.
 2. Every word a person reads comes from `t()` ("Languages").
-3. API and user strings reach the DOM only via `h()`/`textContent`, never `innerHTML` with data.
-4. Fetches are aborted, timers cleared and listeners on `window` or `document` removed on route change (`ctx.signal`): a
-   listener left behind holds its whole page, and `stickyFilters` refuses to be drawn without one.
+3. **Superseded** by 19. API and user strings reach the DOM only via `h()`/`textContent`, never `innerHTML` with data.
+4. Fetches are aborted, timers cleared and listeners on `window` or `document` removed when a page goes: a listener left
+   behind holds its whole page. A page is a component mounted afresh at every navigation, and `useData`, `useSignal`,
+   `useEvery`, `useFollow` and `useListener` (`lib/hooks.ts`) each end with it, so a bare `setInterval` or
+   `addEventListener` in a page is a bug.
 5. Every new card hides itself when its data is missing (older servers, non-admins, imported plays).
-6. Native `el.append(null)` prints the text "null", so pass possibly-absent nodes through `h()` or filter them first.
-7. **A route parameter never reaches another endpoint than its page's own**: `router.js` refuses a parameter that decodes
+6. **Superseded** by 16: React draws nothing for `null`. Native `el.append(null)` prints the text "null", so pass
+   possibly-absent nodes through `h()` or filter them first.
+7. **A route parameter never reaches another endpoint than its page's own**: `router.tsx` refuses a parameter that decodes
    to a separator, `.` or `..`, or the start of a query or fragment, and every loader that puts one into an API path encodes
    it (a link to `/items/..%2Fbackups` made the browser ask `/api/backups`).
-8. **FinUI's `h()` and `s()` set an address attribute (`href`, `src` and the like) only when it is http(s) or relative**,
+8. **Superseded** by 20. **FinUI's `h()` and `s()` set an address attribute (`href`, `src` and the like) only when it is http(s) or relative**,
    read as the browser reads it, and never `srcdoc`, so a `javascript:` value from an API is not held back by the CSP
    alone. It lives in FinUI's `core.js`.
 9. Each screen is held to the UX patterns from <https://uxgoodpatterns.com>. A generated copy, `ux-rules.md`, may sit in the
@@ -2072,35 +2083,61 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     between two items is an element of its own (`.sb-sep`), laid out between them so flexbox centres it, never an item's
     `::before` (inside a link its hover lit the dot up, and placed by hand it was never quite centred). It hides with the
     item after it (`:has`).
-11. A long value in a `facts()` grid (a file path) takes `{ wide: true }` and the whole row, or it runs down a 190 px cell.
-12. Signing out lives in Settings → Account (`settings/account.js`), not in the sidebar.
-13. A paged list that comes back empty past its last page goes to the last page (`leaveEmptyPage`). A view is drawn
-    through `keepFocus`, so a control drawn again by its own answer keeps the keyboard. Each history entry keeps the
+11. A long value in a `<Facts>` grid (a file path) takes `wide: true` and the whole row, or it runs down a 190 px cell.
+12. Signing out lives in Settings → Account (`settings/account.tsx`), not in the sidebar.
+13. A paged list that comes back empty past its last page goes to the last page (`useLeaveEmptyPage`). A control
+    drawn again by its own answer keeps the keyboard, because React keeps the element; a row that may move is keyed by its
+    id, never by its place. Each history entry keeps the
     page behind it (`from`), and Esc goes back only when that is where it leads.
-14. **An id in an address is read as FinStats keeps it** (`ids.js`, `router.js`): a `:id` segment and the id-carrying
+14. **An id in an address is read as FinStats keeps it** (`ids.ts`, `router.tsx`): a `:id` segment and the id-carrying
     query names (`ID_QUERIES`) get the first server when they name none, and the address is rewritten once, in place, to
     the one the page has now. Pages compare addresses and ids as text (which page the menu marks, whether a page is
     one's own), so one spelling it is: `idPath` keeps the colon a colon. A route without an id is never rewritten, and a
     rewrite is never repeated: on the first try every address without an id was rewritten for ever (`/` to `/`).
 15. **Jellyfin is sent its own id** (`bareId`): the one link the browser builds itself is "Open in Jellyfin" in the
     context menu. Pages pinned to the menu are kept by address, and one's own profile pinned before 2.5.0 is read as the
-    same page (`state.js`).
+    same page (`state.ts`).
+16. **The web UI is TypeScript and JSX, written as React and run on Preact** (the owner's decision, 2026-12-17; FinUI and
+    FinMotion with it). The pages had been modules building elements by hand with `h()`, a chore to read and to
+    write: that is the reason, so code that is unpleasant to read is not finished. Components and hooks, typed props,
+    `strict` types; nothing draws by reaching into the page. What is written is plain React, so FinUI works in anybody's
+    React project; Preact stands in under React's name in the bundle because it is a fraction of the size.
+17. **There is one build step**, `npm run build` in `ui/` (`ui/build.mjs`, esbuild): `ui/src`, FinUI and FinMotion into
+    `web/assets/js/`, which is in no commit and which the binary holds. It comes before `cargo build`, and `build.rs` says
+    so in one sentence when it has not been run. FinUI's and FinMotion's source is the commit `Cargo.toml` names, found
+    through cargo (`ui/.linked/`), so a component and its stylesheet are never two versions. A build that fails leaves
+    what was there, and one that succeeds puts its chunks in place before the files that name them: a server reading the
+    folder never finds half a UI. `npm run check` is the types, and CI runs it.
+18. **One npm package is shipped: Preact.** esbuild, TypeScript and React's types only build. One is what the
+    owner decided on; a second is a question for him. All are pinned by `ui/package-lock.json`, and none runs a script
+    while it is installed (`ui/.npmrc`). Still no CDN: everything a page loads comes from the binary, fonts included.
+19. **What an API or a person says reaches the page as a child or an attribute, never as markup.**
+    `dangerouslySetInnerHTML` is FinUI's icons' alone, for paths of its own, and `theme.ts` writes Simple mode's two
+    stylesheets before the first paint; every other way to make markup of a text fails
+    `web::tests::no_page_makes_markup_of_a_text`.
+20. **An address attribute (`href`, `src` and the like) is set only when it is http(s) or relative**, read as the browser
+    reads it, a picture's may also be `data:image/`, and `srcdoc` is never set (`lib/guard.ts`, on every element drawn). So
+    a `javascript:` value from an API is not held back by the CSP alone. Preact does not see to it, so the pages do, once,
+    before anything is drawn.
+21. **No chunk is preloaded by name.** Which chunk a layout begins with is known only to the build, and naming it ahead
+    saves about two round trips once a version: after that the browser holds it ("HTTP server" 10). `theme.ts` fetches the
+    catalogue ahead, as before.
 
-## Tables (`tables.js`)
+## Tables (FinUI `data-table`)
 
-1. Tables go through `tables.js`: `dataTable()` / `plainTable()` / `chartTable()` wrap a built `<table>` in its scroll box
-   and make every header a sort button (`sortable()` for tables without a scroll box, like the bar lists). A new table
-   that skips this helper is a bug.
-2. Sorting reads cell meaning (durations, sizes, %, `<time>`, switches); `data-sort` overrides, `data-nosort` opts a header
-   out, `data-pin` keeps a row on top.
-3. Paginated lists must not be sorted in the browser: they pass `server: {key, dir, onSort}` with `data-key` headers, and
-   the endpoint whitelists `sort` via `stats::order_by`.
+1. Tables go through FinUI's `data-table`: `<DataTable>`, `<PlainTable>`, `<ChartTable>` and `<SortableTable>` draw a table
+   from its columns and rows, put it in its scroll box and make every header a sort button. A new table written as a bare
+   `<table>` is a bug.
+2. Sorting reads cell meaning (durations, sizes, %, `<time>`, switches); a column's `value` overrides, `sort: false` opts one
+   out, `pinned` keeps a row on top.
+3. Paginated lists must not be sorted in the browser: they pass `server: {key, dir, onSort}`, a column is asked for by its
+   `key`, and the endpoint whitelists `sort` via `stats::order_by`.
 4. Among dates a worded cell ("Never") goes last both ways; m:ss and h:mm:ss sort as time.
 
-## Data loading and prefetch (`components.js`, `prefetch.js`)
+## Data loading and prefetch (`data.tsx`, `prefetch.ts`)
 
-1. Pages load through `dataView()`, which is stale-while-revalidate: it records the GET URLs a page's `fetch()` issues
-   (they must be fired synchronously when `fetch()` is called), uses them as the cache key, paints a remembered result at
+1. Pages load through `useData()` and draw through `<DataView>`, which is stale-while-revalidate: it records the GET URLs
+   a page's loader issues (they must be fired synchronously when the loader is called), uses them as the cache key, paints a remembered result at
    once, refreshes behind it and only re-renders when the JSON differs.
 2. Skeletons appear only after 150 ms and then stay at least 300 ms.
 3. The cache is in-memory per tab and is cleared by `resetCaches()` (sign-out) and by any non-GET request.
@@ -2109,47 +2146,47 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    every 2 min; not on `saveData`/2g), and on intent (pointer resting 90 ms on a link, focus, touch). Titles and people are
    fetched on intent only, never in bulk.
 5. It only works because page and prefetcher call the *same loader*: every page module exports `prefetchX(ctx) → [() =>
-   load…]` next to the loader its `dataView` uses, and `main.js` passes it as `route(…, { prefetch })`. A page whose
-   `fetch` is written inline cannot be prefetched, and a loader copied into `prefetch.js` would drift from the page's URLs
+   load…]` next to the loader its `useData` uses, and `app.tsx` passes it as `route(…, { prefetch })`. A page whose
+   loader is written inline cannot be prefetched, and a loader copied into `prefetch.ts` would drift from the page's URLs
    and silently miss.
 6. Clearing the cache bumps a generation and aborts what is on its way, so an answer from before a sign-out or a write is
    never stored. Pages join a prefetch already in flight (`shareRequestsOf`); only the prefetcher's requests can be
    joined, because a page's signal dies with the page.
 7. **What waits has the size of what comes** (the owner, 2026-12-17: the tiles of a profile "jump a bit when the content
    inside them loads [...] This makes the product feel cheap"). A placeholder is made of the parts it stands in for, with a
-   bar where each text will be: FinUI's `sk.tiles` is the stat tile itself (three loose bars were 1.6 px short of it on
-   every page), `personHeader` is one function for a person's header known and unknown, and one's own name is known before
+   bar where each text will be: FinUI's waiting tiles are the stat tile itself (three loose bars were 1.6 px short of it on
+   every page), `<PersonHeader>` is one component for a person's header known and unknown, and one's own name is known before
    any answer. A browser check measures them against the real thing. Only a title's and a credited person's hero may
    differ, whose height is what is written in it.
 8. **A new range never dims or blanks the page** (the owner, the same day: "Just wait until it loads"). What is there stays
    until the answer is here. A view fades in once: the class goes when the fade has ended, because a card that another view
    slots in again at every range (what is downloading) faded in from nothing each time.
 
-## Settings and Server pages (`pages/settings.js`, `settings/*.js`, `pages/server.js`, `sections.js`)
+## Settings and Server pages (`pages/settings.tsx`, `settings/*.tsx`, `pages/server.tsx`, `sections.tsx`)
 
-1. **One section on screen at a time**, on the shell in `sections.js` (`pickSection` forwards bare and legacy addresses,
-   `sectionNav` draws the sticky list, `reveal` marks a row a link pointed at): `/settings/:section` and
+1. **One section on screen at a time**, on the shell in `sections.tsx` (`useSection` forwards bare and legacy addresses,
+   FinUI's `<SectionNav>` draws the sticky list, `useArrival` marks a row a link pointed at): `/settings/:section` and
    `/server/:section`, a sticky list on the left (a row of chips on a phone), and on Settings a finder in the header (`/`
    focuses it) built from each section's `entries`.
-2. A section is a module exporting `{ key, label, sub, group, icon, visible, entries, render(slot, store) }`;
-   `settings/common.js` holds the store (`/settings` and `/tasks`, fetched once per visit, tasks polled only if a section
-   subscribes) and the two shapes a setting takes: `toggleRow` (saves itself) and `numberForm` (one `Save` per section,
-   bottom right).
+2. A section of Settings is a file exporting a `SettingsSection` (`key`, `label`, `sub`, `group`, `icon`, `visible`,
+   `entries` and its component, `Section`); `settings/common.tsx` holds what they share: `useSettings` and `useTasks` (the
+   tasks polled only while a section that reads them is open) and the two shapes a setting takes, `<SwitchRow>` (saves
+   itself) and `<NumberForm>` (one `Save` per section, bottom right).
 3. A setting is one row (label, one line of help of at most ~150 characters, control on the right), and a QA check holds
    that budget: the page it replaced was fourteen cards and six hundred words of help in one column.
 4. Bare `/settings` and the old anchors (`/settings#backups`) forward to the section that holds them (`LEGACY`); a new
    section's card id stays a valid anchor.
 5. Sections hide themselves (`visible`) rather than explaining why they are empty.
-6. **Tasks (`settings/tasks.js`) is the one section with pages below it**: `/settings/tasks` lists every job Jellyfin-style
+6. **Tasks (`settings/tasks.tsx`) is the one section with pages below it**: `/settings/tasks` lists every job Jellyfin-style
    (a row per job, its last run in words, a round Run button; the whole row is the link) and `/settings/tasks/:task` is one
    job's schedule with Jellyfin's *Add trigger* dialog. Esc goes back from a schedule to the list (`escTarget` in
-   `shell.js`), and hovering the Run button lights the button, never the row (the row reads as "open").
+   `shell.tsx`), and hovering the Run button lights the button, never the row (the row reads as "open").
 7. Tasks repaints from what the rows *say* (`said`), never from the raw answer: a job that is due has a `next_at` of "now",
    which moves every second.
 8. Backups, Security and Collection link to their job's schedule; none of them holds a timing control of its own any more.
 9. The licences page is reached from a button in Settings; the route itself is open to anyone signed in. Settings → System
    links to FinUI's site.
-10. **API and MCP (`settings/keys.js`, `key-form.js`, `key-words.js`, 2.5.0) has the shape of Cloudflare's API tokens**
+10. **API and MCP (`settings/keys.tsx`, `key-form.tsx`, `key-words.ts`, 2.5.0) has the shape of Cloudflare's API tokens**
     (owner's words, in "API permissions"): a template or nothing, a form of permission rows, whose data, addresses *Is in* /
     *Is not in* and two days, a summary before anything is made, the key shown once with a command that tries it. The MCP
     server is on the same page, since it takes the same keys (owner's decision, 2026-12-14). The section's key stays `keys`,
@@ -2184,20 +2221,20 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     nothing*; *Export permissions…* and *Save as template…* in a key's menu and on the summary. An import lives in memory
     like the draft (11): its address opened without it begins again.
 
-## Navigation (`shell.js`, `search.js`, `menus.js`, FinUI `desktop-nav`, `mobile-nav`, `search`, `context-menu`)
+## Navigation (`shell.tsx`, `search.tsx`, `menus.tsx`, FinUI `desktop-nav`, `mobile-nav`, `search`, `context-menu`)
 
-1. **Esc is handled globally in `shell.js`** (steps back out of `/libraries/:id`, `/users/:id`, `/items/:id`), going back
+1. **Esc is handled globally in `lib/esc.ts`** (steps back out of `/libraries/:id`, `/users/:id`, `/items/:id`), going back
    through history only onto an entry of FinStats' own: every entry the router writes carries `history.state.depth`, and a
    tab opened on a title has none behind it. Overlays must keep calling `stopPropagation()` on their own Esc, and
    `openModal` keeps a stack: only the dialog on top answers keys.
 2. **The menus are FinUI's `desktop-nav` and `mobile-nav`, each in the style its browser chose** (Settings → Appearance;
-   owner's decision: kept by the browser, `state.js`, never the account).
+   owner's decision: kept by the browser, `state.ts`, never the account).
 3. Above 820 px, one of eight: Sidebar (today's, the default), Grouped, Rail that opens, Search first, Dock, Command bar,
    Pinned, Coloured tiles. The Rail shows icons until the pointer or the keyboard's focus comes (`:focus-visible`, never a
    link a click left focused), then the whole sidebar *over* the page (`STYLES[].opens`); closed, its list scrolls without
    drawing a bar.
 4. The six that are a side may sit on the right (*Menu on the right*; `sideOf` answers none for the dock and the command
-   bar). Each style says which edge of the window it keeps (`STYLES[].edge` and `size`); `shell.js` lays the page beside it
+   bar). Each style says which edge of the window it keeps (`STYLES[].edge` and `size`); `shell.tsx` lays the page beside it
    (`.app.nav-left|right|dock|command`, `--desktop-nav-size`).
 5. The dock sends the status bar to the top, so the version and the repository link stay on screen; it tucks itself away
    while the page scrolls down and comes back scrolling up, at the top, with the pointer near the bottom edge or the focus
@@ -2206,11 +2243,11 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 7. Below 820 px, one of five (Tab bar, the default, Peek, Full screen, Thumb arc, Address bar), offered only at that width;
    the three that keep the bottom of the screen take the status bar's place (`.app.has-mobile-dock`,
    `--mobile-nav-space`). A sheet dragged down and let go closes only when it was flicked or is past half its height
-   (owner's decision; `letGo` in FinUI's `sheet/plan.js`, for every sheet), and dragged up it has its own colour below it.
+   (owner's decision; `letGo` in FinUI's `sheet.plan.ts`, for every sheet), and dragged up it has its own colour below it.
 8. Pages carry `group` and `primary` in `navItems`, which both menus read. The rules that are not drawing (styles, sides,
-   groups, pins, the arc's rings, the dock's hiding, the search's flight) are each component's `plan.js`, tested in FinUI's
+   groups, pins, the arc's rings, the dock's hiding, the search's flight) are each component's `.plan.ts`, tested in FinUI's
    repository.
-9. A menu takes Esc in the capture phase, before `shell.js`' own Esc steps back a page. The hand-built sidebar and the
+9. A menu takes Esc in the capture phase, before `lib/esc.ts` steps back a page. The hand-built sidebar and the
    phone's slide-in drawer are gone.
 10. **Search is never a dialog.** It lives in the menu or in the page, as this browser chose (Settings → Appearance →
     *Search opens*; `finstats.searchMode`, nothing stored is the menu). In the menu, each style holds it in its own place
@@ -2220,7 +2257,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     place in `.page-search` while the menu stays.
 11. Either way `grow()` plays it out of the control that opened it (the menu's search, the command bar, the top bar's search
     on a phone, or for Ctrl+Space the menu's own) and `shrink()` back into it, a place that was not there opening out of
-    the control (`cut`) rather than sliding in. `search.js` answers the words (pages at once, `/api/search` when it comes);
+    the control (`cut`) rather than sliding in. `search.tsx` answers the words (pages at once, `/api/search` when it comes);
     a press anywhere else, Esc or a page chosen puts it away. The modal palette it replaced is gone.
 12. **Esc gives the keyboard's focus back to what had it when search opened** (the control pressed, or the place Ctrl+Space
     was pressed in, never the menu's search for a shortcut) and lets a click's focus go (handed back after a key it would be
@@ -2230,9 +2267,9 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 13. `grow` and `shrink` both hold the host's own transition (nested `hold`) *before* they measure: a rail measured
     mid-transition is still as wide as the search, and the close shrank the shape into itself, an empty panel until it
     vanished.
-14. **Context menus (2.2.0) come from the link, not the page.** One resolver for the whole app (`installMenus`,
-    `attachContextMenu(document, …)`): any `<a>` to `/items/:id`, `/users/:id`, `/people/:id` or `/libraries/:id` has a
-    menu: right-click, a long-press on a touch screen (`plan.js` `held`: 500 ms, 10 px), the menu key or Shift+F10. Shift
+14. **Context menus (2.2.0) come from the link, not the page.** One resolver for the whole app (`<ContextMenus>`,
+    drawn once): any `<a>` to `/items/:id`, `/users/:id`, `/people/:id` or `/libraries/:id` has a
+    menu: right-click, a long-press on a touch screen (`context-menu.plan.ts`, `held`: 500 ms, 10 px), the menu key or Shift+F10. Shift
     with a right-click, a field and anything else are left to the browser.
 15. What a title is comes from the link's `data-type` (`typed()`, a Jellyfin type), set where the answer that drew it knows:
     only a film or a show is offered the watchlist (`watchMenuItem`, the toggle's own add and remove), and a link without a
@@ -2242,7 +2279,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     page on TMDB or TVDB (the forms `stats.rs` links) and Pipeline.
 17. "Open in Jellyfin" is `user.jellyfin_details` plus the id (`/auth/me`; `jellyfin::web_link`'s rule).
 18. The menu grows out of the pressed point (`place` answers its corner and `transform-origin`), the first item takes the
-    focus, Esc and Tab hand it back, and Esc never reaches `shell.js`.
+    focus, Esc and Tab hand it back, and Esc never reaches `lib/esc.ts`.
 19. **A scroll carries the menu with its element, and only its leaving the screen closes it**: closing at any scroll shut a
     menu opened from the keyboard in the frame it opened, as focusing a poster far along a shelf scrolled it into view.
 
@@ -2255,28 +2292,33 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    anywhere else (a CSS rule, a chart's `fill`, a `style.background` in JS) is right in one theme and wrong in the other;
    the QA light sweep measures text contrast on every page and fails on it (`finui::tests::no_colour_literal_outside_the_tokens`
    holds every stylesheet). JS reaches a token as the string `'var(--x)'` through `style`, never an SVG presentation attribute.
-4. With nothing chosen the device decides (`color-scheme: light dark`). The sidebar's theme switch (`themeSwitch` in
-   `shell.js`: three stops Light · Device · Dark, a `role="slider"`; click, drag or keys; its knob's icon animates in, never
-   with reduced motion) keeps the choice in `localStorage` (`finstats.theme`, absent = Device), which `theme.js` (a classic,
+4. With nothing chosen the device decides (`color-scheme: light dark`). The sidebar's theme switch (`<ThemeSwitch>` in
+   `shell.tsx`: three stops Light · Device · Dark, a `role="slider"`; click, drag or keys; its knob's icon animates in, never
+   with reduced motion) keeps the choice in `localStorage` (`finstats.theme`, absent = Device), which `theme.ts` (a classic,
    blocking script in both pages' `<head>`) puts on `<html data-theme>` before the first paint.
 
 ## FinUI (its own repository, `finui.rs`, `web.rs`, `appearance.rs`)
 
 1. **FinStats' own component library**, written "FinUI" wherever a person reads it (lowercase only in paths, the registry's
    name and the `fui-` prefix).
-2. Each component is a module with its `meta` and its CSS, listed in `registry.json` with the tokens its CSS reads (a test
-   holds the list); a `fui-x` class is styled by component x alone, and its modules import nothing from outside `finui/`.
-3. `/assets/finui.css` is every CSS file in registry order, built by the server: one request, no build step.
+2. Each component is a file of TSX and its CSS (`components/ui/<name>.tsx`, `.css`, pure rules in `<name>.<plan>.ts`),
+   listed in `registry.json` with the tokens its CSS reads (a test holds the list); a `fui-x` class is styled by component
+   x alone, and FinUI imports React and its own files, nothing else.
+3. `/assets/finui.css` is every CSS file in registry order, put together by the server: one request, and the styles need no
+   build of ours.
 4. **Every value a theme may change is a token**: colours, but also every corner (`--radius*`; a test refuses a literal
    radius), `--density`, `--card-shadow`, `--icon-stroke`, `--on-accent`.
-5. **FinUI is a repository of its own, `github.com/finstats/finui`** (checked out as `../finui`), **and FinStats keeps no
-   copy of it** (owner's decision, 2.4.1): it is a Cargo dependency by commit, its files are held in its package
-   (`finui::FILES`), and `web.rs` answers them under `/assets/finui/`. A change is made and pushed there first, on its branch
-   `dev` while it waits for a release of FinStats, and then `Cargo.toml` names the commit. Cargo rather than a download in
-   CI, so that a clone builds anywhere with nothing to run first. To work on both at once, patch the checkout in:
-   `cargo run --config 'patch."https://github.com/finstats/finui".finui.path="../finui"'`. Its gallery, **FinUI create** (`create/`: presets,
-   `preset.js`, the page) and the installer (`curl -fsSL https://finui.finstats.no/install.sh | sh -s -- <code>`, built
-   with the site by its pages workflow) live there only; FinStats serves no gallery.
+5. **FinUI is a repository of its own, `github.com/finstats/finui`** (checked out as `../finui`), **and FinStats keeps
+   no copy of it** (owner's decision, 2.4.1): it is a Cargo dependency by commit. Its package holds its stylesheets and
+   looks (`finui::FILES`), which `web.rs` answers under `/assets/finui/`; its components are source, which
+   `ui/build.mjs` bundles from the package's folder (`finui::DIR`) and nobody is served. A change is made and pushed
+   there first, on its branch `dev` while it waits for a release of FinStats, and then `Cargo.toml` names the commit.
+   Cargo rather than a download in CI, so that a clone builds anywhere with nothing to fetch by hand. To work on both at
+   once, patch the checkout in where `ui/build.mjs` sees it too: a `.cargo/config.toml` of one's own with
+   `[patch."https://github.com/finstats/finui"]` and `finui = { path = "../finui" }`. Neither that file nor what it does
+   to `Cargo.lock` is ever committed. Its gallery, **FinUI create** (`create/`: presets, `preset.ts`, and the page in
+   `site/create/`) and the installer (`curl -fsSL https://finui.finstats.no/install.sh | sh -s -- <code>`, built with
+   the site by its pages workflow) live there only; FinStats serves no gallery.
 6. **Each person's FinStats wears the preset they chose** (Settings → Appearance, `appearance.rs`, table `appearance`,
    `/api/me/appearance`, in `backup::TABLES`). FinUI's package holds `create/presets.json` and a file of tokens for each option
    (`finui/p/<axis>/<option>.css`), and `/assets/finui.css` answers in the look of the session
@@ -2294,9 +2336,9 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     default): every family a preset may name is bundled in `web/assets/fonts` beside its OFL licence, which `licenses.rs`
     lists (a test holds every licence there to the notice), and a font option's file carries its `@font-face` rules, so a
     page fetches only the fonts it was told to.
-11. **Icons move once on hover** (FinUI's `animated-icon`): `main.js` calls `animateWithin(document.body)`, which animates
-    every `icon()` inside something pressable as it is drawn (an icon among words stays still), so no page asks for it. A
-    busy button (`setBusy` in `components.js`) whose icon is `refresh` keeps that icon turning instead of showing a spinner
+11. **Icons move once on hover** (FinUI's `animated-icon`): `app.tsx` renders `<IconMotion>` once, which animates
+    every `<Icon>` inside something pressable as it is drawn (an icon among words stays still), so no page asks for it. A
+    busy button (`<Button busy>`) whose icon is `refresh` keeps that icon turning instead of showing a spinner
     and lets it finish its turn when done; it is the only icon that moves for longer than one hover.
 12. New options come with FinUI's commit; a font they name is copied from FinUI's `fonts/` to `web/assets/fonts`.
 13. The QA stage `finui` runs that repository's QA (its checks and tests live in `../finui/qa`, never in FinUI), serves its
@@ -2309,7 +2351,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    and complete on their own, and nothing of motion goes back into FinUI but its animated icons.
 2. FinMotion is a repository of its own (`github.com/finstats/finmotion`, checked out as `../finmotion`, its own CLAUDE.md)
    put on top of FinUI, and **FinStats always wears it**: `/assets/finmotion.css` is its stylesheets in its registry's
-   order, served as one like `finui.css` and linked after it, and `main.js` calls `motion()` once.
+   order, served as one like `finui.css` and linked after it, and `app.tsx` renders `<Motion>` once.
 3. Everything moves on four springs (`--spring-settle | -snap | -drift | -glide`), paced by the person's Motion choice
    (FinUI's `--ease` read as `--fm-pace`) and stilled by reduced motion.
 4. Each of its parts finds a FinUI component by FinUI's own classes and moves what FinUI draws, so FinUI needs no change for
@@ -2317,9 +2359,9 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    `fm-arrive`, `fm-develop`, `fm-light`, `fm-gathers`, `fm-film`), because FinStats redraws its pages.
 5. It comes as FinUI does, a Cargo dependency by commit ("FinUI" 5); the QA stage `finmotion` runs its QA
    (`../finmotion/qa`) and fails while FinStats is built with another commit.
-6. **What is drawn again goes from what it showed** (`morph.js`, `columns.js`; the owner, 2026-12-17: "morph the graph
-   instead of loading a new one"). A chart takes over from the one of its name while that one is still on the page
-   (`takeOver`, asked when it is made: by the time it draws, the old one is gone), halfway through a movement too. Columns
+6. **What is drawn again goes from what it showed** (`morph.ts`, `columns.tsx`; the owner, 2026-12-17: "morph the graph
+   instead of loading a new one"). A chart given other data goes there from what it shows (`useMorph`),
+   halfway through a movement too. Columns
    are matched by the days they stand for and every other slides in or out along the same stretch of time, so another range
    reads as looking closer or further out; the scale moves with them unless it counts something else. The heatmap goes by
    colour, the parts of a bar by share, the genres by reach, a sparkline by height.
@@ -2328,21 +2370,21 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    they stood and the width changed with them. The figure has its new width from the start and only transforms move, so
    nothing beside it shifts. It replaces FinMotion's `stat-tile` part (`MOVES`) and would fit better there.
 
-## Simple mode (`js/simple/`, `simple.css`, `simple-tokens.css`)
+## Simple mode (`ui/src/simple/`, `simple.css`, `simple-tokens.css`)
 
 1. **A second layout of FinStats**, laid out the way a classic Plex stats server is, for people who come from one: a solid
    FinUI `top-bar` instead of the menu (search, Home, Libraries, Users with `see_everyone`, History, Graphs, and a gear for
    My profile, Settings, the theme and signing out), and only those pages: Home (Activity, watch statistics, library
    statistics, recently added), Libraries and a library, Users and a person, a title, History, Graphs, Settings. Pages
    FinStats has and it does not (Recap, Together, Pipeline, Security, Server and the rest) are no page there.
-2. **It is chosen per browser** (Settings → Appearance → Layout, `finstats.layout` in `state.js`, never the account; nothing
-   stored is FinStats) and **loads only its own half**: `theme.js` marks `<html data-layout="simple">` before the first
-   paint and writes its two stylesheets after the others, and `main.js` is a bootstrap that imports `simple/app.js` or
-   `app.js` (the FinStats layout, unchanged), both ending in `boot.js`. Simple mode never fetches FinStats' pages,
-   `shell.js`, `widgets.js` or FinMotion, and imports the pages it shares (sign-in, Settings, licences) only when opened.
-3. Its Patch notes are a page of its own (`simple/pages/changelog.js`: every release, each kind named once over a plain list,
-   a version list to jump by), drawing the words through `changelog-text.js` and a chunk at a time through
-   `changelog-chunks.js`, as the FinStats layout's page does ("Changelog" 12).
+2. **It is chosen per browser** (Settings → Appearance → Layout, `finstats.layout` in `state.ts`, never the account; nothing
+   stored is FinStats) and **loads only its own half**: `theme.ts` marks `<html data-layout="simple">` before the first
+   paint and writes its two stylesheets after the others, and `main.ts` is a bootstrap that imports `simple/app.tsx` or
+   `app.tsx` (the FinStats layout, unchanged), both ending in `boot.tsx`. Simple mode never fetches FinStats' pages,
+   `shell.tsx`, `now-playing.tsx` or FinMotion, and imports the pages it shares (sign-in, Settings, licences) only when opened.
+3. Its Patch notes are a page of its own (`simple/pages/changelog.tsx`: every release, each kind named once over a plain list,
+   a version list to jump by), drawing the words through `changelog-text.tsx` and a chunk at a time through
+   `changelog-chunks.ts`, as the FinStats layout's page does ("Changelog" 12).
 4. **It wears FinStats' own colours**, the person's FinUI preset in the light and the dark like every other page (owner's
    decision: an orange look of its own was too close to the stats server it imitates). `simple-tokens.css` holds only what
    makes it read like a classic stats page (IBM Plex Sans, squarer corners, no card shadow) and its stillness (FinUI's
@@ -2353,26 +2395,26 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    session's `is_local`), and Most popular and Most active users are drawn only with `see_everyone`.
 7. Graphs has the set a classic stats page draws (Media Type, Stream Type, Play Totals) and the one query of its own
    ("Stats layer" 7).
-8. Now playing runs on `nowplaying.js`, the clock and loader both layouts share, with its own stream cards.
+8. Now playing runs on `useNowPlaying` and `play-clock.ts`, the loader and the clock both layouts share, with its own stream cards.
 9. Its components are FinUI's (`stat-card`, `stream-card`, `tile-stat`, `stat-figure`, the solid `top-bar`).
-10. History, a library's, a person's and a title's History tab are one server-sorted table (`simple/history.js`).
+10. History, a library's, a person's and a title's History tab are one server-sorted table (`simple/history.tsx`).
 11. Its label is **Tautulli-style** (owner's decision, 2026-10-26: a comparison, never the bare name, which would read as
     Tautulli built in or endorsed), and its help line says it is not affiliated with Tautulli; no Tautulli logo, colours or
     code, and the mark is FinStats'. In the code it stays Simple mode (`simple/`, `finstats.layout=simple`).
 
-## Formats and the welcome (`when.js`, `welcome.js`, `welcome.rs`)
+## Formats and the welcome (`when.ts`, `welcome.tsx`, `welcome.rs`)
 
 1. **Date and time formats (Settings → Appearance, 2.3.0)** are this browser's (`finstats.dateFormat`,
    `finstats.timeFormat`; nothing stored is the language's own way, which writes every date and time exactly as before a
    format could be chosen).
-2. `when.js` is pure (`writeDate`, `writeTime`, the seven date and four time patterns, tested in the QA stage `i18n`).
-   `dom.js`'s formatters (`dateTime`, `dateOnly`, `shortStamp`, `timeOfDay`, `dayLabelYear`) and every page with a clock of
+2. `when.ts` is pure (`writeDate`, `writeTime`, the seven date and four time patterns, tested in the QA stage `i18n`).
+   `format.ts`'s formatters (`dateTime`, `dateOnly`, `shortStamp`, `timeOfDay`, `dayLabelYear`) and every page with a clock of
    its own go through `clockTime(d, fallback)` / `calendarDate(d, fallback)`, the fallback being the page's own `Intl`
    formatter. A new place that writes a time of day or a day with its year goes through them too; a date written with a
    month's name ("28 February", "Oct 2026") stays the language's. The server writes no dates a person reads.
 3. **The welcome (`/welcome?next=`, 2.3.0).** The first time somebody signs in, on whichever browser, the router's guard
    sends them to a card in setup's own look (`ol.wizard`): language (spoken at once through `loadLanguage`, in place), date
-   and time formats, colours (FinUI's `choiceGroup`: Light, Device, Dark, each with a line saying what it does, worn at
+   and time formats, colours (FinUI's `<ChoiceGroup>`: Light, Device, Dark, each with a line saying what it does, worn at
    once), layout with a picture of each (`web/assets/welcome/*.png`, 480×300 from the screenshots of the dashboard and of
    the Tautulli-style home).
 4. Skip keeps `DEFAULTS` (en-GB, `dd/mm/yyyy`, `HH:mm`, the device's colours, FinStats). Setup goes on into the same steps in
@@ -2381,12 +2423,12 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    `welcomed` (migration 40, in `backup::TABLES`), `user.welcomed` on `/auth/me`, and `PUT /api/me/welcomed`, which the card
    awaits before it reloads.
 6. QA's instances start with everybody welcomed; the welcome's journeys sign in somebody new.
-7. `finstatsWelcome()` in `boot.js` opens it again from the browser's console; first added for trying it by hand, it is kept
+7. `finstatsWelcome()` in `boot.tsx` opens it again from the browser's console; first added for trying it by hand, it is kept
    in the release (owner's decision, 2026-10-26).
 
-## Now playing (`widgets.js`, `nowplaying.js`)
+## Now playing (`now-playing.tsx`, `play-clock.ts`)
 
-1. "Now playing" (`nowPlayingView` in `widgets.js`) is polled every 5 s, but **only the 1 s ticker moves a clock** (+1 whole
+1. "Now playing" (`useNowPlaying` in `now-playing.tsx`, its clock pure in `play-clock.ts`) is polled every 5 s, but **only the 1 s ticker moves a clock** (+1 whole
    second per beat). A poll never repaints it; it only corrects the position when that means something (pause, server > 3 s
    ahead or > 15 s behind; clients report to Jellyfin roughly every 10 s), and even then by setting it one short so the
    change lands on the next beat. Painting from the poll is what made the clock stutter.
@@ -2417,7 +2459,7 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     tag build uses no build cache. A tag can
     be moved by whoever holds the action's repository, and every step runs beside the job's token (`packages: write`
     pushes `:latest`); the cache is one store per repository that every job of a run on `main` may write. QA's
-    `workflow` rule holds all three. The JavaScript check parses every module (`find`), not two folders of them.
+    `workflow` rule holds all three. The test job checks the web UI's types and builds it before `cargo test`, which reads it.
 8. **The runtime image runs `apk upgrade` before it adds anything.** Alpine fixes a CVE in its repositories days or weeks
    before a new base image carries it (zlib 1.4-r0 against CVE-2026-4738 while `alpine:3.22.8` still shipped 1.3.2-r1),
    and a tag build has no cache, so every release takes every fix there is. `qa/run.sh docker` fails while any package in
@@ -2430,6 +2472,9 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    webpki-roots.
 10. **The final build touches `src/main.rs` and checks `finstats --version`** (2.3.3): the dependency step's placeholder
     `main.rs` is newer than the copied sources, so a warm target cache could otherwise ship the placeholder binary.
+11. **The web UI is built in the image's build stage** (2.5.0), from the same sources and never from this machine's
+    `web/assets/js` (`.dockerignore`). Node and npm are Alpine's, of the branch the pinned base image is, as `musl-dev` is;
+    the npm packages are what the lock file says, and none of the three is in the runtime image.
 
 ## Licence notice (`licenses.rs`, `THIRD-PARTY.json`, `GET /api/licenses`, `/licenses`)
 
@@ -2443,6 +2488,9 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 3. Re-run the generator whenever a dependency is added, removed or bumped: a test holds the file against every package in
    `Cargo.lock`, so a dependency whose licence was never recorded fails `cargo test`.
 4. The answer is rendered once into a `OnceLock`: half a megabyte, the same for everyone, unchanging while the process runs.
+5. **The npm packages in the pages' script are in it too** (Preact, 2.5.0), from `ui/package-lock.json` and their own
+   folders in `ui/node_modules`, beside the fonts on the page. A test holds every package there that is not for building
+   to the file; what only builds (esbuild, TypeScript, the types) is not shipped and not listed.
 
 ## Idle comparisons (`tools/idle_benchmark.py`)
 

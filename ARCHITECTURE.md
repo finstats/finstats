@@ -110,7 +110,7 @@ little over twice its size ("Database" 17 to 23 have each measurement).
 `main::serve` listens before it opens the database. When `db::pending_rewrite` says this rewrite is due, `update.rs`
 serves on that listener while `Db::open_reporting` runs on a blocking thread: every address answers with `update.html`,
 `/api/update` says where the update is (`Screen`, fed by the same reports that are logged), and the rest of the API is
-503. The page (`js/update.js`) asks twice a second and loads its address again when FinStats itself answers
+503. The page (`ui/src/update.ts`) asks twice a second and loads its address again when FinStats itself answers
 `/api/status`; `serve` stops the screen only when the real router is about to take the listener. An update that stops
 keeps the screen up with why and a *Try again*. Contracts: "Update screen".
 
@@ -249,10 +249,10 @@ Contracts: "Profiles", "Watchlist", "Timeline", "Browse", "Recently added".
 "Play your year" (2.4.0) plays the same year full screen in the browser. `recap::year_in` adds `play`
 (`recap_play::build`, over the window `build_in` read the recap in) when the page asks (`with_play`), for the app only: a published
 profile reads `recap::build`, never `play`. `play_for` blanks an actor card's place among viewers without `see_everyone`,
-as `rank_for` does the rank. The page (`web/assets/js/recap/story.js`) is a list of scenes, each `{ el, enter(api),
-leave() }`, over one WebGL backdrop; nothing advances on a timer. Its sound (`sound.js`) is an `<audio>` element on
+as `rank_for` does the rank. The page (`ui/src/recap/story.tsx`) is a list of scenes, each a
+component (`recap/scenes/`), over one WebGL backdrop; nothing advances on a timer. Its sound (`sound.ts`) is an `<audio>` element on
 `/api/theme/item/{id}` routed into the Web Audio graph that also makes the pad and the ticks, so one gain sets how loud it all is (squared, as an ear hears it; kept per browser beside whether it is muted) and a
-title without a theme song (a 404) falls back to the pad. The pack (`pack.js`) lends the first actor slide's own card to
+title without a theme song (a 404) falls back to the pad. The pack (`pack.ts`) lends the first actor slide's own card to
 its fan and deals that element back into the slot, so nothing is swapped on screen.
 
 ### 7.8 Library health and capacity
@@ -307,7 +307,7 @@ day late, cards rasterised with resvg. Contracts: "Public profiles".
 `network.rs` decides local or remote (`network::classify`): a private range, or one of the household's addresses
 (`home_addresses`, its public address looked up once). `geo.rs` places addresses from a MaxMind-format database on disk
 (`ip_locations`); `security.rs` finds impossible travel and new places in one person's history (`detect`), and bursts of
-failed sign-ins in Jellyfin's activity log. `/security` draws them on a hand-drawn map (`worldmap.js`). Contracts:
+failed sign-ins in Jellyfin's activity log. `/security` draws them on a hand-drawn map (`world-map.tsx`). Contracts:
 "Local and remote", "Security".
 
 ## 10. Around Jellyfin: Pipeline
@@ -330,7 +330,7 @@ Key and notification destination creation count and insert within one IMMEDIATE 
 
 ### 11.2 The live channel
 
-`live.rs` / `live.js` / `GET /api/live`: one WebSocket per tab carrying `now_playing`, `downloads` and `summary` when they
+`live.rs` / `live.ts` / `GET /api/live`: one WebSocket per tab carrying `now_playing`, `downloads` and `summary` when they
 change, each built by the same function the GET calls, for the connection's person. Page loads stay HTTP; without the
 socket the pages poll as before (`follow`). Contracts: "Live channel".
 
@@ -374,28 +374,37 @@ Adding a tool is a row in `TOOLS`, an arm in `answer` and a row in `every_tool_a
 
 ## 14. Languages
 
-`i18n.rs` (server) and `web/assets/js/i18n.js` (browser) speak 23 languages from one JSON catalogue per BCP 47 tag in
+`i18n.rs` (server) and `ui/src/lib/i18n.tsx` (browser) speak 23 languages from one JSON catalogue per BCP 47 tag in
 `web/assets/i18n/`, British English the source. The browser chooses; the server answers in the language each request
 carries (`i18n::middleware`, `i18n::current`). Patch notes are translated per release (`changelog/<tag>.md`). Contracts:
 "Languages".
 
 ## 15. The web UI
 
-No build step, no dependencies, no CDN: vanilla ES modules served from the binary (`rust-embed`; read from disk in debug
-builds), fonts bundled.
+Written in `ui/src/` as React (TypeScript and JSX), run on Preact. `ui/build.mjs` bundles it with FinUI's and FinMotion's
+components into `web/assets/js/`: `main.js` and `public.js` with the chunks they share, `theme.js` and `update.js` each on
+its own. It asks cargo where the two libraries are (`.linked/`), so the components in the bundle and the stylesheets the
+server sends are one commit. The binary holds `web/` (`rust-embed`; read from disk in debug builds) and `build.rs` stops a
+build without it; a chunk is named after its content and kept by browsers for good (`web::kept`). Nothing comes from a CDN,
+fonts included.
 
 ### 15.1 Pages and data
 
-`main.js` (bootstrap) → `app.js` or `simple/app.js` → `boot.js`. `router.js` (History API; the server answers
-`index.html` for any non-`/api`, non-`/assets` path), `dom.js` (`h()`, icons, formatters), `api.js`, `components.js`
-(`dataView`, stale-while-revalidate), `charts.js` (hand-rolled SVG; `columns.js` and `morph.js` move one into the next), `tables.js`, `prefetch.js`, `pages/*.js`.
-Settings and Server are one section at a time (`sections.js`). Settings → API and MCP is three modules: `keys.js` (the list,
-the key shown once, the MCP server), `key-form.js` (the steps that make or change a key: FinStats' templates and one's own, an
-import, a form of permission rows, a summary, and the dialogs that export a key's permissions or keep them as a template) and `key-words.js` (a key in words, from the server's catalogue of permissions). Contracts: "Front-end", "Settings and Server pages".
+`main.ts` → `app.tsx` or `simple/app.tsx` → `lib/boot.tsx`, which draws one tree: the router with the layout round the page,
+the dialogs (`lib/dialogs.tsx`) and the toasts. `lib/router.tsx` is a History-API router (the server answers `index.html`
+for any non-`/api`, non-`/assets` path); a page is a component mounted afresh at every navigation, and what it starts ends
+with it (`lib/hooks.ts`). It loads through `useData` (`lib/data.tsx`, stale-while-revalidate over the view cache in
+`lib/api.ts`), which `lib/prefetch.ts` fills ahead with the same loaders. `components/` is what pages share: charts drawn by
+hand as SVG (`charts/`), which move from what they showed (`lib/morph.ts`), cards, tables of plays, the shell.
+Settings and Server are one section at a time (`sections.tsx`). Settings → API and MCP is `keys.tsx` (the list,
+the key shown once, the MCP server), `key-form.tsx` with `key-steps.tsx` (the steps that make or change a key: FinStats'
+templates and one's own, an import, a form of permission rows, a summary), `key-draft.ts` (the key being made),
+`key-dialogs.tsx` (exporting a key's permissions, keeping them as a template) and `key-words.ts` (a key in words, from the
+server's catalogue of permissions). Contracts: "Front-end", "Settings and Server pages".
 
 Patch notes are the one page not drawn whole. `GET /api/changelog` (`changelog.rs`) tells the newest two releases in full
-and lists every version in a line each; `changelog-chunks.js`, shared by `pages/changelog.js` and
-`simple/pages/changelog.js`, draws those into a frame built from that list (the series, the list of versions, the version
+and lists every version in a line each; `changelog-chunks.ts`, shared by `pages/changelog.tsx` and
+`simple/pages/changelog.tsx`, draws those into a frame built from that list (the series, the list of versions, the version
 bar) and asks for the rest about forty notes at a time (`?from=<version>&limit=<n>`), as the reader nears a stretch not
 yet told or goes to a version in it. A page gives it two things: where a release is drawn (`place`) and where the grey
 block for a stretch not told stands (`placeGap`). Contracts: "Changelog" 11 to 15.
@@ -403,29 +412,29 @@ block for a stretch not told stands (`placeGap`). Contracts: "Changelog" 11 to 1
 ### 15.2 FinUI and FinMotion
 
 FinUI (`finui.rs`) is FinStats' own component library, in a repository of its own (`../finui`) and a Cargo dependency by
-commit, its files answered by `web.rs`;
-`/assets/finui.css` is every component's CSS in registry order, in the look of the person's preset (`appearance.rs`).
+commit, its components bundled by `ui/build.mjs` and its styles answered by `web.rs`: `/assets/finui.css` is every component's CSS in registry order, in the look of the person's preset (`appearance.rs`).
 FinMotion (`finmotion.rs`, `../finmotion`), which comes the same way, moves FinUI's components on four springs, linked
-after it and started once by `main.js`. Contracts: "FinUI", "FinMotion".
+after it and drawn once by `app.tsx`. Contracts: "FinUI", "FinMotion".
 
 ### 15.3 Navigation
 
 FinUI's `desktop-nav` and `mobile-nav` (a style each browser chooses), search in the menu or the page (FinUI `search`,
-`search.js`), context menus from links (`menus.js`), Esc handled in `shell.js`. Contracts: "Navigation".
+`search.tsx`), context menus from links (`menus.tsx`), Esc handled in `lib/esc.ts`. Contracts: "Navigation".
 
 ### 15.4 Simple mode
 
-A second layout (`js/simple/`, `simple.css`, `simple-tokens.css`) laid out like a classic Plex stats server, labelled
+A second layout (`ui/src/simple/`, `simple.css`, `simple-tokens.css`) laid out like a classic Plex stats server, labelled
 Tautulli-style, chosen per browser, loading only its own half. Contracts: "Simple mode".
 
 ### 15.5 Per-browser choices and the welcome
 
-Theme, layout, menu style, search mode, language and date/time formats (`when.js`) are the browser's; being welcomed
-(`welcome.js`, `welcome.rs`, the `welcomed` table) is the person's. Contracts: "Formats and the welcome", "Theming".
+Theme, layout, menu style, search mode, language and date/time formats (`when.ts`) are the browser's; being welcomed
+(`welcome.tsx`, `welcome.rs`, the `welcomed` table) is the person's. Contracts: "Formats and the welcome", "Theming".
 
 ## 16. Shipping
 
-`Dockerfile` + `docker-entrypoint.sh` (fixes the data folder's owner, then drops to `PUID:PGID`);
+`Dockerfile` + `docker-entrypoint.sh` (fixes the data folder's owner, then drops to `PUID:PGID`).
+The web UI is built in the image's build stage.
 `.github/workflows/docker.yml` tests, builds amd64 and arm64 and publishes to `ghcr.io/finstats/finstats`. The licence
 notice (`licenses.rs`, `THIRD-PARTY.json`) and the patch notes (`changelog.rs`, `CHANGELOG.md`) are compiled in.
 Contracts: "Image and data folder", "Licence notice", "Changelog".
