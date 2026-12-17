@@ -31,6 +31,7 @@ import { welcomePage } from './welcome.js';
 import { button } from '../finui/components/button/button.js';
 import { animateWithin } from '../finui/components/animated-icon/animated-icon.js';
 import { motion } from '../finmotion/core/finmotion.js';
+import { MOVES } from './morph.js';
 import { installMenus } from './menus.js';
 
 route('/setup', setupPage, { bare: true });
@@ -74,7 +75,7 @@ setLayout(layout);
 // Every icon in something pressable (a link, a button, a tab) does its act once when pointed at or focused, wherever it is drawn.
 animateWithin(document.body);
 // FinMotion: every FinUI component moves, at the pace of the person's Motion choice and not at all with reduced motion.
-motion(document.body);
+motion(document.body, { parts: MOVES });
 installMenus();
 
 boot({ top: (me) => ['/', `/users/${me.id}`, '/activity', '/together', '/libraries', '/users', '/playback', `/users/${me.id}/timeline`, '/changelog', '/server', '/server/log', '/recap', '/pipeline'] });

@@ -2,7 +2,7 @@
 
 import { h, icon, num, compact, duration, durationExact, durEl, relEl, initials, episodeCode, methodLabel, pct, mount, clock, shortStamp } from './dom.js';
 import { api, imgItem, imgUser, isAbort, recordRequests, viewCacheGet, viewCacheSet } from './api.js';
-import { RANGES, userList, can } from './state.js';
+import { RANGES, userList, can, state } from './state.js';
 import { dataTable } from './tables.js';
 import { button } from '../finui/components/button/button.js';
 import { animate, setBusy as setTurning } from '../finui/components/animated-icon/animated-icon.js';
@@ -49,7 +49,7 @@ export { facts } from '../finui/components/facts/facts.js';
 export { meter } from '../finui/components/meter/meter.js';
 import { poster as posterOf } from '../finui/components/poster/poster.js';
 import { avatar as avatarOf } from '../finui/components/avatar/avatar.js';
-import { statTile } from '../finui/components/stat-tile/stat-tile.js';
+import { sk } from '../finui/components/skeleton/skeleton.js';
 import { facts } from '../finui/components/facts/facts.js';
 import { typed } from './menus.js';
 import { t } from './i18n.js';
@@ -62,6 +62,15 @@ export function poster(id, name, { w = 120, cls = '', kind = 'primary' } = {}) {
 /** A person's picture, by their id. */
 export function avatar(id, name, { size = 28, hasImage = true } = {}) {
   return avatarOf(id && hasImage !== false ? imgUser(id, size * 2 > 96 ? 192 : 96) : null, name, { size });
+}
+/** The header of a person's pages (profile, timeline, watchlist): their picture, name and a line under it. Without a
+ *  `name` it waits for one, in the same shape; one's own is known before any answer, so it is never waited for. */
+export function personHeader({ id, name, has_image: hasImage }, sub, action = null) {
+  const own = !name && state.user && id === state.user.id ? state.user : null;
+  const known = name || (own && own.name);
+  return h('header', { class: 'fui-page-header entity-header' },
+    known ? avatar(id, known, { size: 56, hasImage: own ? own.has_image : hasImage }) : h('span', { class: 'fui-skeleton entity-header__avatar' }),
+    h('div', null, h('h1', { class: 'fui-page-header__title' }, known || sk.line('180px', 22)), action, h('p', { class: 'fui-page-header__sub' }, sub || sk.line('220px', 10))));
 }
 export { segmented } from '../finui/components/segmented/segmented.js';
 export { combobox, multiSelect } from '../finui/components/combobox/combobox.js';
@@ -122,7 +131,7 @@ export function keepFocus(draw) {
 
 /**
  * First load → skeleton (kept ≥300ms so it never flashes).
- * Later loads → keep the previous render, dimmed, until the new data lands.
+ * Later loads → the previous render stays as it is until the new data lands, and what it draws goes from there.
  * `onError`: told when a load failed and said so, for what a page drew outside `container` while it waited (nameHeader).
  */
 export function dataView({ container, skeleton, fetch, render, signal, onError = () => {} }) {
@@ -156,8 +165,6 @@ export function dataView({ container, skeleton, fetch, render, signal, onError =
       if (json !== null && json !== shownJson) {
         shownJson = json;
         keepFocus(() => mount(container, render(remembered)));
-      } else if (json === null) {
-        container.classList.add('is-stale');
       }
     }
     container.setAttribute('aria-busy', 'true');
@@ -171,9 +178,12 @@ export function dataView({ container, skeleton, fetch, render, signal, onError =
       if (my !== seq || (signal && signal.aborted)) return;
       viewCacheSet(key, data);
       const json = JSON.stringify(data);
-      container.classList.remove('is-stale');
       if (loaded && json === shownJson) return; // nothing changed; leave the page (and its scroll, hover, focus) alone
-      if (!loaded) container.classList.add('fade-in');
+      if (!loaded) {
+        container.classList.add('fade-in');
+        // Once: a part another view slots in again at every range would otherwise fade in from nothing each time.
+        container.addEventListener('animationend', (e) => { if (e.target === container) container.classList.remove('fade-in'); }, { signal });
+      }
       loaded = true;
       shownJson = json;
       keepFocus(() => mount(container, render(data)));
@@ -181,7 +191,6 @@ export function dataView({ container, skeleton, fetch, render, signal, onError =
       clearTimeout(skeletonTimer);
       if (isAbort(e) || my !== seq) return;
       if (e.status === 401) return;
-      container.classList.remove('is-stale');
       loaded = false;
       shownJson = null;
       mount(container, errorState(e, load));
@@ -197,7 +206,6 @@ export function dataView({ container, skeleton, fetch, render, signal, onError =
     container.removeAttribute('aria-busy');
     if (lastKey) viewCacheSet(lastKey, data);
     const json = JSON.stringify(data);
-    container.classList.remove('is-stale');
     if (loaded && json === shownJson) return;
     loaded = true;
     shownJson = json;

@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-16 (2.5.0: ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description, Patch notes answered and drawn a chunk at a time (`changelog-chunks.js`); 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-17 (2.5.0: pages that hold still while they load and charts that move into another range (`columns.js`, `morph.js`), ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description, Patch notes answered and drawn a chunk at a time (`changelog-chunks.js`); 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -606,13 +606,14 @@ missing picture, a failure remembered 30 s), `ical.rs` (hand-written RFC 5545 fe
 | `components.js` | `dataView()` (stale-while-revalidate page loader), `setBusy`, `openModal`, filters, plays table, FinUI re-exports |
 | `tables.js` | Re-export of FinUI data-table (`dataTable`, `plainTable`, `chartTable`, `sortable`) |
 | `charts.js` | Hand-rolled SVG charts; colours by entity (`TYPES`), as `'var(--series-n)'` |
+| `columns.js`, `morph.js` | The columns both column charts draw, and how a chart, a figure or a sparkline drawn again goes from what it showed (`takeOver`, `morph`, `MOVES` for FinMotion) |
 | `widgets.js` | Larger shared cards (activity, heatmap, now playing, insights, …) |
 | `live.js` | `follow(topic, {poll, every, onData, signal})`: WebSocket with polling fallback |
 | `ids.js` | An id as FinStats keeps it (`withServer`), as Jellyfin knows it (`bareId`), in an address (`idPath`), in a query (`idList`) |
 | `update.js` | The update's screen (`web/update.html`): asks `/api/update` twice a second, opens FinStats by itself when it is back |
 | `when.js` | Pure: a date or time in a chosen format (`writeDate`, `writeTime`); `dom.js`'s `clockTime` / `calendarDate` use it |
 | `welcome.js` | The welcome (`/welcome`) and the same card at the end of setup: language, formats, colours, layout; Skip keeps `DEFAULTS`; `finstatsWelcome()` in the console (`boot.js`) opens it again |
-| `nowplaying.js` | Now-playing view with a 1 s ticker clock (polls only correct, never repaint) |
+| `nowplaying.js` | Now-playing view with a 1 s ticker clock (polls only correct, never repaint); how many streams to expect before the answer (`expectPlaying`) |
 | `prefetch.js` | Warm-up and on-intent prefetch, calling the page's own loaders |
 | `shell.js`, `sections.js`, `menus.js`, `search.js` | Layout chrome (FinUI menus, status bar, Esc), section pages, context menus, search |
 | `i18n.js` | `t(key, vars)`, `tParts`, `tOr`, `lang()`, `LANGUAGES` (24, five `checked`), `pickLanguage` (nothing it speaks, or a bare `en`, is en-US), `loadLanguage` (with en-GB beside an unchecked language), `setLanguage` |

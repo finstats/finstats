@@ -388,7 +388,7 @@ builds), fonts bundled.
 
 `main.js` (bootstrap) → `app.js` or `simple/app.js` → `boot.js`. `router.js` (History API; the server answers
 `index.html` for any non-`/api`, non-`/assets` path), `dom.js` (`h()`, icons, formatters), `api.js`, `components.js`
-(`dataView`, stale-while-revalidate), `charts.js` (hand-rolled SVG), `tables.js`, `prefetch.js`, `pages/*.js`.
+(`dataView`, stale-while-revalidate), `charts.js` (hand-rolled SVG; `columns.js` and `morph.js` move one into the next), `tables.js`, `prefetch.js`, `pages/*.js`.
 Settings and Server are one section at a time (`sections.js`). Settings → API and MCP is three modules: `keys.js` (the list,
 the key shown once, the MCP server), `key-form.js` (the steps that make or change a key: FinStats' templates and one's own, an
 import, a form of permission rows, a summary, and the dialogs that export a key's permissions or keep them as a template) and `key-words.js` (a key in words, from the server's catalogue of permissions). Contracts: "Front-end", "Settings and Server pages".

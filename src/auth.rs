@@ -784,8 +784,9 @@ async fn user_json(app: &App, id: &str, name: &str, is_admin: bool, connections:
     // `public_url`: the address FinStats is reached at, for a link made in the page (a calendar feed's); the settings
     // that hold it are a manager's to read.
     let public_url = Some(app.settings().public_url.trim_end_matches('/').to_string()).filter(|u| !u.is_empty());
+    // `now_playing`: how many streams the dashboard will show them, so it opens at the size it will have.
     json!({ "id": id, "name": name, "is_admin": is_admin, "has_image": has_image, "welcomed": welcomed, "permissions": perms, "features": crate::services::features(app),
-            "jellyfin_details": jellyfin_details, "public_url": public_url })
+            "now_playing": crate::stats::streams_of(app, id, perms.see_everyone), "jellyfin_details": jellyfin_details, "public_url": public_url })
 }
 
 /// What Jellyfin has just said about somebody it let in, written to their users row: a session reads that
@@ -1327,7 +1328,12 @@ pub async fn logout(State(app): State<App>, ConnectInfo(peer): ConnectInfo<Socke
 }
 
 pub async fn me(State(app): State<App>, user: AuthUser) -> ApiResult {
-    Ok(Json(json!({ "user": user_json(&app, &user.id, &user.name, user.is_admin, user.sees_connections(), user.perms).await })))
+    let mut said = user_json(&app, &user.id, &user.name, user.is_admin, user.sees_connections(), user.perms).await;
+    // A key that may not ask who is playing is not told how many are.
+    if !user.opens(Group::NowPlaying, Level::Read) {
+        said["now_playing"] = Value::Null;
+    }
+    Ok(Json(json!({ "user": said })))
 }
 
 // ---------------------------------------------------------------- first-run setup
@@ -2799,6 +2805,23 @@ mod me_tests {
         // The page of a title is this followed by its id: one rule for the link, `jellyfin::web_link`'s.
         assert_eq!(me().await["jellyfin_details"], json!(crate::jellyfin::web_link("https://jellyfin.example.com/", "")));
         assert_eq!(me().await["jellyfin_details"], json!("https://jellyfin.example.com/web/#/details?id="));
+    }
+
+    /// How many streams `/now-playing` will show them, so the page draws that many placeholders and not one too many:
+    /// their own without seeing everybody, and nothing through a key that may not ask who is playing.
+    #[tokio::test]
+    async fn me_says_how_many_streams_now_playing_will_show() {
+        use crate::grants::{Grants, KeyGrant};
+        let app = crate::state::test_app();
+        let playing = |user: AuthUser| async { me(State(app.clone()), user).await.unwrap().0["user"]["now_playing"].clone() };
+        let alice = |everyone: bool, credential| AuthUser { id: "1:u1".into(), name: "alice".into(), is_admin: false, perms: Perms { see_everyone: everyone, ..Perms::default() }, credential, ip: None };
+        let key = |name: &str| Credential::Key { id: 1, grant: KeyGrant { can: Grants::parse([name]).unwrap(), everyone: true } };
+        assert_eq!(playing(alice(true, Credential::Session)).await, json!(0));
+        *app.live.write().unwrap() = vec![json!({ "user_id": "1:u1" }), json!({ "user_id": "1:u2" }), json!({ "user_id": "1:u2" })];
+        assert_eq!(playing(alice(true, Credential::Session)).await, json!(3));
+        assert_eq!(playing(alice(false, Credential::Session)).await, json!(1), "how many others play is not theirs to know");
+        assert_eq!(playing(alice(true, key("now_playing:read"))).await, json!(3));
+        assert_eq!(playing(alice(true, key("statistics:read"))).await, Value::Null, "a key that may not ask who is playing");
     }
 
     /// Everybody signed in is told the address FinStats is reached at, so a calendar feed's link is made with it. It was

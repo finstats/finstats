@@ -3,7 +3,7 @@
 import { h, icon, parseDay } from '../dom.js';
 import { api } from '../api.js';
 import { navigate } from '../router.js';
-import { dataView, nameHeader, sk, avatar, poster, emptyState, errorState } from '../components.js';
+import { dataView, nameHeader, personHeader, sk, poster, emptyState, errorState } from '../components.js';
 import { state } from '../state.js';
 import { userTabs } from './users.js';
 import { dayName, upcomingPoster } from '../upcoming.js';
@@ -75,9 +75,7 @@ export function watchlistPage(ctx) {
 
   function paintHeader(u) {
     ctx.title(t('pages.watchlist.page_title', { name: u.name }));
-    headerSlot.replaceChildren(h('header', { class: 'fui-page-header entity-header' },
-      avatar(u.id, u.name, { size: 56, hasImage: u.has_image }),
-      h('div', null, h('h1', { class: 'fui-page-header__title' }, u.name), h('p', { class: 'fui-page-header__sub' }, t('pages.watchlist.sub')))));
+    headerSlot.replaceChildren(personHeader(u, t('pages.watchlist.sub')));
   }
 
   function cardFor(e) {
@@ -99,7 +97,7 @@ export function watchlistPage(ctx) {
 
   function mountError(err) { view.prepend(errorState(err, () => dv.load())); }
 
-  headerSlot.append(h('header', { class: 'fui-page-header entity-header' }, h('span', { class: 'fui-skeleton wl-sk-avatar' }), h('div', null, sk.line('180px', 26))));
+  headerSlot.append(personHeader({ id: me }, t('pages.watchlist.sub')));
   ctx.root.append(headerSlot, userTabs(me, 'watchlist'), view);
   // The search over this page, and a title's menu on it, change the list too.
   ctx.onCleanup(onWatchlistChange(() => dv.load()));

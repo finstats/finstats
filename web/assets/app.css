@@ -87,6 +87,12 @@ kbd {
 .sb-dot.bad { background: var(--critical); box-shadow: 0 0 0 3px color-mix(in srgb, var(--critical) 18%, transparent); }
 
 .entity-header { justify-content: flex-start; align-items: center; gap: 16px; }
+/* A figure on its way to another (morph.js): its pieces stand in their new places from the start and only move there, so
+   nothing beside it shifts; what is no longer said fades where it stood. */
+.figure__drawn { position: relative; display: inline-flex; line-height: var(--fm-odometer-line); }
+.figure__piece { display: inline-flex; white-space: pre; }
+.figure__ghost { position: absolute; top: 0; white-space: pre; pointer-events: none; }
+.entity-header__avatar { width: 56px; height: 56px; border-radius: 50%; flex: none; }
 .back-link { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 13px; }
 .back-link + * { margin-top: 8px; }
 .section-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 10px; }
@@ -100,7 +106,6 @@ kbd {
 .grid-2, .grid-3 { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
 .grid-3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 
-.is-stale { opacity: .45; transition: opacity var(--ease); pointer-events: none; }
 .fade-in { animation: fade var(--ease); }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
@@ -296,6 +301,7 @@ kbd {
 /* ------------------------------------------------------------ now playing */
 .np-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); }
 .np { display: flex; gap: 14px; padding: 12px; background: var(--bg-2); border: 1px solid var(--border-soft); border-radius: var(--radius); min-width: 0; }
+.np-wait-poster { flex: none; aspect-ratio: 2 / 3; height: fit-content; }
 .np-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .np-title { font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .np-title a { color: var(--text-strong); }
@@ -1674,7 +1680,6 @@ a.wl-poster:hover .fui-poster, a.wl-poster:focus-visible .fui-poster { outline: 
 .wl-remove { position: absolute; top: 6px; right: 6px; background: color-mix(in srgb, var(--bg-2) 88%, transparent); }
 .wl-remove:hover { background: var(--bg-2); }
 .wl-sk { aspect-ratio: 2 / 3; border-radius: 6px; }
-.wl-sk-avatar { width: 56px; height: 56px; border-radius: 50%; }
 @media (max-width: 520px) {
   .wl-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .wl-card { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
@@ -1710,7 +1715,7 @@ a.wl-poster:hover .fui-poster, a.wl-poster:focus-visible .fui-poster { outline: 
 
 /* Library health (Server → Library health) */
 .health-tiles { --tile: 180px; }
-.health-tiles .fui-stat-tile__foot { min-height: 34px; align-items: flex-start; }
+.health-tiles .fui-stat-tile__foot { min-height: 36px; align-items: flex-start; }
 .health-what { min-width: 220px; max-width: 460px; }
 .health-what > p { margin: 0; }
 .health-files { display: grid; gap: 10px; margin-top: 8px; }

@@ -5,6 +5,9 @@
 
 import { h, s, num, bytes, duration, durationExact, dayLabel, dayLabelLong, dayLabelYear, methodLabel, pct, clock, parseDay } from './dom.js';
 import { sortable, plainTable, chartTable } from './tables.js';
+import { columns } from './columns.js';
+import { morph, takeOver, showing, lerp } from './morph.js';
+import { play } from '../finmotion/core/motion.js';
 import { t, lang } from './i18n.js';
 
 export const TYPES = [
@@ -97,7 +100,9 @@ export function columnsChart({ daily, bucket = 'day', metric = 'watch_s', series
   if (used.length >= 2) wrap.append(legend(used));
 
   const H = 232, M = { l: 44, r: 8, t: 10, b: 24 };
-  let active = -1, geom = null, band = null;
+  // Asked for while the chart this one replaces is still on the page: once it draws, that one is gone.
+  const name = 'columns ' + series[0].key;
+  let active = -1, geom = null, band = null, drawn = null, before = takeOver(name);
 
   // y scale: time-aware steps for watch time (30m, 1h, 6h…), integers for plays
   let ticks, tickLabel;
@@ -113,46 +118,14 @@ export function columnsChart({ daily, bucket = 'day', metric = 'watch_s', series
   const top = ticks[ticks.length - 1];
 
   function draw(w) {
-    const pw = w - M.l - M.r, ph = H - M.t - M.b;
-    const slot = pw / rows.length;
-    const bw = Math.max(1.5, Math.min(24, slot * 0.68));
-    const gap = bw >= 5 ? 2 : 1;
-    const y = (v) => M.t + ph - (v / top) * ph;
+    if (drawn) drawn.stop();
+    drawn = columns({ name, before, w, H, M, ticks, top, tickLabel, measure: metric, labelRoom: 72, labelEdge: 24, order: series.map((x) => x.key),
+      items: rows.map((d) => ({ key: `${bucket} ${d.date}`, at: parseDay(d.date).getTime(), label: dayLabel(d.date), segs: used.map((x) => ({ id: x.key, color: x.color, v: val(d, x.key) })) })) });
+    before = null;   // another width is no other data
+    const { svg, under, slot, bw, pw, ph } = drawn;
     geom = { slot, pw };
-
-    const svg = s('svg', { width: w, height: H, viewBox: `0 0 ${w} ${H}`, 'aria-hidden': 'true' });
-    for (const t of ticks) {
-      const ty = Math.round(y(t)) + 0.5;
-      svg.append(s('line', { x1: M.l, x2: w - M.r, y1: ty, y2: ty, class: t === 0 ? 'axis-line' : 'grid-line' }));
-      svg.append(s('text', { x: M.l - 8, y: ty + 3.5, class: 'tick', 'text-anchor': 'end' }, tickLabel(t)));
-    }
     band = s('rect', { class: 'col-band', x: 0, y: M.t, width: Math.max(slot, bw + 4), height: ph, rx: 3, visibility: 'hidden' });
-    svg.append(band);
-
-    const every = Math.max(1, Math.ceil(rows.length / Math.max(2, Math.floor(pw / 72))));
-    rows.forEach((d, i) => {
-      const cx = M.l + slot * i + slot / 2;
-      let acc = 0;
-      const segs = used.map((t) => ({ t, v: val(d, t.key) })).filter((x) => x.v > 0);
-      segs.forEach((seg, k) => {
-        const y0 = y(acc); acc += seg.v; const y1 = y(acc);
-        const isTop = k === segs.length - 1;
-        let hgt = y0 - y1 - (isTop ? 0 : gap);
-        if (hgt < 0.75) hgt = 0.75;
-        const x = cx - bw / 2, yy = y0 - hgt - (isTop ? 0 : 0);
-        const topY = isTop ? y1 : y0 - hgt;
-        if (isTop) {
-          const r = Math.min(4, bw / 2, Math.max(0, y0 - topY));
-          svg.append(s('path', { style: { fill: seg.t.color }, d:
-            `M${x},${y0} V${topY + r} Q${x},${topY} ${x + r},${topY} H${x + bw - r} Q${x + bw},${topY} ${x + bw},${topY + r} V${y0} Z` }));
-        } else {
-          svg.append(s('rect', { x, y: yy, width: bw, height: hgt, style: { fill: seg.t.color } }));
-        }
-      });
-      if (i % every === 0 && cx + 24 < w) {
-        svg.append(s('text', { x: cx, y: H - 6, class: 'tick', 'text-anchor': 'middle' }, dayLabel(d.date)));
-      }
-    });
+    under.append(band);
 
     const hit = s('rect', { x: M.l, y: M.t, width: pw, height: ph, fill: 'transparent' });
     hit.addEventListener('pointermove', (e) => {
@@ -162,6 +135,7 @@ export function columnsChart({ daily, bucket = 'day', metric = 'watch_s', series
     hit.addEventListener('pointerleave', () => { if (document.activeElement !== wrap) setActive(-1); });
     svg.append(hit);
     plot.replaceChildren(svg);
+    drawn.shownBy(svg);
     if (active >= 0) setActive(active);
   }
 
@@ -225,7 +199,7 @@ export function heatmap({ data, metric = 'plays' }) {
     [HEAT_EMPTY, ...HEAT_RAMP].map((c) => h('span', { class: 'heat-swatch', style: { background: c } })), h('span', null, t('charts.more'))));
 
   const L = 34, T = 4, B = 20, G = 2, CH = 20;
-  let cells = [], active = null, cw = 0;
+  let cells = [], active = null, cw = 0, before = takeOver('heat ' + metric);
   const color = (v) => (v <= 0 ? HEAT_EMPTY : HEAT_RAMP[Math.min(HEAT_RAMP.length - 1, Math.floor((v / max) * HEAT_RAMP.length - 1e-9))]);
   const hour = (x) => String(x).padStart(2, '0') + ':00';
 
@@ -234,6 +208,7 @@ export function heatmap({ data, metric = 'plays' }) {
     const Hh = T + 7 * CH + 6 * G + B;
     const svg = s('svg', { width: w, height: Hh, viewBox: `0 0 ${w} ${Hh}`, 'aria-hidden': 'true' });
     cells = [];
+    const colors = [];
     for (let d = 0; d < 7; d++) {
       const y = T + d * (CH + G);
       svg.append(s('text', { x: 0, y: y + CH / 2 + 3.5, class: 'tick' }, DAYS[d]));
@@ -243,6 +218,7 @@ export function heatmap({ data, metric = 'plays' }) {
         const rect = s('rect', { x: L + hr * (cw + G), y, width: Math.max(1, cw), height: CH, rx: 3, style: { fill: color(v) }, class: 'heat-cell' });
         rect.addEventListener('pointerenter', () => setActive(d, hr));
         cells[d][hr] = rect;
+        colors.push(color(v));
         svg.append(rect);
       }
     }
@@ -251,6 +227,10 @@ export function heatmap({ data, metric = 'plays' }) {
     }
     svg.addEventListener('pointerleave', () => { if (document.activeElement !== wrap) setActive(null); });
     plot.replaceChildren(svg);
+    // Each hour goes from the colour it had: the same hours stand in the same places whatever the range.
+    if (before) cells.flat().forEach((rect, i) => { if (before[i] !== colors[i]) play(rect, [{ fill: before[i] }, { fill: colors[i] }], 'glide', { fill: 'none' }); });
+    before = null;
+    showing('heat ' + metric, svg, () => colors);
   }
 
   function setActive(d, hr) {
@@ -297,17 +277,21 @@ export function heatmapTable({ data }) {
 export function stackedBar(items, { ariaLabel = '' } = {}) {
   const total = items.reduce((a, b) => a + (b.value || 0), 0);
   if (total <= 0) return h('div', { class: 'fui-empty--chart' }, t('plays_table.empty_range'));
+  // Drawn again, each part goes from the share it had, a new one from nothing.
+  const before = takeOver('parts ' + ariaLabel), shares = Object.fromEntries(items.map((it) => [it.label, (it.value || 0) / total]));
   const bar = h('div', { class: 'sbar', role: 'group', 'aria-label': ariaLabel },
     items.filter((it) => it.value > 0).map((it) => {
-      const seg = h('div', { class: 'sbar-seg', tabindex: 0, style: { flexGrow: String(it.value), background: it.color },
+      const seg = h('div', { class: 'sbar-seg', tabindex: 0, style: { flexGrow: String(it.value / total), background: it.color },
         'aria-label': `${it.label}: ${it.display}, ${pct(it.value / total, 1)}` });
       const show = () => showTip(seg.getBoundingClientRect(), tipRows(it.label, [{ color: it.color, value: it.display, label: pct(it.value / total, 1) }]));
       seg.addEventListener('pointerenter', show);
       seg.addEventListener('focus', show);
       seg.addEventListener('pointerleave', hideTip);
       seg.addEventListener('blur', hideTip);
+      if (before) play(seg, [{ flexGrow: before[it.label] || 0 }, { flexGrow: it.value / total }], 'glide', { fill: 'none' });
       return seg;
     }));
+  showing('parts ' + ariaLabel, bar, () => shares);
   return h('div', { class: 'sbar-wrap' }, bar,
     h('ul', { class: 'legend legend-values' }, items.map((it) => h('li', null,
       h('span', { class: 'legend-swatch', style: { background: it.color } }),
@@ -376,34 +360,18 @@ export function simpleColumns({ rows, unit = (n) => t('charts.items', { count: n
   const H = 200, M = { l: 40, r: 8, t: 10, b: 24 };
   const ticks = [...new Set(niceTicks(max).map((t) => Math.ceil(t)))];
   const top = ticks[ticks.length - 1] || 1;
-  let active = -1, geom = null, band = null;
+  let active = -1, geom = null, band = null, drawn = null, before = takeOver(ariaLabel);
   const fmt = unit; // the number with its word, in the form its language gives that number
 
   function draw(w) {
-    const pw = w - M.l - M.r, ph = H - M.t - M.b;
-    const slot = pw / data.length;
-    const bw = Math.max(1.5, Math.min(24, slot * 0.68));
-    const y = (v) => M.t + ph - (v / top) * ph;
+    if (drawn) drawn.stop();
+    drawn = columns({ name: ariaLabel, before, w, H, M, ticks, top, tickLabel: num, measure: '', labelRoom: 64, labelEdge: 20, order: ['one'],
+      items: data.map((d) => ({ key: d.title || d.label, label: d.label, segs: [{ id: 'one', color: SINGLE, v: Number(d.value) || 0 }] })) });
+    before = null;   // another width is no other data
+    const { svg, under, slot, bw, pw, ph } = drawn;
     geom = { slot };
-    const svg = s('svg', { width: w, height: H, viewBox: `0 0 ${w} ${H}`, 'aria-hidden': 'true' });
-    for (const t of ticks) {
-      const ty = Math.round(y(t)) + 0.5;
-      svg.append(s('line', { x1: M.l, x2: w - M.r, y1: ty, y2: ty, class: t === 0 ? 'axis-line' : 'grid-line' }));
-      svg.append(s('text', { x: M.l - 8, y: ty + 3.5, class: 'tick', 'text-anchor': 'end' }, num(t)));
-    }
     band = s('rect', { class: 'col-band', x: 0, y: M.t, width: Math.max(slot, bw + 4), height: ph, rx: 3, visibility: 'hidden' });
-    svg.append(band);
-    const every = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor(pw / 64))));
-    data.forEach((d, i) => {
-      const cx = M.l + slot * i + slot / 2;
-      const v = Number(d.value) || 0;
-      if (v > 0) {
-        const y0 = y(0), y1 = Math.min(y(v), y0 - 0.75), x = cx - bw / 2;
-        const r = Math.min(4, bw / 2, Math.max(0, y0 - y1));
-        svg.append(s('path', { style: { fill: SINGLE }, d: `M${x},${y0} V${y1 + r} Q${x},${y1} ${x + r},${y1} H${x + bw - r} Q${x + bw},${y1} ${x + bw},${y1 + r} V${y0} Z` }));
-      }
-      if (i % every === 0 && cx + 20 < w) svg.append(s('text', { x: cx, y: H - 6, class: 'tick', 'text-anchor': 'middle' }, d.label));
-    });
+    under.append(band);
     const hit = s('rect', { x: M.l, y: M.t, width: pw, height: ph, fill: 'transparent' });
     hit.addEventListener('pointermove', (e) => {
       const r = hit.getBoundingClientRect();
@@ -412,6 +380,7 @@ export function simpleColumns({ rows, unit = (n) => t('charts.items', { count: n
     hit.addEventListener('pointerleave', () => { if (document.activeElement !== wrap) setActive(-1); });
     svg.append(hit);
     plot.replaceChildren(svg);
+    drawn.shownBy(svg);
     if (active >= 0) setActive(active);
   }
   function setActive(i) {
@@ -602,10 +571,11 @@ export function radarChart(buckets, { metric = 'watch_s', ariaLabel = t('charts.
   const pts = data.map((d, i) => at(i, rOf(d)));
   const fmt = (d) => (metric === 'watch_s' ? duration(d.watch_s) : t('terms.play', { count: d.plays }));
 
+  const before = takeOver('radar ' + ariaLabel), area = s('polygon', { class: 'radar-area' });
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'radar-svg', role: 'img', 'aria-hidden': 'true' },
     [0.25, 0.5, 0.75, 1].map((k) => s('polygon', { points: ring(k), class: 'radar-ring' })),
     data.map((_, i) => { const [x, y] = at(i, R); return s('line', { x1: cx, y1: cy, x2: x.toFixed(1), y2: y.toFixed(1), class: 'radar-spoke' }); }),
-    s('polygon', { points: pts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' '), class: 'radar-area' }),
+    area,
     data.map((d, i) => {
       const [lx, ly] = at(i, R + 16);
       const anchor = Math.abs(lx - cx) < 8 ? 'middle' : lx > cx ? 'start' : 'end';
@@ -617,6 +587,20 @@ export function radarChart(buckets, { metric = 'watch_s', ariaLabel = t('charts.
   // generous invisible targets: a 9 px dot is a pinpoint
   const hits = pts.map(([x, y], i) => { const c = s('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: 14, class: 'radar-hit' }); svg.append(c); return c; });
 
+  // Drawn again, the shape goes from the one before it: each corner from as far out as that shape reached that way.
+  const reach = data.map(rOf), start = reach.map((v, i) => (before ? before(i / n) : v));
+  let now = reach;
+  morph((p) => {
+    now = reach.map((v, i) => lerp(start[i], v, p));
+    const corners = now.map((v, i) => at(i, v).map((c) => c.toFixed(1)));
+    area.setAttribute('points', corners.map((c) => c.join(',')).join(' '));
+    corners.forEach(([x, y], i) => { dots[i].setAttribute('cx', x); dots[i].setAttribute('cy', y); });
+  });
+  // How far out the shape reaches at a part of the way round: on a corner its own, between two on the straight line.
+  const reachAt = (turn) => {
+    const i = Math.floor(turn * n + 1e-9) % n, part = Math.max(0, turn * n - i), a = now[i], b = now[(i + 1) % n], step = (2 * Math.PI) / n;
+    return part < 1e-6 ? a : (a * b * Math.sin(step)) / (a * Math.sin(part * step) + b * Math.sin((1 - part) * step));
+  };
   const wrap = h('div', { class: 'chart radar', tabindex: 0, role: 'group', 'aria-label': arrowsAria(ariaLabel) }, svg);
   let active = -1;
   function setActive(i) {
@@ -635,5 +619,6 @@ export function radarChart(buckets, { metric = 'watch_s', ariaLabel = t('charts.
     else if (e.key === 'Escape') setActive(-1);
   });
   wrap.addEventListener('blur', () => setActive(-1));
+  showing('radar ' + ariaLabel, wrap, () => reachAt);
   return wrap;
 }

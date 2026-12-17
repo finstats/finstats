@@ -2115,6 +2115,15 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 6. Clearing the cache bumps a generation and aborts what is on its way, so an answer from before a sign-out or a write is
    never stored. Pages join a prefetch already in flight (`shareRequestsOf`); only the prefetcher's requests can be
    joined, because a page's signal dies with the page.
+7. **What waits has the size of what comes** (the owner, 2026-12-17: the tiles of a profile "jump a bit when the content
+   inside them loads [...] This makes the product feel cheap"). A placeholder is made of the parts it stands in for, with a
+   bar where each text will be: FinUI's `sk.tiles` is the stat tile itself (three loose bars were 1.6 px short of it on
+   every page), `personHeader` is one function for a person's header known and unknown, and one's own name is known before
+   any answer. A browser check measures them against the real thing. Only a title's and a credited person's hero may
+   differ, whose height is what is written in it.
+8. **A new range never dims or blanks the page** (the owner, the same day: "Just wait until it loads"). What is there stays
+   until the answer is here. A view fades in once: the class goes when the fade has ended, because a card that another view
+   slots in again at every range (what is downloading) faded in from nothing each time.
 
 ## Settings and Server pages (`pages/settings.js`, `settings/*.js`, `pages/server.js`, `sections.js`)
 
@@ -2308,6 +2317,16 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    `fm-arrive`, `fm-develop`, `fm-light`, `fm-gathers`, `fm-film`), because FinStats redraws its pages.
 5. It comes as FinUI does, a Cargo dependency by commit ("FinUI" 5); the QA stage `finmotion` runs its QA
    (`../finmotion/qa`) and fails while FinStats is built with another commit.
+6. **What is drawn again goes from what it showed** (`morph.js`, `columns.js`; the owner, 2026-12-17: "morph the graph
+   instead of loading a new one"). A chart takes over from the one of its name while that one is still on the page
+   (`takeOver`, asked when it is made: by the time it draws, the old one is gone), halfway through a movement too. Columns
+   are matched by the days they stand for and every other slides in or out along the same stretch of time, so another range
+   reads as looking closer or further out; the scale moves with them unless it counts something else. The heatmap goes by
+   colour, the parts of a bar by share, the genres by reach, a sparkline by height.
+7. **A figure is moved unit by unit**: in "39h 55m" becoming "6d 14h" the hours stay hours, roll and slide to their place,
+   and the minutes fade. FinMotion's odometer matches from the right, character by character, so letters were swapped where
+   they stood and the width changed with them. The figure has its new width from the start and only transforms move, so
+   nothing beside it shifts. It replaces FinMotion's `stat-tile` part (`MOVES`) and would fit better there.
 
 ## Simple mode (`js/simple/`, `simple.css`, `simple-tokens.css`)
 
@@ -2371,6 +2390,10 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    second per beat). A poll never repaints it; it only corrects the position when that means something (pause, server > 3 s
    ahead or > 15 s behind; clients report to Jellyfin roughly every 10 s), and even then by setting it one short so the
    change lands on the next beat. Painting from the poll is what made the clock stutter.
+2. **The block opens at the size it will have** (the owner, 2026-12-17). How many streams there are is known before the
+   answer: `/api/auth/me` says it (`user.now_playing`, the same people `/now-playing` would show, nothing through a key
+   that may not ask), and after that the status bar's live count (`notePlaying`, `expectPlaying`). No stream is the quiet
+   box at once, and each stream is a placeholder card. One placeholder whatever was playing looked like somebody playing.
 
 ## Image and data folder (`Dockerfile`, `docker-entrypoint.sh`, `main.rs`, `db.rs`)
 

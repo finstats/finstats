@@ -4,6 +4,15 @@
 import { h, mount, clock } from './dom.js';
 import { api, isAbort } from './api.js';
 import { follow } from './live.js';
+import { state } from './state.js';
+
+// How many streams the next answer will hold, as last heard: an answer of the block itself, the status bar's count (live
+// on every page), or what sign-in said. It belongs to the person it was said to.
+let heard = { user: null, n: 0 };
+/** Somebody has just said how many streams this person is shown. */
+export const notePlaying = (n) => { heard = { user: state.user, n: n || 0 }; };
+/** How many streams to expect before the answer is here, so the block opens at the size it will have. */
+export const expectPlaying = () => (heard.user === state.user ? heard.n : (state.user && state.user.now_playing) || 0);
 
 /**
  * The live "Now playing" block. The server is asked every few seconds; in between, the clock and
@@ -87,16 +96,17 @@ export function followNowPlaying(ctx, { paint, failed = () => {} }) {
   // An answer asked for before the live channel last spoke is older than what it said, and the channel speaks only on
   // change: painted after it, a play that had ended kept its card until something else happened.
   let pushes = 0;
+  const take = (d) => { notePlaying((d.sessions || []).length); paint(d); };
   async function load() {
     const asked = pushes;
     try {
       const d = await api.get('/now-playing', null, { signal: ctx.signal });
-      if (asked === pushes) paint(d);
+      if (asked === pushes) take(d);
     } catch (e) {
       if (isAbort(e) || e.status === 401) return;
       failed(e);
     }
   }
   load();
-  follow('now_playing', { poll: load, every: 5000, onData: (d) => { pushes += 1; paint(d); }, signal: ctx.signal });
+  follow('now_playing', { poll: load, every: 5000, onData: (d) => { pushes += 1; take(d); }, signal: ctx.signal });
 }

@@ -3,7 +3,7 @@
 import { h, icon, duration, durationExact, dateTime, clockTime } from '../dom.js';
 import { api } from '../api.js';
 import { replaceQuery } from '../router.js';
-import { dataView, keepFocus, nameHeader, sk, avatar, poster, emptyState, errorState } from '../components.js';
+import { dataView, keepFocus, nameHeader, personHeader, sk, poster, emptyState, errorState } from '../components.js';
 import { userTabs } from './users.js';
 import { button } from '../../finui/components/button/button.js';
 import { t, lang } from '../i18n.js';
@@ -52,9 +52,7 @@ export function timelinePage(ctx) {
 
   function paintHeader(u) {
     ctx.title(t('pages.timeline.title_of', { name: u.name }));
-    headerSlot.replaceChildren(h('header', { class: 'fui-page-header entity-header' },
-      avatar(u.id, u.name, { size: 56, hasImage: u.has_image }),
-      h('div', null, h('h1', { class: 'fui-page-header__title' }, u.name), h('p', { class: 'fui-page-header__sub' }, t('pages.timeline.sub')))));
+    headerSlot.replaceChildren(personHeader(u, t('pages.timeline.sub')));
   }
 
   function paintFilter(libraries) {
@@ -116,7 +114,7 @@ export function timelinePage(ctx) {
     return box;
   }
 
-  headerSlot.append(h('header', { class: 'fui-page-header entity-header' }, h('span', { class: 'fui-skeleton', style: { width: '56px', height: '56px', borderRadius: '50%' } }), h('div', null, sk.line('180px', 26))));
+  headerSlot.append(personHeader({ id }, t('pages.timeline.sub')));
   ctx.root.append(headerSlot, userTabs(id, 'timeline'), filterSlot, view);
   dv.load();
 }

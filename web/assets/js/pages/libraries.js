@@ -89,7 +89,7 @@ function makeupSlot(ctx, ownLibrary = '') {
   const body = h('div', { class: 'makeup' });
   const dv = dataView({
     container: body, signal: ctx.signal,
-    skeleton: () => [sk.tiles(3), h('div', { class: 'grid-3' }, sk.cardRows(4), sk.cardRows(4), sk.cardRows(4))],
+    skeleton: () => [sk.tiles(3, { cls: 'fui-stat-tile__grid--three' }), h('div', { class: 'grid-3' }, sk.cardRows(4), sk.cardRows(4), sk.cardRows(4))],
     fetch: () => loadMakeup(picked, ctx.signal),
     // An older server, or an answer that failed: the whole section goes, heading and picker with it.
     render: (d) => { section.hidden = !d; return libraryInsights(d); },
@@ -119,11 +119,11 @@ export function libraryPage(ctx) {
   const id = ctx.params.id;
   ctx.title(t('pages.libraries.library'));
   let days = readDays(ctx.query);
-  const headerSlot = h('div', null, pageHeader(sk.line('200px', 26)));
+  const headerSlot = h('div', null, pageHeader(sk.line('200px', 22), sk.line('260px', 10), h('span', { class: 'fui-skeleton lib-art lib-art-lg' })));
   const view = h('div', { class: 'stack' });
   const dv = dataView({
     container: view, signal: ctx.signal,
-    skeleton: () => [sk.cardBlock(260), sk.cardRows(5)],
+    skeleton: () => [sk.tiles(3, { cls: 'fui-stat-tile__grid--three', hint: false }), sk.cardBlock(260), sk.cardRows(5)],
     fetch: () => loadLibrary(id, days, ctx.signal),
     onError: () => nameHeader(headerSlot, t('pages.libraries.library')),
     render: (d) => {
@@ -198,7 +198,7 @@ export function libraryTitlesPage(ctx) {
   const id = ctx.params.id;
   const f = titlesFilter(ctx.query);
   ctx.title(t('pages.libraries.library'));
-  const headerSlot = h('div', null, pageHeader(sk.line('200px', 26)));
+  const headerSlot = h('div', null, pageHeader(sk.line('200px', 22), t('pages.libraries.everything_in_it')));
   const back = h('a', { class: 'back-link', href: `/libraries/${idPath(id)}` }, icon('chevronLeft', 14), t('pages.libraries.library'));
   const view = h('div', { class: 'stack' });
   let observer = null;

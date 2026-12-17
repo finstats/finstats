@@ -224,7 +224,7 @@ export function healthView(ctx) {
 
   const dv = dataView({
     container: view, signal: ctx.signal,
-    skeleton: () => [sk.tiles(4), sk.tableRows(6)],
+    skeleton: () => [sk.tiles(Object.keys(KINDS).length, { cls: 'health-tiles' }), sk.tableRows(6)],
     fetch: () => loadPage(f, ctx.signal),
     render: ({ summary: s, list }) => {
       if (!s.computed_at) {

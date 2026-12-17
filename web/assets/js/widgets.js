@@ -3,7 +3,7 @@
 import { h, icon, num, compact, bytes, duration, durationExact, clock, bitrate, humanize, episodeCode, store, mount, relTime, dateTime, dayLabelLong, languageName, pct } from './dom.js';
 import { columnsChart, columnsTable, heatmap, heatmapTable, sparkline, bucketList, libBucketList, simpleColumns, simpleColumnsTable, radarChart } from './charts.js';
 import { card, chartCard, segmented, statTile, poster, avatar, methodBadge, facts, sk } from './components.js';
-import { nowPlayingView, followNowPlaying } from './nowplaying.js';
+import { nowPlayingView, followNowPlaying, expectPlaying } from './nowplaying.js';
 import { rangeLong, can } from './state.js';
 import { button } from '../finui/components/button/button.js';
 import { typed } from './menus.js';
@@ -111,8 +111,14 @@ export function nowPlayingCard(sn) {
  *  draw this, so both narrow, tick and fall back the same way. `el` goes on the page; `start()` once it is there. */
 export function nowPlayingSection(ctx, { title = t('terms.now_playing'), id } = {}) {
   const count = h('span', { class: 'fui-badge--count mono', hidden: true });
-  const body = h('div', { class: 'np-wrap' }, h('div', { class: 'np-grid' }, h('div', { class: 'np fui-skeleton--wide' }, h('span', { class: 'fui-skeleton fui-skeleton--poster' }),
-    h('div', { class: 'fui-skeleton__lines' }, sk.line('50%', 14), sk.line('35%'), sk.line('80%', 8)))));
+  // It opens at the size it will have: a placeholder for each stream there is, or the quiet box when there is none. One
+  // placeholder whatever was playing looked like somebody playing, and then took the page up with it as it went.
+  const waiting = expectPlaying();
+  const placeholder = () => h('div', { class: 'np' }, h('span', { class: 'fui-skeleton fui-poster--np np-wait-poster' }),
+    h('div', { class: 'np-main' }, h('div', { class: 'np-title' }, sk.line('50%', 13)), h('div', { class: 'np-sub' }, sk.line('35%', 10)), h('div', { class: 'np-user' }, sk.line('45%', 20)),
+      h('div', { class: 'np-badges' }, [34, 58, 96, 62, 52, can('see_network') ? 74 : 0].filter(Boolean).map((w) => h('span', { class: 'fui-chip mono' }, sk.line(`${w}px`, 8)))),
+      h('div', { class: 'np-progress' }, h('div', { class: 'fui-meter fui-meter--wide' }), h('span', { class: 'mono np-time' }, sk.line('70px', 8)))));
+  const body = h('div', { class: 'np-wrap' }, waiting ? h('div', { class: 'np-grid' }, Array.from({ length: waiting }, placeholder)) : nowPlayingList([]));
   let first = true;
   const live = nowPlayingView({ list: nowPlayingList, parts: (card) => ({ clock: card.querySelector('.np-time'), bar: card.querySelector('.np-progress .fui-meter'), fill: card.querySelector('.np-progress .fui-meter__fill') }) }); // ticks every second between the polls
   ctx.onCleanup(() => live.destroy());

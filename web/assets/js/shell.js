@@ -4,6 +4,7 @@
 import { h, icon, relTime, dateTime, mount, logo } from './dom.js';
 import { api, isAbort } from './api.js';
 import { follow } from './live.js';
+import { notePlaying } from './nowplaying.js';
 import { state, hasUnseenVersion, onVersionSeen, noteRunningVersion, can, themeChoice, setTheme, mobileNavChoice, onMobileNavChange, desktopNavChoice, setDesktopNav, onDesktopNavChange, searchMode } from './state.js';
 import { hasPipeline } from './pages/pipeline.js';
 import { navigate, onRouteChange, canGoBack, pageBehind } from './router.js';
@@ -182,6 +183,7 @@ function buildShell() {
     const ok = !!sum.collector_ok;
     sbDot.className = 'sb-dot ' + (ok ? 'ok' : 'bad');
     const n = sum.active_sessions || 0;
+    notePlaying(n);
     sbStream.lastChild.textContent = ok ? t('statusbar.streaming', { count: n }) : t('statusbar.collector_offline');
     sbStream.title = !ok ? t('statusbar.offline_title')
       : sum.collector_live ? t('statusbar.pushing_title') : t('statusbar.go_now_playing');

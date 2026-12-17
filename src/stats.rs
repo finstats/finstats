@@ -1954,6 +1954,11 @@ pub fn now_playing_for(marked: &[Value], user: &AuthUser) -> Value {
     json!({ "sessions": sessions })
 }
 
+/// How many streams [`now_playing_for`] shows one person: everybody's, or their own.
+pub fn streams_of(app: &App, user_id: &str, see_everyone: bool) -> usize {
+    app.live.read().unwrap().iter().filter(|s| see_everyone || s["user_id"].as_str() == Some(user_id)).count()
+}
+
 pub async fn now_playing(State(app): State<App>, user: AuthUser) -> ApiResult {
     Ok(Json(now_playing_for(&marked_live(&app).await, &user)))
 }
@@ -1980,7 +1985,7 @@ pub async fn summary_for(app: &App, user: &AuthUser) -> Result<Value> {
     let active = if user.perms.see_everyone {
         collector.active_sessions
     } else {
-        app.live.read().unwrap().iter().filter(|s| s["user_id"].as_str() == Some(user.id.as_str())).count()
+        streams_of(app, &user.id, false)
     };
     Ok(json!({
         "active_sessions": active, "plays_total": plays, "last_sync_at": last_sync,

@@ -57,7 +57,7 @@ export function profileAllTime({ userId, signal }) {
   const problem = h('div');
 
   async function load(first) {
-    if (first) { mount(tiles, sk.tiles(3)); mount(showsEl, sk.cardRows(4)); }
+    if (first) { mount(tiles, sk.tiles(3, { cls: 'fui-stat-tile__grid--three' })); mount(showsEl, sk.cardRows(4)); }
     try { data = await api.get(`/users/${encodeURIComponent(userId)}/shows`, null, { signal }); paint(); }
     catch (e) { if (isAbort(e) || e.status === 401) return; if (first) { mount(tiles, ''); mount(showsEl, errorState(e, () => load(true))); } }
   }

@@ -2,7 +2,7 @@ import { h, icon, num, durEl, relEl, compact, duration, durationExact } from '..
 import { api, soft } from '../api.js';
 import { readDays, saveDays, can, isAdmin, state } from '../state.js';
 import { replaceQuery } from '../router.js';
-import { pageHeader, card, filterBar, dataView, nameHeader, sk, avatar, emptyState, topList, chip, playsTable, statTile } from '../components.js';
+import { pageHeader, card, filterBar, dataView, nameHeader, personHeader, sk, avatar, emptyState, topList, chip, playsTable, statTile } from '../components.js';
 import { activityCard, heatmapCard, genresCard, groupsCard } from '../widgets.js';
 import { bucketList, methodsBar } from '../charts.js';
 import { openPlayModal } from '../playmodal.js';
@@ -99,6 +99,9 @@ export function userPage(ctx) {
     }).load();
   }
 
+  // Their year, for an administrator looking at somebody else: known before they are, so it waits in its place.
+  const recapLink = () => (isAdmin() && state.user && id !== state.user.id ? button({ variant: 'ghost', size: 'sm', class: 'entity-action', href: `/recap?user=${encodeURIComponent(id)}` }, icon('recap', 14), t('pages.users.open_recap')) : null);
+
   const dv = dataView({
     container: view, signal: ctx.signal,
     skeleton: () => [sk.tiles(4), sk.cardBlock(260), h('div', { class: 'grid-2' }, sk.cardRows(4), sk.cardRows(4))],
@@ -107,12 +110,8 @@ export function userPage(ctx) {
     render: ({ detail: d, recent, groups }) => {
       const u = d.user;
       ctx.title(u.name);
-      headerSlot.replaceChildren(h('header', { class: 'fui-page-header entity-header' },
-        avatar(u.id, u.name, { size: 56, hasImage: u.has_image }),
-        h('div', null, h('h1', { class: 'fui-page-header__title' }, u.name),
-          isAdmin() && state.user && u.id !== state.user.id ? button({ variant: 'ghost', size: 'sm', class: 'entity-action', href: `/recap?user=${encodeURIComponent(u.id)}` }, icon('recap', 14), t('pages.users.open_recap')) : null,
-          h('p', { class: 'fui-page-header__sub' }, [u.is_admin ? t('nav.role_admin') : t('pages.users.role_user'), u.is_disabled ? t('pages.users.disabled_lower') : null, u.removed ? t('pages.users.removed') : null].filter(Boolean).join(' · '),
-            u.last_activity_at ? [' · ', ...tParts('pages.users.last_seen', { when: relEl(u.last_activity_at, '') })] : null))));
+      headerSlot.replaceChildren(personHeader(u, [[u.is_admin ? t('nav.role_admin') : t('pages.users.role_user'), u.is_disabled ? t('pages.users.disabled_lower') : null, u.removed ? t('pages.users.removed') : null].filter(Boolean).join(' · '),
+        u.last_activity_at ? [' · ', ...tParts('pages.users.last_seen', { when: relEl(u.last_activity_at, '') })] : null], recapLink()));
       const tot = d.totals || {};
       return [
         h('div', { class: 'fui-stat-tile__grid' },
@@ -145,7 +144,7 @@ export function userPage(ctx) {
   // Streaks and show progress cover all time and load on their own. The streaks sit under the header;
   // the shows card is slotted into the page further down (the same node on every re-render).
   ctx.root.append(headerSlot, userTabs(id, 'overview'), allTime.tiles, filterBar({ days, signal: ctx.signal, onDays: (v) => { days = v; saveDays(v); replaceQuery({ days }); dv.load(); } }), view);
-  headerSlot.append(h('header', { class: 'fui-page-header entity-header' }, h('span', { class: 'fui-skeleton', style: { width: '56px', height: '56px', borderRadius: '50%' } }), h('div', null, sk.line('180px', 26))));
+  headerSlot.append(personHeader({ id }, null, recapLink()));
   dv.load();
 }
 
