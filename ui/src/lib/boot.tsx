@@ -11,7 +11,7 @@ import { Dialogs } from './dialogs';
 import { t } from './i18n';
 import { startPrefetching } from './prefetch';
 import { type LayoutProps, navigate, Router, start } from './router';
-import { applyTheme, type Me, resetCaches, running, state } from './state';
+import { applyTheme, followDevice, type Me, resetCaches, running, state } from './state';
 
 interface Boot {
   /** The menus and whatever else stands around a page. */
@@ -32,6 +32,7 @@ export async function boot({ Layout, extras: Extras, top }: Boot): Promise<void>
     navigate(location.pathname + location.search, { replace: true });
   });
   applyTheme();   // theme.ts already set the page's colours; this points the browser's own bar at the same choice
+  followDevice();
 
   const app = document.getElementById('app')!;
   const draw = createRoot(app);

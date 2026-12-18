@@ -2324,6 +2324,12 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    `shell.tsx`: three stops Light · Device · Dark, a `role="slider"`; click, drag or keys; its knob's icon animates in, never
    with reduced motion) keeps the choice in `localStorage` (`finstats.theme`, absent = Device), which `theme.ts` (a classic,
    blocking script in both pages' `<head>`) puts on `<html data-theme>` before the first paint.
+5. **The theme changes at once** (2.5.1, the owner): what fades its colour on hover (links, buttons, segments, cards) faded
+   into the other theme too, each at its own pace. `atOnce` in `lib/state.ts` finishes the colour transitions a change has
+   started, for a choice and for the device's own turn (its `change` event); hover fades as before and the switch's knob
+   still moves. Not a stylesheet hold (`transition: none` while it changes): the device's event can come after the browser
+   has already started the fades, and the rule would sit in FinStats' CSS for what is a page's behaviour. QA: "the colours
+   change at once".
 
 ## FinUI (its own repository, `finui.rs`, `web.rs`, `appearance.rs`)
 
