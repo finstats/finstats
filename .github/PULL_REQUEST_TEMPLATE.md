@@ -10,7 +10,8 @@
 
 ## How it was checked
 
-<!-- What you ran and looked at. Screenshots for UI changes, with invented or blurred data. -->
+<!-- What you ran and looked at. Screenshots for UI changes, with invented or blurred data.
+     A pull request from a branch of this repository gets an image to try: ghcr.io/finstats/finstats:pr-<number>. -->
 
 ## Checklist
 
