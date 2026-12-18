@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-17 (2.5.0: the web UI, FinUI and FinMotion written as React in TypeScript and bundled in one step (`ui/`, `build.rs`, `tsx.rs`), pages that hold still while they load and charts that move into another range (`columns.tsx`, `morph.ts`), ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description, Patch notes answered and drawn a chunk at a time (`changelog-chunks.ts`); 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-18 (the QA suite public as `github.com/finstats/qa`, linked in as `qa`, and run by CI as an allowed failure; 2.5.0: the web UI, FinUI and FinMotion written as React in TypeScript and bundled in one step (`ui/`, `build.rs`, `tsx.rs`), pages that hold still while they load and charts that move into another range (`columns.tsx`, `morph.ts`), ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description, Patch notes answered and drawn a chunk at a time (`changelog-chunks.ts`); 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -89,7 +89,7 @@ finstats/
 
 Local only, never committed (git-ignored or excluded):
 ├── data/                         A real install's data folder (real users, IPs, Jellyfin key). Never read into docs/tests.
-├── qa/                           The local release gate (its own private repository), see §11
+├── qa/                           The release gate: a link to ../qa/finstats, the public QA repository, see §11
 ├── internal/                     Private dev log and notes
 ├── ux-rules.md                   Third-party UX reference copy
 └── target/
@@ -794,7 +794,7 @@ cargo test relink                                       # tests whose path match
 cargo test recap::tests::persona_prefers_the_most_distinctive_habit -- --exact
 cargo clippy --all-targets                              # warning budget in qa/baseline.json; add none
 
-# Local release gate (git-ignored qa/)
+# Release gate (qa/, a link to ../qa/finstats)
 qa/run.sh                                               # everyday gate (~70 s)
 qa/run.sh endurance                                     # torture + soak, before a release
 qa/run.sh <stage>                                       # static, api, browser, live, socket, docker, finui, finmotion, i18n, coverage, screenshots, serve, …
@@ -866,9 +866,11 @@ private temporary env files; ffmpeg's disposable token remains visible in its pr
 `FINSTATS_BENCHMARK_DOCKER_TESTS=1` opts into a stopped cached `alpine:3.22` fixture for Docker's missing-health/label
 metadata paths; it creates and removes only its own temporary containers. Default tests use no real Docker daemon.
 
-### 11.2 The QA suite (`qa/`, local and private)
+### 11.2 The QA suite (`qa/`, the QA repository)
 
-Git-ignored and kept in its own private repository (address only in `qa/README.md`). It builds a release binary and
+The `finstats/` folder of the public QA repository (`github.com/finstats/qa`, cloned as `../qa`; `../qa/link.sh` makes
+`qa` here a link to it, and `.gitignore` ignores `/qa`). Every value in it is invented. CI runs its everyday gate as the
+`qa` job of `docker.yml`, allowed to fail. It builds a release binary and
 Rust tools (`qa/tool`: `qa-seed` invented data, `qa-mock` Jellyfin / breakable Jellyfin / arr / notify sinks,
 `qa-check` static rules, `qa-load`), starts throwaway instances on fixed ports, and runs stages:
 
@@ -887,7 +889,8 @@ Rust tools (`qa/tool`: `qa-seed` invented data, `qa-mock` Jellyfin / breakable J
 | `coverage` | instrumented Rust + browser JS coverage, ratcheted in `qa/baseline.json` |
 | `screenshots` | retakes the docs' screenshots from showcase data |
 
-Never commit `qa/`. Add a check there for every bug fixed that unit tests cannot reach.
+Never commit `qa` here. Add a check there for every bug fixed that unit tests cannot reach; one that shows an embargoed
+security finding stays unpushed until its fix is released.
 
 ---
 

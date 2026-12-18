@@ -50,7 +50,7 @@ production code is written before a failing test asks for it.
 Then loop, in small steps (minutes, not hours), so a red bar always points at the last change. Pure logic (a guard, a
 parser, a permission rule) is tested in `#[cfg(test)]` modules next to the code (`cargo test`, ~0.5 s). Behaviour only
 observable from outside (an endpoint, an auth boundary, the collector on a real socket, wrong data from Jellyfin) gets its
-failing check in the local `qa/` suite first. A bug fixed is a bug that first gets a test reproducing it (Red), then the
+failing check in the `qa/` suite first. A bug fixed is a bug that first gets a test reproducing it (Red), then the
 fix (Green). Do not add production behaviour that no test named, and do not delete a test to make the bar green.
 
 ## Commands
@@ -174,13 +174,17 @@ developer files at the root: `README.md` (a short landing page: the pitch, the h
   and `.github/` holds the issue forms, the discussion forms (file name = category slug: `q-a`, `ideas`, `show-and-tell`)
   and the PR template. Keep their rules in step with this file, and do not add a second developer guide next to them.
 
-## Local QA suite
+## QA suite
 
-`qa/` (git-ignored, so it may not exist in a fresh clone) holds a local release gate: `qa/run.sh` runs static checks, an API
+`qa/` is the release gate, kept in the public QA repository (`github.com/finstats/qa`, checked out beside FinStats as
+`../qa` with `finstats/`, `finui/` and `finmotion/` folders; `../qa/link.sh` links `qa` here to `../qa/finstats`, and
+FinStats ignores `/qa`). Every value in it is invented, and its static stage holds it to the live database as it holds
+FinStats. CI runs its everyday gate on every push, as the `qa` job of `docker.yml`, allowed to fail: a feature lands here
+before its checks land there. `qa/run.sh` runs static checks, an API
 suite and a real-browser suite against a throwaway instance built from generated data. Run it before every release and add
 a check for every bug fixed. The database torture and the soak are not in it (minutes each, one after the other) but in
-`qa/run.sh endurance`: run that too before a release, and after work on the database or on anything long-running. It is a
-local tool and must never be committed; the same goes for `ux-rules.md`. Stages named in DECISIONS: `routes`, `i18n`,
+`qa/run.sh endurance`: run that too before a release, and after work on the database or on anything long-running. It is
+never committed here; nor is `ux-rules.md`. Stages named in DECISIONS: `routes`, `i18n`,
 `finui`, `finmotion`, `docker`, `screenshots`, the capacity stage, the light sweep, the static checks (em-dashes, the old
 home, mockups, `languages.svg`).
 
@@ -289,7 +293,8 @@ were: Data safety, Wrong answers, Stuck or stale screens, Privacy and access, Pe
 **Fixing**, in any mode:
 - One finding at a time, test-first: a unit test or a QA check seen red against the old code, then the fix. Each fix is
   its own `fix(<scope>):` commit, and `cargo test` passes on every commit.
-- Add the QA check for it to `qa/` and push that to the QA repository.
+- Add the QA check for it to `qa/` and commit it in the QA repository. That repository is public: a check that shows an
+  embargoed security finding stays unpushed until the fix is released, like everything else about the finding.
 - Changelog bullets go in the four checked languages: under **Security** if somebody could have misused it, otherwise
   Stability, Fixed or Performance ("Changelog" 6). Every `changelog/<tag>.md` is done before the release.
 - Update `DECISIONS.md` (the rule and why, never the exploit), `CONTEXT.md` and `../docs` as for any change.
