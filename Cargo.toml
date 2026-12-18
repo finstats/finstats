@@ -12,8 +12,8 @@ anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "matched-path", "ws"] }
 # The component library and how it moves, each in its own repository: the modules and styles the pages import, held in the
 # binary (`web.rs`). By commit: a change is pushed there first, and then named here.
-finui = { git = "https://github.com/finstats/finui", rev = "b4693d39925f7fc48d620cfb82ddc10037ff7761" }
-finmotion = { git = "https://github.com/finstats/finmotion", rev = "39f70437650e16c2fc9860aa45cceb9307505ebc" }
+finui = { git = "https://github.com/finstats/finui", rev = "5def7c8bd0b023762c1ca31c9e870bb4d1ec7f38" }
+finmotion = { git = "https://github.com/finstats/finmotion", rev = "2b977af33d812ce1570ce09d83010de8c0931369" }
 flate2 = "1"
 # The free room of the data folder, asked of the system before an update that needs it (`db::free_bytes`); in the build
 # already, as a dependency of nearly everything here.

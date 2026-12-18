@@ -57,6 +57,7 @@ export function PlacesCard({ places, onShow }: { places: WatchedPlace[]; onShow:
   return (
     <Card flush title={t('pages.security.places_title')}>
       <DataTable
+        wrapHeads
         className="places-table"
         rows={places}
         rowKey={(place) => place.label}

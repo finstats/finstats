@@ -1,13 +1,10 @@
-// Parts of a whole as one bar, and how plays reached their players.
+// Parts of a whole as one bar, and how plays reached their players: FinUI's stacked bar, its parts shifted by FinMotion.
 
-import { type FocusEvent, type PointerEvent, useRef } from 'react';
 import { PlainTable } from '@/components/ui/data-table';
 import { EmptyChart } from '@/components/ui/empty';
-import { hideTip, showTip, TipRows } from '@/components/ui/tooltip';
-import { play } from '@/finmotion/motion';
-import { num, pct } from '@/lib/format';
+import { StackedBar as Bar, type StackedPart } from '@/components/ui/stacked-bar';
+import { num } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { useMove, useSame } from '@/lib/morph';
 import type { Bucket } from '@/lib/types';
 import { Legend } from './legend';
 import { type Metric, written } from './scale';
@@ -25,62 +22,7 @@ export interface StackedBarItem {
 export function StackedBar({ items, ariaLabel }: { items: StackedBarItem[]; ariaLabel?: string }) {
   const total = items.reduce((sum, item) => sum + (item.value || 0), 0);
   if (total <= 0) return <EmptyChart>{t('plays_table.empty_range')}</EmptyChart>;
-  const parts = items.map((item) => ({ ...item, share: (item.value || 0) / total }));
-
-  return (
-    <div className="sbar-wrap">
-      <Bar parts={parts} ariaLabel={ariaLabel} />
-      <ul className="legend legend-values">
-        {parts.map(({ label, color, display, share }) => (
-          <li key={label}>
-            <span className="legend-swatch" style={{ background: color }} />
-            <span className="legend-name">{label}</span>
-            <span className="legend-value mono">{display}</span>
-            <span className="legend-pct mono">{pct(share, 1)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-type Part = StackedBarItem & { share: number };
-
-function Bar({ parts, ariaLabel }: { parts: Part[]; ariaLabel?: string }) {
-  // Given others, each part goes from the share it had, and a new one from nothing.
-  const bar = useRef<HTMLDivElement>(null);
-  const drawn = parts.filter(({ share }) => share > 0);
-  const shares = useSame(drawn.map(({ label, share }) => ({ label, share })));
-  useMove(shares, (before) => {
-    shares.forEach(({ label, share }, i) => {
-      const was = before.find((part) => part.label === label)?.share ?? 0;
-      play(bar.current!.children[i]!, [{ flexGrow: was }, { flexGrow: share }], 'glide', { fill: 'none' });
-    });
-  });
-
-  return (
-    <div ref={bar} className="sbar" role="group" aria-label={ariaLabel}>
-      {drawn.map(({ label, color, display, share }) => {
-        const show = (event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) => showTip(
-          event.currentTarget.getBoundingClientRect(),
-          <TipRows title={label} rows={[{ color, value: display, label: pct(share, 1) }]} />,
-        );
-        return (
-          <div
-            key={label}
-            className="sbar-seg"
-            tabIndex={0}
-            style={{ flexGrow: share, background: color }}
-            aria-label={`${label}: ${display}, ${pct(share, 1)}`}
-            onPointerEnter={show}
-            onFocus={show}
-            onPointerLeave={hideTip}
-            onBlur={hideTip}
-          />
-        );
-      })}
-    </div>
-  );
+  return <Bar label={ariaLabel ?? ''} parts={items} />;
 }
 
 /** How much was played directly, remuxed and transcoded. */
@@ -121,6 +63,7 @@ export function ClientMethods({ rows: given }: { rows: ClientMethodsRow[] | null
   return (
     <PlainTable
       dense
+      wrapHeads
       className="cm-table"
       rows={rows}
       rowKey={(row) => row.client ?? ''}
@@ -154,13 +97,6 @@ export function ClientMethods({ rows: given }: { rows: ClientMethodsRow[] | null
 }
 
 function Split({ row }: { row: ClientMethodsRow }) {
-  const total = totalOf(row);
-  const words = PARTS.map(({ label, of }) => `${label} ${pct(of(row) / total)}`).join(', ');
-  return (
-    <span className="sbar sbar-sm" role="img" aria-label={words}>
-      {PARTS.filter(({ of }) => of(row) > 0).map(({ key, color, of }) => (
-        <span key={key} className="sbar-seg" style={{ flexGrow: of(row), background: color }} />
-      ))}
-    </span>
-  );
+  const parts: StackedPart[] = PARTS.map(({ label, color, of }) => ({ label, color, value: of(row) }));
+  return <Bar size="sm" label={row.client || t('charts.unknown_client')} parts={parts} />;
 }

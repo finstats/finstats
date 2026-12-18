@@ -111,7 +111,7 @@ export function entryTitle(entry: UpcomingEntry): Title {
 
 // ---------------------------------------------------------------- drawn
 
-interface UpcomingPosterProps extends Pick<PosterProps, 'size' | 'className'> {
+interface UpcomingPosterProps extends Pick<PosterProps, 'size' | 'className' | 'ring'> {
   /** An upcoming entry, or anything else with a title and a poster from Sonarr or Radarr (a request, a download). */
   entry: Named & { poster?: ArrPoster | null };
   width?: number;
@@ -212,7 +212,7 @@ export function EntryCard({ entry }: { entry: UpcomingEntry }) {
   const href = entryHref(entry);
   const inside: ReactNode = (
     <>
-      <UpcomingPoster entry={entry} width={300} size="grid" />
+      <UpcomingPoster entry={entry} width={300} size="grid" ring />
       <span className="shelf-when">{entry.at ? `${dayName(entry.day)} · ${airTime(entry.at)}` : dayName(entry.day)}</span>
       <span className="shelf-name">{entryName(entry)}</span>
       <span className="shelf-sub">{entryWhat(entry)}</span>
