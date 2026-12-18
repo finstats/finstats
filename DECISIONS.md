@@ -2248,6 +2248,10 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     on the start page, each with *Use template* and a remove that asks first; *Import permissions* beside *Start from
     nothing*; *Export permissions…* and *Save as template…* in a key's menu and on the summary. An import lives in memory
     like the draft (11): its address opened without it begins again.
+18. **A year of two digits is read wherever four are** (2.5.1, the owner: `4 feb 25` is 4 February 2025): as the year
+    ending in them nearest this year, the one gone by when both are as near (FinUI's `fullYear`), in the format chosen in
+    Appearance (`dayAsWritten`, 14) and in FinUI's own readings (`5.10.26`, `5 Oct 26`, `Oct 5 26`, month names in the
+    language). Not after a year written first in FinUI's own reading (`2026-10-05` keeps four): `25-02-04` is day first.
 
 ## Navigation (`shell.tsx`, `search.tsx`, `menus.tsx`, FinUI `desktop-nav`, `mobile-nav`, `search`, `context-menu`)
 
