@@ -2615,3 +2615,25 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     with paired idle/playback bars and explicit mean/P90/peak values for each app. It has one full theme background,
     accessible descriptions identify the workloads separately, and paired scenarios must share the tested FinStats
     revision and application identities. Layout alternatives remain private demos, not public assets.
+
+## Demo (`tools/demo/`, the `demo` branch)
+
+1. **The demo branch is written by `tools/demo/update.sh`, never by hand** (the owner, 2026-12-18). Up to 2.3.3 it was a
+   copy of `web/` with the demo's changes patched into six of the app's files and its answers taken by a walk written
+   for that one release, which made every update a day of manual work. The app now goes in exactly as it ships: the demo
+   is three scripts and a stylesheet named in `<head>` (`capture.mjs` refuses to write an `index.html` whose shape it does
+   not know), so a new version needs nothing but a run. What the demo itself does lives in `tools/demo/site/` and is
+   changed there.
+2. **Its data is the QA suite's invented library and nothing else**, on the screenshots' showcase seed so that "the last
+   30 days" are full. Every answer is scrubbed before it is written: the pretend servers' loopback addresses become
+   `*.home.arpa` names, the data folder `/data`, other loopback addresses `192.168.1.10`, and `jellyfin_details` and
+   `jellyfin_link` are null (no "Open in Jellyfin" leads to a server that is not there). The run fails if a loopback
+   address, the data folder, a session or one of the seed's secrets is left anywhere in `data/`.
+3. **Its commit skips the pre-commit hook**, which refuses everything under `data/` and every file over 2 MB in
+   FinStats' own branches; the demo is nothing but invented data under `data/`. Rule 2's check stands in for it. The
+   script only ever commits on `demo`, in that branch's own worktree, and pushes only when asked (`--push`).
+4. **A question is answered from what was asked while the answers were taken.** Besides the walk, every question the
+   previous demo held is asked again (an id the previous demo knew under its old name, before 2.5.0's `1:` in front, is
+   renamed), and every range of days of every question asked with one, so a sort or a page somebody once chose by hand
+   still has its answer in the next version. What the demo has no answer for is counted (`window.finstatsDemo.misses`)
+   and printed by the check after a run.

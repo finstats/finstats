@@ -17,7 +17,7 @@ questions (§7.1 Scope, §7.2 library access, §7.3 insights, §7.4 groups, §7.
 profiles) · §9 Network and security · §10 Around Jellyfin: Pipeline · §11 Telling people (§11.1 notifications, §11.2 the
 live channel) · §12 Keeping data (§12.1 backups, §12.2 the trash) · §13 Serving HTTP (§13.1 the MCP server) · §14 Languages · §15 The web UI
 (§15.1 pages and data, §15.2 FinUI and FinMotion, §15.3 navigation, §15.4 Simple mode, §15.5 per-browser choices and the
-welcome) · §16 Shipping · §17 Idle comparison tooling
+welcome) · §16 Shipping · §17 Idle comparison tooling · §18 The demo
 
 ## 1. The process
 
@@ -497,3 +497,20 @@ memory endpoints for a normal five-minute run. CPU peaks are ten-second averages
 uses light token defaults with `prefers-color-scheme` dark overrides, including older browsers without `light-dark()`.
 `--check` detects stale output without rewriting it. Deployment context, package-version provenance and unverified manual
 playback method remain explicit beside the graph. Derived quantile/version sidecars do not rewrite historical raw data.
+
+## 18. The demo
+
+The demo at <https://demo.finstats.no/> is the `demo` branch, an orphan branch GitHub Pages serves as it stands: FinStats'
+web app with no server behind it. `tools/demo/update.sh` writes all of it from a version of FinStats (main by default):
+it builds that version in a worktree of its own (`target/demo/`), starts it with `qa/run.sh serve` on the QA suite's
+showcase library (`QA_SHOWCASE=1`, a history up to yesterday), and hands it to `tools/demo/capture.mjs`. That walks every
+page of both layouts in a headless browser as an administrator, following every link, and records every answer of the
+API and every picture as the app asked for it; then asks again over HTTP for every range of days, every play's details
+and every question the previous demo held, so that choices once made by hand are not lost between versions.
+
+The site is the app exactly as the build made it, plus what `tools/demo/site/` holds: `assets/js/demo.js`, a classic
+script in `<head>` that answers `fetch` from `data/api/<path>/` (the same query, else the nearest one for the same ids),
+refuses every write, the live channel and uploads, runs the clock on from the moment the answers were taken, and puts
+the word "Demo" beside the name; its stylesheet; the branch's README and `CNAME`. Activity and search are answered in the
+browser from `data/activity.json` and `data/search.json`. Before it commits, the script serves the finished site as Pages
+does, opens its pages in both layouts and runs the QA suite's check of the demo. Contracts: "Demo".
