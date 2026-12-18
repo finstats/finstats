@@ -180,7 +180,8 @@ developer files at the root: `README.md` (a short landing page: the pitch, the h
 `../qa` with `finstats/`, `finui/` and `finmotion/` folders; `../qa/link.sh` links `qa` here to `../qa/finstats`, and
 FinStats ignores `/qa`). Every value in it is invented, and its static stage holds it to the live database as it holds
 FinStats. CI runs its everyday gate on every push, as the `qa` job of `docker.yml`, allowed to fail: a feature lands here
-before its checks land there. `qa/run.sh` runs static checks, an API
+before its checks land there. **The QA repository is never pushed while work is in progress; it is pushed right after
+the owner pushes FinStats** (the owner, 2026-12-18), so the checks on GitHub match the code on GitHub. `qa/run.sh` runs static checks, an API
 suite and a real-browser suite against a throwaway instance built from generated data. Run it before every release and add
 a check for every bug fixed. The database torture and the soak are not in it (minutes each, one after the other) but in
 `qa/run.sh endurance`: run that too before a release, and after work on the database or on anything long-running. It is
@@ -293,8 +294,9 @@ were: Data safety, Wrong answers, Stuck or stale screens, Privacy and access, Pe
 **Fixing**, in any mode:
 - One finding at a time, test-first: a unit test or a QA check seen red against the old code, then the fix. Each fix is
   its own `fix(<scope>):` commit, and `cargo test` passes on every commit.
-- Add the QA check for it to `qa/` and commit it in the QA repository. That repository is public: a check that shows an
-  embargoed security finding stays unpushed until the fix is released, like everything else about the finding.
+- Add the QA check for it to `qa/` and commit it in the QA repository (see "QA suite" for when it is pushed). That
+  repository is public: a check that shows an embargoed security finding stays unpushed until the fix is released, like
+  everything else about the finding.
 - Changelog bullets go in the four checked languages: under **Security** if somebody could have misused it, otherwise
   Stability, Fixed or Performance ("Changelog" 6). Every `changelog/<tag>.md` is done before the release.
 - Update `DECISIONS.md` (the rule and why, never the exploit), `CONTEXT.md` and `../docs` as for any change.
