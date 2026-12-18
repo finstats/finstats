@@ -10,7 +10,6 @@ import { Meter } from '@/components/ui/meter';
 import { Skeleton, SkeletonLine } from '@/components/ui/skeleton';
 import { Avatar, Poster, typed } from '@/components/media';
 import { MethodBadge } from '@/components/plays-table';
-import { cn } from '@/finui/cn';
 import { bitrate, clock, episodeCode, pct } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { expectPlaying, type NowPlaying, notePlaying, useNowPlaying } from '@/lib/now-playing';
@@ -104,7 +103,7 @@ export function NowPlayingCard({ session }: { session: Session }) {
   const code = episodeCode(session.season_number, session.episode_number);
 
   return (
-    <article className={cn('np', session.is_paused && 'is-paused')} data-np-key={session.key}>
+    <article className="np" data-np-key={session.key}>
       <Poster id={session.image_item_id} name={title} width={300} size="np" />
       <div className="np-main">
         <div className="np-title">

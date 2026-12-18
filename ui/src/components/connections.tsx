@@ -147,7 +147,7 @@ function ServiceRow({ service, onEdit, onChanged }: ServiceRowProps) {
           {name !== label && <Chip>{label}</Chip>}
         </div>
         <div className="conn-url mono">{url}</div>
-        <div className="conn-status">
+        <div>
           <ServiceStatus service={service} />
         </div>
         {error && <InlineError id={`conn-err-${id}`}>{error}</InlineError>}

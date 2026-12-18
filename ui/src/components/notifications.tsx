@@ -203,7 +203,7 @@ function DestinationRow({ destination, kindsOfEvent, onEdit, onChanged }: Destin
           {scope === 'me' && <Chip>{whose(destination)}</Chip>}
         </div>
         <div className="conn-url mono">{shown}</div>
-        <div className="conn-status">
+        <div>
           <DestinationStatus destination={destination} />
         </div>
         <p className="fui-field__help">{about.filter(Boolean).join(' · ')}</p>

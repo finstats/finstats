@@ -16,7 +16,7 @@ const METHOD_DOT: Record<string, string> = { DirectPlay: 'var(--series-1)', Dire
 
 /** How a play reached its player: direct play, direct stream or transcode. */
 export function MethodBadge({ method }: { method: string | null | undefined }) {
-  return <Badge dot dotColor={METHOD_DOT[method ?? '']} className="method">{methodLabel(method)}</Badge>;
+  return <Badge dot dotColor={METHOD_DOT[method ?? '']}>{methodLabel(method)}</Badge>;
 }
 
 /** How much of a title was watched, and where in it playback stopped. Imported plays never recorded the place. */
