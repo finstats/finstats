@@ -435,7 +435,9 @@ Theme, layout, menu style, search mode, language and date/time formats (`when.ts
 
 `Dockerfile` + `docker-entrypoint.sh` (fixes the data folder's owner, then drops to `PUID:PGID`).
 The web UI is built in the image's build stage.
-`.github/workflows/docker.yml` tests, builds amd64 and arm64 and publishes to `ghcr.io/finstats/finstats`. The licence
+`.github/workflows/docker.yml` tests, builds amd64 and arm64 and publishes to `ghcr.io/finstats/finstats`: a branch or a
+tag by its name, a pull request from a branch of the repository as `:pr-<number>` to be tried before it is merged, a
+fork's pull request never. The licence
 notice (`licenses.rs`, `THIRD-PARTY.json`) and the patch notes (`changelog.rs`, `CHANGELOG.md`) are compiled in.
 Contracts: "Image and data folder", "Licence notice", "Changelog".
 
