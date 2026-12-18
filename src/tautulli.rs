@@ -843,6 +843,7 @@ fn record(viewing: &Viewing, user: (&str, &str)) -> PlayRecord {
         pause_count: 0,
         seek_count: 0,
         start_position_s: None,
+        extra_type: None,
     }
 }
 

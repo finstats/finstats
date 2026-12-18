@@ -61,6 +61,32 @@ pub struct PlayRecord {
     pub seek_count: i64,
     /// Where playback picked up; > 0 means the viewer resumed something.
     pub start_position_s: Option<i64>,
+    /// What extra of a title it is, as Jellyfin says (`ExtraType`: `ThemeSong`, `Trailer`, …); `None` for a title itself.
+    pub extra_type: Option<String>,
+}
+
+/// The extras a client plays by itself when somebody opens a title's page, Jellyfin's "theme media" (`IsThemeMedia`):
+/// written like any play, and never shown ("Play rows"). `visible_playbacks` leaves out the same two, by name.
+pub const THEME_MEDIA: [&str; 2] = ["ThemeSong", "ThemeVideo"];
+
+/// A theme song recorded before FinStats read Jellyfin's mark (2.5.1), as a condition on a row of `playbacks`: a play
+/// FinStats saw itself, of audio from no library and no show, whose title the library does not hold (a theme song is an
+/// extra beside its title, never an item of a library), and no longer than ten minutes, as a theme song is (the owner's
+/// were 13 to 30 seconds; a talk from a channel is not that short). Asked once of every play by migration 48 and of the
+/// plays of a backup made before it, never of a new play, which says what it is: a song played before the library read
+/// that holds it looks the same. Its text is migration 48's and must stay as released.
+#[macro_export]
+macro_rules! unmarked_theme_song_sql {
+    () => {
+        "extra_type IS NULL AND source = 'live' AND item_type = 'Audio' AND library_id IS NULL AND series_id IS NULL AND runtime_s <= 600 AND item_id NOT IN (SELECT id FROM items)"
+    };
+}
+
+impl PlayRecord {
+    /// Whether it is theme media, which is kept but never shown.
+    pub fn is_theme_media(&self) -> bool {
+        self.extra_type.as_deref().is_some_and(|e| THEME_MEDIA.contains(&e))
+    }
 }
 
 const COLUMNS: &str = "source, source_id, active, user_id, user_name, item_id, item_name, item_type,
@@ -69,7 +95,7 @@ const COLUMNS: &str = "source, source_id, active, user_id, user_name, item_id, i
     client, device_name, device_id, app_version, remote_ip, play_method, container, bitrate,
     video_codec, width, height, video_range, bit_depth,
     audio_codec, audio_channels, audio_language, subtitle_codec, subtitle_language, transcode,
-    pause_count, seek_count, start_position_s, is_local";
+    pause_count, seek_count, start_position_s, is_local, extra_type";
 
 const VALUES: &str = ":source, :source_id, :active, :user_id, :user_name, :item_id, :item_name, :item_type,
     :series_id, :series_name, :season_id, :season_number, :episode_number,
@@ -78,7 +104,7 @@ const VALUES: &str = ":source, :source_id, :active, :user_id, :user_name, :item_
     :client, :device_name, :device_id, :app_version, :remote_ip, :play_method, :container, :bitrate,
     :video_codec, :width, :height, :video_range, :bit_depth,
     :audio_codec, :audio_channels, :audio_language, :subtitle_codec, :subtitle_language, :transcode,
-    :pause_count, :seek_count, :start_position_s, :is_local";
+    :pause_count, :seek_count, :start_position_s, :is_local, :extra_type";
 
 /// The earliest an imported play may have started: 1 January 1990, before any server a tracker could have watched.
 pub(crate) const IMPORTED_SINCE: i64 = 631_152_000;
@@ -132,6 +158,7 @@ impl PlayRecord {
             ":seek_count": self.seek_count,
             ":start_position_s": self.start_position_s,
             ":is_local": self.is_local(conn)?,
+            ":extra_type": self.extra_type,
         })?;
         Ok((n > 0).then(|| conn.last_insert_rowid()))
     }

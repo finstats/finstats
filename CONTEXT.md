@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-18 (2.5.1 under way: the theme changes at once, a year of two digits is read in a typed day, FinUI pinned at its commit for it; every change reaches `dev` through a pull request, and one from a branch here publishes `:pr-<number>`; the QA suite no longer runs in CI, only locally; the QA suite public as `github.com/finstats/qa` and linked in as `qa`; 2.5.0: the web UI, FinUI and FinMotion written as React in TypeScript and bundled in one step (`ui/`, `build.rs`, `tsx.rs`), pages that hold still while they load and charts that move into another range (`columns.tsx`, `morph.ts`), ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description, Patch notes answered and drawn a chunk at a time (`changelog-chunks.ts`); 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-18 (2.5.1 under way: the theme changes at once, a year of two digits is read in a typed day, FinUI pinned at its commit for it, theme media kept and never shown (`playbacks.extra_type`, migration 48); every change reaches `dev` through a pull request, and one from a branch here publishes `:pr-<number>`; the QA suite no longer runs in CI, only locally; the QA suite public as `github.com/finstats/qa` and linked in as `qa`; 2.5.0: the web UI, FinUI and FinMotion written as React in TypeScript and bundled in one step (`ui/`, `build.rs`, `tsx.rs`), pages that hold still while they load and charts that move into another range (`columns.tsx`, `morph.ts`), ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description, Patch notes answered and drawn a chunk at a time (`changelog-chunks.ts`); 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 48; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -208,7 +208,7 @@ HISTORY (backed up)
                │  group_id → playbacks.id (self: lowest id of a group-watch)
                │  remote_ip → ip_locations.ip ; device_id → devices
                ├──< playback_events  (FK, cascade)   pause / seek / track / transcode timeline, live plays only
-  views: visible_playbacks (deleted_at IS NULL), trashed_playbacks
+  views: visible_playbacks (deleted_at IS NULL, no theme media), trashed_playbacks (likewise)
   manual_seen (user_id, item_id)       located (from_id = orphaned item id → to_id = items.id)
   devices (device_id, user_id)          server_events (Jellyfin activity log)
 
@@ -248,7 +248,7 @@ MISC
 | **user_items** | (user_id, item_id) | played, is_favorite, play_count | Jellyfin's flags |
 | **users** | id | name, is_admin, is_disabled, image_tag, removed, access_all, access_libraries, access_hides, visible_for, remote_access | Mirror of Jellyfin users; `access_*` is their library access from Jellyfin's policy (NULL = unread, opens nothing); `remote_access` is Jellyfin's switch for connecting from outside, applied to every request |
 | **visible_items** | (user_id, item_id) | | Titles Jellyfin lists for a person something hides titles from; counts only while `users.visible_for` is the policy it was read under. Not in backups. New in 2.3.1 |
-| **playbacks** | id | source (`live`/`jellystat`/`streamystats`/`tautulli`), source_id UNIQUE, active, user_id, item_id, item_type, series_id, season_id, library_id, started_at, ended_at, duration_s, paused_s, position_s, runtime_s, remote_ip, is_local, play_method, transcode, group_id, deleted_at, server_id (generated from `user_id`, 2.5.0) | Denormalised names kept so a play reads without the library |
+| **playbacks** | id | source (`live`/`jellystat`/`streamystats`/`tautulli`), source_id UNIQUE, active, user_id, item_id, item_type, series_id, season_id, library_id, started_at, ended_at, duration_s, paused_s, position_s, runtime_s, remote_ip, is_local, play_method, transcode, group_id, deleted_at, server_id (generated from `user_id`, 2.5.0), extra_type (Jellyfin's `ExtraType`, 2.5.1) | Denormalised names kept so a play reads without the library. Theme media (`ThemeSong`, `ThemeVideo`) is kept and out of both views |
 | **playback_events** | id | playback_id (FK), at, kind, position_s, from_s, detail | Live plays only |
 | **devices** | (device_id, user_id) | client, app_version, last_ip, first/last_seen | |
 | **server_events** | id (Jellyfin's) | date, type, severity, user_id, remote_ip, server_id | Contains no playback errors |
@@ -283,7 +283,8 @@ MISC
 
 ### 4.4 Views and indexes that matter
 
-- **`visible_playbacks`** is the source for every reading of history; **`trashed_playbacks`** for the trash. The table
+- **`visible_playbacks`** is the source for every reading of history; **`trashed_playbacks`** for the trash. Neither
+  holds theme media (a theme song a client played when a page opened, "Play rows" 10). The table
   `playbacks` is read directly only for *identity* (dedupe, source_id, relink/locate, collector deletes, address reads).
   `db::tests::every_read_of_history_leaves_the_trash_out` scans every string literal in `src/` and fails on any other
   read; exceptions are listed with reasons in `IDENTITY_READS`.

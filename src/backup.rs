@@ -655,6 +655,8 @@ struct Placed {
 
 /// A restored play that is here already, by the id it was given when it was restored.
 const PLAY_HERE: &str = "SELECT id FROM playbacks WHERE source_id = ?1";
+/// Marks a restored play as a theme song when it is one by the rule for plays from before the mark ("Backups").
+const MARK_THEME_SONG: &str = concat!("UPDATE playbacks SET extra_type = 'ThemeSong' WHERE id = ?1 AND ", crate::unmarked_theme_song_sql!());
 /// How much of its timeline a play has, counted in `idx_pbe_playback` alone.
 const EVENTS_HERE: &str = "SELECT COUNT(*) FROM playback_events WHERE playback_id = ?1";
 /// Whether a play has this timeline row already: the same moment, kind and place.
@@ -843,8 +845,14 @@ fn apply(tx: &Connection, v: &Value, st: &mut Restoring) -> Result<()> {
             // Nothing restored is still playing, and who watched together is worked out again afterwards.
             row.insert("active".into(), json!(0));
             if insert_row(tx, "playbacks", &st.known["playbacks"], &row, &["id", "group_id"], "INSERT")? {
+                let id = tx.last_insert_rowid();
+                // A backup from before theme media was marked (2.5.1) says nothing of it: its plays are judged as the
+                // migration judged the ones it found. One made since says it on every play, null or not.
+                if !row.contains_key("extra_type") {
+                    tx.prepare_cached(MARK_THEME_SONG)?.execute([id])?;
+                }
                 if let Some(old) = row.get("id").and_then(Value::as_i64) {
-                    st.play_ids.insert(old, Placed { id: tx.last_insert_rowid(), was_here: false });
+                    st.play_ids.insert(old, Placed { id, was_here: false });
                 }
                 st.res.plays_imported += 1;
             }
@@ -1647,6 +1655,47 @@ mod tests {
         let header: Value = serde_json::from_str(first.lines().next().unwrap()).unwrap();
         assert_eq!((header["finstats_backup"].as_i64(), header["servers"][0]["id"].as_i64(), header["servers"][0]["name"].as_str()), (Some(2), Some(1), Some("Jellyfin")));
         assert!(header["servers"][0].get("url").is_none() && !first.lines().next().unwrap().contains("192.168"), "a server's address is never in a backup");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Theme media (2.5.1) travels with its mark. A backup from before it knows no mark, and its plays are judged as
+    /// migration 48 judged the ones it found; one made since says on every play what it is, and is taken as it says.
+    #[test]
+    fn theme_media_is_marked_in_a_backup_from_before_the_mark_and_kept_as_marked_in_one_since() {
+        let now = db::now();
+        let play = |n: i64, name: &str, kind: &str, runtime: i64, extra: Option<Option<&str>>| {
+            let mut r = json!({ "id": n, "source": "live", "user_id": "1:9a3f0c52", "user_name": "alice", "item_id": format!("1:{n:08x}"), "item_name": name,
+                "item_type": kind, "runtime_s": runtime, "started_at": now - 9000 + n * 1000, "ended_at": now - 8990 + n * 1000, "duration_s": 10, "active": 0 });
+            if let Some(extra) = extra {
+                r["extra_type"] = json!(extra);
+            }
+            json!({ "t": "playbacks", "r": r })
+        };
+        let marks = |target: &Db| -> Vec<(String, Option<String>)> {
+            let c = target.conn().unwrap();
+            c.prepare("SELECT item_name, extra_type FROM playbacks ORDER BY started_at").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+        };
+
+        let (tmp, target, file) = restoring("backup-before-theme-media", &[
+            json!({ "finstats_backup": 2, "app_version": "2.5.0" }),
+            play(1, "Theme Song", "Audio", 30, None),
+            play(2, "Big Buck Bunny", "Movie", 600, None),
+        ]);
+        assert_eq!(restore(&target, &file, false, None).unwrap().plays_imported, 2);
+        assert_eq!(marks(&target), [("Theme Song".into(), Some("ThemeSong".into())), ("Big Buck Bunny".into(), None)]);
+        let made = export(&target, &tmp.join("out"), None).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(std::fs::File::open(tmp.join("out").join(&made.name)).unwrap()), &mut text).unwrap();
+        assert!(text.contains(r#""extra_type":"ThemeSong""#) && text.contains(r#""extra_type":null"#), "a backup says what each play is");
+        let _ = std::fs::remove_dir_all(&tmp);
+
+        let (tmp, target, file) = restoring("backup-since-theme-media", &[
+            json!({ "finstats_backup": 2, "app_version": "2.5.1" }),
+            play(1, "Opening", "Audio", 30, Some(None)),
+            play(2, "Backdrop", "Video", 30, Some(Some("ThemeVideo"))),
+        ]);
+        assert_eq!(restore(&target, &file, false, None).unwrap().plays_imported, 2);
+        assert_eq!(marks(&target), [("Opening".into(), None), ("Backdrop".into(), Some("ThemeVideo".into()))], "a song played before the library read that holds it is a song");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
