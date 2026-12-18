@@ -81,7 +81,7 @@ function DeliveryLine({ state, target, error }: Delivery) {
   const { tone, icon, label } = STATES[state] ?? { ...STATES.queued, label: state };
   return (
     <div className="notify-delivery">
-      <Status tone={tone} icon={icon}>
+      <Status tone={tone} icon={icon} line>
         {[label, target].filter(Boolean).join(' · ')}
       </Status>
       {error && <span className="cell-sub">{error}</span>}

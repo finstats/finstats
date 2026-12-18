@@ -250,16 +250,16 @@ function whose({ owner_id, owner_name }: Destination): string {
 }
 
 function DestinationStatus({ destination: { enabled, last_error, last_ok_at } }: { destination: Destination }) {
-  if (!enabled) return <Status icon="minus">{t('notifications.switched_off')}</Status>;
+  if (!enabled) return <Status line icon="minus">{t('notifications.switched_off')}</Status>;
   if (last_error)
     return (
-      <Status tone="critical">
+      <Status line tone="critical">
         <span>{t('notifications.last_failed', { error: last_error })}</span>
       </Status>
     );
-  if (!last_ok_at) return <Status icon="clock">{t('notifications.nothing_sent')}</Status>;
+  if (!last_ok_at) return <Status line icon="clock">{t('notifications.nothing_sent')}</Status>;
   return (
-    <Status tone="good">
+    <Status line tone="good">
       <span>
         {tNode('notifications.last_ok', { when: <span title={dateTime(last_ok_at)}>{relTime(last_ok_at)}</span> })}
       </span>

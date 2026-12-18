@@ -7,6 +7,7 @@ import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty';
 import { Icon } from '@/components/ui/icon';
 import { PageHeader } from '@/components/ui/page-header';
+import { SegmentedNav } from '@/components/ui/segmented';
 import { SkeletonCard, SkeletonRows, SkeletonTiles } from '@/components/ui/skeleton';
 import { StatTile, StatTiles } from '@/components/ui/stat-tile';
 import { ActivityCard, GenresCard, GroupsCard, HeatmapCard } from '@/components/cards';
@@ -249,13 +250,11 @@ export function UserTabs({ id, current }: { id: string; current: 'overview' | 't
     tabs.push({ key: 'watchlist', label: t('terms.watchlist'), href: `/users/${id}/watchlist` });
   }
   return (
-    <nav className="fui-segmented entity-tabs" aria-label={t('pages.users.tabs_label')}>
-      {tabs.map(({ key, label, href }) => (
-        <a key={key} className="fui-segmented__option" href={href} aria-current={key === current ? 'page' : undefined}>
-          {label}
-        </a>
-      ))}
-    </nav>
+    <SegmentedNav
+      className="entity-tabs"
+      label={t('pages.users.tabs_label')}
+      links={tabs.map(({ key, label, href }) => ({ href, label, current: key === current }))}
+    />
   );
 }
 

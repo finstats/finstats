@@ -7,17 +7,16 @@ import { Icon } from '@/components/ui/icon';
 import { Meter } from '@/components/ui/meter';
 import { Avatar, PlayTitle, Poster } from '@/components/media';
 import { Duration, RelTime } from '@/components/time';
-import { cn } from '@/finui/cn';
 import { clock, methodLabel, pct, shortStamp } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { can } from '@/lib/state';
 import type { Play } from '@/lib/types';
 
-const METHOD_CLASS: Record<string, string> = { DirectPlay: 'm-direct', DirectStream: 'm-stream', Transcode: 'm-transcode' };
+const METHOD_DOT: Record<string, string> = { DirectPlay: 'var(--series-1)', DirectStream: 'var(--series-2)', Transcode: 'var(--series-3)' };
 
 /** How a play reached its player: direct play, direct stream or transcode. */
 export function MethodBadge({ method }: { method: string | null | undefined }) {
-  return <Badge dot className={cn('method', METHOD_CLASS[method ?? ''])}>{methodLabel(method)}</Badge>;
+  return <Badge dot dotColor={METHOD_DOT[method ?? '']} className="method">{methodLabel(method)}</Badge>;
 }
 
 /** How much of a title was watched, and where in it playback stopped. Imported plays never recorded the place. */

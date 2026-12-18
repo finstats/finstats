@@ -2372,6 +2372,12 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 13. The QA stage `finui` runs that repository's QA (its checks and tests live in `../finui/qa`, never in FinUI), serves its
     site, walks the gallery and create, and fails while `Cargo.lock` names another commit than the one checked
     out there, or one that is not pushed.
+14. **FinStats places FinUI's components; it never restyles their insides.** A rule in FinStats' stylesheets may lay a
+    component out (its margin, its share of a row, its width) but not reach into its elements (`fui-x__y`) or change its
+    look: what any app would want too becomes a prop of FinUI's (a meter's `tone`, `paused` and `live`, a poster's `ring`,
+    a badge's `dotColor`, `SegmentedNav`, a table's `wrapHeads`), pushed there first (5). A FinUI class in FinStats'
+    markup is written by FinUI's component, not by hand. The owner asked for it in 2.5.0's work on FinStats' CSS: what was
+    reached into once was restyled in two places, and FinUI's own looks (a preset's radii, its pill) never reached it.
 
 ## FinMotion (its own repository, `finmotion.rs`)
 

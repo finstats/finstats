@@ -25,7 +25,7 @@ export function CastCard({ people }: { people: Credit[] | null | undefined }) {
         {credited.map((person) => (
           <li key={`${person.id}:${person.kind}`}>
             <a className="cast-person" href={`/people/${person.id}`}>
-              <Poster id={person.has_image ? person.id : null} name={person.name} width={160} className="cast-photo" />
+              <Poster id={person.has_image ? person.id : null} name={person.name} width={160} className="cast-photo" ring />
               <span className="cast-name">{person.name}</span>
               <span className="cast-role">
                 {person.kind === 'Director' ? t('credit.director') : person.role || t('credit.actor')}

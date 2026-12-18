@@ -121,6 +121,7 @@ export function ClientMethods({ rows: given }: { rows: ClientMethodsRow[] | null
   return (
     <PlainTable
       dense
+      wrapHeads
       className="cm-table"
       rows={rows}
       rowKey={(row) => row.client ?? ''}

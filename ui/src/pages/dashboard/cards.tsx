@@ -56,7 +56,7 @@ function ArrivalCard({ arrival }: { arrival: Arrival }) {
   return (
     <>
       <a className="shelf-card" href={`/items/${id}`} {...typed(ofShow ? 'Series' : type)}>
-        <Poster id={image_item_id || id} name={name} width={300} size="grid" />
+        <Poster id={image_item_id || id} name={name} width={300} size="grid" ring />
         <span className="shelf-when"><RelTime at={added_at} className="" /></span>
         <span className="shelf-name">{name}</span>
         {place && <span className="shelf-sub">{place}</span>}

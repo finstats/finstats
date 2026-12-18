@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { Chip } from '@/components/ui/chip';
+import { Chip, ChipSet } from '@/components/ui/chip';
 import { Fact, Facts } from '@/components/ui/facts';
 import { Icon } from '@/components/ui/icon';
 import { Meter } from '@/components/ui/meter';
@@ -84,9 +84,9 @@ function CardSkeleton() {
         <div className="np-title"><SkeletonLine width="50%" height={13} /></div>
         <div className="np-sub"><SkeletonLine width="35%" height={10} /></div>
         <div className="np-user"><SkeletonLine width="45%" height={20} /></div>
-        <div className="np-badges">
+        <ChipSet className="np-badges">
           {badges.map((width) => <Chip key={width} mono><SkeletonLine width={`${width}px`} height={8} /></Chip>)}
-        </div>
+        </ChipSet>
         <div className="np-progress">
           <div className="fui-meter fui-meter--wide" />
           <span className="mono np-time"><SkeletonLine width="70px" height={8} /></span>
@@ -125,6 +125,8 @@ export function NowPlayingCard({ session }: { session: Session }) {
         <div className="np-progress">
           <Meter
             wide
+            live
+            paused={session.is_paused}
             label={t('widgets.np.position_aria')}
             value={runtime_s ? (position_s || 0) / runtime_s : 0}
             {...(!runtime_s && { 'aria-valuenow': undefined })}   // how far along is not known, rather than nought
@@ -143,7 +145,7 @@ const playerOf = ({ client, device_name: device }: Session) =>
 function Badges({ session }: { session: Session }) {
   const { video, audio, remote_ip } = session;
   return (
-    <div className="np-badges">
+    <ChipSet className="np-badges">
       {session.is_paused ? (
         <span className="fui-badge fui-badge--paused">
           <Icon name="pause" size={11} />
@@ -156,7 +158,7 @@ function Badges({ session }: { session: Session }) {
       {!!session.bitrate && <Chip mono>{bitrate(session.bitrate)}</Chip>}
       <Company group={session.group} />
       {can('see_network') && remote_ip && <Chip mono title={t('plays_table.ip_address')}>{remote_ip}</Chip>}
-    </div>
+    </ChipSet>
   );
 }
 

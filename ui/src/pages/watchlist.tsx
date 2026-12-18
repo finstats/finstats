@@ -104,8 +104,8 @@ function Card({ entry, onRemoved, onFailed }: CardProps) {
   const [removing, setRemoving] = useState(false);
   const href = entry.item_id ? `/items/${entry.item_id}` : null;
   const picture = poster?.item_id
-    ? <Poster id={poster.item_id} name={title} width={300} size="grid" />
-    : <UpcomingPoster entry={entry} width={300} size="grid" />;
+    ? <Poster id={poster.item_id} name={title} width={300} size="grid" ring />
+    : <UpcomingPoster entry={entry} width={300} size="grid" ring />;
 
   async function remove() {
     setRemoving(true);

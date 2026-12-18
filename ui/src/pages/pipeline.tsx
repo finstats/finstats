@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty';
 import { Icon } from '@/components/ui/icon';
 import { PageHeader } from '@/components/ui/page-header';
+import { SegmentedNav } from '@/components/ui/segmented';
 import { useTitle } from '@/lib/hooks';
 import { t } from '@/lib/i18n';
 import type { PageProps, Prefetch } from '@/lib/router';
@@ -80,18 +81,11 @@ export function PipelinePage({ query }: PageProps) {
 
 function TabBar({ tabs, current }: { tabs: Tab[]; current: Tab }) {
   return (
-    <nav className="fui-segmented entity-tabs" aria-label={t('pages.pipeline.sections_aria')}>
-      {tabs.map((tab) => (
-        <a
-          key={tab.key}
-          className="fui-segmented__option"
-          href={`/pipeline?tab=${tab.key}`}
-          aria-current={tab === current ? 'page' : undefined}
-        >
-          {tab.label}
-        </a>
-      ))}
-    </nav>
+    <SegmentedNav
+      className="entity-tabs"
+      label={t('pages.pipeline.sections_aria')}
+      links={tabs.map((tab) => ({ href: `/pipeline?tab=${tab.key}`, label: tab.label, current: tab === current }))}
+    />
   );
 }
 

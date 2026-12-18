@@ -128,7 +128,6 @@ kbd {
 .shelf > li { min-width: 0; }
 .shelf-card { display: flex; flex-direction: column; gap: 2px; color: var(--text); }
 .shelf-card:hover { text-decoration: none; }
-.shelf-card:hover .fui-poster, .shelf-card:focus-visible .fui-poster { outline: 2px solid var(--accent); outline-offset: 1px; }
 .shelf-when { margin-top: 7px; font: 11px var(--mono); color: var(--accent-hi); }
 .shelf-name { font-size: 13px; font-weight: 500; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .shelf-sub { font-size: 11.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -136,7 +135,6 @@ kbd {
 /* ---- timeline: a trail of stops. Rows alternate direction (the row is rtl, its cards are not), a bend joins
    each row to the next; below 620px (.is-line, set from JS) it is one straight line down the left. */
 .content > .entity-tabs { margin-top: 14px; }
-.entity-tabs .fui-segmented__option { text-decoration: none; display: inline-flex; align-items: center; }
 .trail-filter { margin-bottom: 8px; }
 .trail-filter-label { color: var(--text-faint); font-size: 12px; }
 
@@ -228,9 +226,6 @@ kbd {
    is filled once the answer arrives. Empty, it must not take a gap of its own. */
 .seg-slot:empty { display: none; }
 
-.method.m-direct .fui-badge__dot { background: var(--series-1); }
-.method.m-stream .fui-badge__dot { background: var(--series-2); }
-.method.m-transcode .fui-badge__dot { background: var(--series-3); }
 
 .spark { flex: none; }
 
@@ -308,7 +303,6 @@ kbd {
 /* A long title (Tiempo de visualización) goes on two lines rather than push the table out of its card. */
 .buckets thead th, .buckets thead .fui-data-table__sort { white-space: normal; }
 .buckets thead th.r { padding-left: 8px; }
-.buckets thead th.r .fui-data-table__sort { text-align: right; }
 /* A long heading (Russian's "watch time") pushed the figures past the edge of a phone's card. */
 @media (max-width: 400px) { .buckets thead th { font-size: 10.5px; letter-spacing: 0; } }
 .episodes thead th { padding-top: 2px; padding-bottom: 6px; }
@@ -336,10 +330,6 @@ kbd {
 /* The bar shares its row with the clock, so it flexes instead of claiming 100%. */
 .np-progress .fui-meter { flex: 1 1 0; width: auto; min-width: 0; }
 .np-time { color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
-.np.is-paused .fui-meter__fill { background: var(--text-faint); }
-/* The bar is nudged once a second; gliding over that second makes it read as continuous. */
-.np .np-progress .fui-meter__fill { transition: width 1s linear; }
-@media (prefers-reduced-motion: reduce) { .np .np-progress .fui-meter__fill { transition: none; } }
 .np-details { margin-top: 4px; font-size: 12.5px; }
 .np-details summary, .season summary { display: flex; align-items: center; gap: 5px; cursor: pointer; color: var(--text-muted); list-style: none; border-radius: var(--radius-sm); }
 .np-details summary::-webkit-details-marker, .season summary::-webkit-details-marker { display: none; }
@@ -386,7 +376,6 @@ a.lib-card:hover { border-color: var(--accent); text-decoration: none; }
 .cast-row { max-width: 100%; list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: 104px; gap: 14px; margin: 0; padding: 2px 2px 8px; overflow-x: auto; }
 .cast-person { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--text); }
 .cast-person:hover { text-decoration: none; }
-.cast-person:hover .fui-poster { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cast-photo { width: 100%; border-radius: 6px; }
 .cast-photo .fui-poster__fallback { font-size: 20px; }
 .cast-name { margin-top: 6px; font-size: 12.5px; font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; }
@@ -469,7 +458,6 @@ a.lib-card:hover { border-color: var(--accent); text-decoration: none; }
 .trigger-what { flex: 1; min-width: 0; }
 .trigger-limit { font-size: 12.5px; }
 .trigger-remove { color: var(--critical-text); }
-.trigger-form .fui-field__input { width: 100%; max-width: 100%; }
 .trigger-form .form-actions { justify-content: flex-end; }
 
 .import-cols { display: grid; gap: 28px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
@@ -537,7 +525,6 @@ a.lib-card:hover { border-color: var(--accent); text-decoration: none; }
 .locate-show { margin-top: 14px; }
 .locate-show .section-label { margin-bottom: 2px; }
 .locate-pick { display: flex; flex-direction: column; gap: 10px; }
-.locate-pick .fui-field__input { width: 100%; }
 .locate-opts { display: flex; flex-direction: column; gap: 4px; max-height: min(52vh, 420px); overflow-y: auto; }
 .locate-opt { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid transparent;
   border-radius: var(--radius-sm); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
@@ -645,10 +632,9 @@ a.lib-card:hover { border-color: var(--accent); text-decoration: none; }
 /* Five columns in half a page: the sortable headers made them too wide to fit, and the last one was cut off. Let the two-word
    headers break onto two lines and tighten the gutters instead of scrolling a table that has room. */
 .cm-table th, .cm-table td { padding-left: 8px; padding-right: 8px; }
-.cm-table thead th.r { white-space: normal; line-height: 1.25; vertical-align: bottom; }
+.cm-table thead th.r { line-height: 1.25; vertical-align: bottom; }
 /* Places' column names run long in some languages ("INNLOGGINGER"): they wrap rather than push the table out of its card. */
-.places-table thead th { white-space: normal; line-height: 1.25; vertical-align: bottom; }
-.cm-table thead th.r .fui-data-table__sort { text-align: right; }
+.places-table thead th { line-height: 1.25; vertical-align: bottom; }
 .sbar-sm { display: flex; height: 8px; min-width: 0; }
 
 /* strip: a few facts that don't deserve tiles */
@@ -688,21 +674,12 @@ a.chip-link:hover { border-color: var(--accent); color: var(--text); text-decora
 .storage-foot { font-size: 12px; }
 .storage-foot .path { min-width: 0; flex: 1 1 200px; }
 
-/* fill carries severity; the track is a lighter step of the same hue */
-.storage-meter { background: var(--wash-2); }
-.storage-meter .fui-meter__fill { background: var(--accent-hi); border-radius: 99px 0 0 99px; }
-.storage-meter.is-warning { background: var(--warn-wash); }
-.storage-meter.is-warning .fui-meter__fill { background: var(--warning); }
-.storage-meter.is-critical { background: var(--crit-wash); }
-.storage-meter.is-critical .fui-meter__fill { background: var(--critical); }
-
 .wrap-cell { overflow-wrap: anywhere; min-width: 120px; }
 
 /* long unbroken strings never push a card wider than its column */
 .path, .mono.path { overflow-wrap: anywhere; word-break: break-word; }
 .lib-head > div, .entity-header > div { min-width: 0; }
 .lib-name, .task-name, .task-msg, .import-msg, .play-head-title, .play-head-sub { overflow-wrap: anywhere; }
-.np-badges .fui-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; border-radius: 11px; }
 /* a full-width meter next to a sibling must flex, not claim 100% (see .np-progress) */
 .task-progress > .fui-meter, .import-stage > .fui-meter { flex: none; }
 .completion .fui-meter { flex: none; }
@@ -1343,15 +1320,12 @@ button.ep[aria-disabled="true"]:hover { filter: none; outline: 0; }
 .conn-main { min-width: 0; flex: 1 1 320px; display: flex; flex-direction: column; gap: 3px; }
 .conn-name { display: flex; align-items: center; gap: 8px; }
 .conn-url { color: var(--text-muted); font-size: 12.5px; overflow-wrap: anywhere; }
-.conn-status .fui-badge--status { white-space: normal; align-items: flex-start; }
-.conn-status .fui-badge--status .icon { margin-top: 3px; flex: none; }
 .conn-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .conn-form { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px; border: 1px solid var(--border-soft); border-radius: var(--radius); background: var(--bg-sunken); }
 .conn-form-title { font-size: 14px; font-weight: 600; margin: 0; }
 .conn-form .fui-field__check + .fui-field__help { margin-bottom: 8px; }
 
 .conn-form, .conn-form .form-grid > * { min-width: 0; }
-.conn-form .fui-field__input { width: 100%; max-width: 100%; }
 
 /* ---------------------------------------------------------------- server: Jellyfin's own jobs */
 .job-list { display: flex; flex-direction: column; gap: 14px; }
@@ -1402,7 +1376,6 @@ button.ep[aria-disabled="true"]:hover { filter: none; outline: 0; }
 .notify-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 520px; }
 .notify-sent { min-width: 190px; }
 .notify-delivery + .notify-delivery { margin-top: 4px; }
-.notify-delivery .fui-badge--status { white-space: normal; align-items: flex-start; }
 
 /* ---------------------------------------------------------------- pipeline: the agenda of what is coming */
 .card-agenda[hidden] { display: none; }
@@ -1707,7 +1680,6 @@ body.public { min-height: 100vh; }
 .wl-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 20px 16px; }
 .wl-card { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .wl-poster { display: block; }
-a.wl-poster:hover .fui-poster, a.wl-poster:focus-visible .fui-poster { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wl-name { margin-top: 7px; font-size: 13px; font-weight: 500; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
 .wl-sub { font-size: 11.5px; color: var(--text-faint); }
 .wl-state { font-size: 12px; color: var(--text-muted); }

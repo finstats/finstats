@@ -177,16 +177,16 @@ function ServiceRow({ service, onEdit, onChanged }: ServiceRowProps) {
 }
 
 function ServiceStatus({ service: { enabled, last_error, last_ok_at, version } }: { service: Service }) {
-  if (!enabled) return <Status icon="minus">{t('connections.switched_off')}</Status>;
+  if (!enabled) return <Status line icon="minus">{t('connections.switched_off')}</Status>;
   if (last_error)
     return (
-      <Status tone="critical">
+      <Status line tone="critical">
         <span>{t('connections.not_answering', { error: last_error })}</span>
       </Status>
     );
-  if (!last_ok_at) return <Status icon="clock">{t('connections.not_checked')}</Status>;
+  if (!last_ok_at) return <Status line icon="clock">{t('connections.not_checked')}</Status>;
   return (
-    <Status tone="good">
+    <Status line tone="good">
       <span>
         {t('connections.connected')}
         {version && <span className="mono"> · {version}</span>}

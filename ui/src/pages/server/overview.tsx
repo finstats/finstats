@@ -78,8 +78,8 @@ function volumeName({ label, kind }: Volume): string {
 
 /** How full is worth a warning: the fill says it in colour, and the words beside it. */
 function fullness(share: number) {
-  if (share >= 0.95) return { className: 'is-critical', tone: 'critical', label: t('pages.server.storage.almost_full') } as const;
-  if (share >= 0.85) return { className: 'is-warning', tone: 'warning', label: t('pages.server.storage.getting_full') } as const;
+  if (share >= 0.95) return { tone: 'critical', label: t('pages.server.storage.almost_full') } as const;
+  if (share >= 0.85) return { tone: 'warning', label: t('pages.server.storage.getting_full') } as const;
   return null;
 }
 
@@ -101,7 +101,7 @@ function StorageRow({ volume }: { volume: Volume }) {
       </div>
       <Meter
         block
-        className={`storage-meter ${warning?.className ?? ''}`.trim()}
+        tone={warning?.tone}
         label={t('pages.server.storage.usage_aria', { volume: name })}
         value={Math.max(0.01, share)}   // a sliver, however empty it is
         aria-valuenow={Math.round(share * 100)}
