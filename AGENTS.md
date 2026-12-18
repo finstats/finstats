@@ -179,9 +179,10 @@ developer files at the root: `README.md` (a short landing page: the pitch, the h
 `qa/` is the release gate, kept in the public QA repository (`github.com/finstats/qa`, checked out beside FinStats as
 `../qa` with `finstats/`, `finui/` and `finmotion/` folders; `../qa/link.sh` links `qa` here to `../qa/finstats`, and
 FinStats ignores `/qa`). Every value in it is invented, and its static stage holds it to the live database as it holds
-FinStats. CI runs its everyday gate on every push, as the `qa` job of `docker.yml`, allowed to fail: a feature lands here
-before its checks land there. **The QA repository is never pushed while work is in progress; it is pushed right after
-the owner pushes FinStats** (the owner, 2026-12-18), so the checks on GitHub match the code on GitHub. `qa/run.sh` runs static checks, an API
+FinStats. CI runs its everyday gate on every push and every pull request, as the `qa` job of `docker.yml`, allowed to
+fail: a feature lands here before its checks land there. **The QA repository is never pushed while work is in progress;
+it is pushed right after the pull request it belongs to is merged** (the owner, 2026-12-18), so the checks on GitHub
+match the code on GitHub. `qa/run.sh` runs static checks, an API
 suite and a real-browser suite against a throwaway instance built from generated data. Run it before every release and add
 a check for every bug fixed. The database torture and the soak are not in it (minutes each, one after the other) but in
 `qa/run.sh endurance`: run that too before a release, and after work on the database or on anything long-running. It is
@@ -303,7 +304,10 @@ were: Data safety, Wrong answers, Stuck or stale screens, Privacy and access, Pe
 - Update the report as you go: the commit in "Fixed in", and the Status line.
 - Then redeploy the owner's container and run the full `qa/run.sh`. On a failure: fix, redeploy, run QA again, until
   it is green. No endurance unless asked.
-- Never push and never tag-push without the owner's word.
+- Fixes reach GitHub through a pull request (see "Pull requests"), never by a push to `dev` or `main`, and never by a
+  tag push without the owner's word. **An embargoed security fix is the exception: it is never pushed to any branch nor
+  opened as a pull request before its release** (the repository is public, and so is every branch, pull request and
+  `:pr-<number>` image); it waits on a local branch until the owner releases it.
 - End with a chat summary: what was fixed (grouped as above), what was left and why, and whether QA and the redeploy are
   green.
 
@@ -342,7 +346,9 @@ texts live next to them in `web/assets/fonts/`; keep them together.
   the maintainer's personal account; 2.0.0 is the first release from the organisation. Nothing but the changelog may name
   the old home any more (a QA static check holds it), and the 25 GitHub releases up to 1.6.5 were rewritten to match.
 - `.github/workflows/docker.yml` runs the unit tests, builds amd64 and arm64 on native runners (no QEMU), and publishes
-  `:edge` from `main`, `:dev` from `dev` (with a GitHub pre-release `X.Y.Z-dev`, gone when X.Y.Z is out) and `:X.Y.Z`, `:X.Y`, `:X`, `:latest` from a `vX.Y.Z` tag, then creates the GitHub release from that
+  `:edge` from `main`, `:dev` from `dev` (with a GitHub pre-release `X.Y.Z-dev`, gone when X.Y.Z is out),
+  `:pr-<number>` from a pull request opened from a branch of this repository (a fork's is built, never published; see
+  "Pull requests") and `:X.Y.Z`, `:X.Y`, `:X`, `:latest` from a `vX.Y.Z` tag, then creates the GitHub release from that
   version's `CHANGELOG.md` section. `dev` may be rebased until its release (owner's decision, 2026-12-14; the pre-release and
   `CONTRIBUTING.md` say so), `main` never. It refuses a tag that does not match `Cargo.toml` or has no changelog entry, so the
   release commit and its tag must be pushed together. Docs always point at the published image, never at a locally built tag.
@@ -370,7 +376,41 @@ licence texts are other projects' words as they wrote them. A QA static check ho
 - No LLM attribution of any kind: no `Co-Authored-By:` for Claude or any model, no session links, no "Generated with…"
   line, in commits or PR text, regardless of tool defaults.
 - Commit as work lands; each commit is one logical change and stands on its own. Docs may follow as their own `docs:` commit.
-- Never push unless explicitly told to.
+- Never push `main` or `dev`, and never push a tag, unless explicitly told to. A topic branch is pushed when its pull
+  request is opened, and again while it is reviewed (see "Pull requests").
+
+## Pull requests
+
+**Nothing is pushed straight to `dev` or `main` any more: every change reaches them through a pull request** (the owner,
+2026-12-18). The pull request is where the owner reviews it, CI tests it, and its image can be tried before it lands.
+
+- **Work on a topic branch cut from `dev`**, named after what it does: `feat/<topic>`, `fix/<topic>`, `docs/<topic>`,
+  `chore/<topic>`, `refactor/<topic>`. One pull request per feature or fix; inside it every commit is still one logical
+  change that builds and passes `cargo test` on its own (see "Git conventions"). Another session may be working in this
+  checkout: take a worktree (`git worktree add ../finstats-<topic> -b <branch> dev`) rather than switching its branch.
+- **Finish the change first**, as before: tests green, `CONTEXT.md`, `ARCHITECTURE.md`, `DECISIONS.md` and `../docs` in
+  step, the owner's container redeployed from the branch and `qa/run.sh` green (see "Publishing").
+- **Then open the pull request against `dev`** without being asked: `git push -u origin <branch>`, then
+  `gh pr create --base dev` with `.github/PULL_REQUEST_TEMPLATE.md` filled in (no LLM attribution in it either). Under
+  "How it was checked" say what was run, and name the image to try, `ghcr.io/finstats/finstats:pr-<number>`. Then give
+  the owner the pull request's address.
+- **CI on every pull request**: the unit tests, the QA gate (allowed to fail), and the build for amd64 and arm64. A pull
+  request from a branch of this repository also publishes **`ghcr.io/finstats/finstats:pr-<number>`**, both platforms,
+  rebuilt at every push to the branch from the branch merged into its base; the run's summary shows the `docker pull`
+  line. A fork's pull request is built and published nowhere, and the workflow never uses `pull_request_target`, which
+  would run a fork's Dockerfile beside a token that writes packages ("Image and data folder" 12).
+- **Trying a `:pr-<number>` image**: on a copy of a data folder, never on a server someone relies on. A pull request
+  that adds a migration updates the database it is given, and an older FinStats does not open it again; the copy in
+  `pre-update-backups` is the way back. The image is public, like the branch: nothing embargoed goes into one.
+- **Review**: answer the owner's comments with new commits, or with a rebase of the topic branch and
+  `git push --force-with-lease` (only ever to the topic branch). The owner merges, with **Rebase and merge**, so the
+  logical commits land on `dev` as they are: no squash, no merge commit (the history shape in "Releases and patch notes").
+- **After the merge**: push the QA repository's commits for it (see "QA suite"), merge the docs' pull request, and delete
+  the topic branch, here and on `origin`.
+- **The docs and the QA suite follow the same branch**: the `../docs` commit goes on a branch of the same name with its own
+  pull request against the docs' `dev`, linked from this one. QA checks stay local until this pull request is merged.
+- **What stays the owner's**: merging, the release (`chore(release)`, the tag, `main` moved up to it), and any push to
+  `dev`, `main` or a tag. Embargoed security fixes never go through a public pull request (see "Fixing").
 
 ## This repository is public
 
