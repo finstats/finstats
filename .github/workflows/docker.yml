@@ -5,6 +5,9 @@
 #   tag vX.Y.Z        → :X.Y.Z, :X.Y, :X and :latest, plus a GitHub release with that version's patch notes
 #   pull request      → tests and a build of both platforms, nothing is published
 #
+# Beside the tests, the QA suite (github.com/finstats/qa) runs its everyday gate against this commit. It may fail without
+# stopping anything: a new feature lands here before its checks land there, so a red QA job is a report, not a gate.
+#
 # amd64 and arm64 are each built on a runner of their own architecture (no emulation: compiling Rust
 # under QEMU takes the better part of an hour), pushed by digest, and joined into one multi-platform tag.
 #
@@ -51,6 +54,64 @@ jobs:
           version="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml says $version"; exit 1; }
           grep -q "^## \[$version\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no entry for $version"; exit 1; }
+
+  qa:
+    name: QA (allowed to fail)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 60
+    env:
+      QA_BROWSER: /usr/bin/google-chrome
+      # The public-IP lookup goes nowhere: the suite reaches no service on the internet but the registry it pulls from.
+      FINSTATS_PUBLIC_IP_URL: http://127.0.0.1:9/
+    steps:
+      # The layout the suite expects: finstats, FinUI, FinMotion and the docs side by side, and finstats/qa a link to
+      # qa/finstats (qa/link.sh). Full histories: the static stage reads tags, branches and every commit message.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: finstats
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: finstats/qa
+          path: qa
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: finstats/finui
+          path: finui
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: finstats/finmotion
+          path: finmotion
+          fetch-depth: 0
+      # Pages for a version not yet released wait on the docs' dev branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: finstats/docs
+          path: docs
+          ref: ${{ (github.ref_name == 'dev' || github.base_ref == 'dev') && 'dev' || 'main' }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            finstats
+            qa/finstats/tool
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Tools the suite calls
+        run: sudo apt-get install -y --no-install-recommends sqlite3
+      - name: Link the suites into the projects
+        run: qa/link.sh
+      - name: The web UI, and the suite's packages
+        run: |
+          npm --prefix finstats/ui ci
+          npm --prefix finstats/ui run build
+          npm --prefix qa/finstats ci
+      - name: The everyday gate
+        working-directory: finstats
+        run: qa/run.sh
 
   build:
     name: Build ${{ matrix.platform }}
