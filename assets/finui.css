@@ -1,4 +1,4 @@
-/* FinUI: FinStats' components from web/assets/finui, in registry.json's order. */
+/* FinUI: the components of FinStats, in registry.json's order. */
 
 /* FinUI: tokens. Every colour FinStats uses, and nothing else may name one (a cargo test holds it). */
 
@@ -89,6 +89,30 @@
   --rc-heat-2: light-dark(color-mix(in srgb, #236e70 50%, #fbf8f1), #5b47ad);
   --rc-heat-3: light-dark(#236e70, #8067e0);
   --rc-heat-4: light-dark(#185657, #b9a5fc);
+  /* The recap's story ("Play your year", recap/story.js): a stage that is dark in both themes (it is played like a
+     film, lights down), and the five lights its backdrop and headlines are drawn in, three colours each. */
+  --story-stage: light-dark(#101012, #101012);
+  --story-ink: light-dark(#f6f3ec, #f6f3ec);
+  --story-ink-soft: light-dark(rgba(246, 243, 236, .74), rgba(246, 243, 236, .74));
+  --story-ink-faint: light-dark(rgba(246, 243, 236, .46), rgba(246, 243, 236, .46));
+  --story-line: light-dark(rgba(246, 243, 236, .16), rgba(246, 243, 236, .16));
+  --story-glass: light-dark(rgba(16, 16, 18, .55), rgba(16, 16, 18, .55));
+  --story-on-ink: light-dark(#101012, #101012);
+  --story-green-1: light-dark(#2fc46a, #2fc46a);
+  --story-green-2: light-dark(#6c4dff, #6c4dff);
+  --story-green-3: light-dark(#d4ff72, #d4ff72);
+  --story-coral-1: light-dark(#ff5a48, #ff5a48);
+  --story-coral-2: light-dark(#27cfa0, #27cfa0);
+  --story-coral-3: light-dark(#ff9ec4, #ff9ec4);
+  --story-teal-1: light-dark(#38e0c8, #38e0c8);
+  --story-teal-2: light-dark(#3f63ff, #3f63ff);
+  --story-teal-3: light-dark(#ff6bd6, #ff6bd6);
+  --story-violet-1: light-dark(#8f72ff, #8f72ff);
+  --story-violet-2: light-dark(#2fc46a, #2fc46a);
+  --story-violet-3: light-dark(#c4b4ff, #c4b4ff);
+  --story-gold-1: light-dark(#ffc933, #ffc933);
+  --story-gold-2: light-dark(#ff6a3d, #ff6a3d);
+  --story-gold-3: light-dark(#ffe9a3, #ffe9a3);
   --sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --font-heading: var(--sans);                            /* headings: the text's own font unless a preset says otherwise */
@@ -204,6 +228,7 @@ table { border-collapse: collapse; width: 100%; }
 .fui-button--ghost[aria-disabled="true"] { opacity: .35; cursor: default; }
 .fui-button--ghost[aria-disabled="true"]:hover { background: transparent; }
 .fui-button--sm { padding: calc(var(--density) * 4px) calc(var(--density) * 9px); min-height: calc(var(--density) * 28px); font-size: 12.5px; }
+.fui-button--lg { padding: calc(var(--density) * 10px) calc(var(--density) * 18px); min-height: calc(var(--density) * 42px); font-size: 14.5px; }
 .fui-button--block { width: 100%; }
 .fui-button--danger { background: var(--critical); border-color: var(--critical); color: var(--on-fill); }
 .fui-button--danger:hover { background: var(--critical-hover); }
@@ -427,7 +452,7 @@ table { border-collapse: collapse; width: 100%; }
 }
 /* A flame burning: the path itself is reshaped (d), so its tongue bends and licks one way and the other, the lick at
    its side jumps, and its base stays where it is; turned or squashed whole, a flame reads as jelly. The rest frame is the
-   icon as core.js draws it, command for command; the breathing transform is what a browser that cannot morph a path sees. */
+   icon as lib/icons.ts has it, command for command; the breathing transform is what a browser that cannot morph a path sees. */
 @keyframes fui-animated-icon-blaze {
   0%, 6%, 50%, 100% { d: path("M12 3 C12.6 6.2 17 8.4 17 13.2A5 5 0 0 1 12 21A5 5 0 0 1 7 13.2 C7.4 14.6 8.3 15.5 9.4 15.8 C9 12 9.8 6.5 12 3Z"); transform: scale(1, 1); animation-timing-function: ease-in; }
   11% { d: path("M12 5.6 C12.5 8.2 17 9.6 17 13.2A5 5 0 0 1 12 21A5 5 0 0 1 7 13.2 C7.4 14.6 8.3 15.6 9.4 16 C9.2 12.8 10 8.4 12 5.6Z"); transform: scale(1.07, .87); animation-timing-function: cubic-bezier(.2, .8, .3, 1); }
@@ -606,7 +631,8 @@ table { border-collapse: collapse; width: 100%; }
 
 /* FinUI: skeleton. Moved from app.css; the same rules under FinUI's names. */
 .fui-card--flush .fui-skeleton__rows { margin: 8px 16px 12px; }
-.fui-skeleton { display: inline-block; border-radius: var(--radius-sm); background: var(--skeleton); animation: fui-skeleton-pulse 1.6s ease-in-out infinite; }
+/* A bar standing in for a text sits in the middle of that text's line, which keeps its height when the text comes. */
+.fui-skeleton { display: inline-block; vertical-align: middle; border-radius: var(--radius-sm); background: var(--skeleton); animation: fui-skeleton-pulse 1.6s ease-in-out infinite; }
 .fui-skeleton--block { display: block; width: 100%; border-radius: var(--radius-control); }
 .fui-skeleton__rows { display: flex; flex-direction: column; gap: 14px; }
 .fui-skeleton__row { display: flex; align-items: center; gap: 12px; }
@@ -676,11 +702,15 @@ select.fui-field__input:disabled { opacity: .6; }
 }
 .fui-segmented__option:hover { color: var(--text); }
 .fui-segmented__option[aria-checked="true"], .fui-segmented__option[aria-current="page"] { background: var(--hover); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+.fui-segmented__option--icon { display: inline-flex; align-items: center; gap: 6px; }
 .fui-segmented--sm .fui-segmented__option { padding: 2px 9px; min-height: 22px; font-size: 12px; }
 
 /* FinUI: calendar. A month of day buttons: today ringed, what is picked filled, a range's days between washed, a dot on a
    marked day, days of the months around it faint. */
 .fui-calendar { display: grid; gap: 8px; min-width: 0; max-width: 340px; }
+.fui-calendar--two { grid-template-columns: 1fr 1fr; gap: 24px; max-width: 704px; }
+.fui-calendar__month { display: grid; align-content: start; gap: 8px; min-width: 0; }
+.fui-calendar--two .is-outside { height: calc(var(--density) * 36px); }
 .fui-calendar__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .fui-calendar__caption { font-family: var(--font-heading); font-weight: var(--heading-weight); color: var(--text-strong); }
 .fui-calendar__nav { display: grid; place-items: center; width: calc(var(--density) * 30px); height: calc(var(--density) * 30px); padding: 0;
@@ -774,7 +804,6 @@ select.fui-field__input:disabled { opacity: .6; }
 .fui-stat-tile__delta.fui-stat-tile__delta--up .icon { color: var(--good); }
 .fui-stat-tile__delta.fui-stat-tile__delta--down .icon { color: var(--serious); }
 .fui-stat-tile__delta.fui-stat-tile__delta--flat .icon { color: var(--text-faint); }
-.fui-stat-tile .fui-skeleton { margin: 3px 0; }
 /* ------------------------------------------------------------ v0.2: insights, library make-up, server */
 .fui-stat-tile__grid--quiet .fui-stat-tile { background: transparent; padding: 10px 14px 9px; }
 .fui-stat-tile__grid--quiet .fui-stat-tile__value { font-size: 20px; color: var(--text); }
@@ -837,6 +866,8 @@ select.fui-field__input:disabled { opacity: .6; }
 /* avatars & posters */
 .fui-avatar { display: inline-grid; place-items: center; flex: none; border-radius: 50%; overflow: hidden; background: var(--wash-2); color: var(--wash-2-text); font-weight: 600; letter-spacing: .02em; }
 .fui-avatar img { width: 100%; height: 100%; object-fit: cover; }
+/* The wash is for initials: behind a picture it would show as a ring round a transparent or round edge. */
+.fui-avatar:has(> img) { background: none; }
 
 /* The gallery's examples. */
 .fui-avatar__demo { display: flex; align-items: center; gap: 10px; }
@@ -1134,6 +1165,78 @@ th[aria-sort="descending"] .fui-data-table__sort-icon { transform: rotate(180deg
 .fui-search__demo { display: flex; height: 440px; max-width: 480px; padding: 12px; background: var(--bg-2); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); }
 .fui-search__demo .fui-search { flex: 1; }
 
+/* FinUI: sheet. A panel up from the bottom edge: dragged by its handle on a phone, closed by its × on a wider window. */
+.fui-sheet--locked { overflow: hidden; }
+/* Nothing scrolls the layer: focus, or a row brought into view, while the sheet is still below the edge would scroll it
+   there at once, and the sheet would jump into place instead of sliding. */
+.fui-sheet__layer { --fui-sheet-safe: env(safe-area-inset-bottom, 0px); position: fixed; inset: 0; z-index: 60; overflow: hidden; overflow: clip; pointer-events: none; font-family: var(--sans); color: var(--text); }
+/* In a frame instead of the page: as on a phone, whatever the window's width. */
+.fui-sheet__layer--contained { --fui-sheet-safe: 0px; position: absolute; }
+.fui-sheet__layer.is-open { pointer-events: auto; }
+.fui-sheet__scrim { position: absolute; inset: 0; background: var(--backdrop); opacity: 0; transition: opacity 220ms ease; }
+.fui-sheet__layer.is-open > .fui-sheet__scrim { opacity: 1; }
+.fui-sheet {
+  position: absolute; inset: auto 0 0 0; box-sizing: border-box; min-height: min(200px, 88%); max-height: 88%; display: flex; flex-direction: column; gap: 10px;
+  padding: 0 12px calc(14px + var(--fui-sheet-safe)); outline: none;
+  background: var(--bg-2); border-top: 1px solid var(--border); border-radius: calc(var(--radius-lg) * 2.4) calc(var(--radius-lg) * 2.4) 0 0;
+  /* The sheet's own colour on below it, for when it is dragged up: shadows, each within the lowest sheet's height (200px)
+     of the one before so that no gap shows between them. */
+  box-shadow: 0 200px 0 var(--bg-2), 0 400px 0 var(--bg-2), 0 600px 0 var(--bg-2), 0 -18px 50px color-mix(in srgb, var(--shadow) 40%, transparent);
+  translate: 0 104%; transition: translate 300ms cubic-bezier(.2, .8, .2, 1);
+}
+.fui-sheet__layer.is-open > .fui-sheet { translate: 0 0; }
+.fui-sheet.is-dragging { transition: none; }
+.fui-sheet__body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
+.fui-sheet__grab { flex: none; display: grid; place-items: center; width: 100%; height: 24px; margin-bottom: -4px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+.fui-sheet__grab-bar { width: 38px; height: 5px; border-radius: var(--radius-pill); background: var(--border-strong); transition: background var(--ease), width var(--ease); }
+.fui-sheet__grab:hover .fui-sheet__grab-bar { width: 46px; background: var(--text-faint); }
+
+.fui-sheet__head { display: none; }
+.fui-sheet__title { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--heading-weight) 15px var(--font-heading); color: var(--text-strong); }
+@media (min-width: 821px) {
+  .fui-sheet__layer:not(.fui-sheet__layer--contained) > .fui-sheet { max-width: 560px; margin-inline: auto; padding-inline: 18px; }
+  .fui-sheet__layer:not(.fui-sheet__layer--contained) .fui-sheet__grab { display: none; }
+  .fui-sheet__layer:not(.fui-sheet__layer--contained) .fui-sheet__head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .fui-sheet, .fui-sheet__scrim, .fui-sheet__grab-bar { transition: none; } }
+
+/* The gallery's sheet: one open in a phone's frame, and the button that opens it over the page. */
+.fui-sheet__demo { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+.fui-sheet__demo-frame { position: relative; display: flex; align-items: flex-start; justify-content: center; width: 100%; max-width: 340px; height: 420px; padding-top: 16px; overflow: hidden; overflow: clip; isolation: isolate; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); }
+
+/* FinUI: jump-bar. One bar of three buttons; the list it opens is laid out here and held by the sheet. */
+.fui-jump-bar { display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px; height: 46px; box-sizing: border-box; overflow: hidden; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius); }
+.fui-jump-bar__step, .fui-jump-bar__open {
+  display: flex; align-items: center; justify-content: center; gap: 9px; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none;
+  font-family: var(--sans); color: var(--text-muted); cursor: pointer; transition: background var(--ease), color var(--ease);
+}
+.fui-jump-bar__open { padding: 0 8px; border-inline: 1px solid var(--border); }
+:is(.fui-jump-bar__step, .fui-jump-bar__open):hover:not(:disabled) { background: var(--hover); color: var(--text); }
+/* Inside the bar, which clips what is drawn outside it. */
+:is(.fui-jump-bar__step, .fui-jump-bar__open):focus-visible { outline-offset: -2px; }
+:is(.fui-jump-bar__step, .fui-jump-bar__open):disabled { opacity: .35; cursor: default; }
+.fui-jump-bar__open .icon { flex: none; }
+.fui-jump-bar__label { flex: none; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 15px var(--mono); font-variant-ligatures: none; color: var(--text-strong); }
+.fui-jump-bar__note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.fui-jump-bar__note:empty { display: none; }
+
+.fui-jump-bar__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.fui-jump-bar__title { margin: 0 0 4px; padding: 0 10px; font: 500 13px var(--sans); color: var(--text-muted); }
+.fui-jump-bar__row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--radius-control);
+  background: none; font-family: var(--sans); color: var(--text); text-align: left; cursor: pointer;
+}
+.fui-jump-bar__row:hover { background: var(--hover); }
+.fui-jump-bar__row:focus-visible { outline-offset: -2px; }
+.fui-jump-bar__row.is-at { background: var(--selected-bg); color: var(--selected-text); box-shadow: var(--selected-edge); }
+.fui-jump-bar__row-label { min-width: 0; overflow-wrap: anywhere; font: 650 15px var(--mono); font-variant-ligatures: none; }
+.fui-jump-bar__row-mark { flex: none; font-size: 12.5px; color: var(--accent-hi); }
+.fui-jump-bar__row-note { margin-left: auto; font-size: 13px; text-align: right; color: var(--text-muted); }
+
+/* The gallery's bar, on a phone's page with its list open. */
+.fui-jump-bar__demo { position: relative; width: 100%; max-width: 340px; height: 480px; padding: 12px; box-sizing: border-box; overflow: hidden; overflow: clip; isolation: isolate; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); }
+
 /* FinUI: mobile-nav. One menu, five styles; the closed menu keeps no more of the screen than its style's `space`. */
 
 .fui-mobile-nav {
@@ -1157,16 +1260,13 @@ th[aria-sort="descending"] .fui-data-table__sort-icon { transform: rotate(180deg
 .fui-mobile-nav__sheet {
   inset: auto 0 0 0; max-height: 88%; display: flex; flex-direction: column; gap: 10px; padding: 0 12px calc(14px + var(--fui-mobile-nav-safe));
   background: var(--bg-2); border-top: 1px solid var(--border); border-radius: calc(var(--radius-lg) * 2.4) calc(var(--radius-lg) * 2.4) 0 0;
-  box-shadow: 0 -18px 50px color-mix(in srgb, var(--shadow) 40%, transparent);
+  /* The sheet's own colour on below it, for when it is dragged up: shadows, as Peek clips what is inside it, each within
+     the lowest sheet's height (240px) of the one before so that no gap shows between them. */
+  box-shadow: 0 200px 0 var(--bg-2), 0 400px 0 var(--bg-2), 0 600px 0 var(--bg-2), 0 -18px 50px color-mix(in srgb, var(--shadow) 40%, transparent);
   translate: 0 104%; transition: translate var(--fui-mobile-nav-move), visibility 0s linear 300ms, max-height var(--fui-mobile-nav-move);
 }
 .fui-mobile-nav.is-open .fui-mobile-nav__sheet { translate: 0 0; transition: translate var(--fui-mobile-nav-move), visibility 0s, max-height var(--fui-mobile-nav-move); }
 .fui-mobile-nav__sheet.is-dragging { transition: none; }
-
-.fui-mobile-nav__grab { flex: none; display: grid; place-items: center; width: 100%; height: 24px; margin-bottom: -4px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
-.fui-mobile-nav__grab-bar { width: 38px; height: 5px; border-radius: var(--radius-pill); background: var(--border-strong); transition: background var(--ease), width var(--ease); }
-.fui-mobile-nav__grab:hover .fui-mobile-nav__grab-bar { width: 46px; background: var(--text-faint); }
-
 
 .fui-mobile-nav__list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px; }
 .fui-mobile-nav__link {
@@ -1181,11 +1281,11 @@ th[aria-sort="descending"] .fui-data-table__sort-icon { transform: rotate(180deg
 .fui-mobile-nav__dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--accent-hi); }
 .fui-mobile-nav__foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 6px 0; border-top: 1px solid var(--border-soft); }
 .fui-mobile-nav__foot--top { order: -1; padding: 2px 6px 10px; border-top: 0; border-bottom: 1px solid var(--border-soft); }
-.fui-mobile-nav__grab + .fui-mobile-nav__foot--top { order: 0; }
+.fui-sheet__grab + .fui-mobile-nav__foot--top { order: 0; }
 
 /* ---- Tab bar: four pages and More, always there; More raises a sheet from behind the bar */
 .fui-mobile-nav--tabs .fui-mobile-nav__scrim { bottom: var(--fui-mobile-nav-bar); }
-.fui-mobile-nav--tabs .fui-mobile-nav__sheet { bottom: var(--fui-mobile-nav-bar); max-height: calc(88% - var(--fui-mobile-nav-bar)); padding-bottom: 14px; border-bottom: 1px solid var(--border-soft); }
+.fui-mobile-nav--tabs .fui-mobile-nav__sheet { bottom: var(--fui-mobile-nav-bar); max-height: calc(88% - var(--fui-mobile-nav-bar)); padding-bottom: 14px; }
 .fui-mobile-nav--tabs .fui-mobile-nav__dock {
   inset: auto 0 0 0; height: var(--fui-mobile-nav-bar); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   padding: 6px 6px calc(10px + var(--fui-mobile-nav-safe)); background: var(--bg-sunken); border-top: 1px solid var(--border-soft);
@@ -1260,7 +1360,7 @@ th[aria-sort="descending"] .fui-data-table__sort-icon { transform: rotate(180deg
 .fui-mobile-nav.is-open .fui-mobile-nav__card { opacity: 1; translate: 0 0; pointer-events: auto; }
 .fui-mobile-nav__card .fui-mobile-nav__foot { padding-top: 8px; }
 .fui-mobile-nav__arc { position: absolute; inset: 0; }
-/* Where the arc puts a page (plan.js' arc(), set on each by the script) and its turn in the fan. */
+/* Where the arc puts a page (mobile-nav.plan.ts, set on each by the component) and its turn in the fan. */
 .fui-mobile-nav__spot {
   --x: 0px; --y: 0px; --i: 0;
   position: absolute; right: calc(44px + var(--x) - 32px); bottom: calc(44px + var(--fui-mobile-nav-safe) + var(--y) - 37px); width: 64px; min-height: 0;
@@ -1304,7 +1404,7 @@ th[aria-sort="descending"] .fui-data-table__sort-icon { transform: rotate(180deg
 .fui-mobile-nav__found { display: none; }
 .fui-mobile-nav.is-searching .fui-mobile-nav__found { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .fui-mobile-nav__found > .fui-search { flex: 1; }
-.fui-mobile-nav.is-searching .fui-mobile-nav__panel > :not(.fui-mobile-nav__found, .fui-mobile-nav__grab, .fui-mobile-nav__head, .fui-mobile-nav__card, .fui-mobile-nav__arc) { display: none; }
+.fui-mobile-nav.is-searching .fui-mobile-nav__panel > :not(.fui-mobile-nav__found, .fui-sheet__grab, .fui-mobile-nav__head, .fui-mobile-nav__card, .fui-mobile-nav__arc) { display: none; }
 .fui-mobile-nav.is-searching .fui-mobile-nav__card > :not(.fui-mobile-nav__found) { display: none; }
 .fui-mobile-nav.is-searching .fui-mobile-nav__arc { display: none; }
 .fui-mobile-nav--tabs.is-searching .fui-mobile-nav__sheet { height: calc(88% - var(--fui-mobile-nav-bar)); }
@@ -1578,6 +1678,12 @@ th[aria-sort="descending"] .fui-data-table__sort-icon { transform: rotate(180deg
 .fui-code-block__pane--wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 .fui-code-block--fill { display: flex; flex-direction: column; height: 100%; }
 .fui-code-block--fill > .fui-code-block__pane { flex: 1; min-height: 0; max-height: none; }
+/* The words of TypeScript and JSX, for a pane that asks for it (lang: 'tsx'). */
+.fui-code-block__comment { color: var(--text-muted); font-style: italic; }
+.fui-code-block__string { color: var(--good); }
+.fui-code-block__keyword, .fui-code-block__number { color: var(--accent-hi); }
+.fui-code-block__tag { color: var(--warning); }
+.fui-code-block__attribute { color: var(--text-muted); }
 /* The gallery's line, with the words that go before it. */
 .fui-code-block__demo { display: grid; gap: 8px; width: min(100%, 520px); }
 
@@ -1696,6 +1802,8 @@ th[aria-sort="descending"] .fui-data-table__sort-icon { transform: rotate(180deg
 .fui-slider__label { font-size: 13px; font-weight: 550; color: var(--text); }
 .fui-slider__value { font: 12.5px var(--mono); color: var(--text-muted); }
 .fui-slider__track { position: relative; height: 6px; margin: 6px 9px; border-radius: var(--radius-pill); background: var(--track); cursor: pointer; }
+/* A finger finds the track a little above and below it. */
+.fui-slider__track::before { content: ''; position: absolute; inset: -9px; }
 .fui-slider__fill { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-pill); background: var(--accent); }
 .fui-slider__thumb {
   position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid var(--accent); border-radius: 50%;
@@ -1721,15 +1829,16 @@ th[aria-sort="descending"] .fui-data-table__sort-icon { transform: rotate(180deg
 .fui-number-stepper__demo { display: flex; align-items: center; gap: 12px; font-size: 13px; }
 
 /* FinUI: otp. Square boxes in the field's look, the code in the mono face; a complete code is marked in the accent. */
-.fui-otp { display: inline-flex; align-items: center; gap: 8px; }
+.fui-otp { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+/* Narrower where the place is: the code never reaches past the card it is in. */
 .fui-otp__box {
-  width: 42px; height: 48px; padding: 0; border: 1px solid var(--field-border); border-radius: var(--radius-field); background: var(--field-bg);
+  flex: 0 1 42px; width: 42px; min-width: 0; height: 48px; padding: 0; border: 1px solid var(--field-border); border-radius: var(--radius-field); background: var(--field-bg);
   color: var(--text-strong); font: 600 20px var(--mono); text-align: center; text-transform: uppercase; caret-color: var(--accent);
 }
 .fui-otp__box:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-wash); }
 .fui-otp.is-complete .fui-otp__box { border-color: color-mix(in srgb, var(--accent) 55%, var(--field-border)); }
 .fui-otp__gap { color: var(--text-faint); }
-@media (max-width: 420px) { .fui-otp { gap: 5px; } .fui-otp__box { width: 36px; height: 44px; font-size: 18px; } }
+@media (max-width: 420px) { .fui-otp { gap: 5px; } .fui-otp__box { flex-basis: 36px; width: 36px; height: 44px; font-size: 18px; } }
 
 /* FinUI: tag-input. A field's edge and ground round the tags and the place to type the next. */
 .fui-tag-input { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 38px; padding: 5px 8px; border: 1px solid var(--field-border); border-radius: var(--radius-field); background: var(--field-bg); cursor: text; }
@@ -1797,12 +1906,44 @@ th[aria-sort="descending"] .fui-data-table__sort-icon { transform: rotate(180deg
 .fui-popover__demo.is-top { flex-direction: column-reverse; }
 .fui-popover__demo.is-right { flex-direction: row; align-items: flex-start; }
 
+/* FinUI: date-range. Two fields over the two months of a calendar, one line that counts the days or says what is wrong, the
+   whole history as a track, the ranges used lately, and what applies it. Each part keeps its size: nothing under the pointer
+   moves while a range is chosen. */
+.fui-date-range { --fui-date-range-day: calc(var(--density) * 32px); display: grid; gap: 12px; min-width: 0; }
+.fui-date-range__box { width: 604px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: 14px 16px 0; overflow-y: auto; overscroll-behavior: contain; }
+.fui-date-range__fields { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.fui-date-range__said { min-height: 20px; margin-top: -5px; line-height: 20px; }
+.fui-date-range__said .fui-field__error { margin-top: 0; line-height: inherit; }
+.fui-date-range__said .fui-field__error .icon { margin-top: 3px; }
+.fui-date-range__count { font-size: 12.5px; color: var(--text-muted); }
+.fui-date-range .fui-calendar { max-width: none; }
+.fui-date-range .fui-calendar__day, .fui-date-range .is-outside { height: var(--fui-date-range-day); }
+.fui-date-range__history { display: grid; gap: 4px; }
+.fui-date-range__ends { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--text-faint); }
+.fui-date-range__recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fui-date-range__recent-label { margin-right: 4px; font-size: 12px; color: var(--text-faint); }
+/* It stays in view where the panel is taller than the window and scrolls. */
+.fui-date-range__foot { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 10px 0 12px; border-top: 1px solid var(--border-soft); background: var(--bg-2); }
+@media (max-width: 820px) {
+  /* A finger's size, and room inside the sheet's scrolling body for a field's ring. */
+  .fui-date-range { --fui-date-range-day: calc(var(--density) * 36px); padding: 3px 3px 0; }
+  .fui-date-range__recent-label { width: 100%; }
+  .fui-date-range__foot { padding: 10px 0 2px; }
+  .fui-date-range__foot > .fui-button { flex: 1; min-height: calc(var(--density) * 40px); }
+}
+@media (max-width: 639px) { .fui-date-range__fields { gap: 12px; } }
+/* The gallery's picker, and its panel held open under it. */
+.fui-date-range__demo { display: grid; justify-items: start; gap: 12px; max-width: 100%; }
+.fui-date-range__demo > .fui-date-range { width: 324px; max-width: 100%; padding: 14px 16px 0; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius); }
+
 /* FinUI: dropdown-menu. The button is FinUI's own; its caret turns while the menu is open. The menu is context-menu's. */
 .fui-dropdown-menu__caret { transition: transform var(--ease); color: var(--text-muted); }
 .fui-dropdown-menu[aria-expanded="true"] .fui-dropdown-menu__caret { transform: rotate(180deg); }
 
 /* FinUI: drawer. The modal's overlay holds it to an edge; the panel fills that edge's height (or width) and slides in. */
-.fui-modal__overlay:has(> .fui-drawer) { place-items: stretch; padding: 0; }
+/* Nothing scrolls the overlay: focus, or a row brought into view, while the panel is still below the edge scrolled it there
+   at once, so the panel jumped into place instead of sliding. */
+.fui-modal__overlay:has(> .fui-drawer) { place-items: stretch; padding: 0; overflow: hidden; overflow: clip; }
 .fui-modal__overlay:has(> .fui-drawer--right) { justify-items: end; }
 .fui-modal__overlay:has(> .fui-drawer--left) { justify-items: start; }
 .fui-modal__overlay:has(> .fui-drawer--bottom) { align-items: end; }
@@ -1987,6 +2128,8 @@ button.fui-steps__go:hover .fui-steps__label { color: var(--text-strong); }
 /* FinUI: chart. A figure's title in the text's colours; the legend's keys carry the series' colours, never its words;
    gridlines and axes recessive; marks thin. Every chart component's SVG classes are styled here. */
 .fui-chart { display: grid; gap: 10px; min-width: 0; margin: 0; }
+/* The table twin takes no room: a table is as wide as its cells whatever its width says, and made a phone's page scroll. */
+.fui-chart table.sr-only { table-layout: fixed; }
 .fui-chart__head { display: grid; gap: 1px; }
 .fui-chart__title { font-size: 13.5px; font-weight: 600; color: var(--text-strong); }
 .fui-chart__sub { font-size: 12.5px; color: var(--text-faint); }

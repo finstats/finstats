@@ -1,0 +1,31 @@
+/* FinUI: jump-bar. One bar of three buttons; the list it opens is laid out here and held by the sheet. */
+.fui-jump-bar { display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px; height: 46px; box-sizing: border-box; overflow: hidden; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius); }
+.fui-jump-bar__step, .fui-jump-bar__open {
+  display: flex; align-items: center; justify-content: center; gap: 9px; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none;
+  font-family: var(--sans); color: var(--text-muted); cursor: pointer; transition: background var(--ease), color var(--ease);
+}
+.fui-jump-bar__open { padding: 0 8px; border-inline: 1px solid var(--border); }
+:is(.fui-jump-bar__step, .fui-jump-bar__open):hover:not(:disabled) { background: var(--hover); color: var(--text); }
+/* Inside the bar, which clips what is drawn outside it. */
+:is(.fui-jump-bar__step, .fui-jump-bar__open):focus-visible { outline-offset: -2px; }
+:is(.fui-jump-bar__step, .fui-jump-bar__open):disabled { opacity: .35; cursor: default; }
+.fui-jump-bar__open .icon { flex: none; }
+.fui-jump-bar__label { flex: none; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 15px var(--mono); font-variant-ligatures: none; color: var(--text-strong); }
+.fui-jump-bar__note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.fui-jump-bar__note:empty { display: none; }
+
+.fui-jump-bar__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.fui-jump-bar__title { margin: 0 0 4px; padding: 0 10px; font: 500 13px var(--sans); color: var(--text-muted); }
+.fui-jump-bar__row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--radius-control);
+  background: none; font-family: var(--sans); color: var(--text); text-align: left; cursor: pointer;
+}
+.fui-jump-bar__row:hover { background: var(--hover); }
+.fui-jump-bar__row:focus-visible { outline-offset: -2px; }
+.fui-jump-bar__row.is-at { background: var(--selected-bg); color: var(--selected-text); box-shadow: var(--selected-edge); }
+.fui-jump-bar__row-label { min-width: 0; overflow-wrap: anywhere; font: 650 15px var(--mono); font-variant-ligatures: none; }
+.fui-jump-bar__row-mark { flex: none; font-size: 12.5px; color: var(--accent-hi); }
+.fui-jump-bar__row-note { margin-left: auto; font-size: 13px; text-align: right; color: var(--text-muted); }
+
+/* The gallery's bar, on a phone's page with its list open. */
+.fui-jump-bar__demo { position: relative; width: 100%; max-width: 340px; height: 480px; padding: 12px; box-sizing: border-box; overflow: hidden; overflow: clip; isolation: isolate; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); }

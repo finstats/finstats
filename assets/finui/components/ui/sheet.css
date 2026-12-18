@@ -1,0 +1,39 @@
+/* FinUI: sheet. A panel up from the bottom edge: dragged by its handle on a phone, closed by its × on a wider window. */
+.fui-sheet--locked { overflow: hidden; }
+/* Nothing scrolls the layer: focus, or a row brought into view, while the sheet is still below the edge would scroll it
+   there at once, and the sheet would jump into place instead of sliding. */
+.fui-sheet__layer { --fui-sheet-safe: env(safe-area-inset-bottom, 0px); position: fixed; inset: 0; z-index: 60; overflow: hidden; overflow: clip; pointer-events: none; font-family: var(--sans); color: var(--text); }
+/* In a frame instead of the page: as on a phone, whatever the window's width. */
+.fui-sheet__layer--contained { --fui-sheet-safe: 0px; position: absolute; }
+.fui-sheet__layer.is-open { pointer-events: auto; }
+.fui-sheet__scrim { position: absolute; inset: 0; background: var(--backdrop); opacity: 0; transition: opacity 220ms ease; }
+.fui-sheet__layer.is-open > .fui-sheet__scrim { opacity: 1; }
+.fui-sheet {
+  position: absolute; inset: auto 0 0 0; box-sizing: border-box; min-height: min(200px, 88%); max-height: 88%; display: flex; flex-direction: column; gap: 10px;
+  padding: 0 12px calc(14px + var(--fui-sheet-safe)); outline: none;
+  background: var(--bg-2); border-top: 1px solid var(--border); border-radius: calc(var(--radius-lg) * 2.4) calc(var(--radius-lg) * 2.4) 0 0;
+  /* The sheet's own colour on below it, for when it is dragged up: shadows, each within the lowest sheet's height (200px)
+     of the one before so that no gap shows between them. */
+  box-shadow: 0 200px 0 var(--bg-2), 0 400px 0 var(--bg-2), 0 600px 0 var(--bg-2), 0 -18px 50px color-mix(in srgb, var(--shadow) 40%, transparent);
+  translate: 0 104%; transition: translate 300ms cubic-bezier(.2, .8, .2, 1);
+}
+.fui-sheet__layer.is-open > .fui-sheet { translate: 0 0; }
+.fui-sheet.is-dragging { transition: none; }
+.fui-sheet__body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
+.fui-sheet__grab { flex: none; display: grid; place-items: center; width: 100%; height: 24px; margin-bottom: -4px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+.fui-sheet__grab-bar { width: 38px; height: 5px; border-radius: var(--radius-pill); background: var(--border-strong); transition: background var(--ease), width var(--ease); }
+.fui-sheet__grab:hover .fui-sheet__grab-bar { width: 46px; background: var(--text-faint); }
+
+.fui-sheet__head { display: none; }
+.fui-sheet__title { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--heading-weight) 15px var(--font-heading); color: var(--text-strong); }
+@media (min-width: 821px) {
+  .fui-sheet__layer:not(.fui-sheet__layer--contained) > .fui-sheet { max-width: 560px; margin-inline: auto; padding-inline: 18px; }
+  .fui-sheet__layer:not(.fui-sheet__layer--contained) .fui-sheet__grab { display: none; }
+  .fui-sheet__layer:not(.fui-sheet__layer--contained) .fui-sheet__head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .fui-sheet, .fui-sheet__scrim, .fui-sheet__grab-bar { transition: none; } }
+
+/* The gallery's sheet: one open in a phone's frame, and the button that opens it over the page. */
+.fui-sheet__demo { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+.fui-sheet__demo-frame { position: relative; display: flex; align-items: flex-start; justify-content: center; width: 100%; max-width: 340px; height: 420px; padding-top: 16px; overflow: hidden; overflow: clip; isolation: isolate; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); }

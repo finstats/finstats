@@ -111,6 +111,7 @@
     "together": "Saman",
     "users": "Notendur",
     "libraries": "Söfn",
+    "people": "Fólk",
     "playback": "Spilun",
     "pipeline": "Á leiðinni",
     "server": "Þjónn",
@@ -205,7 +206,19 @@
       "username_empty": "Sláðu inn notandanafnið þitt í Jellyfin.",
       "wrong": "Rangt notandanafn eða lykilorð.",
       "admins_only": "Aðeins stjórnendur í Jellyfin geta skráð sig inn hér. Stjórnandi getur hleypt öðrum notendum inn undir Stillingar → Aðgangsstýring.",
-      "too_many": "Of margar tilraunir. Bíddu í mínútu og reyndu svo aftur."
+      "too_many": "Of margar tilraunir. Bíddu í mínútu og reyndu svo aftur.",
+      "quick": {
+        "use": "Nota hraðtengingu",
+        "starting": "Sæki kóða…",
+        "how": "Opnaðu valmyndina undir myndinni þinni í Jellyfin, veldu Quick Connect og sláðu inn þennan kóða.",
+        "code": "Kóðinn þinn",
+        "copy": "Afrita kóðann",
+        "waiting": "Beðið eftir samþykki í Jellyfin…",
+        "unreachable": "Næ ekki sambandi við Jellyfin núna. Reyni áfram…",
+        "expired": "Þessi kóði virkar ekki lengur.",
+        "new_code": "Sækja nýjan kóða",
+        "password": "Nota lykilorðið í staðinn"
+      }
     },
     "sign_out": "Skrá út"
   },
@@ -255,7 +268,7 @@
       "jellyfin": { "label": "Jellyfin", "sub": "Þjónninn sem FinStats les úr" },
       "account": { "label": "Aðgangur", "sub": "Hver er skráður inn hér, og útskráning" },
       "appearance": { "label": "Útlit", "sub": "Hvernig FinStats lítur út hjá þér" },
-      "keys": { "label": "API-lyklar", "sub": "Notaðu FinStats utan frá: forskriftir og dagatal til að gerast áskrifandi að" },
+      "keys": { "label": "API og MCP", "sub": "Notaðu FinStats utan frá: lyklar fyrir skriftur, dagatöl og gervigreindaraðstoð" },
       "public": { "label": "Opinber prófíll", "sub": "Deildu hluta af prófílnum þínum með tengli, ásamt spjaldi til að birta" },
       "collection": { "label": "Söfnun", "sub": "Hversu náið er fylgst með spilunum" },
       "network": { "label": "Heimanet", "sub": "Hvaða spilanir teljast á heimaneti" },
@@ -314,11 +327,11 @@
       "phone_menu_help": "Hvernig valmyndin opnast hér. Aðeins geymt í þessum vafra: hver sími og spjaldtölva heldur sínu.",
       "preset": "FinUI-forstilling",
       "preset_hint": "útlit þema litir áherslulitur rúnnun þéttleiki rammar spjöld hnappar reitir töflur valmynd hreyfing tákn birtuskil forstilling kóði sérsníða appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "Kóði sem búinn er til í FinUI create: litir, horn, þéttleiki og fleira. Allar síður bera hann hjá þér; aðrir velja sitt eigið.",
-      "preset_placeholder": "Ekkert: FinUI eins og það kemur",
-      "preset_default": "Allt á sjálfgefnu gildi: FinUI eins og það kemur.",
-      "preset_change": "Breyta henni í FinUI create",
-      "preset_make": "Búa til eina í FinUI create",
+      "preset_help": "Breyttu litum, letri, hornum og bili í FinStats, bara fyrir þig. Hannaðu útlit á vef FinUI, afritaðu kóðann og límdu hann hér.",
+      "preset_placeholder": "Límdu kóða",
+      "preset_default": "Þú notar staðlaða útlitið.",
+      "preset_change": "Breyta þessu útliti",
+      "preset_make": "Hannaðu þitt eigið útlit",
       "reset": "Endurstilla",
       "card_sub": "Hvernig FinStats lítur út hjá þér: þitt val, enginn annar ræður því",
       "preset_axis": {
@@ -670,55 +683,230 @@
       "not_allowed": "Stjórnandi hefur ekki leyft opinbera prófíla."
     },
     "keys": {
-      "scope": {
-        "full": "Allt sem þú mátt sjá",
-        "calendar": "Aðeins dagatalsstraumur"
+      "title": "API-lyklar",
+      "card_sub": "Lykill opnar það sem þú velur, aldrei meira en þú mátt sjá, og hættir að virka um leið og aðgangurinn þinn",
+      "keys_hint": "token bearer skrifta script curl dagatal ics áskrift afturkalla endurnýja heimildir",
+      "make": "Búa til lykil",
+      "make_hint": "búa til nýtt token dagatal straumur sniðmát heimildir",
+      "all": "Allir lyklar",
+      "opens_more": { "one": "{list} og {count} til", "other": "{list} og {count} til" },
+      "list": "{list} og {last}",
+      "col": {
+        "permissions": "Heimildir",
+        "status": "Staða"
       },
-      "scope_help": {
-        "full": "{scope}: það sama og innskráningin þín, fyrir forskriftir og önnur tól.",
-        "calendar": "{scope}: lykill sem óhætt er að setja í áskriftarslóð."
+      "import": {
+        "title": "Flytja inn heimildir",
+        "help": "Límdu inn það sem var flutt út úr lykli, eða veldu skrána. Ekkert er búið til enn: eyðublaðið er fyllt út.",
+        "text": "Útfluttar heimildir",
+        "file": "Veldu skrá…",
+        "go": "Fylla út eyðublaðið",
+        "bad": "Þetta er ekki útflutningur á heimildum lykils.",
+        "left_out": "Sleppt, því þú mátt ekki gefa lykli þær eða þær eru óþekktar hér: {list}.",
+        "filled": "Fyllt út eftir því sem þú fluttir inn. Breyttu að vild."
       },
-      "expiry": {
-        "never": "Aldrei",
+      "export": {
+        "menu": "Flytja út heimildir…",
+        "button": "Flytja út…",
+        "title": "Heimildir „{name}“",
+        "help": "Hvað lykillinn má gera, gögn hverra og hvaðan. Aldrei leyndarmál hans, svo óhætt er að geyma þetta og deila því.",
+        "download": "Sækja"
+      },
+      "template": {
+        "save_menu": "Vista sem sniðmát…",
+        "title": "Vista sem sniðmát",
+        "name": "Heiti sniðmáts",
+        "help": "Það geymir heimildirnar og gögn hverra, til að byrja nýja lykla út frá. Sniðmáti með sama heiti er skipt út.",
+        "save": "Vista sniðmát",
+        "saved": "„{name}“ er vistað sem sniðmát.",
+        "remove": "Fjarlægja sniðmátið {name}",
+        "remove_title": "Fjarlægja sniðmátið „{name}“?",
+        "remove_text": "Lyklar sem voru búnir til eftir því haldast eins og þeir eru.",
+        "remove_yes": "Fjarlægja",
+        "removing": "Fjarlægir…",
+        "nothing": "Ekkert sem þú mátt gefa lykli núna"
+      },
+      "about": {
+        "opens": "Hvað hann opnar",
+        "whose": "Gögn hverra",
+        "from": "Hvaðan má nota hann",
+        "when": "Hvenær hann virkar"
+      },
+      "whose": {
+        "me": "Aðeins þín eigin gögn",
+        "me_help": "Spilanirnar þínar, tölurnar þínar, beiðnirnar þínar",
+        "everyone": "Gögn allra",
+        "everyone_help": "Allt sem þú mátt sjá um alla sem horfa hér",
+        "theirs": "Aðeins gögn sem {name} á",
+        "only_me": "Aðeins þín eigin gögn. Lykill að gögnum allra krefst heimildar til að sjá virkni allra, og hana hefur þú ekki.",
+        "only_me_now": "Þessi lykill var búinn til fyrir gögn allra, sem þú mátt ekki lengur sjá. Ef þú vistar hann núna nær hann aðeins til þinna eigin."
+      },
+      "from": {
+        "anywhere": "Hvaðan sem er",
+        "allow": "Aðeins frá {list}",
+        "deny": "Hvaðan sem er nema {list}",
+        "both": "Aðeins frá {allow}, en ekki frá {deny}"
+      },
+      "when": {
+        "always": "Frá og með núna, þar til þú afturkallar hann",
+        "from": "Frá {from}, þar til þú afturkallar hann",
+        "until": "Frá og með núna, til og með {to}",
+        "between": "Frá {from} til og með {to}"
+      },
+      "state": {
+        "expired": "Útrunninn",
+        "expired_why": "Hann hætti að virka {when}. Breyttu honum til að gefa honum ný lok, eða afturkallaðu hann.",
+        "waiting": "Ekki tekinn gildi",
+        "waiting_why": "Honum er hafnað þar til {when} ({until}).",
+        "lost": "Opnar minna",
+        "lost_all": "Opnar ekkert",
+        "lost_why_me": "Þú hefur ekki lengur {list}, svo þessi lykill opnar það ekki heldur.",
+        "lost_why_them": "{name} hefur ekki lengur {list}, svo þessi lykill opnar það ekki heldur.",
+        "lost_everyone": "Aðeins eigin gögn",
+        "lost_everyone_me": "Þú mátt ekki lengur sjá virkni allra, svo þessi lykill les aðeins þín eigin gögn.",
+        "lost_everyone_them": "{name} má ekki lengur sjá virkni allra, svo þessi lykill les aðeins gögn sem {name} á.",
+        "active": "Virkur"
+      },
+      "by_you": "Þú",
+      "made_when": "Búinn til {when}",
+      "used_when": "Síðast notaður {when}",
+      "used_from": "Síðast notaður {when} frá {ip}",
+      "never_used": "Aldrei notaður",
+      "expires_when": "Rennur út {when}",
+      "no_end": "Rennur ekki út",
+      "actions_for": "Aðgerðir fyrir {name}",
+      "edit": "Breyta",
+      "look": "Sjá hvað hann opnar",
+      "roll_ask": "Endurnýja…",
+      "roll": "Endurnýja lykilinn",
+      "rolling": "Endurnýjar…",
+      "roll_title": "Endurnýja „{name}“?",
+      "roll_text": "Lykillinn fær nýtt leyndarmál og heldur öllu öðru. Það gamla hættir strax að virka, svo það sem notar það stöðvast þar til það fær það nýja.",
+      "revoke_ask": "Afturkalla…",
+      "revoke": "Afturkalla",
+      "revoking": "Afturkallar…",
+      "revoke_title": "Afturkalla „{name}“?",
+      "revoke_text": "Það sem notar hann stöðvast strax og ekki er hægt að fá hann aftur.",
+      "revoke_text_theirs": "{name} á þennan lykil. Það sem notar hann stöðvast strax og ekki er hægt að fá hann aftur.",
+      "revoked": "„{name}“ hefur verið afturkallaður.",
+      "saved": "„{name}“ er vistaður. Hann virkar héðan í frá eins og þú skildir við hann.",
+      "none_yet": "Engir lyklar enn",
+      "none_why": "Með lykli getur skrifta, dagatal eða gervigreindaraðstoð lesið FinStats án lykilorðsins þíns.",
+      "foot": "{mine} frá þér, í mesta lagi {max}. FinStats geymir aðeins tætigildi (hash) af lykli, setur það aldrei í öryggisafrit og enginn lykill getur búið til eða breytt lyklum.",
+      "foot_full": "{mine} frá þér, og {max} er hámarkið: afturkallaðu einn til að búa til annan.",
+      "full": "Þú átt þegar {max} lykla, sem er hámarkið. Afturkallaðu einn fyrst, annars verður þeim nýja hafnað.",
+      "gone": "Enginn slíkur lykill",
+      "gone_why": "Hann gæti hafa verið afturkallaður.",
+      "theirs_sub": "{name} á þennan lykil. Aðeins eigandinn getur breytt honum; þú mátt afturkalla hann.",
+      "start": {
+        "title": "Til hvers er lykillinn?",
+        "sub": "Byrjaðu á einu af þessum og breyttu að vild, eða byrjaðu frá grunni.",
+        "none": "Byrja frá grunni",
+        "none_what": "Veldu sjálf(ur) allt sem hann má opna",
+        "templates": "Sniðmát",
+        "use": "Nota sniðmát",
+        "custom": "Eigin lykill",
+        "begin": "Hefjast handa",
+        "saved": "Sniðmátin þín",
+        "import": "Flytja inn heimildir",
+        "import_what": "Úr útflutningi lykils, hér eða í öðru FinStats",
+        "import_do": "Flytja inn…"
+      },
+      "form": {
+        "title": "Lykillinn þinn",
+        "from_template": "Fyllt út eftir „{name}“. Breyttu að vild.",
+        "edit_title": "Breyta „{name}“",
+        "edit_sub": "Lykillinn er sá sami áfram: ekkert sem notar hann þarf nýjan."
+      },
+      "name": "Heiti",
+      "name_placeholder": "Skjárinn í eldhúsinu, dagatalið í símanum…",
+      "name_help": "Svo þú þekkir hann aftur þegar þú tekur til.",
+      "name_missing": "Gefðu lyklinum heiti.",
+      "row": {
+        "help": "Lesa er að skoða; með Breyta er líka hægt að gera breytingar. Allt sem er ekki á þessum lista er lokað.",
+        "what": "Heimild {n}",
+        "level": "Hvað lykillinn má gera við {name}",
+        "choose": "Veldu…",
+        "add": "Bæta við annarri",
+        "added": "Línu {n} bætt við. Veldu hvað hún opnar.",
+        "remove": "Fjarlægja",
+        "remove_named": "Fjarlægja {name}",
+        "removed": "{name} fjarlægt.",
+        "none": "Veldu að minnsta kosti eitt sem lykillinn má opna.",
+        "empty": "Veldu hvað þessi lína opnar eða fjarlægðu hana.",
+        "not_held": "Þú hefur þetta ekki lengur sjálf(ur), svo það opnar ekkert. Fjarlægðu það til að vista lykilinn.",
+        "needs_everyone": "{name} varðar allan þjóninn, svo lykillinn verður að ná til gagna allra.",
+        "make_everyone": "Láta hann ná til allra",
+        "now_everyone": "Lykillinn nær nú til gagna allra.",
+        "area": "Svið",
+        "permission": "Heimild",
+        "access": "Aðgangur",
+        "area_n": "Svið heimildar {n}"
+      },
+      "calendar_locked": "Dagatalslykill er áfram dagatalslykill. Leyndarmál hans er í vistfangi sem aðrir gætu hafa séð, svo hann getur aldrei opnað meira. Búðu til annan lykil fyrir allt annað.",
+      "calendar_alone": "Með dagatalinu einu má lykillinn vera í vistfanginu sem dagatalið þitt er áskrifandi að. Af sömu ástæðu er aldrei hægt að gefa honum meira síðar.",
+      "address": {
+        "help": "Autt merkir hvaðan sem er. Vistfang (192.168.1.40) eða svið (192.168.1.0/24).",
+        "label": "Vistfang {n}",
+        "op": "Hvernig vistfang {n} telst",
+        "is_in": "Er í",
+        "is_not_in": "Er ekki í",
+        "add": "Bæta við vistfangi",
+        "remove": "Fjarlægja vistfang {n}",
+        "operator": "Virki",
+        "value": "Vistfang eða vistfangasvið"
+      },
+      "length": {
+        "label": "Hversu lengi hann virkar",
         "d30": "30 dagar",
         "d90": "90 dagar",
-        "year": "Eitt ár"
+        "year": "Eitt ár",
+        "never": "Þar til hann er afturkallaður",
+        "day": "Til ákveðins dags"
       },
-      "keys_hint": "tóki lykill forskrift dagatal áskrift afturkalla token bearer script curl calendar ics subscribe revoke",
-      "make": "Búa til lykil",
-      "make_hint": "búa til nýr tóki dagatal straumur create new token calendar feed",
-      "card_sub": "Lykill getur það sem þú mátt, ekkert meira, og hættir að virka um leið og aðgangur þinn hættir",
-      "new_key": "Nýi lykillinn þinn „{name}“",
-      "shown_once": "Birtist einu sinni. Afritaðu hann núna; FinStats geymir aðeins tætigildi hans.",
-      "copy_key": "Afrita lykil",
-      "subscribe": "Gerðu dagatalið þitt áskrifanda að þessu vistfangi. Það opnar strauminn og ekkert annað.",
-      "copy_address": "Afrita vistfang",
-      "no_public_url": "FinStats veit ekki enn sitt eigið vistfang, svo þetta virkar aðeins innan netsins. Stilltu það undir Tilkynningar til að fá tengil sem virkar úr símanum þínum.",
-      "send_as": "Sendu hann sem {header} með hverri beiðni.",
-      "done": "Lokið",
-      "name": "Heiti",
-      "name_placeholder": "Forskrift á fartölvu, dagatal í síma…",
-      "expires": "Rennur út",
-      "what_it_opens": "Hvað hann opnar",
-      "everything": "Allt",
-      "calendar_only": "Aðeins dagatal",
-      "calendar": "Dagatal",
-      "name_missing": "Gefðu lyklinum heiti.",
+      "starts": "Fyrsti dagur",
+      "ends": "Síðasti dagur",
+      "ends_missing": "Veldu síðasta daginn eða láttu hann virka þar til þú afturkallar hann.",
+      "ends_past": "Sá dagur er liðinn. Veldu seinni dag eða láttu lykilinn virka þar til þú afturkallar hann.",
+      "ends_before": "Síðasti dagurinn er á undan þeim fyrsta.",
+      "to_summary": "Yfirfara",
+      "summary": {
+        "sub": "Þetta er allt sem lykillinn verður. Ekkert hefur verið búið til enn.",
+        "edit_sub": "Svona verður lykillinn. Engu hefur verið breytt enn.",
+        "added": "Nýtt",
+        "removed": "Fjarlægt",
+        "changed": "Breytt",
+        "never_more": "Lykill gerir aldrei meira en þú mátt. Sé heimild tekin af eigandanum missa allir lyklar hans hana líka.",
+        "make": "Búa til lykilinn",
+        "save": "Vista breytingar",
+        "back": "Breyta einhverju"
+      },
       "making": "Býr til…",
-      "col_opens": "Opnar",
-      "col_owner": "Eigandi",
-      "col_made": "Búinn til",
-      "col_last_used": "Síðast notaður",
-      "col_actions": "Aðgerðir",
-      "revoke_confirm": "Afturkalla hann? Allt sem notar hann hættir strax að virka.",
-      "revoking": "Afturkallar…",
-      "revoke": "Afturkalla",
-      "revoke_ask": "Afturkalla…",
-      "you": "(þú)",
-      "from_ip": "frá {ip}",
-      "expired": "útrunninn",
-      "none_yet": "Engir lyklar enn.",
-      "foot": "Þú átt {mine}, mest {max}. Lykill er aðeins geymdur sem tætigildi, fer aldrei í öryggisafrit og getur ekki sjálfur búið til eða afturkallað lykla."
+      "fresh": {
+        "made": "„{name}“ er tilbúinn",
+        "rolled": "„{name}“ er með nýjan lykil",
+        "once": "Afritaðu hann núna: hann er aðeins sýndur í þetta eina sinn og FinStats geymir ekkert sem lesa mætti hann úr",
+        "done": "Ég hef afritað hann",
+        "subscribe": "Gerðu dagatalið þitt að áskrifanda að þessu vistfangi",
+        "subscribe_help": "Það opnar dagatalið og ekkert annað.",
+        "try": "Prófaðu hann",
+        "try_help": "Svarið segir hvað lykillinn má gera.",
+        "try_later": "Honum er hafnað þar til {when}. Eftir það segir svarið hvað lykillinn má gera."
+      },
+      "copy_key": "Afrita lykil",
+      "copy_address": "Afrita vistfang",
+      "no_public_url": "FinStats veit ekki enn sitt eigið vistfang, svo þetta virkar aðeins innan netsins. Stilltu það undir Tilkynningar til að fá tengil sem virkar úr símanum þínum."
+    },
+    "mcp": {
+      "title": "MCP-þjónn",
+      "sub": "Láttu gervigreindaraðstoð svara spurningum um það sem horft er á hér",
+      "hint": "mcp gervigreind ai aðstoð claude model context protocol llm chatgpt",
+      "what": "Aðstoðin skráir sig inn með einum af lyklunum hér að ofan og sér aðeins það sem sá lykill opnar. Það sem hún les fer til fyrirtækisins á bak við hana.",
+      "make": "Búa til lykil fyrir aðstoð",
+      "address": "Vistfang",
+      "claude": "Claude Code",
+      "others": "Önnur aðstoð",
+      "copy_claude": "Afrita skipunina"
     },
     "network": {
       "lookup": "Þekkja mitt eigið opinbera vistfang",
@@ -815,6 +1003,10 @@
         "geoip": {
           "name": "Staðsetningargagnagrunnur",
           "what": "Sækir ókeypis borgaskrá DB-IP þegar nýr mánuður er kominn út (um 60 MB). Staðsetur vistföng á síðunni Öryggi"
+        },
+        "people_images": {
+          "name": "Sækja andlitsmyndir sem vantar",
+          "what": "Biður Jellyfin að sækja mynd af hverri manneskju í söfnunum þínum sem hefur enga. Það eina sem FinStats breytir í Jellyfin; aðeins fyrir stjórnendur"
         },
         "import": {
           "name": "Innflutningur úr Jellystat",
@@ -949,7 +1141,9 @@
       },
       "result": {
         "plays_imported": "Innfluttar spilanir",
+        "plays_extended": "Haldið áfram síðan, tíma bætt við",
         "plays_skipped": "Þegar hér",
+        "unreadable_rows": "Ekki hægt að lesa",
         "users": "Notendur",
         "libraries": "Söfn",
         "items": "Kvikmyndir, þáttaraðir og lög",
@@ -989,6 +1183,9 @@
       "see_stats": "Sjá tölfræðina þína",
       "failed": "Innflutningurinn mistókst: {error}",
       "unknown_error": "óþekkt villa",
+      "misplaced": { "one": "{count} spilun úr þessu afriti er hér líka hjá einhverjum öðrum, úr innflutningi þar sem sá Plex-notandi var tengdur við aðra manneskju. Úr ruslinu má sækja hana aftur í 30 daga.", "other": "{count} spilanir úr þessu afriti eru hér líka hjá einhverjum öðrum, úr innflutningi þar sem sá Plex-notandi var tengdur við aðra manneskju. Úr ruslinu má sækja þær aftur í 30 daga." },
+      "misplaced_trash": "Færa í ruslið",
+      "misplaced_keep": "Halda þeim",
       "nothing_half": "Ekkert var flutt inn til hálfs. Athugaðu að skráin sé óbreytt öryggisafrit úr {name} og hladdu henni svo upp aftur.",
       "upload_failed": "Upphleðsla mistókst: {error}",
       "connect_wires": "Tengja notendur",
@@ -1491,33 +1688,148 @@
     "auth": {
       "bearer_form": "Notaðu `Authorization: Bearer <key>`",
       "sign_in_to_continue": "Skráðu þig inn til að halda áfram",
-      "calendar_key_only": "Þessi lykill opnar aðeins dagatalsstrauminn",
-      "feed_key_in_address": "Aðeins dagatalslykill má vera í vistfangi straumsins. Sendu hvern annan lykil í Authorization-hausnum",
+      "key_lacks": "Þessi lykill má þetta ekki. Hann þarf heimildina {permission}",
+      "key_address": "Ekki má nota þennan lykil frá þessu vistfangi",
+      "feed_key_in_address": "Aðeins lykill sem opnar dagatalsstrauminn og ekkert annað má vera í vistfangi straumsins. Sendu hvern annan lykil í Authorization-hausnum",
       "feed_needs_key": "Þessi straumur þarf lykil: bættu ?key=… við vistfangið",
       "too_many_attempts": { "one": "Of margar innskráningartilraunir. Reyndu aftur eftir {count} mínútu.", "other": "Of margar innskráningartilraunir. Reyndu aftur eftir {count} mínútur." },
       "not_connected": "FinStats er ekki enn tengt við Jellyfin",
       "enter_username": "Sláðu inn notandanafnið þitt í Jellyfin",
       "wrong_password": "Rangt notandanafn eða lykilorð",
+      "not_signed_in": "Rangt notandanafn eða lykilorð. Ef þú ert viss um að þetta sé rétt skaltu bíða í mínútu og reyna aftur",
       "unreachable": "Náði ekki sambandi við Jellyfin til að staðfesta innskráninguna",
+      "quick_off": "Slökkt er á hraðtengingu (Quick Connect) í Jellyfin. Skráðu þig inn með lykilorðinu þínu",
+      "quick_gone": "Þessi kóði er útrunninn. Sæktu nýjan",
+      "quick_busy": "Of margir kóðar bíða nú þegar. Bíddu í nokkrar mínútur eða skráðu þig inn með lykilorðinu þínu",
       "home_only": "Jellyfin leyfir þér aðeins að skrá þig inn af heimanetinu.",
       "no_access": "Þú hefur ekki fengið aðgang að FinStats. Stjórnandi í Jellyfin getur hleypt þér inn í Stillingum.",
       "setup_code": "Þetta er ekki uppsetningarkóðinn í annál FinStats",
       "already_set_up": "FinStats hefur þegar verið sett upp",
       "not_admin": "Þessi aðgangur er ekki stjórnandi í Jellyfin. Settu FinStats upp með stjórnandaaðgangi."
     },
+    "grants": {
+      "level": {
+        "read": "Lesa",
+        "edit": "Breyta"
+      },
+      "area": {
+        "watching": "Áhorf",
+        "library": "Safn",
+        "pipeline": "Á leiðinni",
+        "yours": "Þú",
+        "server": "Þjónn",
+        "administration": "Stjórnun"
+      },
+      "group": {
+        "now_playing": "Í spilun núna",
+        "activity": "Virkni",
+        "statistics": "Tölfræði",
+        "recap": "Uppgjör",
+        "library": "Safn",
+        "health": "Heilbrigði safns",
+        "upcoming": "Á næstunni",
+        "calendar": "Dagatalsstraumur",
+        "requests": "Beiðnir",
+        "downloads": "Niðurhal",
+        "watchlist": "Áhorfslisti",
+        "profile": "Prófíll og útlit",
+        "notifications": "Tilkynningar",
+        "keys": "API-lyklar",
+        "server": "Þjónn",
+        "addresses": "Netföng tækja",
+        "security": "Öryggi",
+        "tasks": "Verkefni",
+        "settings": "Stillingar",
+        "imports": "Innflutningur",
+        "connections": "Tengingar",
+        "backups": "Öryggisafrit",
+        "audit": "Endurskoðun",
+        "access": "Aðgangur fólks"
+      },
+      "read": {
+        "now_playing": "Það sem er í spilun núna",
+        "activity": "Spilanir og tímalínur þeirra",
+        "statistics": "Spilanir og áhorfstími í tölum og gröfum, og hverjir horfa",
+        "recap": "Ár í uppgjöri, með kortunum",
+        "library": "Söfn, titlar, fólk og myndir þeirra",
+        "health": "Það sem vantar eða er að í söfnunum, með skráarslóðum",
+        "upcoming": "Þættir og kvikmyndir á leiðinni frá Sonarr og Radarr",
+        "calendar": "Straumurinn sem dagatalsforrit gerist áskrifandi að, með því sem er á næstunni",
+        "requests": "Það sem beðið hefur verið um í Seerr, og hve langt það er komið",
+        "downloads": "Það sem er að hlaðast niður núna, og það sem hefur verið sótt áður",
+        "watchlist": "Þinn eigin áhorfslisti",
+        "profile": "Þitt eigið útlit og opinberi prófíllinn þinn",
+        "notifications": "Viðtakendur tilkynninga, og hvað hefur verið sent þeim",
+        "keys": "Listinn yfir API-lykla, aldrei lyklarnir sjálfir",
+        "server": "Jellyfin-þjónninn: tæki, diskar, annáll og skráarslóðir",
+        "addresses": "IP-tölur, auðkenni tækja og hvort horft var heima, hvar sem það birtist",
+        "security": "Hvaðan fólk horfir, og öryggisviðvaranirnar",
+        "tasks": "Áætluðu verkefnin, og hvernig þau gengu",
+        "settings": "Stillingar FinStats",
+        "imports": "Innflutningur sem bíður þess að vera tengdur við notendurna þína",
+        "connections": "Allt sem FinStats tengist, með vistföngunum",
+        "backups": "Öryggisafritin, sem geyma alla sögu allra",
+        "audit": "Hver gerði hvað í FinStats",
+        "access": "Hvað hver og einn má gera, og hverjir eru með opinberan prófíl"
+      },
+      "edit": {
+        "activity": "Færa spilanir í ruslið og sækja þær aftur",
+        "library": "Tengja spilanir við titilinn sem þær tilheyra, þegar Jellyfin hefur misst sjónar á honum",
+        "health": "Vísa niðurstöðum frá og sækja þær aftur",
+        "watchlist": "Bæta við og fjarlægja titla, og merkja þá sem séða",
+        "profile": "Breyta útlitinu þínu",
+        "notifications": "Senda prófun á viðtakanda",
+        "security": "Opna viðvaranir aftur og sækja staðsetningargagnagrunninn",
+        "tasks": "Keyra verkefni og breyta því hvenær þau keyra",
+        "settings": "Breyta stillingum FinStats, öðrum en hverjir komast inn",
+        "imports": "Flytja inn sögu úr Jellystat, Streamystats og Tautulli",
+        "backups": "Taka öryggisafrit"
+      },
+      "template": {
+        "calendar": "Dagatal",
+        "dashboard": "Mælaborð",
+        "assistant": "Gervigreindaraðstoð",
+        "monitoring": "Vöktun",
+        "backup": "Skrifta fyrir öryggisafrit",
+        "read_all": "Lesa allt",
+        "everything": "Allt"
+      },
+      "template_what": {
+        "calendar": "Fyrir dagatalsforrit sem er áskrifandi að því sem er á næstunni",
+        "dashboard": "Fyrir Home Assistant, Homepage og álíka: það sem er í spilun, tölur og það sem er á næstunni",
+        "assistant": "Fyrir aðstoð sem svarar spurningum um það sem þú hefur horft á",
+        "monitoring": "Fyrir skriftu sem fylgist með þjóninum, verkefnum hans og söfnunum",
+        "backup": "Fyrir skriftu sem tekur öryggisafrit og sækir þau",
+        "read_all": "Allt sem þú mátt sjálf(ur) sjá, og engar breytingar",
+        "everything": "Allt sem lykill getur gert, að því marki sem þú mátt það"
+      }
+    },
     "keys": {
-      "session_only": "Skráðu þig inn til að stjórna lyklum; lykill getur ekki búið til eða afturkallað lykla",
       "session_needed": "Skráðu þig inn til að gera þetta; lykill getur það ekki",
       "name": "Gefðu lyklinum heiti, í mesta lagi 60 stafi",
-      "expiry": "Gildistími er 1 til 3650 dagar",
-      "scope": "Umfangið er `full` eða `calendar`",
-      "too_many": "Þú átt þegar {max} lykla; afturkallaðu einn fyrst"
+      "too_many": "Þú átt þegar {max} lykla; afturkallaðu einn fyrst",
+      "unknown_permission": "Heimildin `{name}` er ekki til",
+      "no_permission": "Veldu að minnsta kosti eina heimild",
+      "people": "Tilgreindu gögn hverra lykillinn les: `me` eða `everyone`",
+      "not_everyone": "Þú mátt ekki sjá gögn allra og þá má lykillinn þinn það ekki heldur",
+      "not_yours": "Þú getur ekki gefið lykli „{permission}“ því þú hefur þá heimild ekki sjálf(ur)",
+      "needs_everyone": "„{permission}“ varðar alla, svo lykillinn verður að ná til gagna allra",
+      "ranges": "Listi rúmar í mesta lagi {max} vistföng",
+      "bad_address": "„{address}“ er ekki vistfang. Skrifaðu vistfang eins og 192.168.1.10 eða svið eins og 192.168.1.0/24",
+      "bad_prefix": "„{address}“ er ekki svið. Talan á eftir skástrikinu er í mesta lagi 32, eða 128 fyrir IPv6",
+      "ended": "Veldu lok sem eru ekki liðin",
+      "ends_first": "Lykillinn verður að renna út eftir að hann tekur gildi",
+      "too_far": "Veldu tíma innan tíu ára",
+      "maker_only": "Aðeins sá sem bjó til lykil getur breytt honum. Þú getur afturkallað hann",
+      "calendar_stays": "Vistfang þessa lykils er í dagatali, svo hann getur aðeins opnað dagatalsstrauminn. Búðu til annan lykil fyrir allt annað",
+      "send_one": "Sendu lykilinn sem þú vilt kanna í Authorization-hausnum",
+      "template_name": "Gefðu sniðmátinu heiti, í mesta lagi 60 stafi",
+      "too_many_templates": "Þú átt þegar {max} sniðmát; fjarlægðu eitt fyrst"
     },
     "appearance": {
       "unknown_preset": "`{preset}` er engin FinUI-forstilling: kóði er einn bókstafur eða tölustafur fyrir hvert val, til dæmis 0101"
     },
     "public": {
-      "session_only": "Skráðu þig inn til að birta prófíl; lykill getur ekki gert neitt opinbert",
       "not_allowed": "Stjórnandi hefur ekki leyft opinbera prófíla á þessum þjóni",
       "page_title": "FinStats-prófíll",
       "page_title_named": "{name} á FinStats",
@@ -1703,13 +2015,13 @@
         "nov": "nóvember",
         "dec": "desember"
       },
-      "evenings_word": {"one": "kvöld í félagsskap", "other": "kvöld í félagsskap"},
+      "evenings_word": { "one": "kvöld í félagsskap", "other": "kvöld í félagsskap" },
       "together_line": "{hours} klst saman · {percent}% af áhorfinu þínu",
       "together_top": "Það sem leiddi fólk oftast saman",
       "evenings": { "one": "{count} kvöld", "other": "{count} kvöld" },
       "finished": { "one": "{count} þáttaröð kláruð", "other": "{count} þáttaraðir kláraðar" },
       "left_for_later": { "one": "og {count} þáttaröð geymd til betri tíma", "other": "og {count} þáttaraðir geymdar til betri tíma" },
-      "requests_word": {"one": "beiðni", "other": "beiðnir"},
+      "requests_word": { "one": "beiðni", "other": "beiðnir" },
       "arrived": "{count} komnar",
       "watched": "horft á {count}",
       "more_than": "{percent}% meira en {year}",
@@ -1822,6 +2134,12 @@
       "hours": { "one": "{count} klukkustund", "other": "{count} klukkustundir" },
       "minutes": { "one": "{count} mínúta", "other": "{count} mínútur" }
     },
+    "portraits": {
+      "progress": "Bið Jellyfin um andlitsmyndir: {done} af {total}",
+      "none_missing": "Allir eru þegar með andlitsmynd",
+      "done": "Andlitsmyndir sóttar: {downloaded}. Engin mynd til: {none}. Ekkert svar: {failed}.",
+      "gave_up": "Jellyfin hafnaði fyrstu {count} í röð, svo verkið stöðvaðist: {error}"
+    },
     "sync": {
       "starting": "Ræsir…",
       "writing_backup": "Skrifar afrit",
@@ -1855,6 +2173,7 @@
       "server_read_without_plugins": { "one": "{count} tæki; ekki tókst að lesa viðbæturnar", "other": "{count} tæki; ekki tókst að lesa viðbæturnar" },
       "reading_watched": "Les það sem {name} hefur horft á",
       "userdata_read": { "one": "{count} spilað atriði eða eftirlæti", "other": "{count} spiluð atriði eða eftirlæti" },
+      "not_read": "Ekki var hægt að lesa „{name}“: {error}",
       "userdata_refused": { "one": "Jellyfin skilaði {count} spiluðu eða eftirlætisatriði fyrir {name} þar sem FinStats geymir {current}. Neitar að hreinsa þau sem vantar: þetta lítur út eins og breyting á Jellyfin eða slæmur lestur. Engu var breytt.", "other": "Jellyfin skilaði {count} spiluðum eða eftirlætisatriðum fyrir {name} þar sem FinStats geymir {current}. Neitar að hreinsa þau sem vantar: þetta lítur út eins og breyting á Jellyfin eða slæmur lestur. Engu var breytt." },
       "userdata_repeated": "Jellyfin svaraði aftur með sömu síðu af spiluðum og eftirlætisatriðum {name}. Merkingum þeirra var haldið eins og þær voru: þetta lítur út eins og breyting á Jellyfin eða milliþjónn í veginum."
     },
@@ -2267,6 +2586,10 @@
       "containers": "Skráarsnið",
       "subtitles": "Skjátextar",
       "selected_subtitle": "Valið tungumál skjátexta",
+      "original_title": "Frummál",
+      "original_sub": "Valin hljóðrás við hlið tungumálsins sem titillinn var gerður á",
+      "original_yes": "Á frummálinu",
+      "original_no": "Á öðru tungumáli",
       "off": "Af",
       "mono": "Mónó",
       "stereo": "Steríó",
@@ -2347,7 +2670,8 @@
         "DirectPlayError": "Villa í beinni spilun",
         "VideoRangeTypeNotSupported": "Tegund birtusviðs ekki studd",
         "VideoCodecTagNotSupported": "Merki myndkóðara ekki stutt",
-        "StreamCountExceedsLimit": "Fjöldi strauma yfir mörkum"
+        "StreamCountExceedsLimit": "Fjöldi strauma yfir mörkum",
+        "VideoRotationNotSupported": "Snúningur myndar ekki studdur"
       }
     },
     "together": {
@@ -2560,6 +2884,7 @@
       "next_episodes": "Næstu þættir",
       "coming_releases": "Væntanlegar útgáfur",
       "from_arr": "Úr Sonarr og Radarr",
+      "original_language": "Frummál",
       "of_episodes": { "one": "{seen} af {count} þætti", "other": "{seen} af {count} þáttum" },
       "n_more": "+{count} í viðbót",
       "by_episode": "eftir þáttum",
@@ -2703,6 +3028,26 @@
       "local": "Heimanet",
       "remote": "Utan heimanets"
     },
+    "people": {
+      "sub": "Allir sem eru skráðir í söfnunum þínum: leikarar og leikstjórar",
+      "find": "Finna manneskju",
+      "find_aria": "Finna manneskju eftir nafni",
+      "sort_by": "Raða eftir",
+      "sort": {
+        "name": "Nafni",
+        "titles": "Flestum titlum"
+      },
+      "kind_label": "Hlutverk",
+      "all": "Allir",
+      "actors": "Leikarar",
+      "directors": "Leikstjórar",
+      "actor_director": "Leikari og leikstjóri",
+      "count": { "one": "{count} manneskja", "other": "{count} manneskjur" },
+      "no_match_title": "Enginn passar",
+      "no_match_sub": "Prófaðu annað nafn, eða alla.",
+      "nobody_title": "Enginn hér enn",
+      "nobody_sub": "Leikarar og aðstandendur koma með næsta lestri safnsins."
+    },
     "person": {
       "page_title": "Manneskja",
       "titles_in_library": { "one": "{count} titill í safninu", "other": "{count} titlar í safninu" },
@@ -2809,6 +3154,250 @@
       "movie_sittings": { "one": "Kvikmynd · horft á í {count} skammti", "other": "Kvikmynd · horft á í {count} skömmtum" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "Spilaðu árið þitt {year}",
+          "user": "Spilaðu árið {year} hjá {name}",
+          "server": "Spilaðu árið {year} á þjóninum"
+        },
+        "play_button_last12": {
+          "you": "Spilaðu síðustu 12 mánuðina þína",
+          "user": "Spilaðu síðustu 12 mánuði hjá {name}",
+          "server": "Spilaðu síðustu 12 mánuði á þjóninum"
+        },
+        "you_fallback": "þú",
+        "story_aria": "{year} á skjánum",
+        "mute": "Slökkva á hljóði",
+        "unmute": "Kveikja á hljóði",
+        "volume": "Hljóðstyrkur",
+        "close_story": "Loka sögunni",
+        "prev": "Fyrri glæra",
+        "next": "Næsta glæra",
+        "hint_tap": "Ýttu til að halda áfram",
+        "hint_click": "Smelltu eða ýttu á → til að halda áfram",
+        "theme": "þemalag",
+        "close_list": "Loka listanum",
+        "intro_title": {
+          "you": "Allt klárt, {name}?",
+          "user": "Árið hjá {name}",
+          "server": "Árið hjá {name}"
+        },
+        "intro_line": "{year} á skjánum. Haltu áfram þegar þú ert til.",
+        "intro_line_so_far": "{year} á skjánum, hingað til. Haltu áfram þegar þú ert til.",
+        "first_eyebrow": {
+          "you": "Byrjum á byrjuninni",
+          "user": "Þetta hófst allt á byrjuninni",
+          "server": "Þetta hófst allt á byrjuninni"
+        },
+        "first_when": "{day} kl. {time}",
+        "first_title": {
+          "you": "Það fyrsta sem þú horfðir á árið {year}",
+          "user": "Það fyrsta sem {name} horfði á árið {year}",
+          "server": "Það fyrsta sem var spilað á þjóninum árið {year}"
+        },
+        "first_title_last12": {
+          "you": "Það fyrsta sem þú horfðir á síðustu 12 mánuði",
+          "user": "Það fyrsta sem {name} horfði á síðustu 12 mánuði",
+          "server": "Það fyrsta sem var spilað á þjóninum síðustu 12 mánuði"
+        },
+        "praise": {
+          "0": "Upphitun",
+          "1": "Komið af stað",
+          "2": "Flott",
+          "3": "Glæsilegt",
+          "4": "Magnað",
+          "5": "Stórkostlegt"
+        },
+        "hours_title": {
+          "you": "Þú horfðir mikið í ár",
+          "user": "{name} horfði mikið í ár",
+          "server": "Þjónninn spilaði mikið í ár"
+        },
+        "hours_kept": "Við töldum.",
+        "hours_unit": "klukkustundir af áhorfi",
+        "hours_days": "Það eru {days} dagar við skjáinn án hlés. Áhorf: {active} af árinu.",
+        "hours_spread": "Áhorf: {active} af árinu.",
+        "days_n": { "one": "{count} dagur", "other": "{count} dagar" },
+        "month_eyebrow": {
+          "you": "Stærsti mánuðurinn þinn",
+          "user": "Stærsti mánuðurinn hjá {name}",
+          "server": "Stærsti mánuður þjónsins"
+        },
+        "month_title": "Það var {month}",
+        "month_hour": "Annasamasta klukkustundin: {hour}.",
+        "month_day": "Stærsti dagurinn: {day}, með {time} við skjáinn.",
+        "era_eyebrow": {
+          "you": "Hve gamalt er það sem þú horfðir á?",
+          "user": "Hve gamalt er það sem {name} horfði á?",
+          "server": "Hve gamalt er það sem var spilað hér?"
+        },
+        "era_title": "Gert {era}",
+        "era_name": {
+          "early": "snemma á áratugnum {decade}",
+          "mid": "um miðjan áratuginn {decade}",
+          "late": "seint á áratugnum {decade}"
+        },
+        "decade_short": "19{n}",
+        "decade_long": "{n}",
+        "era_moved": "Yfir árið færðist það til: {from} → {to}.",
+        "era_oldest": "Elsti titillinn: {title} ({year}).",
+        "genres_count": { "one": "{count} tegund í ár", "other": "{count} tegundir í ár" },
+        "genres_big": {
+          "you": "Helstu tegundirnar þínar",
+          "user": "Helstu tegundir hjá {name}",
+          "server": "Helstu tegundir þjónsins"
+        },
+        "genres_tap": "Ýttu á eina til að heyra þemalagið.",
+        "genres_row": "{title} · ýttu til að hlusta",
+        "persona_intro": {
+          "you": "Það var neisti á milli þín og skjásins",
+          "user": "Hver áhorfandi er ákveðin týpa",
+          "server": "Hver áhorfandi er ákveðin týpa"
+        },
+        "persona_ask": "Hvers konar áhorfandi var þetta þá?",
+        "persona_eyebrow": {
+          "you": "Áhorfspersónuleikinn þinn",
+          "user": "Áhorfspersónuleiki: {name}",
+          "server": "Áhorfspersónuleiki þjónsins"
+        },
+        "persona_big": {
+          "you": "Þú varst {persona}",
+          "user": "{name} var {persona}",
+          "server": "Þjónninn var {persona}"
+        },
+        "persona_more": "{share} meira en árið á undan.",
+        "persona_less": "{share} minna en árið á undan.",
+        "shows_n": { "one": "{count} þáttaröð", "other": "{count} þáttaraðir" },
+        "shows_big": {
+          "you": "{shows} héldu þér félagsskap",
+          "user": "{shows} héldu {name} félagsskap",
+          "server": "{shows} héldu þjóninum uppteknum"
+        },
+        "countdown_cue": "En ein bar af þeim öllum. Hefjum niðurtalninguna.",
+        "cd_first": "Fyrst horft á: {day}. {episodes} alls.",
+        "cd_weeks": "{weeks} í röð. Strangt til tekið er það vani.",
+        "cd_month": "{episodes}, flestir í {month}.",
+        "weeks_n": { "one": "{count} vika", "other": "{count} vikur" },
+        "show_of_year": {
+          "you": "Þáttaröð ársins hjá þér",
+          "user": "Þáttaröð ársins hjá {name}",
+          "server": "Þáttaröð ársins á þjóninum"
+        },
+        "shows_list": {
+          "you": "Helstu þáttaraðirnar þínar",
+          "user": "Helstu þáttaraðir hjá {name}",
+          "server": "Helstu þáttaraðir þjónsins"
+        },
+        "top_n": "Efstu {count}",
+        "see_all": "Sjá alla listann: {count}",
+        "most_in": "Mest í {month}",
+        "crate_eyebrow": {
+          "you": "Helstu kvikmyndirnar þínar",
+          "user": "Helstu kvikmyndir hjá {name}",
+          "server": "Helstu kvikmyndir þjónsins"
+        },
+        "crate_title": "Nokkrar kvikmyndir sátu eftir",
+        "crate_last": "Og kvikmynd ársins er …",
+        "crate_last_line": "{year} · horft á {times} · {time} alls.",
+        "crate_hint": "Dragðu staflann til hægri fyrir næstu kvikmynd, til vinstri til að fara til baka.",
+        "crate_aria": "Kvikmyndastaflinn: dragðu til hægri fyrir þá næstu, til vinstri fyrir þá fyrri",
+        "times_n": { "one": "{count} sinni", "other": "{count} sinnum" },
+        "film_of_year": {
+          "you": "Kvikmynd ársins hjá þér",
+          "user": "Kvikmynd ársins hjá {name}",
+          "server": "Kvikmynd ársins á þjóninum"
+        },
+        "actors_n": { "one": "{count} leikara", "other": "{count} leikara" },
+        "pack_eyebrow": "Leikararnir",
+        "pack_big": {
+          "you": "Þú sást {actors} á skjánum",
+          "user": "{name} sá {actors} á skjánum",
+          "server": "Hér mátti sjá {actors} á skjánum"
+        },
+        "pack_say": "Helstu leikararnir þínir eru innsiglaðir hér. Strjúktu eftir efri brún pakkans til að rífa hann upp, eða ýttu á hann.",
+        "pack_open": "Helstu leikararnir þínir. Haltu áfram til að hitta þá, einn af öðrum.",
+        "pack_aria": "Rífa pakkann upp",
+        "pack_band": "TOPP 5 LEIKARAR",
+        "pack_print_title": "{year} á skjánum",
+        "pack_print_foot": "SAFNKORT · NR. 1 TIL 5",
+        "card_strip": "{year} · leikari nr. {rank}",
+        "card_hours": "Klst.",
+        "card_here": "Hér",
+        "card_titles": "Titlar",
+        "card_first": "Fyrst séð",
+        "card_titles_long": "Titlar með áhorfi",
+        "card_days": "Áhorfsdagar",
+        "card_weeks": "Vikur í röð",
+        "card_top": "Helsti titill",
+        "card_aria": "Snúa við spjaldinu: {name}",
+        "card_hint": "Ýttu á spjaldið til að snúa því við",
+        "card_tease": "Hver gæti þetta verið …",
+        "card_line": "{time} saman við skjáinn.",
+        "card_line_top": "{time} saman við skjáinn, meira en nokkur annar hér.",
+        "card_line_place": "{time} saman við skjáinn, nr. {position} af {count} áhorfendum hér.",
+        "actor_of_year": {
+          "you": "Helsti leikarinn þinn",
+          "user": "Helsti leikari hjá {name}",
+          "server": "Helsti leikari þjónsins"
+        },
+        "actors_list": {
+          "you": "Helstu leikararnir þínir",
+          "user": "Helstu leikarar hjá {name}",
+          "server": "Helstu leikarar þjónsins"
+        },
+        "new_eyebrow": "Uppgötvanir",
+        "new_shows_n": { "one": "{count} ný þáttaröð", "other": "{count} nýjar þáttaraðir" },
+        "new_big": {
+          "you": "{shows} í fangið á þér",
+          "user": "{shows} hjá {name}",
+          "server": "{shows} á þjóninum"
+        },
+        "new_line": "Sú sem staldraði lengst við: {title}, fyrst horft á: {day}.",
+        "rec_eyebrow": "Met",
+        "rec_word": "met",
+        "rec_big": {
+          "you": "Þín {records} á árinu",
+          "user": "Árið hjá {name}: {records}",
+          "server": "Þjónninn og hans {records}"
+        },
+        "rec_binge": "Mesta hámhorfið",
+        "rec_binge_sub": "{episodes}, {day}",
+        "rec_longest": "Lengsta setan",
+        "rec_streak": "Lengsta hrinan",
+        "rec_streak_sub": "af áhorfi, dag eftir dag",
+        "rec_again": "Aftur og aftur",
+        "rec_again_sub": { "one": "á {count} degi", "other": "á {count} mismunandi dögum" },
+        "machine_big": "Já, og eitt enn",
+        "machine_line": {
+          "you": "Við smíðuðum tímavél handa þér. Sjáumst árið {year}.",
+          "user": "Við smíðuðum tímavél. Sjáumst árið {year}.",
+          "server": "Við smíðuðum tímavél. Sjáumst árið {year}."
+        },
+        "years_eyebrow": {
+          "you": "Árin þín á skjánum",
+          "user": "Árin á skjánum hjá {name}",
+          "server": "Ár þjónsins"
+        },
+        "year_show": "Þáttaröð ársins: {title}, {time}.",
+        "year_movie": "Kvikmyndin: {title}.",
+        "year_total": "{time} á skjánum það árið.",
+        "outro_eyebrow_so_far": "{year}, hingað til",
+        "outro_big": "Vá, þvílíkt ár",
+        "outro_big_so_far": "Þvílíkt ár hingað til",
+        "outro_line": {
+          "you": "Njóttu nú frægðarljómans.",
+          "user": "Þetta var árið hjá {name}.",
+          "server": "Þetta var ár þjónsins."
+        },
+        "save": "Vista spjaldið",
+        "again": "Horfa aftur",
+        "close": "Loka",
+        "sum_shows": "Helstu þáttaraðir",
+        "sum_movies": "Helstu kvikmyndir",
+        "sum_hours": "Klst. af áhorfi",
+        "sum_viewer": "Áhorfandi",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "Þessi þjónn",
       "this_user": "Þessi notandi",
       "unknown_title": "Óþekktur titill",
@@ -3140,7 +3729,9 @@
       "empty_sub": "Þessi útgáfa var smíðuð án breytingaskrár.",
       "running": "Í keyrslu núna",
       "releases": { "one": "{count} útgáfa", "other": "{count} útgáfur" },
-      "versions": "Útgáfur"
+      "versions": "Útgáfur",
+      "newer": "Nýrri útgáfa",
+      "older": "Eldri útgáfa"
     },
     "health": {
       "kind": {
@@ -3266,7 +3857,7 @@
         "available": "Komið",
         "declined": "Hafnað",
         "failed": "Mistókst",
-        "removed": "Horfið úr Seerr"
+        "removed": "Horfið"
       },
       "status": {
         "all": "Allar",
@@ -3601,6 +4192,9 @@
         "sign_out": "Skráði sig út",
         "setup_completed": "Setti upp FinStats",
         "key_created": "Bjó til lykil",
+        "key_changed": "Breytti lykli",
+        "key_rolled": "Gaf lykli nýtt leyndarmál",
+        "key_refused": "Hafnaði lykli frá vistfangi sem ekki má nota hann frá",
         "key_revoked": "Afturkallaði lykil",
         "key_used": "Notaði lykil í fyrsta sinn",
         "setting_changed": "Breytti stillingum",
@@ -3621,6 +4215,7 @@
         "import_started": "Innflutningur hafinn",
         "import_finished": "Innflutningi lokið",
         "play_deleted": "Eyddi spilun",
+        "plays_deleted": "Eyddi spilunum sem innflutningur hafði sett á annan",
         "play_undeleted": "Sótti aftur spilun sem var eytt",
         "trash_purged": "Tæmdi ruslið",
         "title_located": "Fann týndan titil",
@@ -3641,10 +4236,13 @@
       },
       "detail": {
         "nothing": "ekkert",
+        "quick_connect": "með hraðtengingu",
         "permissions_everyone": "allir: {permissions}",
         "permissions_user": "notandinn {user}: {permissions}",
         "expires": "rennur út {when}",
         "key": "lykill {id}",
+        "key_everyone": "gögn allra",
+        "key_me": "aðeins eigin gögn",
         "moved": "fært í aðra uppsetningu",
         "target_personal": "{name} ({channel}, persónulegur)",
         "target_server": "{name} ({channel}, þjónn)",
@@ -3708,7 +4306,7 @@
       },
       "bundled": {
         "title": "Fylgir FinStats",
-        "sub": "Letur, kortagögn og staðsetningargagnagrunnurinn: ekki kóði, en samt sent með eða lesið"
+        "sub": "Preact, letur, kortagögn og staðsetningargagnagrunnurinn: ekki Rust, en samt sent með eða lesið"
       },
       "crates": {
         "title": "Rust-pakkar",
@@ -4090,6 +4688,9 @@
     "updated": "uppfært {when}"
   },
   "finui": {
+    "button": {
+      "working": "Augnablik…"
+    },
     "avatar_group": {
       "and_more": "{names} og {count} í viðbót"
     },
@@ -4153,6 +4754,18 @@
       "filter_rows": "Sía raðir",
       "none": "Engar raðir passa.",
       "filter_placeholder": "{label}…"
+    },
+    "date_range": {
+      "custom": "Sérsniðið",
+      "title": "Sérsniðið tímabil",
+      "from": "Frá",
+      "to": "Til",
+      "days": { "one": "{count} dagur", "other": "{count} dagar" },
+      "last_day": "Veldu nú síðasta daginn.",
+      "wrong_way": "Síðasti dagurinn getur ekki verið á undan þeim fyrsta.",
+      "recent": "Nýlega notað",
+      "cancel": "Hætta við",
+      "apply": "Nota"
     },
     "date_picker": {
       "placeholder": "t.d. {example}",
@@ -4252,6 +4865,13 @@
     },
     "drawer": {
       "close": "Loka"
+    },
+    "sheet": {
+      "close": "Loka"
+    },
+    "jump_bar": {
+      "previous": "Fyrri",
+      "next": "Næsta"
     },
     "number_stepper": {
       "in_unit": "{label}, í {unit}",
@@ -4648,7 +5268,8 @@
       "Stability": "Stöðugleiki",
       "Fixed": "Lagfært",
       "Removed": "Fjarlægt"
-    }
+    },
+    "more": "Fleiri lýsingar hlaðast hér"
   },
   "welcome": {
     "title": "Velkomin í FinStats",
@@ -4669,5 +5290,61 @@
     "done": "Lokið",
     "skip": "Sleppa",
     "skip_note": "Bresk enska, 31/01/2026, 13:05, litir tækisins og FinStats."
+  },
+  "update": {
+    "page_title": "Uppfærir FinStats",
+    "bar_label": "Uppfærsla gagnagrunns",
+    "title_running": "Uppfærir gagnagrunninn þinn",
+    "lead_running": "FinStats {version} gefur gagnagrunninum þínum nýja uppbyggingu sem endist til framtíðar. Þetta gerist einu sinni og FinStats opnast sjálfkrafa þegar því er lokið.",
+    "time_left": "Tími eftir",
+    "eta": {
+      "working": "Reiknar",
+      "note_waiting": "Mat kemur þegar fyrstu spilanirnar hafa verið færðar",
+      "about_min": "Um {n} mín",
+      "about_s": "Um {n} s",
+      "seconds": "Nokkrar sekúndur",
+      "note_rate": "{n} spilanir á sekúndu, mælt á meðan þær voru færðar",
+      "note_measured": "Mælt út frá því hve hratt spilanirnar voru færðar"
+    },
+    "title_done": "Gagnagrunnurinn þinn er tilbúinn",
+    "lead_done": "Hver einasta spilun, titill og aðgangur er í nýju uppbyggingunni. FinStats er að opnast.",
+    "lead_done_counted": "Hver einasta spilun, titill og aðgangur er í nýju uppbyggingunni. Ekkert varð eftir: {n} spilanir fyrir uppfærsluna, {n} eftir hana. FinStats er að opnast.",
+    "took": "Það tók",
+    "title_failed": "Uppfærslan stöðvaðist. Ekkert tapaðist.",
+    "lead_failed": "Gagnagrunnurinn þinn er nákvæmlega eins og hann var: breytingin var tekin til baka og öryggisafritið var aldrei snert.",
+    "failed": {
+      "disk": {
+        "title": "Ekki nóg pláss á diskinum",
+        "body": "Uppfærslan þarf laust pláss í gagnamöppunni á meðan hún keyrir: um það bil {size}. Losaðu pláss og reyndu aftur, eða farðu aftur í útgáfuna sem þú varst með. Ferillinn þinn er óskertur hvort sem er.",
+        "body_free": "Uppfærslan þarf laust pláss í gagnamöppunni á meðan hún keyrir: um það bil {size}, og {free} er laust. Losaðu pláss og reyndu aftur, eða farðu aftur í útgáfuna sem þú varst með. Ferillinn þinn er óskertur hvort sem er.",
+        "as_much": "aðeins meira en stærð gagnagrunnsins"
+      },
+      "other": { "title": "Eitthvað stöðvaði hana", "body": "Atvikaskrá FinStats segir hvað. Reyndu aftur, eða farðu aftur í útgáfuna sem þú varst með. Ferillinn þinn er óskertur hvort sem er." }
+    },
+    "of": "{done} af {total}",
+    "stopped_at": "stöðvaðist við {where}",
+    "stopped": "stöðvaðist",
+    "not_run": "ekki keyrt",
+    "step_of": "Skref {n} af {total}: {name}",
+    "all_done": "Öllum {total} skrefum lokið",
+    "stopped_step": "Stöðvaðist í skrefi {n} af {total}: {name}",
+    "started": "Hófst {time}, {duration} hingað til",
+    "finished": "Hófst {from}, lauk {to}",
+    "stopped_times": "Hófst {from}, stöðvaðist {to}",
+    "min_s": "{min} mín {s} s",
+    "s": "{s} s",
+    "note_copy": "Öryggisafritið er tekið áður en nokkru er breytt. Ef uppfærslan er rofin er gagnagrunnurinn þinn eins og hann var og uppfærslan byrjar aftur.",
+    "note_tab": "Þú getur lokað þessum flipa. Uppfærslan keyrir á þjóninum og þessi síða sýnir hvar hún er stödd hvenær sem þú kemur aftur.",
+    "note_done": "Öryggisafritið frá því fyrir uppfærsluna verður áfram í gagnamöppunni þinni, ef þú vilt einhvern tíma fara til baka.",
+    "state": { "done": "Lokið", "running": "Í gangi", "waiting": "Bíður", "failed": "Stöðvað" },
+    "steps": {
+      "copy": { "name": "Öryggisafrit", "detail": "Afritar gagnagrunninn í möppuna pre-update-backups áður en nokkru er breytt" },
+      "server": { "name": "Undirbúningur", "detail": "Bætir við því sem nýja uppbyggingin þarf" },
+      "plays": { "name": "Spilanir", "detail": "Færir hverja spilun yfir í nýju uppbygginguna" },
+      "library": { "name": "Titlar og söfn", "detail": "Færir kvikmyndir, þætti og söfn yfir í nýju uppbygginguna" },
+      "accounts": { "name": "Aðgangar", "detail": "Færir aðganga og það sem þeim tilheyrir yfir í nýju uppbygginguna" },
+      "indexes": { "name": "Vísar", "detail": "Endurbyggir vísana sem halda síðunum hröðum" },
+      "check": { "name": "Athugun", "detail": "Telur hverja spilun aftur og gengur úr skugga um að enga vanti" }
+    }
   }
 }

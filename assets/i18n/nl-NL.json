@@ -111,6 +111,7 @@
     "together": "Samen",
     "users": "Gebruikers",
     "libraries": "Bibliotheken",
+    "people": "Personen",
     "playback": "Afspelen",
     "pipeline": "Onderweg",
     "server": "Server",
@@ -205,7 +206,19 @@
       "username_empty": "Vul je Jellyfin-gebruikersnaam in.",
       "wrong": "Onjuiste gebruikersnaam of wachtwoord.",
       "admins_only": "Alleen Jellyfin-beheerders kunnen zich hier aanmelden. Een beheerder kan andere gebruikers toelaten via Instellingen → Toegang.",
-      "too_many": "Te veel pogingen. Wacht een minuut en probeer het opnieuw."
+      "too_many": "Te veel pogingen. Wacht een minuut en probeer het opnieuw.",
+      "quick": {
+        "use": "Quick Connect gebruiken",
+        "starting": "Code ophalen…",
+        "how": "Open in Jellyfin het menu onder je foto, kies Quick Connect en voer deze code in.",
+        "code": "Je code",
+        "copy": "Code kopiëren",
+        "waiting": "Wachten op goedkeuring in Jellyfin…",
+        "unreachable": "Jellyfin is nu niet bereikbaar. Er wordt verder geprobeerd…",
+        "expired": "Deze code werkt niet meer.",
+        "new_code": "Nieuwe code ophalen",
+        "password": "Toch je wachtwoord gebruiken"
+      }
     },
     "sign_out": "Afmelden"
   },
@@ -255,7 +268,7 @@
       "jellyfin": { "label": "Jellyfin", "sub": "De server waar FinStats uit leest" },
       "account": { "label": "Account", "sub": "Wie hier is aangemeld, en afmelden" },
       "appearance": { "label": "Uiterlijk", "sub": "Hoe FinStats er voor jou uitziet" },
-      "keys": { "label": "API-sleutels", "sub": "FinStats van buitenaf gebruiken: scripts, en een agenda om je op te abonneren" },
+      "keys": { "label": "API en MCP", "sub": "FinStats van buitenaf gebruiken: sleutels voor scripts, agenda’s en AI-assistenten" },
       "public": { "label": "Openbaar profiel", "sub": "Deel een deel van je profiel via een link, met een kaart om te posten" },
       "collection": { "label": "Verzamelen", "sub": "Hoe nauwkeurig weergaven worden gevolgd" },
       "network": { "label": "Thuisnetwerk", "sub": "Welke weergaven als lokaal tellen" },
@@ -314,11 +327,11 @@
       "phone_menu_help": "Hoe het menu hier opent. Alleen in deze browser bewaard: elke telefoon en tablet houdt zijn eigen keuze.",
       "preset": "FinUI-preset",
       "preset_hint": "uiterlijk thema kleuren accent hoeken dichtheid randen kaarten knoppen velden tabellen menu beweging iconen contrast finui preset code aanpassen maken appearance look theme colours accent radius density borders cards buttons fields tables motion icons customize create",
-      "preset_help": "Een code gemaakt in FinUI create: kleuren, hoeken, dichtheid en meer. Elke pagina draagt hem voor jou; anderen kiezen hun eigen.",
-      "preset_placeholder": "Geen: FinUI zoals het wordt geleverd",
-      "preset_default": "Elke keuze op de standaardwaarde: FinUI zoals het wordt geleverd.",
-      "preset_change": "Wijzigen in FinUI create",
-      "preset_make": "Maak er een in FinUI create",
+      "preset_help": "Verander de kleuren, lettertypen, hoeken en ruimte van FinStats, alleen voor jou. Ontwerp een stijl op de website van FinUI, kopieer de code en plak die hier.",
+      "preset_placeholder": "Plak een code",
+      "preset_default": "Je gebruikt de standaardstijl.",
+      "preset_change": "Deze stijl bewerken",
+      "preset_make": "Ontwerp je eigen stijl",
       "reset": "Herstellen",
       "card_sub": "Hoe FinStats er voor jou uitziet: jouw keuze, van niemand anders",
       "preset_axis": {
@@ -670,55 +683,230 @@
       "not_allowed": "Een beheerder heeft openbare profielen niet toegestaan."
     },
     "keys": {
-      "scope": {
-        "full": "Alles wat jij mag zien",
-        "calendar": "Alleen de agendafeed"
+      "title": "API-sleutels",
+      "card_sub": "Een sleutel opent wat je kiest, nooit meer dan je zelf mag zien, en stopt zodra je toegang stopt",
+      "keys_hint": "token bearer script curl agenda ics abonneren intrekken vernieuwen rechten",
+      "make": "Sleutel maken",
+      "make_hint": "nieuwe token maken agenda sjabloon rechten",
+      "all": "Alle sleutels",
+      "opens_more": { "one": "{list} en nog {count}", "other": "{list} en nog {count}" },
+      "list": "{list} en {last}",
+      "col": {
+        "permissions": "Rechten",
+        "status": "Status"
       },
-      "scope_help": {
-        "full": "{scope}: hetzelfde als wanneer je bent aangemeld, voor scripts en andere tools.",
-        "calendar": "{scope}: een sleutel die je veilig in een abonnementsadres kunt zetten."
+      "import": {
+        "title": "Rechten importeren",
+        "help": "Plak wat uit een sleutel is geëxporteerd, of kies het bestand. Er wordt nog niets gemaakt: het formulier wordt ingevuld.",
+        "text": "Geëxporteerde rechten",
+        "file": "Een bestand kiezen…",
+        "go": "Formulier invullen",
+        "bad": "Dat is geen export van de rechten van een sleutel.",
+        "left_out": "Weggelaten, omdat je ze niet aan een sleutel mag geven of omdat ze hier onbekend zijn: {list}.",
+        "filled": "Ingevuld vanuit wat je hebt geïmporteerd. Verander wat je wilt."
       },
-      "expiry": {
-        "never": "Nooit",
+      "export": {
+        "menu": "Rechten exporteren…",
+        "button": "Exporteren…",
+        "title": "Rechten van ‘{name}’",
+        "help": "Wat de sleutel mag, wiens gegevens en waarvandaan. Nooit het geheim, dus het is veilig om te bewaren en te delen.",
+        "download": "Downloaden"
+      },
+      "template": {
+        "save_menu": "Opslaan als sjabloon…",
+        "title": "Opslaan als sjabloon",
+        "name": "Naam van het sjabloon",
+        "help": "Het bewaart de rechten en wiens gegevens, om nieuwe sleutels mee te beginnen. Een sjabloon met dezelfde naam wordt vervangen.",
+        "save": "Sjabloon opslaan",
+        "saved": "‘{name}’ is opgeslagen als sjabloon.",
+        "remove": "Het sjabloon {name} verwijderen",
+        "remove_title": "Het sjabloon ‘{name}’ verwijderen?",
+        "remove_text": "Sleutels die ermee zijn gemaakt, blijven zoals ze zijn.",
+        "remove_yes": "Verwijderen",
+        "removing": "Verwijderen…",
+        "nothing": "Niets wat je een sleutel nu mag geven"
+      },
+      "about": {
+        "opens": "Wat hij opent",
+        "whose": "Wiens gegevens",
+        "from": "Waarvandaan hij gebruikt mag worden",
+        "when": "Wanneer hij werkt"
+      },
+      "whose": {
+        "me": "Alleen je eigen gegevens",
+        "me_help": "Jouw weergaven, jouw cijfers, jouw verzoeken",
+        "everyone": "De gegevens van iedereen",
+        "everyone_help": "Alles wat je mag zien over iedereen die hier kijkt",
+        "theirs": "Alleen de gegevens van {name}",
+        "only_me": "Alleen je eigen gegevens. Voor een sleutel voor ieders gegevens moet je de activiteit van iedereen mogen zien, en dat mag je niet.",
+        "only_me_now": "Deze sleutel is gemaakt voor de gegevens van iedereen, die je niet meer mag zien. Sla je hem nu op, dan geldt hij voor je eigen gegevens."
+      },
+      "from": {
+        "anywhere": "Overal vandaan",
+        "allow": "Alleen vanaf {list}",
+        "deny": "Overal vandaan behalve {list}",
+        "both": "Alleen vanaf {allow}, maar niet vanaf {deny}"
+      },
+      "when": {
+        "always": "Vanaf nu, tot je hem intrekt",
+        "from": "Vanaf {from}, tot je hem intrekt",
+        "until": "Vanaf nu, tot en met {to}",
+        "between": "Van {from} tot en met {to}"
+      },
+      "state": {
+        "expired": "Verlopen",
+        "expired_why": "Hij werkt niet meer sinds {when}. Bewerk hem om hem een nieuw einde te geven, of trek hem in.",
+        "waiting": "Nog niet begonnen",
+        "waiting_why": "Hij wordt geweigerd tot {when} ({until}).",
+        "lost": "Opent minder",
+        "lost_all": "Opent niets",
+        "lost_why_me": "Je hebt {list} niet meer, dus opent deze sleutel dat ook niet.",
+        "lost_why_them": "{name} heeft {list} niet meer, dus opent deze sleutel dat ook niet.",
+        "lost_everyone": "Alleen eigen gegevens",
+        "lost_everyone_me": "Je mag de activiteit van iedereen niet meer zien, dus leest deze sleutel alleen je eigen gegevens.",
+        "lost_everyone_them": "{name} mag de activiteit van iedereen niet meer zien, dus leest deze sleutel alleen de gegevens van {name}.",
+        "active": "Actief"
+      },
+      "by_you": "Jij",
+      "made_when": "Gemaakt {when}",
+      "used_when": "Laatst gebruikt {when}",
+      "used_from": "Laatst gebruikt {when} vanaf {ip}",
+      "never_used": "Nooit gebruikt",
+      "expires_when": "Verloopt {when}",
+      "no_end": "Geen einde",
+      "actions_for": "Acties voor {name}",
+      "edit": "Bewerken",
+      "look": "Bekijken wat hij opent",
+      "roll_ask": "Vernieuwen…",
+      "roll": "Sleutel vernieuwen",
+      "rolling": "Vernieuwen…",
+      "roll_title": "‘{name}’ vernieuwen?",
+      "roll_text": "De sleutel krijgt een nieuw geheim en houdt al het andere. Het oude werkt meteen niet meer, dus wat hem gebruikt stopt tot het de nieuwe krijgt.",
+      "revoke_ask": "Intrekken…",
+      "revoke": "Intrekken",
+      "revoking": "Intrekken…",
+      "revoke_title": "‘{name}’ intrekken?",
+      "revoke_text": "Wat hem gebruikt stopt meteen, en hij is niet terug te halen.",
+      "revoke_text_theirs": "Het is een sleutel van {name}. Wat hem gebruikt stopt meteen, en hij is niet terug te halen.",
+      "revoked": "‘{name}’ is ingetrokken.",
+      "saved": "‘{name}’ is opgeslagen. Hij werkt vanaf nu zoals je hem hebt ingesteld.",
+      "none_yet": "Nog geen sleutels",
+      "none_why": "Met een sleutel kan een script, een agenda of een AI-assistent FinStats lezen zonder je wachtwoord.",
+      "foot": "{mine} van jou, hooguit {max}. FinStats bewaart alleen een hash van een sleutel, zet hem nooit in een back-up, en geen sleutel kan sleutels maken of wijzigen.",
+      "foot_full": "{mine} van jou, en {max} is het maximum: trek er een in om een nieuwe te maken.",
+      "full": "Je hebt al {max} sleutels, en dat is het maximum. Trek er eerst een in, anders wordt de nieuwe geweigerd.",
+      "gone": "Die sleutel bestaat niet",
+      "gone_why": "Misschien is hij ingetrokken.",
+      "theirs_sub": "Een sleutel van {name}. Alleen de eigenaar kan hem wijzigen; jij mag hem intrekken.",
+      "start": {
+        "title": "Waar is de sleutel voor?",
+        "sub": "Begin met een van deze en verander wat je wilt, of begin met niets.",
+        "none": "Met niets beginnen",
+        "none_what": "Zelf alles kiezen wat hij mag openen",
+        "templates": "Sjablonen",
+        "use": "Sjabloon gebruiken",
+        "custom": "Eigen sleutel",
+        "begin": "Aan de slag",
+        "saved": "Je sjablonen",
+        "import": "Rechten importeren",
+        "import_what": "Vanuit een export van een sleutel, hier of op een andere FinStats",
+        "import_do": "Importeren…"
+      },
+      "form": {
+        "title": "Je sleutel",
+        "from_template": "Ingevuld vanuit ‘{name}’. Verander wat je wilt.",
+        "edit_title": "‘{name}’ wijzigen",
+        "edit_sub": "De sleutel blijft dezelfde: wat hem gebruikt heeft geen nieuwe nodig."
+      },
+      "name": "Naam",
+      "name_placeholder": "Scherm in de keuken, agenda op de telefoon…",
+      "name_help": "Zodat je hem herkent als je opruimt.",
+      "name_missing": "Geef de sleutel een naam.",
+      "row": {
+        "help": "Lezen is kijken; Bewerken verandert ook dingen. Alles wat niet in deze lijst staat blijft dicht.",
+        "what": "Recht {n}",
+        "level": "Wat de sleutel mag met {name}",
+        "choose": "Kiezen…",
+        "add": "Nog een toevoegen",
+        "added": "Rij {n} toegevoegd. Kies wat die opent.",
+        "remove": "Verwijderen",
+        "remove_named": "{name} verwijderen",
+        "removed": "{name} verwijderd.",
+        "none": "Kies minstens één ding dat de sleutel mag openen.",
+        "empty": "Kies wat deze rij opent, of verwijder haar.",
+        "not_held": "Je hebt dit zelf niet meer, dus het opent niets. Verwijder het om de sleutel op te slaan.",
+        "needs_everyone": "{name} gaat over de hele server, dus de sleutel moet voor de gegevens van iedereen zijn.",
+        "make_everyone": "Voor iedereen maken",
+        "now_everyone": "De sleutel is nu voor de gegevens van iedereen.",
+        "area": "Gebied",
+        "permission": "Recht",
+        "access": "Toegang",
+        "area_n": "Gebied van recht {n}"
+      },
+      "calendar_locked": "Een agendasleutel blijft een agendasleutel. Zijn geheim staat in een adres dat anderen gezien kunnen hebben, dus kan hij nooit meer openen. Maak voor iets anders een andere sleutel.",
+      "calendar_alone": "Met alleen de agenda mag de sleutel in het adres staan waarop je agenda zich abonneert. Om dezelfde reden kan hij later nooit meer krijgen.",
+      "address": {
+        "help": "Niets hier betekent overal vandaan. Een adres (192.168.1.40) of een bereik (192.168.1.0/24).",
+        "label": "Adres {n}",
+        "op": "Hoe adres {n} telt",
+        "is_in": "Zit in",
+        "is_not_in": "Zit niet in",
+        "add": "Adres toevoegen",
+        "remove": "Adres {n} verwijderen",
+        "operator": "Operator",
+        "value": "Adres of bereik"
+      },
+      "length": {
+        "label": "Hoe lang hij werkt",
         "d30": "30 dagen",
         "d90": "90 dagen",
-        "year": "Een jaar"
+        "year": "Een jaar",
+        "never": "Tot intrekking",
+        "day": "Tot een dag"
       },
-      "keys_hint": "sleutel token bearer script curl agenda ics abonneren intrekken calendar subscribe revoke key",
-      "make": "Sleutel maken",
-      "make_hint": "maken nieuw token agendafeed create new calendar feed",
-      "card_sub": "Een sleutel kan wat jij mag, niet meer, en stopt zodra jouw toegang stopt",
-      "new_key": "Je nieuwe sleutel ‘{name}’",
-      "shown_once": "Wordt één keer getoond. Kopieer hem nu; FinStats bewaart er alleen een hash van.",
-      "copy_key": "Sleutel kopiëren",
-      "subscribe": "Abonneer je agenda op dit adres. Het opent de feed en verder niets.",
-      "copy_address": "Adres kopiëren",
-      "no_public_url": "FinStats kent zijn eigen adres nog niet, dus dit werkt alleen van binnenuit. Stel het in onder Meldingen voor een link die ook vanaf je telefoon werkt.",
-      "send_as": "Stuur hem mee als {header} bij elk verzoek.",
-      "done": "Klaar",
-      "name": "Naam",
-      "name_placeholder": "Script op laptop, agenda op telefoon…",
-      "expires": "Verloopt",
-      "what_it_opens": "Wat hij opent",
-      "everything": "Alles",
-      "calendar_only": "Alleen agenda",
-      "calendar": "Agenda",
-      "name_missing": "Geef de sleutel een naam.",
+      "starts": "Eerste dag",
+      "ends": "Laatste dag",
+      "ends_missing": "Kies de laatste dag, of laat hem werken tot je hem intrekt.",
+      "ends_past": "Die dag is voorbij. Kies een latere, of laat de sleutel werken tot je hem intrekt.",
+      "ends_before": "De laatste dag ligt voor de eerste.",
+      "to_summary": "Nakijken",
+      "summary": {
+        "sub": "Dit is alles wat de sleutel wordt. Er is nog niets gemaakt.",
+        "edit_sub": "Zo wordt de sleutel. Er is nog niets veranderd.",
+        "added": "Nieuw",
+        "removed": "Verwijderd",
+        "changed": "Gewijzigd",
+        "never_more": "Een sleutel kan nooit meer dan jij. Verliest de eigenaar een recht, dan verliezen al zijn sleutels het ook.",
+        "make": "Sleutel maken",
+        "save": "Wijzigingen opslaan",
+        "back": "Iets veranderen"
+      },
       "making": "Maken…",
-      "col_opens": "Opent",
-      "col_owner": "Eigenaar",
-      "col_made": "Gemaakt",
-      "col_last_used": "Laatst gebruikt",
-      "col_actions": "Acties",
-      "revoke_confirm": "Intrekken? Alles wat hem gebruikt, stopt meteen.",
-      "revoking": "Intrekken…",
-      "revoke": "Intrekken",
-      "revoke_ask": "Intrekken…",
-      "you": "(jij)",
-      "from_ip": "vanaf {ip}",
-      "expired": "verlopen",
-      "none_yet": "Nog geen sleutels.",
-      "foot": "{mine} van jou, hoogstens {max}. Een sleutel wordt alleen als hash opgeslagen, zit nooit in een back-up en kan zelf geen sleutels maken of intrekken."
+      "fresh": {
+        "made": "‘{name}’ is gemaakt",
+        "rolled": "‘{name}’ heeft een nieuwe sleutel",
+        "once": "Kopieer hem nu: hij wordt alleen deze ene keer getoond, en FinStats bewaart niets waaruit hij te lezen is",
+        "done": "Ik heb hem gekopieerd",
+        "subscribe": "Abonneer je agenda op dit adres",
+        "subscribe_help": "Het opent de agenda en verder niets.",
+        "try": "Probeer hem",
+        "try_help": "Het antwoord zegt wat de sleutel mag.",
+        "try_later": "Hij wordt geweigerd tot {when}. Daarna zegt het antwoord wat de sleutel mag."
+      },
+      "copy_key": "Sleutel kopiëren",
+      "copy_address": "Adres kopiëren",
+      "no_public_url": "FinStats kent zijn eigen adres nog niet, dus dit werkt alleen van binnenuit. Stel het in onder Meldingen voor een link die ook vanaf je telefoon werkt."
+    },
+    "mcp": {
+      "title": "MCP-server",
+      "sub": "Laat een AI-assistent vragen beantwoorden over wat hier bekeken wordt",
+      "hint": "mcp ai assistent claude model context protocol llm chatgpt",
+      "what": "De assistent meldt zich aan met een van de sleutels hierboven en ziet alleen wat die opent. Wat hij leest gaat naar het bedrijf achter de assistent.",
+      "make": "Sleutel voor een assistent maken",
+      "address": "Adres",
+      "claude": "Claude Code",
+      "others": "Andere assistenten",
+      "copy_claude": "Opdracht kopiëren"
     },
     "network": {
       "lookup": "Mijn eigen openbare adres herkennen",
@@ -815,6 +1003,10 @@
         "geoip": {
           "name": "Geolocatiedatabase",
           "what": "Downloadt het gratis stadsbestand van DB-IP zodra er een nieuwere maand is (ongeveer 60 MB). Plaatst adressen op de pagina Beveiliging"
+        },
+        "people_images": {
+          "name": "Ontbrekende portretten ophalen",
+          "what": "Vraagt Jellyfin een foto te downloaden voor elke persoon in je bibliotheken die er geen heeft. Het enige wat FinStats in Jellyfin wijzigt; alleen voor beheerders"
         },
         "import": {
           "name": "Jellystat-import",
@@ -949,7 +1141,9 @@
       },
       "result": {
         "plays_imported": "Weergaven geïmporteerd",
+        "plays_extended": "Sindsdien voortgezet, tijd toegevoegd",
         "plays_skipped": "Waren er al",
+        "unreadable_rows": "Konden niet worden gelezen",
         "users": "Gebruikers",
         "libraries": "Bibliotheken",
         "items": "Films, series en nummers",
@@ -989,6 +1183,9 @@
       "see_stats": "Bekijk je statistieken",
       "failed": "De import is mislukt: {error}",
       "unknown_error": "onbekende fout",
+      "misplaced": { "one": "{count} weergave uit deze back-up staat hier ook bij iemand anders, uit een import waarbij die Plex-gebruiker met een andere persoon was verbonden. Uit de prullenbak kun je die 30 dagen lang terughalen.", "other": "{count} weergaven uit deze back-up staan hier ook bij iemand anders, uit een import waarbij die Plex-gebruiker met een andere persoon was verbonden. Uit de prullenbak kun je ze 30 dagen lang terughalen." },
+      "misplaced_trash": "Naar de prullenbak",
+      "misplaced_keep": "Behouden",
       "nothing_half": "Er is niets half geïmporteerd. Controleer of het bestand een ongewijzigde back-up van {name} is en upload het opnieuw.",
       "upload_failed": "Uploaden mislukt: {error}",
       "connect_wires": "Sluit de kabels aan",
@@ -1491,33 +1688,148 @@
     "auth": {
       "bearer_form": "Gebruik `Authorization: Bearer <key>`",
       "sign_in_to_continue": "Meld je aan om verder te gaan",
-      "calendar_key_only": "Deze sleutel opent alleen de agendafeed",
-      "feed_key_in_address": "Alleen een agendasleutel mag in het adres van de feed staan. Stuur elke andere sleutel in de Authorization-header",
+      "key_lacks": "Dat mag deze sleutel niet. Hij heeft het recht {permission} nodig",
+      "key_address": "Deze sleutel mag niet vanaf dit adres worden gebruikt",
+      "feed_key_in_address": "Alleen een sleutel die de agendafeed opent en verder niets, mag in het adres van de feed staan. Stuur elke andere sleutel in de Authorization-header",
       "feed_needs_key": "Deze feed heeft een sleutel nodig: voeg ?key=… toe aan het adres",
       "too_many_attempts": { "one": "Te veel aanmeldpogingen. Probeer het over {count} minuut opnieuw.", "other": "Te veel aanmeldpogingen. Probeer het over {count} minuten opnieuw." },
       "not_connected": "FinStats is nog niet met Jellyfin verbonden",
       "enter_username": "Vul je Jellyfin-gebruikersnaam in",
       "wrong_password": "Onjuiste gebruikersnaam of wachtwoord",
+      "not_signed_in": "Onjuiste gebruikersnaam of wachtwoord. Weet je zeker dat het klopt, wacht dan een minuut en probeer het opnieuw",
       "unreachable": "Kon Jellyfin niet bereiken om je aanmelding te controleren",
+      "quick_off": "Quick Connect staat uit in Jellyfin. Meld je aan met je wachtwoord",
+      "quick_gone": "Die code is verlopen. Haal een nieuwe op",
+      "quick_busy": "Er wachten al te veel codes. Wacht een paar minuten, of meld je aan met je wachtwoord",
       "home_only": "Jellyfin laat je alleen aanmelden vanaf het thuisnetwerk.",
       "no_access": "Je hebt geen toegang tot FinStats gekregen. Een Jellyfin-beheerder kan je toelaten in Instellingen.",
       "setup_code": "Dat is niet de installatiecode uit het logboek van FinStats",
       "already_set_up": "FinStats is al ingesteld",
       "not_admin": "Dat account is geen Jellyfin-beheerder. Stel FinStats in met een beheerdersaccount."
     },
+    "grants": {
+      "level": {
+        "read": "Lezen",
+        "edit": "Bewerken"
+      },
+      "area": {
+        "watching": "Kijken",
+        "library": "Bibliotheek",
+        "pipeline": "Onderweg",
+        "yours": "Persoonlijk",
+        "server": "Server",
+        "administration": "Beheer"
+      },
+      "group": {
+        "now_playing": "Speelt nu",
+        "activity": "Activiteit",
+        "statistics": "Statistieken",
+        "recap": "Terugblik",
+        "library": "Bibliotheek",
+        "health": "Bibliotheekgezondheid",
+        "upcoming": "Binnenkort",
+        "calendar": "Agendafeed",
+        "requests": "Aanvragen",
+        "downloads": "Downloads",
+        "watchlist": "Kijklijst",
+        "profile": "Profiel en uiterlijk",
+        "notifications": "Meldingen",
+        "keys": "API-sleutels",
+        "server": "Server",
+        "addresses": "Netwerkadressen",
+        "security": "Beveiliging",
+        "tasks": "Taken",
+        "settings": "Instellingen",
+        "imports": "Importeren",
+        "connections": "Koppelingen",
+        "backups": "Back-ups",
+        "audit": "Audit",
+        "access": "Toegang van mensen"
+      },
+      "read": {
+        "now_playing": "Wat er nu speelt",
+        "activity": "Weergaven en hun tijdlijn",
+        "statistics": "Weergaven en kijktijd in cijfers en grafieken, en wie er kijkt",
+        "recap": "Een jaar in terugblik, met de kaarten",
+        "library": "Bibliotheken, titels, personen en hun afbeeldingen",
+        "health": "Wat er ontbreekt of niet klopt in de bibliotheken, met bestandspaden",
+        "upcoming": "Afleveringen en films die onderweg zijn via Sonarr en Radarr",
+        "calendar": "De feed waarop een agenda-app zich abonneert, met wat er binnenkort komt",
+        "requests": "Wat er in Seerr is aangevraagd, en hoe ver het is",
+        "downloads": "Wat er nu wordt gedownload, en wat eerder is gedownload",
+        "watchlist": "Je eigen kijklijst",
+        "profile": "Je eigen uiterlijk en openbare profiel",
+        "notifications": "Bestemmingen voor meldingen, en wat ernaartoe is gestuurd",
+        "keys": "De lijst met API-sleutels, nooit de sleutels zelf",
+        "server": "De Jellyfin-server: apparaten, schijven, logboek en bestandspaden",
+        "addresses": "IP-adressen, apparaat-ID's en of er thuis is gekeken, overal waar ze staan",
+        "security": "Waarvandaan mensen kijken, en de beveiligingswaarschuwingen",
+        "tasks": "De geplande taken, en hoe ze zijn verlopen",
+        "settings": "De instellingen van FinStats",
+        "imports": "Een import die wacht om aan je gebruikers te worden gekoppeld",
+        "connections": "Alles waarmee FinStats verbinding maakt, met de adressen",
+        "backups": "De back-ups, met daarin ieders volledige geschiedenis",
+        "audit": "Wie wat deed in FinStats",
+        "access": "Wat iedereen mag, en wie een openbaar profiel heeft"
+      },
+      "edit": {
+        "activity": "Weergaven naar de prullenbak verplaatsen en terughalen",
+        "library": "Weergaven koppelen aan de titel waar ze bij horen, als Jellyfin die kwijt is",
+        "health": "Bevindingen negeren en terughalen",
+        "watchlist": "Titels toevoegen en verwijderen, en als gezien markeren",
+        "profile": "Je uiterlijk aanpassen",
+        "notifications": "Een test naar een bestemming sturen",
+        "security": "Waarschuwingen heropenen en de locatiedatabase downloaden",
+        "tasks": "Taken uitvoeren, en aanpassen wanneer ze draaien",
+        "settings": "De instellingen van FinStats wijzigen, behalve wie er binnen mag",
+        "imports": "Geschiedenis importeren uit Jellystat, Streamystats en Tautulli",
+        "backups": "Een back-up maken"
+      },
+      "template": {
+        "calendar": "Agenda",
+        "dashboard": "Dashboard",
+        "assistant": "AI-assistent",
+        "monitoring": "Bewaking",
+        "backup": "Back-upscript",
+        "read_all": "Alles lezen",
+        "everything": "Alles"
+      },
+      "template_what": {
+        "calendar": "Voor een agenda-app die zich abonneert op wat er binnenkort komt",
+        "dashboard": "Voor Home Assistant, Homepage en dergelijke: wat er speelt, cijfers en wat er binnenkort komt",
+        "assistant": "Voor een assistent die vragen beantwoordt over wat je hebt gekeken",
+        "monitoring": "Voor een script dat een oogje houdt op de server, de taken en de bibliotheken",
+        "backup": "Voor een script dat back-ups maakt en ophaalt",
+        "read_all": "Alles wat je zelf mag zien, zonder wijzigingen",
+        "everything": "Alles wat een sleutel kan, voor zover je het zelf mag"
+      }
+    },
     "keys": {
-      "session_only": "Meld je aan om sleutels te beheren; een sleutel kan geen sleutels maken of intrekken",
       "session_needed": "Meld je aan om dit te doen; een sleutel kan het niet",
       "name": "Geef de sleutel een naam van hoogstens 60 tekens",
-      "expiry": "Een vervaltermijn is 1 tot 3650 dagen",
-      "scope": "Het bereik is `full` of `calendar`",
-      "too_many": "Je hebt al {max} sleutels; trek er eerst een in"
+      "too_many": "Je hebt al {max} sleutels; trek er eerst een in",
+      "unknown_permission": "Het recht `{name}` bestaat niet",
+      "no_permission": "Kies minstens één recht",
+      "people": "Geef aan wiens gegevens de sleutel leest: `me` of `everyone`",
+      "not_everyone": "Jij mag de gegevens van iedereen niet zien, dus je sleutel ook niet",
+      "not_yours": "Je kunt een sleutel ‘{permission}’ niet geven, omdat je het zelf niet hebt",
+      "needs_everyone": "‘{permission}’ gaat over iedereen, dus de sleutel moet voor de gegevens van iedereen zijn",
+      "ranges": "Een lijst bevat hoogstens {max} adressen",
+      "bad_address": "‘{address}’ is geen adres. Schrijf er een als 192.168.1.10, of een bereik als 192.168.1.0/24",
+      "bad_prefix": "‘{address}’ is geen bereik. Het getal na de schuine streep is hoogstens 32, of 128 voor IPv6",
+      "ended": "Kies een einde dat nog moet komen",
+      "ends_first": "De sleutel moet eindigen nadat hij begint",
+      "too_far": "Kies een moment binnen tien jaar",
+      "maker_only": "Alleen wie een sleutel heeft gemaakt, kan hem wijzigen. Jij kunt hem intrekken",
+      "calendar_stays": "Het adres van deze sleutel staat in een agenda, dus hij kan alleen de agendafeed openen. Maak voor iets anders een andere sleutel",
+      "send_one": "Stuur de sleutel die je wilt controleren in de Authorization-header",
+      "template_name": "Geef het sjabloon een naam van hoogstens 60 tekens",
+      "too_many_templates": "Je hebt al {max} sjablonen; verwijder er eerst een"
     },
     "appearance": {
       "unknown_preset": "`{preset}` is geen FinUI-preset: een code is één letter of cijfer per keuze, zoals 0101"
     },
     "public": {
-      "session_only": "Meld je aan om een profiel te publiceren; een sleutel kan niets openbaar maken",
       "not_allowed": "Een beheerder heeft openbare profielen op deze server niet toegestaan",
       "page_title": "Een FinStats-profiel",
       "page_title_named": "{name} op FinStats",
@@ -1703,13 +2015,13 @@
         "nov": "november",
         "dec": "december"
       },
-      "evenings_word": {"one": "avond in gezelschap", "other": "avonden in gezelschap"},
+      "evenings_word": { "one": "avond in gezelschap", "other": "avonden in gezelschap" },
       "together_line": "{hours} u samen · {percent}% van je kijken",
       "together_top": "Wat mensen het meest samenbracht",
       "evenings": { "one": "{count} avond", "other": "{count} avonden" },
       "finished": { "one": "{count} serie tot het eind gekeken", "other": "{count} series tot het eind gekeken" },
       "left_for_later": { "one": "en {count} serie bewaard voor later", "other": "en {count} series bewaard voor later" },
-      "requests_word": {"one": "aanvraag", "other": "aanvragen"},
+      "requests_word": { "one": "aanvraag", "other": "aanvragen" },
       "arrived": "{count} beschikbaar gekomen",
       "watched": "{count} gekeken",
       "more_than": "{percent}% meer dan {year}",
@@ -1822,6 +2134,12 @@
       "hours": { "one": "{count} uur", "other": "{count} uur" },
       "minutes": { "one": "{count} minuut", "other": "{count} minuten" }
     },
+    "portraits": {
+      "progress": "Portretten opvragen bij Jellyfin: {done} van {total}",
+      "none_missing": "Iedereen heeft al een portret",
+      "done": "Portretten gedownload: {downloaded}. Nergens een foto: {none}. Geen antwoord: {failed}.",
+      "gave_up": "Jellyfin weigerde de eerste {count} personen op rij, dus de taak is gestopt: {error}"
+    },
     "sync": {
       "starting": "Starten…",
       "writing_backup": "Back-up schrijven",
@@ -1855,6 +2173,7 @@
       "server_read_without_plugins": { "one": "{count} apparaat; de plug-ins konden niet worden gelezen", "other": "{count} apparaten; de plug-ins konden niet worden gelezen" },
       "reading_watched": "Lezen wat {name} heeft gekeken",
       "userdata_read": { "one": "{count} afgespeeld of favoriet item", "other": "{count} afgespeelde of favoriete items" },
+      "not_read": "‘{name}’ kon niet worden gelezen: {error}",
       "userdata_refused": { "one": "Jellyfin gaf {count} afgespeeld of favoriet item voor {name} terug waar FinStats er {current} heeft. Weigert de ontbrekende te wissen: dit lijkt op een wijziging in Jellyfin of een slechte uitlezing. Er is niets gewijzigd.", "other": "Jellyfin gaf {count} afgespeelde of favoriete items voor {name} terug waar FinStats er {current} heeft. Weigert de ontbrekende te wissen: dit lijkt op een wijziging in Jellyfin of een slechte uitlezing. Er is niets gewijzigd." },
       "userdata_repeated": "Jellyfin gaf opnieuw dezelfde pagina met afgespeelde en favoriete items van {name}. Hun markeringen bleven zoals ze waren: dit lijkt op een wijziging in Jellyfin of een proxy die in de weg zit."
     },
@@ -2267,6 +2586,10 @@
       "containers": "Containers",
       "subtitles": "Ondertitels",
       "selected_subtitle": "Gekozen ondertiteltaal",
+      "original_title": "Oorspronkelijke taal",
+      "original_sub": "Het gekozen audiospoor naast de taal waarin de titel is gemaakt",
+      "original_yes": "In de oorspronkelijke taal",
+      "original_no": "In een andere taal",
       "off": "Uit",
       "mono": "Mono",
       "stereo": "Stereo",
@@ -2347,7 +2670,8 @@
         "DirectPlayError": "Fout bij direct afspelen",
         "VideoRangeTypeNotSupported": "Type videobereik niet ondersteund",
         "VideoCodecTagNotSupported": "Videocodectag niet ondersteund",
-        "StreamCountExceedsLimit": "Aantal streams boven de limiet"
+        "StreamCountExceedsLimit": "Aantal streams boven de limiet",
+        "VideoRotationNotSupported": "Videorotatie niet ondersteund"
       }
     },
     "together": {
@@ -2560,6 +2884,7 @@
       "next_episodes": "Volgende afleveringen",
       "coming_releases": "Komende releases",
       "from_arr": "Uit Sonarr en Radarr",
+      "original_language": "Origineel",
       "of_episodes": { "one": "{seen} van {count} aflevering", "other": "{seen} van {count} afleveringen" },
       "n_more": "+{count} meer",
       "by_episode": "per aflevering",
@@ -2703,6 +3028,26 @@
       "local": "Lokaal",
       "remote": "Op afstand"
     },
+    "people": {
+      "sub": "Iedereen die in je bibliotheken wordt genoemd: acteurs en regisseurs",
+      "find": "Persoon zoeken",
+      "find_aria": "Een persoon op naam zoeken",
+      "sort_by": "Sorteren op",
+      "sort": {
+        "name": "Naam",
+        "titles": "Meeste titels"
+      },
+      "kind_label": "Rol",
+      "all": "Iedereen",
+      "actors": "Acteurs",
+      "directors": "Regisseurs",
+      "actor_director": "Acteur en regisseur",
+      "count": { "one": "{count} persoon", "other": "{count} personen" },
+      "no_match_title": "Niemand gevonden",
+      "no_match_sub": "Probeer een andere naam, of iedereen.",
+      "nobody_title": "Nog niemand hier",
+      "nobody_sub": "Cast en crew komen mee als de bibliotheek weer wordt gelezen."
+    },
     "person": {
       "page_title": "Persoon",
       "titles_in_library": { "one": "{count} titel in de bibliotheek", "other": "{count} titels in de bibliotheek" },
@@ -2809,6 +3154,250 @@
       "movie_sittings": { "one": "Film · in {count} keer gekeken", "other": "Film · in {count} keer gekeken" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "Speel je {year} af",
+          "user": "Speel het {year} van {name} af",
+          "server": "Speel het {year} van deze server af"
+        },
+        "play_button_last12": {
+          "you": "Speel je afgelopen 12 maanden af",
+          "user": "Speel de afgelopen 12 maanden van {name} af",
+          "server": "Speel de afgelopen 12 maanden van deze server af"
+        },
+        "you_fallback": "jij",
+        "story_aria": "{year} op het scherm",
+        "mute": "Geluid uit",
+        "unmute": "Geluid aan",
+        "volume": "Volume",
+        "close_story": "Het verhaal sluiten",
+        "prev": "Vorige slide",
+        "next": "Volgende slide",
+        "hint_tap": "Tik om verder te gaan",
+        "hint_click": "Klik of druk op → om verder te gaan",
+        "theme": "herkenningsmelodie",
+        "close_list": "De lijst sluiten",
+        "intro_title": {
+          "you": "Klaar, {name}?",
+          "user": "Het jaar van {name}",
+          "server": "Het jaar van {name}"
+        },
+        "intro_line": "{year} op het scherm. Ga verder wanneer je klaar bent.",
+        "intro_line_so_far": "{year} op het scherm, tot nu toe. Ga verder wanneer je klaar bent.",
+        "first_eyebrow": {
+          "you": "Laten we bij het begin beginnen",
+          "user": "Het begon bij het begin",
+          "server": "Het begon bij het begin"
+        },
+        "first_when": "{day} om {time}",
+        "first_title": {
+          "you": "Het eerste wat je keek in {year}",
+          "user": "Het eerste wat {name} keek in {year}",
+          "server": "Het eerste wat op deze server speelde in {year}"
+        },
+        "first_title_last12": {
+          "you": "Het eerste wat je keek in de afgelopen 12 maanden",
+          "user": "Het eerste wat {name} keek in de afgelopen 12 maanden",
+          "server": "Het eerste wat op deze server speelde in de afgelopen 12 maanden"
+        },
+        "praise": {
+          "0": "Aan het opwarmen",
+          "1": "Lekker op gang",
+          "2": "Mooi",
+          "3": "Indrukwekkend",
+          "4": "Opmerkelijk",
+          "5": "Verbluffend"
+        },
+        "hours_title": {
+          "you": "Je hebt veel gekeken dit jaar",
+          "user": "{name} heeft veel gekeken dit jaar",
+          "server": "Deze server heeft veel afgespeeld dit jaar"
+        },
+        "hours_kept": "Wij telden mee.",
+        "hours_unit": "uur gekeken",
+        "hours_days": "Dat zijn {days} dagen scherm zonder pauze, verspreid over {active} van het jaar.",
+        "hours_spread": "Verspreid over {active} van het jaar.",
+        "days_n": { "one": "{count} dag", "other": "{count} dagen" },
+        "month_eyebrow": {
+          "you": "Je grootste maand",
+          "user": "De grootste maand van {name}",
+          "server": "De grootste maand van deze server"
+        },
+        "month_title": "Het werd {month}",
+        "month_hour": "Het drukste uur: {hour}.",
+        "month_day": "De grootste dag: {day}, met {time} op het scherm.",
+        "era_eyebrow": {
+          "you": "Hoe oud is wat je keek?",
+          "user": "Hoe oud is wat {name} keek?",
+          "server": "Hoe oud is wat hier speelde?"
+        },
+        "era_title": "Gemaakt {era}",
+        "era_name": {
+          "early": "begin {decade}",
+          "mid": "midden {decade}",
+          "late": "eind {decade}"
+        },
+        "decade_short": "jaren {n}",
+        "decade_long": "jaren {n}",
+        "era_moved": "In de loop van het jaar ging het van {from} naar {to}.",
+        "era_oldest": "De oudste titel: {title} ({year}).",
+        "genres_count": { "one": "{count} genre dit jaar", "other": "{count} genres dit jaar" },
+        "genres_big": {
+          "you": "Je topgenres",
+          "user": "De topgenres van {name}",
+          "server": "De topgenres van deze server"
+        },
+        "genres_tap": "Tik er een aan om de herkenningsmelodie te horen.",
+        "genres_row": "{title} · tik om te luisteren",
+        "persona_intro": {
+          "you": "Jij en je scherm hadden chemie",
+          "user": "Elke kijker is een type",
+          "server": "Elke kijker is een type"
+        },
+        "persona_ask": "Wat voor kijker werd het dus?",
+        "persona_eyebrow": {
+          "you": "Jouw kijkpersoonlijkheid",
+          "user": "De kijkpersoonlijkheid van {name}",
+          "server": "De kijkpersoonlijkheid van deze server"
+        },
+        "persona_big": {
+          "you": "Jij was typisch {persona}",
+          "user": "{name} was typisch {persona}",
+          "server": "Deze server was typisch {persona}"
+        },
+        "persona_more": "{share} meer dan het jaar ervoor.",
+        "persona_less": "{share} minder dan het jaar ervoor.",
+        "shows_n": { "one": "{count} serie", "other": "{count} series" },
+        "shows_big": {
+          "you": "{shows} hielden je gezelschap",
+          "user": "{shows} hielden {name} gezelschap",
+          "server": "{shows} hielden deze server bezig"
+        },
+        "countdown_cue": "Maar één stak erbovenuit. Tijd om af te tellen.",
+        "cd_first": "Voor het eerst gekeken op {day}. {episodes} in totaal.",
+        "cd_weeks": "{weeks} op rij. Strikt genomen is dat een gewoonte.",
+        "cd_month": "{episodes}, de meeste in {month}.",
+        "weeks_n": { "one": "{count} week", "other": "{count} weken" },
+        "show_of_year": {
+          "you": "Jouw serie van het jaar",
+          "user": "De serie van het jaar van {name}",
+          "server": "De serie van het jaar op deze server"
+        },
+        "shows_list": {
+          "you": "Je topseries",
+          "user": "De topseries van {name}",
+          "server": "De topseries van deze server"
+        },
+        "top_n": "De top {count}",
+        "see_all": "Alle {count} bekijken",
+        "most_in": "Het meest in {month}",
+        "crate_eyebrow": {
+          "you": "Je topfilms",
+          "user": "De topfilms van {name}",
+          "server": "De topfilms van deze server"
+        },
+        "crate_title": "Een paar films bleven hangen",
+        "crate_last": "En de film van het jaar is…",
+        "crate_last_line": "{year} · {times} gekeken · {time} in totaal.",
+        "crate_hint": "Schuif de stapel naar rechts voor de volgende film, naar links om terug te gaan.",
+        "crate_aria": "De stapel films: schuif naar rechts voor de volgende, naar links voor de vorige",
+        "times_n": { "one": "{count} keer", "other": "{count} keer" },
+        "film_of_year": {
+          "you": "Jouw film van het jaar",
+          "user": "De film van het jaar van {name}",
+          "server": "De film van het jaar op deze server"
+        },
+        "actors_n": { "one": "{count} acteur", "other": "{count} acteurs" },
+        "pack_eyebrow": "De cast",
+        "pack_big": {
+          "you": "Je zag {actors} op het scherm",
+          "user": "{name} zag {actors} op het scherm",
+          "server": "Hier kwamen {actors} op het scherm"
+        },
+        "pack_say": "Je topacteurs zitten hier verzegeld in. Veeg langs de bovenkant van het pakje om het open te scheuren, of tik erop.",
+        "pack_open": "Je topacteurs. Ga verder om ze te ontmoeten, een voor een.",
+        "pack_aria": "Scheur het pakje open",
+        "pack_band": "TOP 5 ACTEURS",
+        "pack_print_title": "{year} op het scherm",
+        "pack_print_foot": "VERZAMELKAARTEN · NR. 1 T/M 5",
+        "card_strip": "{year} · acteur nr. {rank}",
+        "card_hours": "Uren",
+        "card_here": "Hier",
+        "card_titles": "Titels",
+        "card_first": "Eerst gezien",
+        "card_titles_long": "Titels gekeken",
+        "card_days": "Dagen gekeken",
+        "card_weeks": "Weken op rij",
+        "card_top": "Toptitel",
+        "card_aria": "Draai de kaart van {name} om",
+        "card_hint": "Tik op de kaart om hem om te draaien",
+        "card_tease": "Wie zou het zijn…",
+        "card_line": "{time} samen voor het scherm.",
+        "card_line_top": "{time} samen voor het scherm, meer dan wie ook hier.",
+        "card_line_place": "{time} samen voor het scherm, nr. {position} van {count} kijkers hier.",
+        "actor_of_year": {
+          "you": "Je topacteur",
+          "user": "De topacteur van {name}",
+          "server": "De topacteur van deze server"
+        },
+        "actors_list": {
+          "you": "Je topacteurs",
+          "user": "De topacteurs van {name}",
+          "server": "De topacteurs van deze server"
+        },
+        "new_eyebrow": "Ontdekkingen",
+        "new_shows_n": { "one": "{count} nieuwe serie", "other": "{count} nieuwe series" },
+        "new_big": {
+          "you": "{shows} op je pad",
+          "user": "{shows} op het pad van {name}",
+          "server": "{shows} op deze server"
+        },
+        "new_line": "Deze bleef het langst: {title}, voor het eerst gekeken op {day}.",
+        "rec_eyebrow": "Records",
+        "rec_word": "records",
+        "rec_big": {
+          "you": "De {records} van jouw jaar",
+          "user": "De {records} van het jaar van {name}",
+          "server": "De {records} van deze server"
+        },
+        "rec_binge": "De grootste binge",
+        "rec_binge_sub": "{episodes} op {day}",
+        "rec_longest": "De langste zit",
+        "rec_streak": "De langste reeks",
+        "rec_streak_sub": "gekeken, dag na dag",
+        "rec_again": "Nog een keer",
+        "rec_again_sub": { "one": "op {count} dag", "other": "op {count} verschillende dagen" },
+        "machine_big": "O ja, nog één ding",
+        "machine_line": {
+          "you": "We hebben een tijdmachine voor je gebouwd. Tot in {year}.",
+          "user": "We hebben een tijdmachine gebouwd. Tot in {year}.",
+          "server": "We hebben een tijdmachine gebouwd. Tot in {year}."
+        },
+        "years_eyebrow": {
+          "you": "Jouw jaren op het scherm",
+          "user": "De jaren van {name} op het scherm",
+          "server": "De jaren van deze server"
+        },
+        "year_show": "De serie van het jaar: {title}, {time}.",
+        "year_movie": "De film: {title}.",
+        "year_total": "{time} op het scherm dat jaar.",
+        "outro_eyebrow_so_far": "{year}, tot nu toe",
+        "outro_big": "Poeh, wat een jaar",
+        "outro_big_so_far": "Wat een jaar tot nu toe",
+        "outro_line": {
+          "you": "Geniet nu maar van je roem.",
+          "user": "Dat was het jaar van {name}.",
+          "server": "Dat was het jaar van deze server."
+        },
+        "save": "Kaart bewaren",
+        "again": "Opnieuw bekijken",
+        "close": "Sluiten",
+        "sum_shows": "Topseries",
+        "sum_movies": "Topfilms",
+        "sum_hours": "Uren gekeken",
+        "sum_viewer": "Kijker",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "Deze server",
       "this_user": "Deze gebruiker",
       "unknown_title": "Onbekende titel",
@@ -3140,7 +3729,9 @@
       "empty_sub": "Deze build is zonder changelog gemaakt.",
       "running": "Draait nu",
       "releases": { "one": "{count} release", "other": "{count} releases" },
-      "versions": "Versies"
+      "versions": "Versies",
+      "newer": "Nieuwere versie",
+      "older": "Oudere versie"
     },
     "health": {
       "kind": {
@@ -3266,7 +3857,7 @@
         "available": "Hier",
         "declined": "Afgewezen",
         "failed": "Mislukt",
-        "removed": "Uit Seerr verdwenen"
+        "removed": "Verdwenen"
       },
       "status": {
         "all": "Alle",
@@ -3601,6 +4192,9 @@
         "sign_out": "Afgemeld",
         "setup_completed": "FinStats ingesteld",
         "key_created": "Sleutel gemaakt",
+        "key_changed": "Sleutel gewijzigd",
+        "key_rolled": "Sleutel een nieuw geheim gegeven",
+        "key_refused": "Sleutel geweigerd vanaf een adres waar hij niet mag worden gebruikt",
         "key_revoked": "Sleutel ingetrokken",
         "key_used": "Sleutel voor het eerst gebruikt",
         "setting_changed": "Instellingen gewijzigd",
@@ -3621,6 +4215,7 @@
         "import_started": "Import gestart",
         "import_finished": "Import voltooid",
         "play_deleted": "Weergave verwijderd",
+        "plays_deleted": "Weergaven verwijderd die een import aan iemand anders had gegeven",
         "play_undeleted": "Verwijderde weergave teruggehaald",
         "trash_purged": "Prullenbak geleegd",
         "title_located": "Ontbrekende titel gekoppeld",
@@ -3641,10 +4236,13 @@
       },
       "detail": {
         "nothing": "niets",
+        "quick_connect": "met Quick Connect",
         "permissions_everyone": "iedereen: {permissions}",
         "permissions_user": "gebruiker {user}: {permissions}",
         "expires": "verloopt {when}",
         "key": "sleutel {id}",
+        "key_everyone": "gegevens van iedereen",
+        "key_me": "alleen eigen gegevens",
         "moved": "verhuisd naar een andere installatie",
         "target_personal": "{name} ({channel}, persoonlijk)",
         "target_server": "{name} ({channel}, server)",
@@ -3708,7 +4306,7 @@
       },
       "bundled": {
         "title": "Meegeleverd met FinStats",
-        "sub": "Lettertypen, kaartgegevens en de geolocatiedatabase: geen code, maar toch meegeleverd of gelezen"
+        "sub": "Preact, lettertypen, kaartgegevens en de geolocatiedatabase: geen Rust, maar toch meegeleverd of gelezen"
       },
       "crates": {
         "title": "Rust-crates",
@@ -4090,6 +4688,9 @@
     "updated": "bijgewerkt {when}"
   },
   "finui": {
+    "button": {
+      "working": "Bezig…"
+    },
     "avatar_group": {
       "and_more": "{names} en nog {count}"
     },
@@ -4153,6 +4754,18 @@
       "filter_rows": "Rijen filteren",
       "none": "Geen rijen gevonden.",
       "filter_placeholder": "{label}…"
+    },
+    "date_range": {
+      "custom": "Aangepast",
+      "title": "Aangepaste periode",
+      "from": "Van",
+      "to": "Tot en met",
+      "days": { "one": "{count} dag", "other": "{count} dagen" },
+      "last_day": "Kies nu de laatste dag.",
+      "wrong_way": "De laatste dag kan niet voor de eerste liggen.",
+      "recent": "Recent gebruikt",
+      "cancel": "Annuleren",
+      "apply": "Toepassen"
     },
     "date_picker": {
       "placeholder": "bijv. {example}",
@@ -4252,6 +4865,13 @@
     },
     "drawer": {
       "close": "Sluiten"
+    },
+    "sheet": {
+      "close": "Sluiten"
+    },
+    "jump_bar": {
+      "previous": "Vorige",
+      "next": "Volgende"
     },
     "number_stepper": {
       "in_unit": "{label}, in {unit}",
@@ -4648,7 +5268,8 @@
       "Stability": "Stabiliteit",
       "Fixed": "Opgelost",
       "Removed": "Verwijderd"
-    }
+    },
+    "more": "Meer wijzigingen worden hier geladen"
   },
   "welcome": {
     "title": "Welkom bij FinStats",
@@ -4669,5 +5290,61 @@
     "done": "Klaar",
     "skip": "Overslaan",
     "skip_note": "Brits Engels, 31/01/2026, 13:05, de kleuren van het apparaat en FinStats."
+  },
+  "update": {
+    "page_title": "FinStats wordt bijgewerkt",
+    "bar_label": "Database-update",
+    "title_running": "Je database wordt bijgewerkt",
+    "lead_running": "FinStats {version} geeft je database een nieuwe, toekomstbestendige structuur. Dit gebeurt één keer, en FinStats opent vanzelf wanneer het klaar is.",
+    "time_left": "Resterende tijd",
+    "eta": {
+      "working": "Wordt berekend",
+      "note_waiting": "Een schatting volgt zodra de eerste weergaven zijn verplaatst",
+      "about_min": "Ongeveer {n} min",
+      "about_s": "Ongeveer {n} s",
+      "seconds": "Een paar seconden",
+      "note_rate": "{n} weergaven per seconde, gemeten tijdens het verplaatsen",
+      "note_measured": "Gemeten aan hoe snel de weergaven werden verplaatst"
+    },
+    "title_done": "Je database is klaar",
+    "lead_done": "Elke weergave, elke titel en elk account staat in de nieuwe structuur. FinStats wordt geopend.",
+    "lead_done_counted": "Elke weergave, elke titel en elk account staat in de nieuwe structuur. Er is niets achtergebleven: {n} weergaven vóór de update, {n} erna. FinStats wordt geopend.",
+    "took": "Het duurde",
+    "title_failed": "De update is gestopt. Er is niets verloren gegaan.",
+    "lead_failed": "Je database is precies zoals hij was: de wijziging is teruggedraaid en de veiligheidskopie is nooit aangeraakt.",
+    "failed": {
+      "disk": {
+        "title": "Niet genoeg ruimte op de schijf",
+        "body": "De update heeft tijdens het uitvoeren vrije ruimte nodig in de gegevensmap: ongeveer {size}. Maak ruimte vrij en probeer het opnieuw, of ga terug naar de versie die je had. In beide gevallen is je geschiedenis intact.",
+        "body_free": "De update heeft tijdens het uitvoeren vrije ruimte nodig in de gegevensmap: ongeveer {size}, en er is {free} vrij. Maak ruimte vrij en probeer het opnieuw, of ga terug naar de versie die je had. In beide gevallen is je geschiedenis intact.",
+        "as_much": "iets meer dan de grootte van de database"
+      },
+      "other": { "title": "Iets heeft de update gestopt", "body": "Het logboek van FinStats zegt wat. Probeer het opnieuw, of ga terug naar de versie die je had. In beide gevallen is je geschiedenis intact." }
+    },
+    "of": "{done} van {total}",
+    "stopped_at": "gestopt bij {where}",
+    "stopped": "gestopt",
+    "not_run": "niet uitgevoerd",
+    "step_of": "Stap {n} van {total}: {name}",
+    "all_done": "Alle {total} stappen zijn klaar",
+    "stopped_step": "Gestopt bij stap {n} van {total}: {name}",
+    "started": "Gestart om {time}, tot nu toe {duration}",
+    "finished": "Gestart om {from}, klaar om {to}",
+    "stopped_times": "Gestart om {from}, gestopt om {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "De veiligheidskopie wordt gemaakt voordat er iets verandert. Wordt de update onderbroken, dan is je database zoals hij was en begint de update opnieuw.",
+    "note_tab": "Je kunt dit tabblad sluiten. De update draait op de server, en deze pagina laat zien hoe ver hij is wanneer je terugkomt.",
+    "note_done": "De veiligheidskopie van vóór de update blijft in je gegevensmap staan, voor het geval je ooit terug wilt.",
+    "state": { "done": "Klaar", "running": "Bezig", "waiting": "Wacht", "failed": "Gestopt" },
+    "steps": {
+      "copy": { "name": "Veiligheidskopie", "detail": "De database wordt naar de map pre-update-backups gekopieerd voordat er iets verandert" },
+      "server": { "name": "Voorbereiden", "detail": "Toevoegen wat de nieuwe structuur nodig heeft" },
+      "plays": { "name": "Weergaven", "detail": "Elke weergave wordt naar de nieuwe structuur verplaatst" },
+      "library": { "name": "Titels en bibliotheken", "detail": "Films, afleveringen en bibliotheken worden naar de nieuwe structuur verplaatst" },
+      "accounts": { "name": "Accounts", "detail": "Accounts en wat erbij hoort worden naar de nieuwe structuur verplaatst" },
+      "indexes": { "name": "Indexen", "detail": "De indexen die de pagina’s snel houden, worden opnieuw opgebouwd" },
+      "check": { "name": "Controle", "detail": "Elke weergave wordt opnieuw geteld, om zeker te zijn dat er geen ontbreekt" }
+    }
   }
 }

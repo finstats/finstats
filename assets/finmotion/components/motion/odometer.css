@@ -1,0 +1,13 @@
+/* FinMotion: odometer. While a number rolls, its reels lie over it: each digit a reel behind a window one line tall; the
+   reel moves, the window stays. The number itself is under them all the while, unseen but there to be read, copied and laid
+   out by, so the reels' own characters are drawn by this file and are no text of the page. */
+.fm-odometer { font-variant-numeric: tabular-nums; }
+[data-fm-rolling] { position: relative; -webkit-text-fill-color: transparent; }
+.fm-odometer__reels { --fm-odometer-line: 1.15em; position: absolute; inset: 0; display: flex; align-items: center; line-height: var(--fm-odometer-line); white-space: pre; pointer-events: none; -webkit-text-fill-color: currentColor; }
+/* As wide as the character it stands for: that one is in it, unseen. */
+.fm-odometer__col { position: relative; flex: none; height: var(--fm-odometer-line); overflow: visible clip; }
+.fm-odometer__col::before { content: attr(data-char); }
+.fm-odometer__col:has(> .fm-odometer__reel)::before { visibility: hidden; }
+/* Twice round, with half a round to spare at either end: a roll may pass 0 or 9 on its way. */
+.fm-odometer__reel { position: absolute; top: 0; left: -1em; right: -1em; text-align: center; }
+.fm-odometer__reel::before { content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9\A 0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9\A 0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9"; }

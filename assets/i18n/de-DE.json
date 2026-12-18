@@ -111,6 +111,7 @@
     "together": "Gemeinsam",
     "users": "Benutzer",
     "libraries": "Mediatheken",
+    "people": "Personen",
     "playback": "Wiedergabe",
     "pipeline": "Pipeline",
     "server": "Server",
@@ -205,7 +206,19 @@
       "username_empty": "Gib deinen Jellyfin-Benutzernamen ein.",
       "wrong": "Falscher Benutzername oder falsches Passwort.",
       "admins_only": "Hier können sich nur Jellyfin-Administratoren anmelden. Ein Administrator kann andere Benutzer unter Einstellungen → Zugriff zulassen.",
-      "too_many": "Zu viele Versuche. Warte eine Minute und versuche es dann erneut."
+      "too_many": "Zu viele Versuche. Warte eine Minute und versuche es dann erneut.",
+      "quick": {
+        "use": "Quick Connect verwenden",
+        "starting": "Code wird geholt…",
+        "how": "Öffne in Jellyfin das Menü unter deinem Bild, wähle Quick Connect und gib diesen Code ein.",
+        "code": "Dein Code",
+        "copy": "Code kopieren",
+        "waiting": "Warten auf die Bestätigung in Jellyfin…",
+        "unreachable": "Jellyfin ist gerade nicht erreichbar. Es wird weiter versucht…",
+        "expired": "Dieser Code gilt nicht mehr.",
+        "new_code": "Neuen Code holen",
+        "password": "Stattdessen das Passwort verwenden"
+      }
     },
     "sign_out": "Abmelden"
   },
@@ -255,7 +268,7 @@
       "jellyfin": { "label": "Jellyfin", "sub": "Der Server, von dem FinStats liest" },
       "account": { "label": "Konto", "sub": "Wer hier angemeldet ist, und abmelden" },
       "appearance": { "label": "Darstellung", "sub": "Wie FinStats für dich aussieht" },
-      "keys": { "label": "API-Schlüssel", "sub": "FinStats von außen nutzen: Skripte und ein Kalender zum Abonnieren" },
+      "keys": { "label": "API und MCP", "sub": "FinStats von außen nutzen: Schlüssel für Skripte, Kalender und KI-Assistenten" },
       "public": { "label": "Öffentliches Profil", "sub": "Einen Teil deines Profils per Link teilen, mit einer Karte zum Posten" },
       "collection": { "label": "Erfassung", "sub": "Wie genau Wiedergaben verfolgt werden" },
       "network": { "label": "Heimnetzwerk", "sub": "Welche Wiedergaben als lokal zählen" },
@@ -314,11 +327,11 @@
       "phone_menu_help": "Wie sich das Menü hier öffnet. Nur in diesem Browser gespeichert: jedes Smartphone und Tablet behält seine eigene Wahl.",
       "preset": "FinUI-Preset",
       "preset_hint": "darstellung aussehen design farben akzent radius dichte rahmen karten schaltflächen felder tabellen menü bewegung symbole kontrast appearance look theme colours accent density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "Ein Code aus FinUI create: Farben, Ecken, Dichte und mehr. Jede Seite trägt ihn für dich; andere wählen ihren eigenen.",
-      "preset_placeholder": "Keins: FinUI wie ausgeliefert",
-      "preset_default": "Jede Wahl auf ihrem Standard: FinUI wie ausgeliefert.",
-      "preset_change": "In FinUI create ändern",
-      "preset_make": "In FinUI create erstellen",
+      "preset_help": "Ändere Farben, Schriften, Ecken und Abstände von FinStats, nur für dich. Gestalte einen Look auf der FinUI-Website, kopiere den Code und füge ihn hier ein.",
+      "preset_placeholder": "Code einfügen",
+      "preset_default": "Du verwendest den Standard-Look.",
+      "preset_change": "Diesen Look bearbeiten",
+      "preset_make": "Eigenen Look gestalten",
       "reset": "Zurücksetzen",
       "card_sub": "Wie FinStats für dich aussieht: deine Wahl, niemandes sonst",
       "preset_axis": {
@@ -670,55 +683,230 @@
       "not_allowed": "Ein Administrator hat öffentliche Profile nicht erlaubt."
     },
     "keys": {
-      "scope": {
-        "full": "Alles, was du sehen darfst",
-        "calendar": "Nur Kalender-Feed"
+      "title": "API-Schlüssel",
+      "card_sub": "Ein Schlüssel öffnet, was du auswählst, nie mehr, als du selbst sehen darfst, und endet in dem Moment, in dem dein Zugang endet",
+      "keys_hint": "token bearer skript curl kalender ics abonnieren widerrufen erneuern berechtigungen",
+      "make": "Schlüssel erstellen",
+      "make_hint": "neuen token erstellen kalender vorlage berechtigungen",
+      "all": "Alle Schlüssel",
+      "opens_more": { "one": "{list} und {count} weitere", "other": "{list} und {count} weitere" },
+      "list": "{list} und {last}",
+      "col": {
+        "permissions": "Berechtigungen",
+        "status": "Status"
       },
-      "scope_help": {
-        "full": "{scope}: dasselbe wie mit deiner Anmeldung, für Skripte und andere Werkzeuge.",
-        "calendar": "{scope}: ein Schlüssel, den du gefahrlos in eine Abo-Adresse setzen kannst."
+      "import": {
+        "title": "Berechtigungen importieren",
+        "help": "Füge ein, was aus einem Schlüssel exportiert wurde, oder wähle die Datei aus. Noch wird nichts erstellt: Das Formular wird ausgefüllt.",
+        "text": "Exportierte Berechtigungen",
+        "file": "Datei auswählen…",
+        "go": "Formular ausfüllen",
+        "bad": "Das ist kein Export der Berechtigungen eines Schlüssels.",
+        "left_out": "Ausgelassen, weil du sie keinem Schlüssel geben darfst oder sie hier unbekannt sind: {list}.",
+        "filled": "Ausgefüllt nach dem, was du importiert hast. Ändere, was du willst."
       },
-      "expiry": {
-        "never": "Nie",
+      "export": {
+        "menu": "Berechtigungen exportieren…",
+        "button": "Exportieren…",
+        "title": "Berechtigungen von „{name}“",
+        "help": "Was der Schlüssel darf, wessen Daten und von wo. Nie sein Geheimnis, du kannst es also gefahrlos aufbewahren und teilen.",
+        "download": "Herunterladen"
+      },
+      "template": {
+        "save_menu": "Als Vorlage speichern…",
+        "title": "Als Vorlage speichern",
+        "name": "Name der Vorlage",
+        "help": "Sie behält die Berechtigungen und wessen Daten, als Ausgangspunkt für neue Schlüssel. Eine Vorlage mit demselben Namen wird ersetzt.",
+        "save": "Vorlage speichern",
+        "saved": "„{name}“ ist als Vorlage gespeichert.",
+        "remove": "Vorlage {name} entfernen",
+        "remove_title": "Vorlage „{name}“ entfernen?",
+        "remove_text": "Schlüssel, die daraus erstellt wurden, bleiben, wie sie sind.",
+        "remove_yes": "Entfernen",
+        "removing": "Wird entfernt…",
+        "nothing": "Nichts, was du einem Schlüssel jetzt geben darfst"
+      },
+      "about": {
+        "opens": "Was er öffnet",
+        "whose": "Wessen Daten",
+        "from": "Von wo er benutzt werden darf",
+        "when": "Wann er gilt"
+      },
+      "whose": {
+        "me": "Nur deine eigenen Daten",
+        "me_help": "Deine Wiedergaben, deine Zahlen, deine Anfragen",
+        "everyone": "Die Daten aller",
+        "everyone_help": "Alles, was du über alle sehen darfst, die hier schauen",
+        "theirs": "Nur die Daten von {name}",
+        "only_me": "Nur deine eigenen Daten. Ein Schlüssel für die Daten aller setzt voraus, dass du die Aktivität aller sehen darfst, und das darfst du nicht.",
+        "only_me_now": "Dieser Schlüssel wurde für die Daten aller erstellt, die du nicht mehr sehen darfst. Speicherst du ihn jetzt, gilt er für deine eigenen."
+      },
+      "from": {
+        "anywhere": "Von überall",
+        "allow": "Nur von {list}",
+        "deny": "Von überall außer {list}",
+        "both": "Nur von {allow}, aber nicht von {deny}"
+      },
+      "when": {
+        "always": "Ab sofort, bis du ihn widerrufst",
+        "from": "Ab {from}, bis du ihn widerrufst",
+        "until": "Ab sofort, bis einschließlich {to}",
+        "between": "Von {from} bis einschließlich {to}"
+      },
+      "state": {
+        "expired": "Abgelaufen",
+        "expired_why": "Er gilt seit {when} nicht mehr. Bearbeite ihn, um ihm ein neues Ende zu geben, oder widerrufe ihn.",
+        "waiting": "Noch nicht gültig",
+        "waiting_why": "Er wird bis {when} abgelehnt ({until}).",
+        "lost": "Öffnet weniger",
+        "lost_all": "Öffnet nichts",
+        "lost_why_me": "Du hast {list} nicht mehr, also öffnet auch dieser Schlüssel das nicht.",
+        "lost_why_them": "{name} hat {list} nicht mehr, also öffnet auch dieser Schlüssel das nicht.",
+        "lost_everyone": "Nur eigene Daten",
+        "lost_everyone_me": "Du darfst die Aktivität aller nicht mehr sehen, also liest dieser Schlüssel nur deine eigenen Daten.",
+        "lost_everyone_them": "{name} darf die Aktivität aller nicht mehr sehen, also liest dieser Schlüssel nur die Daten von {name}.",
+        "active": "Aktiv"
+      },
+      "by_you": "Du",
+      "made_when": "Erstellt {when}",
+      "used_when": "Zuletzt benutzt {when}",
+      "used_from": "Zuletzt benutzt {when} von {ip}",
+      "never_used": "Nie benutzt",
+      "expires_when": "Läuft ab {when}",
+      "no_end": "Kein Ende",
+      "actions_for": "Aktionen für {name}",
+      "edit": "Bearbeiten",
+      "look": "Ansehen, was er öffnet",
+      "roll_ask": "Erneuern…",
+      "roll": "Schlüssel erneuern",
+      "rolling": "Wird erneuert…",
+      "roll_title": "„{name}“ erneuern?",
+      "roll_text": "Der Schlüssel bekommt ein neues Geheimnis und behält alles andere. Das alte gilt sofort nicht mehr: Was es benutzt, steht still, bis es das neue bekommt.",
+      "revoke_ask": "Widerrufen…",
+      "revoke": "Widerrufen",
+      "revoking": "Wird widerrufen…",
+      "revoke_title": "„{name}“ widerrufen?",
+      "revoke_text": "Was ihn benutzt, steht sofort still, und er lässt sich nicht zurückholen.",
+      "revoke_text_theirs": "Er gehört {name}. Was ihn benutzt, steht sofort still, und er lässt sich nicht zurückholen.",
+      "revoked": "„{name}“ ist widerrufen.",
+      "saved": "„{name}“ ist gespeichert und gilt ab sofort so, wie du ihn eingestellt hast.",
+      "none_yet": "Noch keine Schlüssel",
+      "none_why": "Mit einem Schlüssel kann ein Skript, ein Kalender oder ein KI-Assistent FinStats lesen, ohne dein Passwort zu kennen.",
+      "foot": "{mine} von dir, höchstens {max}. FinStats behält von einem Schlüssel nur einen Hash, legt ihn nie in eine Sicherung, und kein Schlüssel kann Schlüssel erstellen oder ändern.",
+      "foot_full": "{mine} von dir, und mehr als {max} gehen nicht: Widerrufe einen, um einen neuen zu erstellen.",
+      "full": "Du hast bereits {max} Schlüssel, mehr gehen nicht. Widerrufe zuerst einen, sonst wird der neue abgelehnt.",
+      "gone": "Kein solcher Schlüssel",
+      "gone_why": "Vielleicht wurde er widerrufen.",
+      "theirs_sub": "Ein Schlüssel von {name}. Nur wem er gehört, kann ihn ändern; du darfst ihn widerrufen.",
+      "start": {
+        "title": "Wofür ist der Schlüssel?",
+        "sub": "Beginne mit einer dieser Vorlagen und ändere, was du willst, oder fang ganz von vorn an.",
+        "none": "Ohne Vorlage beginnen",
+        "none_what": "Alles, was er öffnen darf, selbst auswählen",
+        "templates": "Vorlagen",
+        "use": "Vorlage verwenden",
+        "custom": "Eigener Schlüssel",
+        "begin": "Loslegen",
+        "saved": "Deine Vorlagen",
+        "import": "Berechtigungen importieren",
+        "import_what": "Aus dem Export eines Schlüssels, von hier oder aus einem anderen FinStats",
+        "import_do": "Importieren…"
+      },
+      "form": {
+        "title": "Dein Schlüssel",
+        "from_template": "Ausgefüllt nach „{name}“. Ändere, was du willst.",
+        "edit_title": "„{name}“ ändern",
+        "edit_sub": "Der Schlüssel bleibt derselbe: Was ihn benutzt, braucht keinen neuen."
+      },
+      "name": "Name",
+      "name_placeholder": "Anzeige in der Küche, Kalender auf dem Handy…",
+      "name_help": "Damit du ihn wiedererkennst, wenn du aufräumst.",
+      "name_missing": "Gib dem Schlüssel einen Namen.",
+      "row": {
+        "help": "Lesen heißt ansehen, Bearbeiten auch ändern. Alles, was nicht in dieser Liste steht, bleibt zu.",
+        "what": "Berechtigung {n}",
+        "level": "Was der Schlüssel mit {name} darf",
+        "choose": "Auswählen…",
+        "add": "Weitere hinzufügen",
+        "added": "Zeile {n} hinzugefügt. Wähle, was sie öffnet.",
+        "remove": "Entfernen",
+        "remove_named": "{name} entfernen",
+        "removed": "{name} entfernt.",
+        "none": "Wähle mindestens eine Sache, die der Schlüssel öffnen darf.",
+        "empty": "Wähle, was diese Zeile öffnet, oder entferne sie.",
+        "not_held": "Du hast das selbst nicht mehr, also öffnet es nichts. Entferne es, um den Schlüssel zu speichern.",
+        "needs_everyone": "{name} betrifft den ganzen Server, also muss der Schlüssel für die Daten aller gelten.",
+        "make_everyone": "Für die Daten aller",
+        "now_everyone": "Der Schlüssel gilt jetzt für die Daten aller.",
+        "area": "Bereich",
+        "permission": "Berechtigung",
+        "access": "Zugriff",
+        "area_n": "Bereich von Berechtigung {n}"
+      },
+      "calendar_locked": "Ein Kalenderschlüssel bleibt ein Kalenderschlüssel. Sein Geheimnis steht in einer Adresse, die andere gesehen haben können, also kann er nie mehr öffnen. Für alles andere erstelle einen weiteren Schlüssel.",
+      "calendar_alone": "Mit dem Kalender allein darf der Schlüssel in der Adresse stehen, die dein Kalender abonniert. Aus demselben Grund kann er später nie mehr bekommen.",
+      "address": {
+        "help": "Nichts hier heißt von überall. Eine Adresse (192.168.1.40) oder ein Bereich (192.168.1.0/24).",
+        "label": "Adresse {n}",
+        "op": "Wie Adresse {n} zählt",
+        "is_in": "Ist in",
+        "is_not_in": "Ist nicht in",
+        "add": "Adresse hinzufügen",
+        "remove": "Adresse {n} entfernen",
+        "operator": "Operator",
+        "value": "Adresse oder Adressbereich"
+      },
+      "length": {
+        "label": "Wie lange er gilt",
         "d30": "30 Tage",
         "d90": "90 Tage",
-        "year": "Ein Jahr"
+        "year": "Ein Jahr",
+        "never": "Bis zum Widerruf",
+        "day": "Bis zu einem Tag"
       },
-      "keys_hint": "schlüssel token bearer skript curl kalender ics abonnieren widerrufen script calendar subscribe revoke",
-      "make": "Schlüssel erstellen",
-      "make_hint": "erstellen neu token kalender feed create new calendar",
-      "card_sub": "Ein Schlüssel kann, was du darfst, nicht mehr, und hört in dem Moment auf, in dem dein Zugriff endet",
-      "new_key": "Dein neuer Schlüssel „{name}“",
-      "shown_once": "Wird nur einmal angezeigt. Kopiere ihn jetzt; FinStats behält nur einen Hash davon.",
-      "copy_key": "Schlüssel kopieren",
-      "subscribe": "Abonniere diese Adresse in deinem Kalender. Sie öffnet den Feed und sonst nichts.",
-      "copy_address": "Adresse kopieren",
-      "no_public_url": "FinStats kennt seine eigene Adresse noch nicht, daher funktioniert diese nur von innen. Lege sie unter Benachrichtigungen fest, damit der Link auch vom Smartphone aus funktioniert.",
-      "send_as": "Schicke ihn bei jeder Anfrage als {header} mit.",
-      "done": "Fertig",
-      "name": "Name",
-      "name_placeholder": "Laptop-Skript, Handy-Kalender…",
-      "expires": "Läuft ab",
-      "what_it_opens": "Was er öffnet",
-      "everything": "Alles",
-      "calendar_only": "Nur Kalender",
-      "calendar": "Kalender",
-      "name_missing": "Gib dem Schlüssel einen Namen.",
+      "starts": "Erster Tag",
+      "ends": "Letzter Tag",
+      "ends_missing": "Wähle den letzten Tag, oder lass ihn gelten, bis du ihn widerrufst.",
+      "ends_past": "Dieser Tag ist vorbei. Wähle einen späteren, oder lass den Schlüssel gelten, bis du ihn widerrufst.",
+      "ends_before": "Der letzte Tag liegt vor dem ersten.",
+      "to_summary": "Prüfen",
+      "summary": {
+        "sub": "Das ist alles, was der Schlüssel sein wird. Noch ist nichts erstellt.",
+        "edit_sub": "So wird der Schlüssel sein. Noch ist nichts geändert.",
+        "added": "Neu",
+        "removed": "Entfernt",
+        "changed": "Geändert",
+        "never_more": "Ein Schlüssel kann nie mehr als du. Verliert jemand eine Berechtigung, verlieren sie auch alle Schlüssel dieser Person.",
+        "make": "Schlüssel erstellen",
+        "save": "Änderungen speichern",
+        "back": "Etwas ändern"
+      },
       "making": "Wird erstellt…",
-      "col_opens": "Öffnet",
-      "col_owner": "Besitzer",
-      "col_made": "Erstellt",
-      "col_last_used": "Zuletzt genutzt",
-      "col_actions": "Aktionen",
-      "revoke_confirm": "Widerrufen? Alles, was ihn nutzt, hört sofort auf.",
-      "revoking": "Wird widerrufen…",
-      "revoke": "Widerrufen",
-      "revoke_ask": "Widerrufen…",
-      "you": "(du)",
-      "from_ip": "von {ip}",
-      "expired": "abgelaufen",
-      "none_yet": "Noch keine Schlüssel.",
-      "foot": "{mine} von dir, höchstens {max}. Ein Schlüssel wird nur als Hash gespeichert, ist nie Teil einer Sicherung und kann selbst keine Schlüssel erstellen oder widerrufen."
+      "fresh": {
+        "made": "„{name}“ ist erstellt",
+        "rolled": "„{name}“ hat einen neuen Schlüssel",
+        "once": "Kopiere ihn jetzt: Er wird nur dieses eine Mal gezeigt, und FinStats behält nichts, woraus er sich lesen ließe",
+        "done": "Ich habe ihn kopiert",
+        "subscribe": "Abonniere diese Adresse in deinem Kalender",
+        "subscribe_help": "Sie öffnet den Kalender und sonst nichts.",
+        "try": "Ausprobieren",
+        "try_help": "Die Antwort sagt, was der Schlüssel darf.",
+        "try_later": "Er wird bis {when} abgelehnt. Danach sagt die Antwort, was der Schlüssel darf."
+      },
+      "copy_key": "Schlüssel kopieren",
+      "copy_address": "Adresse kopieren",
+      "no_public_url": "FinStats kennt seine eigene Adresse noch nicht, daher funktioniert diese nur von innen. Lege sie unter Benachrichtigungen fest, damit der Link auch vom Smartphone aus funktioniert."
+    },
+    "mcp": {
+      "title": "MCP-Server",
+      "sub": "Einen KI-Assistenten Fragen dazu beantworten lassen, was hier geschaut wird",
+      "hint": "mcp ki ai assistent claude model context protocol llm chatgpt",
+      "what": "Der Assistent meldet sich mit einem der Schlüssel oben an und sieht nur, was dieser öffnet. Was er liest, geht an das Unternehmen hinter dem Assistenten.",
+      "make": "Schlüssel für einen Assistenten erstellen",
+      "address": "Adresse",
+      "claude": "Claude Code",
+      "others": "Andere Assistenten",
+      "copy_claude": "Befehl kopieren"
     },
     "network": {
       "lookup": "Meine eigene öffentliche Adresse erkennen",
@@ -815,6 +1003,10 @@
         "geoip": {
           "name": "Geolokalisierungs-Datenbank",
           "what": "Lädt die kostenlose Städte-Datei von DB-IP herunter, sobald ein neuerer Monat erschienen ist (etwa 60 MB). Verortet Adressen auf der Sicherheitsseite"
+        },
+        "people_images": {
+          "name": "Fehlende Porträts holen",
+          "what": "Bittet Jellyfin, für jede Person in deinen Mediatheken ohne Bild eines herunterzuladen. Das Einzige, was FinStats in Jellyfin ändert; nur für Administratoren"
         },
         "import": {
           "name": "Jellystat-Import",
@@ -949,7 +1141,9 @@
       },
       "result": {
         "plays_imported": "Importierte Wiedergaben",
+        "plays_extended": "Seither fortgesetzt, Zeit ergänzt",
         "plays_skipped": "Schon vorhanden",
+        "unreadable_rows": "Nicht lesbar",
         "users": "Benutzer",
         "libraries": "Mediatheken",
         "items": "Filme, Serien und Tracks",
@@ -989,6 +1183,9 @@
       "see_stats": "Zu deinen Statistiken",
       "failed": "Der Import ist fehlgeschlagen: {error}",
       "unknown_error": "unbekannter Fehler",
+      "misplaced": { "one": "{count} Wiedergabe dieser Sicherung liegt hier auch bei jemand anderem, aus einem Import, bei dem dieser Plex-Benutzer mit einer anderen Person verbunden war. Aus dem Papierkorb lässt sie sich 30 Tage lang zurückholen.", "other": "{count} Wiedergaben dieser Sicherung liegen hier auch bei jemand anderem, aus einem Import, bei dem dieser Plex-Benutzer mit einer anderen Person verbunden war. Aus dem Papierkorb lassen sie sich 30 Tage lang zurückholen." },
+      "misplaced_trash": "In den Papierkorb",
+      "misplaced_keep": "Behalten",
       "nothing_half": "Es wurde nichts halb importiert. Prüfe, ob die Datei eine unveränderte {name}-Sicherung ist, und lade sie erneut hoch.",
       "upload_failed": "Hochladen fehlgeschlagen: {error}",
       "connect_wires": "Kabel verbinden",
@@ -1491,33 +1688,148 @@
     "auth": {
       "bearer_form": "Verwende `Authorization: Bearer <key>`",
       "sign_in_to_continue": "Melde dich an, um fortzufahren",
-      "calendar_key_only": "Dieser Schlüssel öffnet nur den Kalender-Feed",
-      "feed_key_in_address": "Nur ein Kalenderschlüssel darf in der Adresse des Feeds stehen. Sende jeden anderen Schlüssel im Authorization-Header",
+      "key_lacks": "Das darf dieser Schlüssel nicht. Ihm fehlt die Berechtigung {permission}",
+      "key_address": "Dieser Schlüssel darf nicht von dieser Adresse aus benutzt werden",
+      "feed_key_in_address": "Nur ein Schlüssel, der den Kalender-Feed und sonst nichts öffnet, darf in der Adresse des Feeds stehen. Sende jeden anderen Schlüssel im Authorization-Header",
       "feed_needs_key": "Dieser Feed braucht einen Schlüssel: Hänge ?key=… an seine Adresse an",
       "too_many_attempts": { "one": "Zu viele Anmeldeversuche. Versuche es in {count} Minute erneut.", "other": "Zu viele Anmeldeversuche. Versuche es in {count} Minuten erneut." },
       "not_connected": "FinStats ist noch nicht mit Jellyfin verbunden",
       "enter_username": "Gib deinen Jellyfin-Benutzernamen ein",
       "wrong_password": "Falscher Benutzername oder falsches Passwort",
+      "not_signed_in": "Falscher Benutzername oder falsches Passwort. Wenn du sicher bist, dass alles stimmt, warte eine Minute und versuche es erneut",
       "unreachable": "Jellyfin war nicht erreichbar, um deine Anmeldung zu prüfen",
+      "quick_off": "Quick Connect ist in Jellyfin ausgeschaltet. Melde dich mit deinem Passwort an",
+      "quick_gone": "Dieser Code ist abgelaufen. Hol dir einen neuen",
+      "quick_busy": "Es warten schon zu viele Codes. Warte ein paar Minuten oder melde dich mit deinem Passwort an",
       "home_only": "Jellyfin lässt dich nur aus dem Heimnetz anmelden.",
       "no_access": "Dir wurde noch kein Zugriff auf FinStats gegeben. Ein Jellyfin-Administrator kann dich in den Einstellungen zulassen.",
       "setup_code": "Das ist nicht der Einrichtungscode aus dem Log von FinStats",
       "already_set_up": "FinStats ist bereits eingerichtet",
       "not_admin": "Dieses Konto ist kein Jellyfin-Administrator. Richte FinStats mit einem Administratorkonto ein."
     },
+    "grants": {
+      "level": {
+        "read": "Lesen",
+        "edit": "Bearbeiten"
+      },
+      "area": {
+        "watching": "Schauen",
+        "library": "Mediathek",
+        "pipeline": "Pipeline",
+        "yours": "Du",
+        "server": "Server",
+        "administration": "Verwaltung"
+      },
+      "group": {
+        "now_playing": "Läuft gerade",
+        "activity": "Aktivität",
+        "statistics": "Statistiken",
+        "recap": "Rückblick",
+        "library": "Mediathek",
+        "health": "Mediathek-Zustand",
+        "upcoming": "Demnächst",
+        "calendar": "Kalender-Feed",
+        "requests": "Anfragen",
+        "downloads": "Downloads",
+        "watchlist": "Merkliste",
+        "profile": "Profil und Aussehen",
+        "notifications": "Benachrichtigungen",
+        "keys": "API-Schlüssel",
+        "server": "Server",
+        "addresses": "Netzwerkadressen",
+        "security": "Sicherheit",
+        "tasks": "Aufgaben",
+        "settings": "Einstellungen",
+        "imports": "Import",
+        "connections": "Verbindungen",
+        "backups": "Sicherungen",
+        "audit": "Audit",
+        "access": "Zugriff der Benutzer"
+      },
+      "read": {
+        "now_playing": "Was gerade läuft",
+        "activity": "Wiedergaben und ihr Verlauf",
+        "statistics": "Wiedergaben und Wiedergabezeit in Zahlen und Diagrammen, und wer zuschaut",
+        "recap": "Ein Jahr im Rückblick, mit seinen Karten",
+        "library": "Mediatheken, Titel, Personen und ihre Bilder",
+        "health": "Was in den Mediatheken fehlt oder nicht stimmt, mit Dateipfaden",
+        "upcoming": "Folgen und Filme, die über Sonarr und Radarr unterwegs sind",
+        "calendar": "Der Feed, den eine Kalender-App abonniert, mit allem, was demnächst kommt",
+        "requests": "Was in Seerr angefragt wurde, und wie weit es ist",
+        "downloads": "Was gerade heruntergeladen wird, und was früher heruntergeladen wurde",
+        "watchlist": "Deine eigene Merkliste",
+        "profile": "Dein eigenes Aussehen und dein öffentliches Profil",
+        "notifications": "Ziele für Benachrichtigungen, und was an sie gesendet wurde",
+        "keys": "Die Liste der API-Schlüssel, nie die Schlüssel selbst",
+        "server": "Der Jellyfin-Server: Geräte, Festplatten, Protokoll und Dateipfade",
+        "addresses": "IP-Adressen, Geräte-IDs und ob zu Hause geschaut wurde, überall, wo sie angezeigt werden",
+        "security": "Von wo aus geschaut wird, und die Sicherheitswarnungen",
+        "tasks": "Die geplanten Aufgaben, und wie sie gelaufen sind",
+        "settings": "Die Einstellungen von FinStats",
+        "imports": "Ein Import, der darauf wartet, deinen Benutzern zugeordnet zu werden",
+        "connections": "Alles, womit FinStats sich verbindet, mit den Adressen",
+        "backups": "Die Sicherungen, die den ganzen Verlauf von allen enthalten",
+        "audit": "Wer was in FinStats getan hat",
+        "access": "Was jede Person darf, und wer ein öffentliches Profil hat"
+      },
+      "edit": {
+        "activity": "Wiedergaben in den Papierkorb verschieben und zurückholen",
+        "library": "Wiedergaben dem Titel zuordnen, zu dem sie gehören, wenn Jellyfin ihn aus den Augen verloren hat",
+        "health": "Befunde ausblenden und zurückholen",
+        "watchlist": "Titel hinzufügen, entfernen und als gesehen markieren",
+        "profile": "Dein Aussehen ändern",
+        "notifications": "Einen Test an ein Ziel senden",
+        "security": "Warnungen wieder öffnen und die Standortdatenbank herunterladen",
+        "tasks": "Aufgaben ausführen und ändern, wann sie laufen",
+        "settings": "Die Einstellungen von FinStats ändern, außer wer hineindarf",
+        "imports": "Verlauf aus Jellystat, Streamystats und Tautulli importieren",
+        "backups": "Eine Sicherung erstellen"
+      },
+      "template": {
+        "calendar": "Kalender",
+        "dashboard": "Dashboard",
+        "assistant": "KI-Assistent",
+        "monitoring": "Überwachung",
+        "backup": "Skript für Sicherungen",
+        "read_all": "Alles lesen",
+        "everything": "Alles"
+      },
+      "template_what": {
+        "calendar": "Für eine Kalender-App, die abonniert, was demnächst kommt",
+        "dashboard": "Für Home Assistant, Homepage und Ähnliches: was läuft, Zahlen und was demnächst kommt",
+        "assistant": "Für einen Assistenten, der Fragen zu dem beantwortet, was du gesehen hast",
+        "monitoring": "Für ein Skript, das den Server, seine Aufgaben und die Mediatheken im Blick behält",
+        "backup": "Für ein Skript, das Sicherungen erstellt und abholt",
+        "read_all": "Alles, was du selbst sehen darfst, ohne Änderungen",
+        "everything": "Alles, was ein Schlüssel kann, soweit du es selbst darfst"
+      }
+    },
     "keys": {
-      "session_only": "Melde dich an, um Schlüssel zu verwalten; ein Schlüssel kann keine Schlüssel erstellen oder widerrufen",
       "session_needed": "Melde dich dafür an; ein Schlüssel kann das nicht",
       "name": "Gib dem Schlüssel einen Namen mit bis zu 60 Zeichen",
-      "expiry": "Eine Gültigkeit liegt zwischen 1 und 3650 Tagen",
-      "scope": "Der Umfang ist `full` oder `calendar`",
-      "too_many": "Du hast bereits {max} Schlüssel; widerrufe zuerst einen"
+      "too_many": "Du hast bereits {max} Schlüssel; widerrufe zuerst einen",
+      "unknown_permission": "Eine Berechtigung `{name}` gibt es nicht",
+      "no_permission": "Wähle mindestens eine Berechtigung",
+      "people": "Gib an, wessen Daten der Schlüssel liest: `me` oder `everyone`",
+      "not_everyone": "Du darfst die Daten aller nicht sehen, also darf es dein Schlüssel auch nicht",
+      "not_yours": "Du kannst einem Schlüssel „{permission}“ nicht geben, weil du es selbst nicht hast",
+      "needs_everyone": "„{permission}“ betrifft alle, also muss der Schlüssel für die Daten aller gelten",
+      "ranges": "Eine Liste fasst höchstens {max} Adressen",
+      "bad_address": "„{address}“ ist keine Adresse. Schreibe eine wie 192.168.1.10 oder einen Bereich wie 192.168.1.0/24",
+      "bad_prefix": "„{address}“ ist kein Bereich. Die Zahl nach dem Schrägstrich geht bis 32, bei IPv6 bis 128",
+      "ended": "Wähle ein Ende, das noch in der Zukunft liegt",
+      "ends_first": "Der Schlüssel muss nach seinem Beginn enden",
+      "too_far": "Wähle einen Zeitpunkt innerhalb von zehn Jahren",
+      "maker_only": "Nur wer einen Schlüssel erstellt hat, kann ihn ändern. Du kannst ihn widerrufen",
+      "calendar_stays": "Die Adresse dieses Schlüssels steht in einem Kalender, also kann er nur den Kalender-Feed öffnen. Erstelle für alles andere einen weiteren Schlüssel",
+      "send_one": "Sende den Schlüssel, den du prüfen willst, im Authorization-Header",
+      "template_name": "Gib der Vorlage einen Namen mit bis zu 60 Zeichen",
+      "too_many_templates": "Du hast bereits {max} Vorlagen; entferne zuerst eine"
     },
     "appearance": {
       "unknown_preset": "`{preset}` ist kein FinUI-Preset: Ein Code besteht aus einem Buchstaben oder einer Ziffer pro Wahl, etwa 0101"
     },
     "public": {
-      "session_only": "Melde dich an, um ein Profil zu veröffentlichen; ein Schlüssel kann nichts öffentlich machen",
       "not_allowed": "Ein Administrator hat öffentliche Profile auf diesem Server nicht erlaubt",
       "page_title": "Ein FinStats-Profil",
       "page_title_named": "{name} auf FinStats",
@@ -1703,13 +2015,13 @@
         "nov": "November",
         "dec": "Dezember"
       },
-      "evenings_word": {"one": "Abend in Gesellschaft", "other": "Abende in Gesellschaft"},
+      "evenings_word": { "one": "Abend in Gesellschaft", "other": "Abende in Gesellschaft" },
       "together_line": "{hours} h gemeinsam · {percent} % deines Schauens",
       "together_top": "Was am meisten zusammengebracht hat",
       "evenings": { "one": "{count} Abend", "other": "{count} Abende" },
       "finished": { "one": "{count} Serie bis zum Ende gesehen", "other": "{count} Serien bis zum Ende gesehen" },
       "left_for_later": { "one": "und {count} Serie für später aufgehoben", "other": "und {count} Serien für später aufgehoben" },
-      "requests_word": {"one": "Anfrage", "other": "Anfragen"},
+      "requests_word": { "one": "Anfrage", "other": "Anfragen" },
       "arrived": "{count} angekommen",
       "watched": "{count} geschaut",
       "more_than": "{percent} % mehr als {year}",
@@ -1822,6 +2134,12 @@
       "hours": { "one": "{count} Stunde", "other": "{count} Stunden" },
       "minutes": { "one": "{count} Minute", "other": "{count} Minuten" }
     },
+    "portraits": {
+      "progress": "Porträts bei Jellyfin angefragt: {done} von {total}",
+      "none_missing": "Alle Personen haben schon ein Porträt",
+      "done": "Porträts heruntergeladen: {downloaded}. Nirgends ein Bild: {none}. Ohne Antwort: {failed}.",
+      "gave_up": "Jellyfin hat die ersten {count} Personen in Folge abgelehnt, daher wurde der Job beendet: {error}"
+    },
     "sync": {
       "starting": "Wird gestartet…",
       "writing_backup": "Sicherung wird geschrieben",
@@ -1855,6 +2173,7 @@
       "server_read_without_plugins": { "one": "{count} Gerät; die Plugins konnten nicht gelesen werden", "other": "{count} Geräte; die Plugins konnten nicht gelesen werden" },
       "reading_watched": "Wird gelesen, was {name} gesehen hat",
       "userdata_read": { "one": "{count} gesehenes oder favorisiertes Element", "other": "{count} gesehene oder favorisierte Elemente" },
+      "not_read": "„{name}“ konnte nicht gelesen werden: {error}",
       "userdata_refused": { "one": "Jellyfin lieferte {count} gespieltes oder favorisiertes Element für {name}, wo FinStats {current} hat. Die fehlenden werden nicht gelöscht: Das sieht nach einer Änderung in Jellyfin oder einem fehlerhaften Lesen aus. Nichts wurde geändert.", "other": "Jellyfin lieferte {count} gespielte oder favorisierte Elemente für {name}, wo FinStats {current} hat. Die fehlenden werden nicht gelöscht: Das sieht nach einer Änderung in Jellyfin oder einem fehlerhaften Lesen aus. Nichts wurde geändert." },
       "userdata_repeated": "Jellyfin hat dieselbe Seite der gespielten und favorisierten Elemente von {name} erneut geliefert. Ihre Markierungen blieben, wie sie waren: Das sieht nach einer Änderung in Jellyfin oder einem Proxy dazwischen aus."
     },
@@ -2267,6 +2586,10 @@
       "containers": "Container",
       "subtitles": "Untertitel",
       "selected_subtitle": "Gewählte Untertitelsprache",
+      "original_title": "Originalsprache",
+      "original_sub": "Die gewählte Tonspur neben der Sprache, in der der Titel entstand",
+      "original_yes": "In der Originalsprache",
+      "original_no": "In einer anderen Sprache",
       "off": "Aus",
       "mono": "Mono",
       "stereo": "Stereo",
@@ -2347,7 +2670,8 @@
         "DirectPlayError": "Fehler bei direkter Wiedergabe",
         "VideoRangeTypeNotSupported": "Video-Range-Typ nicht unterstützt",
         "VideoCodecTagNotSupported": "Video-Codec-Tag nicht unterstützt",
-        "StreamCountExceedsLimit": "Anzahl der Streams über dem Limit"
+        "StreamCountExceedsLimit": "Anzahl der Streams über dem Limit",
+        "VideoRotationNotSupported": "Videodrehung nicht unterstützt"
       }
     },
     "together": {
@@ -2560,6 +2884,7 @@
       "next_episodes": "Nächste Episoden",
       "coming_releases": "Kommende Veröffentlichungen",
       "from_arr": "Aus Sonarr und Radarr",
+      "original_language": "Original",
       "of_episodes": { "one": "{seen} von {count} Episode", "other": "{seen} von {count} Episoden" },
       "n_more": "+{count} weitere",
       "by_episode": "nach Episode",
@@ -2703,6 +3028,26 @@
       "local": "Lokal",
       "remote": "Extern"
     },
+    "people": {
+      "sub": "Alle, die in deinen Mediatheken genannt sind: Darsteller und Regisseure",
+      "find": "Person suchen",
+      "find_aria": "Eine Person nach Namen suchen",
+      "sort_by": "Sortieren nach",
+      "sort": {
+        "name": "Name",
+        "titles": "Meiste Titel"
+      },
+      "kind_label": "Funktion",
+      "all": "Alle",
+      "actors": "Darsteller",
+      "directors": "Regisseure",
+      "actor_director": "Darsteller und Regisseur",
+      "count": { "one": "{count} Person", "other": "{count} Personen" },
+      "no_match_title": "Niemand passt",
+      "no_match_sub": "Versuch einen anderen Namen oder alle.",
+      "nobody_title": "Noch niemand hier",
+      "nobody_sub": "Besetzung und Crew kommen mit dem nächsten Lesen der Mediathek."
+    },
     "person": {
       "page_title": "Person",
       "titles_in_library": { "one": "{count} Titel in der Mediathek", "other": "{count} Titel in der Mediathek" },
@@ -2809,6 +3154,250 @@
       "movie_sittings": { "one": "Film · in {count} Sitzung geschaut", "other": "Film · in {count} Sitzungen geschaut" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "Spiel dein {year} ab",
+          "user": "Spiel {year} von {name} ab",
+          "server": "Spiel {year} dieses Servers ab"
+        },
+        "play_button_last12": {
+          "you": "Spiel deine letzten 12 Monate ab",
+          "user": "Spiel die letzten 12 Monate von {name} ab",
+          "server": "Spiel die letzten 12 Monate dieses Servers ab"
+        },
+        "you_fallback": "du",
+        "story_aria": "{year} auf dem Bildschirm",
+        "mute": "Ton aus",
+        "unmute": "Ton an",
+        "volume": "Lautstärke",
+        "close_story": "Die Geschichte schließen",
+        "prev": "Vorherige Folie",
+        "next": "Nächste Folie",
+        "hint_tap": "Tippen zum Fortfahren",
+        "hint_click": "Klicken oder → drücken zum Fortfahren",
+        "theme": "Titelmelodie",
+        "close_list": "Die Liste schließen",
+        "intro_title": {
+          "you": "Bereit, {name}?",
+          "user": "Das Jahr von {name}",
+          "server": "Das Jahr von {name}"
+        },
+        "intro_line": "{year} auf dem Bildschirm. Mach weiter, wenn du so weit bist.",
+        "intro_line_so_far": "{year} auf dem Bildschirm, bis jetzt. Mach weiter, wenn du so weit bist.",
+        "first_eyebrow": {
+          "you": "Fangen wir ganz am Anfang an",
+          "user": "Es begann ganz am Anfang",
+          "server": "Es begann ganz am Anfang"
+        },
+        "first_when": "{day} um {time}",
+        "first_title": {
+          "you": "Das Erste, was du {year} geschaut hast",
+          "user": "Das Erste, was {name} {year} geschaut hat",
+          "server": "Das Erste, was {year} auf diesem Server lief"
+        },
+        "first_title_last12": {
+          "you": "Das Erste, was du in den letzten 12 Monaten geschaut hast",
+          "user": "Das Erste, was {name} in den letzten 12 Monaten geschaut hat",
+          "server": "Das Erste, was in den letzten 12 Monaten auf diesem Server lief"
+        },
+        "praise": {
+          "0": "Warmlaufen",
+          "1": "Es läuft",
+          "2": "Schön",
+          "3": "Beeindruckend",
+          "4": "Bemerkenswert",
+          "5": "Phänomenal"
+        },
+        "hours_title": {
+          "you": "Du hast dieses Jahr viel geschaut",
+          "user": "{name} hat dieses Jahr viel geschaut",
+          "server": "Auf diesem Server lief dieses Jahr viel"
+        },
+        "hours_kept": "Wir haben mitgezählt.",
+        "hours_unit": "Stunden geschaut",
+        "hours_days": "Das sind {days} Tage Bildschirm ohne Pause, verteilt auf {active} des Jahres.",
+        "hours_spread": "Verteilt auf {active} des Jahres.",
+        "days_n": { "one": "{count} Tag", "other": "{count} Tage" },
+        "month_eyebrow": {
+          "you": "Dein größter Monat",
+          "user": "Der größte Monat von {name}",
+          "server": "Der größte Monat dieses Servers"
+        },
+        "month_title": "Es war der {month}",
+        "month_hour": "Die vollste Stunde: {hour}.",
+        "month_day": "Der größte Tag: {day}, mit {time} auf dem Bildschirm.",
+        "era_eyebrow": {
+          "you": "Wie alt ist, was du geschaut hast?",
+          "user": "Wie alt ist, was {name} geschaut hat?",
+          "server": "Wie alt ist, was hier lief?"
+        },
+        "era_title": "Gemacht in {era}",
+        "era_name": {
+          "early": "den frühen {decade}n",
+          "mid": "den mittleren {decade}n",
+          "late": "den späten {decade}n"
+        },
+        "decade_short": "{n}er",
+        "decade_long": "{n}er",
+        "era_moved": "Im Lauf des Jahres ging es von {from} zu {to}.",
+        "era_oldest": "Der älteste Titel: {title} ({year}).",
+        "genres_count": { "one": "{count} Genre dieses Jahr", "other": "{count} Genres dieses Jahr" },
+        "genres_big": {
+          "you": "Deine Top-Genres",
+          "user": "Die Top-Genres von {name}",
+          "server": "Die Top-Genres dieses Servers"
+        },
+        "genres_tap": "Tippe eines an, um seine Titelmelodie zu hören.",
+        "genres_row": "{title} · zum Anhören tippen",
+        "persona_intro": {
+          "you": "Zwischen dir und dem Bildschirm hat es gefunkt",
+          "user": "Jeder Zuschauer ist ein Typ",
+          "server": "Jeder Zuschauer ist ein Typ"
+        },
+        "persona_ask": "Welcher Sehtyp war es also?",
+        "persona_eyebrow": {
+          "you": "Dein Sehtyp",
+          "user": "Der Sehtyp von {name}",
+          "server": "Der Sehtyp dieses Servers"
+        },
+        "persona_big": {
+          "you": "Du warst typisch {persona}",
+          "user": "{name} war typisch {persona}",
+          "server": "Dieser Server war typisch {persona}"
+        },
+        "persona_more": "{share} mehr als im Jahr davor.",
+        "persona_less": "{share} weniger als im Jahr davor.",
+        "shows_n": { "one": "{count} Serie", "other": "{count} Serien" },
+        "shows_big": {
+          "you": "{shows} leisteten dir Gesellschaft",
+          "user": "{shows} leisteten {name} Gesellschaft",
+          "server": "{shows} hielten diesen Server auf Trab"
+        },
+        "countdown_cue": "Doch eine überragte sie alle. Der Countdown läuft.",
+        "cd_first": "Zuerst geschaut am {day}. Insgesamt {episodes}.",
+        "cd_weeks": "{weeks} am Stück. Streng genommen ist das eine Gewohnheit.",
+        "cd_month": "{episodes}, die meisten im {month}.",
+        "weeks_n": { "one": "{count} Woche", "other": "{count} Wochen" },
+        "show_of_year": {
+          "you": "Deine Serie des Jahres",
+          "user": "Die Serie des Jahres von {name}",
+          "server": "Die Serie des Jahres auf diesem Server"
+        },
+        "shows_list": {
+          "you": "Deine Top-Serien",
+          "user": "Die Top-Serien von {name}",
+          "server": "Die Top-Serien dieses Servers"
+        },
+        "top_n": "Die Top {count}",
+        "see_all": "Alle {count} ansehen",
+        "most_in": "Am meisten im {month}",
+        "crate_eyebrow": {
+          "you": "Deine Top-Filme",
+          "user": "Die Top-Filme von {name}",
+          "server": "Die Top-Filme dieses Servers"
+        },
+        "crate_title": "Ein paar Filme blieben hängen",
+        "crate_last": "Und der Film des Jahres ist …",
+        "crate_last_line": "{year} · {times} geschaut · insgesamt {time}.",
+        "crate_hint": "Zieh den Stapel nach rechts für den nächsten Film, nach links für zurück.",
+        "crate_aria": "Der Filmstapel: nach rechts ziehen für den nächsten, nach links für den vorherigen",
+        "times_n": { "one": "{count} Mal", "other": "{count} Mal" },
+        "film_of_year": {
+          "you": "Dein Film des Jahres",
+          "user": "Der Film des Jahres von {name}",
+          "server": "Der Film des Jahres auf diesem Server"
+        },
+        "actors_n": { "one": "{count} Darsteller", "other": "{count} Darsteller" },
+        "pack_eyebrow": "Die Besetzung",
+        "pack_big": {
+          "you": "Du hast {actors} auf dem Bildschirm gesehen",
+          "user": "{name} hat {actors} auf dem Bildschirm gesehen",
+          "server": "{actors} waren hier auf dem Bildschirm"
+        },
+        "pack_say": "Deine Top-Darsteller sind hier versiegelt. Wische am oberen Rand des Päckchens entlang, um es aufzureißen, oder tippe es an.",
+        "pack_open": "Deine Top-Darsteller. Mach weiter und triff sie, einen nach dem anderen.",
+        "pack_aria": "Das Päckchen aufreißen",
+        "pack_band": "TOP 5 DARSTELLER",
+        "pack_print_title": "{year} auf dem Bildschirm",
+        "pack_print_foot": "SAMMELKARTEN · NR. 1 BIS 5",
+        "card_strip": "{year} · Darsteller Nr. {rank}",
+        "card_hours": "Stunden",
+        "card_here": "Hier",
+        "card_titles": "Titel",
+        "card_first": "Zuerst gesehen",
+        "card_titles_long": "Geschaute Titel",
+        "card_days": "Tage geschaut",
+        "card_weeks": "Wochen am Stück",
+        "card_top": "Top-Titel",
+        "card_aria": "Die Karte von {name} umdrehen",
+        "card_hint": "Tippe die Karte an, um sie umzudrehen",
+        "card_tease": "Wer könnte das sein …",
+        "card_line": "{time} gemeinsam vor dem Bildschirm.",
+        "card_line_top": "{time} gemeinsam vor dem Bildschirm, mehr als alle anderen hier.",
+        "card_line_place": "{time} gemeinsam vor dem Bildschirm, Nr. {position} von {count} Zuschauern hier.",
+        "actor_of_year": {
+          "you": "Dein Top-Darsteller",
+          "user": "Der Top-Darsteller von {name}",
+          "server": "Der Top-Darsteller dieses Servers"
+        },
+        "actors_list": {
+          "you": "Deine Top-Darsteller",
+          "user": "Die Top-Darsteller von {name}",
+          "server": "Die Top-Darsteller dieses Servers"
+        },
+        "new_eyebrow": "Entdeckungen",
+        "new_shows_n": { "one": "{count} neue Serie", "other": "{count} neue Serien" },
+        "new_big": {
+          "you": "{shows} für dich entdeckt",
+          "user": "{shows} für {name} entdeckt",
+          "server": "{shows} auf diesem Server entdeckt"
+        },
+        "new_line": "Am längsten blieb {title}, zuerst geschaut am {day}.",
+        "rec_eyebrow": "Rekorde",
+        "rec_word": "Rekorde",
+        "rec_big": {
+          "you": "Die {records} deines Jahres",
+          "user": "Die {records} im Jahr von {name}",
+          "server": "Die {records} dieses Servers"
+        },
+        "rec_binge": "Der größte Marathon",
+        "rec_binge_sub": "{episodes} am {day}",
+        "rec_longest": "Die längste Sitzung",
+        "rec_streak": "Die längste Serie am Stück",
+        "rec_streak_sub": "geschaut, Tag für Tag",
+        "rec_again": "Immer wieder",
+        "rec_again_sub": { "one": "an {count} Tag", "other": "an {count} verschiedenen Tagen" },
+        "machine_big": "Ach ja, da wäre noch etwas",
+        "machine_line": {
+          "you": "Wir haben dir eine Zeitmaschine gebaut. Bis gleich im Jahr {year}.",
+          "user": "Wir haben eine Zeitmaschine gebaut. Bis gleich im Jahr {year}.",
+          "server": "Wir haben eine Zeitmaschine gebaut. Bis gleich im Jahr {year}."
+        },
+        "years_eyebrow": {
+          "you": "Deine Jahre auf dem Bildschirm",
+          "user": "Die Jahre von {name} auf dem Bildschirm",
+          "server": "Die Jahre dieses Servers"
+        },
+        "year_show": "Die Serie des Jahres: {title}, {time}.",
+        "year_movie": "Der Film: {title}.",
+        "year_total": "{time} auf dem Bildschirm in diesem Jahr.",
+        "outro_eyebrow_so_far": "{year}, bis jetzt",
+        "outro_big": "Puh, was für ein Jahr",
+        "outro_big_so_far": "Was für ein Jahr bis jetzt",
+        "outro_line": {
+          "you": "Jetzt sonn dich in deinem Ruhm.",
+          "user": "Das war das Jahr von {name}.",
+          "server": "Das war das Jahr dieses Servers."
+        },
+        "save": "Karte speichern",
+        "again": "Noch mal ansehen",
+        "close": "Schließen",
+        "sum_shows": "Top-Serien",
+        "sum_movies": "Top-Filme",
+        "sum_hours": "Stunden geschaut",
+        "sum_viewer": "Sehtyp",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "Dieser Server",
       "this_user": "Dieser Benutzer",
       "unknown_title": "Unbekannter Titel",
@@ -3140,7 +3729,9 @@
       "empty_sub": "Dieser Build wurde ohne Änderungsprotokoll erstellt.",
       "running": "Läuft gerade",
       "releases": { "one": "{count} Version", "other": "{count} Versionen" },
-      "versions": "Versionen"
+      "versions": "Versionen",
+      "newer": "Neuere Version",
+      "older": "Ältere Version"
     },
     "health": {
       "kind": {
@@ -3266,7 +3857,7 @@
         "available": "Da",
         "declined": "Abgelehnt",
         "failed": "Fehlgeschlagen",
-        "removed": "Aus Seerr verschwunden"
+        "removed": "Verschwunden"
       },
       "status": {
         "all": "Alle",
@@ -3601,6 +4192,9 @@
         "sign_out": "Abgemeldet",
         "setup_completed": "FinStats eingerichtet",
         "key_created": "Schlüssel erstellt",
+        "key_changed": "Schlüssel geändert",
+        "key_rolled": "Schlüssel mit neuem Geheimnis versehen",
+        "key_refused": "Schlüssel von einer nicht erlaubten Adresse abgelehnt",
         "key_revoked": "Schlüssel widerrufen",
         "key_used": "Schlüssel zum ersten Mal genutzt",
         "setting_changed": "Einstellungen geändert",
@@ -3621,6 +4215,7 @@
         "import_started": "Import gestartet",
         "import_finished": "Import abgeschlossen",
         "play_deleted": "Wiedergabe gelöscht",
+        "plays_deleted": "Wiedergaben gelöscht, die ein Import jemand anderem zugeordnet hatte",
         "play_undeleted": "Gelöschte Wiedergabe zurückgeholt",
         "trash_purged": "Papierkorb geleert",
         "title_located": "Fehlenden Titel zugeordnet",
@@ -3641,10 +4236,13 @@
       },
       "detail": {
         "nothing": "nichts",
+        "quick_connect": "mit Quick Connect",
         "permissions_everyone": "alle: {permissions}",
         "permissions_user": "Benutzer {user}: {permissions}",
         "expires": "läuft ab {when}",
         "key": "Schlüssel {id}",
+        "key_everyone": "Daten aller",
+        "key_me": "nur eigene Daten",
         "moved": "in eine andere Instanz umgezogen",
         "target_personal": "{name} ({channel}, persönlich)",
         "target_server": "{name} ({channel}, Server)",
@@ -3708,7 +4306,7 @@
       },
       "bundled": {
         "title": "Mit FinStats gebündelt",
-        "sub": "Schriften, Kartendaten und die Geolokalisierungs-Datenbank: kein Code, aber trotzdem mitgeliefert oder gelesen"
+        "sub": "Preact, Schriften, Kartendaten und die Geolokalisierungs-Datenbank: kein Rust, aber trotzdem mitgeliefert oder gelesen"
       },
       "crates": {
         "title": "Rust-Crates",
@@ -4090,6 +4688,9 @@
     "updated": "aktualisiert {when}"
   },
   "finui": {
+    "button": {
+      "working": "Wird bearbeitet…"
+    },
     "avatar_group": {
       "and_more": "{names} und {count} weitere"
     },
@@ -4153,6 +4754,18 @@
       "filter_rows": "Zeilen filtern",
       "none": "Keine passenden Zeilen.",
       "filter_placeholder": "{label}…"
+    },
+    "date_range": {
+      "custom": "Eigener",
+      "title": "Eigener Zeitraum",
+      "from": "Von",
+      "to": "Bis",
+      "days": { "one": "{count} Tag", "other": "{count} Tage" },
+      "last_day": "Wähle jetzt den letzten Tag.",
+      "wrong_way": "Der letzte Tag kann nicht vor dem ersten liegen.",
+      "recent": "Zuletzt verwendet",
+      "cancel": "Abbrechen",
+      "apply": "Anwenden"
     },
     "date_picker": {
       "placeholder": "z. B. {example}",
@@ -4252,6 +4865,13 @@
     },
     "drawer": {
       "close": "Schließen"
+    },
+    "sheet": {
+      "close": "Schließen"
+    },
+    "jump_bar": {
+      "previous": "Zurück",
+      "next": "Weiter"
     },
     "number_stepper": {
       "in_unit": "{label}, in {unit}",
@@ -4648,7 +5268,8 @@
       "Stability": "Stabilität",
       "Fixed": "Behoben",
       "Removed": "Entfernt"
-    }
+    },
+    "more": "Weitere Hinweise werden hier geladen"
   },
   "welcome": {
     "title": "Willkommen bei FinStats",
@@ -4669,5 +5290,61 @@
     "done": "Fertig",
     "skip": "Überspringen",
     "skip_note": "Britisches Englisch, 31/01/2026, 13:05, die Farben des Geräts und FinStats."
+  },
+  "update": {
+    "page_title": "FinStats wird aktualisiert",
+    "bar_label": "Datenbankaktualisierung",
+    "title_running": "Deine Datenbank wird aktualisiert",
+    "lead_running": "FinStats {version} gibt deiner Datenbank eine neue, zukunftssichere Struktur. Das geschieht einmal, und FinStats öffnet sich von selbst, wenn es fertig ist.",
+    "time_left": "Verbleibende Zeit",
+    "eta": {
+      "working": "Wird berechnet",
+      "note_waiting": "Eine Schätzung kommt, sobald die ersten Wiedergaben übertragen sind",
+      "about_min": "Etwa {n} min",
+      "about_s": "Etwa {n} s",
+      "seconds": "Wenige Sekunden",
+      "note_rate": "{n} Wiedergaben pro Sekunde, beim Übertragen gemessen",
+      "note_measured": "Gemessen daran, wie schnell die Wiedergaben übertragen wurden"
+    },
+    "title_done": "Deine Datenbank ist bereit",
+    "lead_done": "Jede Wiedergabe, jeder Titel und jedes Konto liegt in der neuen Struktur. FinStats öffnet sich.",
+    "lead_done_counted": "Jede Wiedergabe, jeder Titel und jedes Konto liegt in der neuen Struktur. Nichts blieb zurück: {n} Wiedergaben vor der Aktualisierung, {n} danach. FinStats öffnet sich.",
+    "took": "Dauer",
+    "title_failed": "Die Aktualisierung wurde gestoppt. Nichts ging verloren.",
+    "lead_failed": "Deine Datenbank ist genau wie zuvor: Die Änderung wurde rückgängig gemacht, und die Sicherheitskopie wurde nie angerührt.",
+    "failed": {
+      "disk": {
+        "title": "Nicht genug Platz auf der Festplatte",
+        "body": "Während sie läuft, braucht die Aktualisierung freien Platz im Datenordner: ungefähr {size}. Schaffe Platz und versuche es erneut, oder kehre zu der Version zurück, die du hattest. In beiden Fällen ist dein Verlauf unversehrt.",
+        "body_free": "Während sie läuft, braucht die Aktualisierung freien Platz im Datenordner: ungefähr {size}, und frei sind {free}. Schaffe Platz und versuche es erneut, oder kehre zu der Version zurück, die du hattest. In beiden Fällen ist dein Verlauf unversehrt.",
+        "as_much": "etwas mehr als die Größe der Datenbank"
+      },
+      "other": { "title": "Etwas hat sie gestoppt", "body": "Das Protokoll von FinStats sagt, was. Versuche es erneut, oder kehre zu der Version zurück, die du hattest. In beiden Fällen ist dein Verlauf unversehrt." }
+    },
+    "of": "{done} von {total}",
+    "stopped_at": "gestoppt bei {where}",
+    "stopped": "gestoppt",
+    "not_run": "nicht ausgeführt",
+    "step_of": "Schritt {n} von {total}: {name}",
+    "all_done": "Alle {total} Schritte abgeschlossen",
+    "stopped_step": "Gestoppt bei Schritt {n} von {total}: {name}",
+    "started": "Gestartet um {time}, bisher {duration}",
+    "finished": "Gestartet um {from}, fertig um {to}",
+    "stopped_times": "Gestartet um {from}, gestoppt um {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "Die Sicherheitskopie wird angelegt, bevor sich etwas ändert. Wird die Aktualisierung unterbrochen, ist deine Datenbank wie zuvor, und die Aktualisierung beginnt von vorn.",
+    "note_tab": "Du kannst diesen Tab schließen. Die Aktualisierung läuft auf dem Server, und diese Seite zeigt, wie weit sie ist, wann immer du zurückkommst.",
+    "note_done": "Die Sicherheitskopie von vor der Aktualisierung bleibt in deinem Datenordner, falls du jemals zurückgehen möchtest.",
+    "state": { "done": "Fertig", "running": "Läuft", "waiting": "Wartet", "failed": "Gestoppt" },
+    "steps": {
+      "copy": { "name": "Sicherheitskopie", "detail": "Die Datenbank wird in den Ordner pre-update-backups kopiert, bevor etwas geändert wird" },
+      "server": { "name": "Vorbereitung", "detail": "Was die neue Struktur braucht, wird hinzugefügt" },
+      "plays": { "name": "Wiedergaben", "detail": "Jede Wiedergabe wird in die neue Struktur übertragen" },
+      "library": { "name": "Titel und Mediatheken", "detail": "Filme, Episoden und Mediatheken werden in die neue Struktur übertragen" },
+      "accounts": { "name": "Konten", "detail": "Konten und alles, was zu ihnen gehört, werden in die neue Struktur übertragen" },
+      "indexes": { "name": "Indizes", "detail": "Die Indizes, die die Seiten schnell halten, werden neu aufgebaut" },
+      "check": { "name": "Prüfung", "detail": "Jede Wiedergabe wird noch einmal gezählt, damit sicher keine fehlt" }
+    }
   }
 }

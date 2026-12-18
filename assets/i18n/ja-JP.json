@@ -151,6 +151,7 @@
     "together": "一緒に視聴",
     "users": "ユーザー",
     "libraries": "ライブラリ",
+    "people": "人物",
     "playback": "再生",
     "pipeline": "追加予定",
     "server": "サーバー",
@@ -249,7 +250,19 @@
       "username_empty": "Jellyfinのユーザー名を入力してください。",
       "wrong": "ユーザー名またはパスワードが正しくありません。",
       "admins_only": "ここにサインインできるのはJellyfinの管理者だけです。管理者は「設定 → アクセス」で他のユーザーを許可できます。",
-      "too_many": "試行回数が多すぎます。1分待ってから、もう一度お試しください。"
+      "too_many": "試行回数が多すぎます。1分待ってから、もう一度お試しください。",
+      "quick": {
+        "use": "クイックコネクトを使用",
+        "starting": "コードを取得中…",
+        "how": "Jellyfinで自分の画像の下にあるメニューを開き、「クイックコネクト」を選んで、このコードを入力してください。",
+        "code": "あなたのコード",
+        "copy": "コードをコピー",
+        "waiting": "Jellyfinでの承認を待っています…",
+        "unreachable": "現在Jellyfinに接続できません。再試行を続けています…",
+        "expired": "このコードはもう使えません。",
+        "new_code": "新しいコードを取得",
+        "password": "代わりにパスワードを使う"
+      }
     },
     "sign_out": "サインアウト"
   },
@@ -301,7 +314,7 @@
       "jellyfin": { "label": "Jellyfin", "sub": "FinStatsが読み取るサーバー" },
       "account": { "label": "アカウント", "sub": "ここでサインインしている人とサインアウト" },
       "appearance": { "label": "外観", "sub": "あなたに見えるFinStatsの見た目" },
-      "keys": { "label": "APIキー", "sub": "外部からFinStatsを使う：スクリプトや購読用のカレンダー" },
+      "keys": { "label": "APIとMCP", "sub": "FinStatsを外部から使う：スクリプト、カレンダー、AIアシスタント用のキー" },
       "public": { "label": "公開プロフィール", "sub": "プロフィールの一部をリンクで共有し、投稿用のカードも作れます" },
       "collection": { "label": "収集", "sub": "再生をどれだけ細かく追うか" },
       "network": { "label": "ホームネットワーク", "sub": "ローカルとして数える再生" },
@@ -360,11 +373,11 @@
       "phone_menu_help": "この端末でのメニューの開き方です。このブラウザーにのみ保存され、スマートフォンやタブレットごとに設定を保ちます。",
       "preset": "FinUIプリセット",
       "preset_hint": "外観 見た目 テーマ 色 アクセント 角丸 密度 枠線 カード ボタン 入力欄 テーブル メニュー モーション アイコン コントラスト プリセット コード カスタマイズ appearance look theme colours colors accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "FinUI createで作ったコードです。色、角、密度などを決めます。すべてのページがあなたにはこの見た目で表示され、他の人はそれぞれ自分で選びます。",
-      "preset_placeholder": "なし：標準のFinUI",
-      "preset_default": "すべての項目が既定値です：標準のFinUI。",
-      "preset_change": "FinUI createで変更",
-      "preset_make": "FinUI createで作成",
+      "preset_help": "FinStatsの色、フォント、角、余白を、自分の表示だけ変更できます。FinUIのサイトで見た目をデザインし、コードをコピーしてここに貼り付けてください。",
+      "preset_placeholder": "コードを貼り付け",
+      "preset_default": "標準の見た目を使用しています。",
+      "preset_change": "この見た目を編集",
+      "preset_make": "自分の見た目をデザイン",
       "reset": "リセット",
       "card_sub": "あなたに見えるFinStatsの見た目です。あなただけの設定で、他の人には影響しません",
       "preset_axis": {
@@ -724,55 +737,230 @@
       "not_allowed": "管理者が公開プロフィールを許可していません。"
     },
     "keys": {
-      "scope": {
-        "full": "あなたが見られるものすべて",
-        "calendar": "カレンダーフィードのみ"
+      "title": "APIキー",
+      "card_sub": "キーで開けるのは選んだものだけです。あなた自身が見られる範囲を超えることはなく、あなたのアクセスがなくなるとすぐに使えなくなります",
+      "keys_hint": "token トークン bearer スクリプト curl カレンダー ics 購読 取り消し 更新 権限",
+      "make": "キーを作成",
+      "make_hint": "新規作成 token トークン カレンダーフィード テンプレート 権限",
+      "all": "すべてのキー",
+      "opens_more": { "other": "{list}、ほか{count}件" },
+      "list": "{list}、{last}",
+      "col": {
+        "permissions": "権限",
+        "status": "状態"
       },
-      "scope_help": {
-        "full": "{scope}：サインインしたときと同じ範囲です。スクリプトや他のツール向け。",
-        "calendar": "{scope}：購読用のアドレスに入れても安全なキーです。"
+      "import": {
+        "title": "権限をインポート",
+        "help": "キーからエクスポートした内容を貼り付けるか、そのファイルを選んでください。まだ何も作成されません。フォームに入力されるだけです。",
+        "text": "エクスポートした権限",
+        "file": "ファイルを選択…",
+        "go": "フォームに入力",
+        "bad": "これはキーの権限をエクスポートしたものではありません。",
+        "left_out": "あなたがキーに与えられないか、ここでは不明なため、除外しました：{list}。",
+        "filled": "インポートした内容をもとに入力しました。自由に変更してください。"
       },
-      "expiry": {
-        "never": "無期限",
+      "export": {
+        "menu": "権限をエクスポート…",
+        "button": "エクスポート…",
+        "title": "「{name}」の権限",
+        "help": "キーにできること、誰のデータか、どこから使えるか。シークレットは含まれないので、保管しても共有しても安全です。",
+        "download": "ダウンロード"
+      },
+      "template": {
+        "save_menu": "テンプレートとして保存…",
+        "title": "テンプレートとして保存",
+        "name": "テンプレートの名前",
+        "help": "権限と誰のデータかを残し、新しいキーの出発点にできます。同じ名前のテンプレートは置き換えられます。",
+        "save": "テンプレートを保存",
+        "saved": "「{name}」をテンプレートとして保存しました。",
+        "remove": "テンプレート{name}を削除",
+        "remove_title": "テンプレート「{name}」を削除しますか？",
+        "remove_text": "このテンプレートから作成したキーはそのまま残ります。",
+        "remove_yes": "削除",
+        "removing": "削除中…",
+        "nothing": "今キーに与えられるものはありません"
+      },
+      "about": {
+        "opens": "開ける範囲",
+        "whose": "誰のデータか",
+        "from": "使える場所",
+        "when": "使える期間"
+      },
+      "whose": {
+        "me": "自分のデータのみ",
+        "me_help": "自分の再生、自分の数字、自分のリクエスト",
+        "everyone": "全員のデータ",
+        "everyone_help": "ここで視聴している全員について、あなたが見られるものすべて",
+        "theirs": "{name}のデータのみ",
+        "only_me": "自分のデータのみです。全員のデータ用のキーには全員のアクティビティを見る権限が必要ですが、あなたにはありません。",
+        "only_me_now": "このキーは全員のデータ用に作成されましたが、あなたはもう全員のデータを見られません。今保存すると、自分のデータ用になります。"
+      },
+      "from": {
+        "anywhere": "どこからでも",
+        "allow": "{list}からのみ",
+        "deny": "{list}以外のどこからでも",
+        "both": "{allow}からのみ（{deny}を除く）"
+      },
+      "when": {
+        "always": "今から、取り消すまで",
+        "from": "{from}から、取り消すまで",
+        "until": "今から{to}まで（当日を含む）",
+        "between": "{from}から{to}まで（当日を含む）"
+      },
+      "state": {
+        "expired": "期限切れ",
+        "expired_why": "{when}に使えなくなりました。編集して新しい終わりを設定するか、取り消してください。",
+        "waiting": "開始前",
+        "waiting_why": "{when}（{until}）まで拒否されます。",
+        "lost": "開ける範囲が減少",
+        "lost_all": "何も開けません",
+        "lost_why_me": "あなたは次の権限をもう持っていないため、このキーでも開けません：{list}。",
+        "lost_why_them": "{name}は次の権限をもう持っていないため、このキーでも開けません：{list}。",
+        "lost_everyone": "本人のデータのみ",
+        "lost_everyone_me": "あなたはもう全員のアクティビティを見られないため、このキーはあなた自身のデータだけを読み取ります。",
+        "lost_everyone_them": "{name}はもう全員のアクティビティを見られないため、このキーは{name}のデータだけを読み取ります。",
+        "active": "有効"
+      },
+      "by_you": "あなた",
+      "made_when": "{when}に作成",
+      "used_when": "最終使用：{when}",
+      "used_from": "最終使用：{when}（{ip}から）",
+      "never_used": "未使用",
+      "expires_when": "{when}に期限切れ",
+      "no_end": "期限なし",
+      "actions_for": "{name}の操作",
+      "edit": "編集",
+      "look": "開ける範囲を見る",
+      "roll_ask": "更新…",
+      "roll": "キーを更新",
+      "rolling": "更新中…",
+      "roll_title": "「{name}」を更新しますか？",
+      "roll_text": "キーには新しいシークレットが与えられ、ほかはすべてそのまま残ります。古いシークレットはすぐに無効になるため、それを使っているものは新しいものを設定するまで動かなくなります。",
+      "revoke_ask": "取り消す…",
+      "revoke": "取り消す",
+      "revoking": "取り消し中…",
+      "revoke_title": "「{name}」を取り消しますか？",
+      "revoke_text": "このキーを使っているものはすぐに動かなくなり、キーを元に戻すことはできません。",
+      "revoke_text_theirs": "これは{name}のキーです。このキーを使っているものはすぐに動かなくなり、キーを元に戻すことはできません。",
+      "revoked": "「{name}」を取り消しました。",
+      "saved": "「{name}」を保存しました。今から設定どおりに働きます。",
+      "none_yet": "キーはまだありません",
+      "none_why": "キーがあれば、スクリプトやカレンダー、AIアシスタントがあなたのパスワードなしでFinStatsを読み取れます。",
+      "foot": "あなたのキーは{mine}個、上限は{max}個です。FinStatsが保存するのはキーのハッシュだけで、バックアップに含めることはありません。また、キーでキーを作成・変更することはできません。",
+      "foot_full": "あなたのキーは{mine}個で、上限の{max}個に達しています。新しく作成するには1つ取り消してください。",
+      "full": "すでに上限の{max}個のキーを持っています。先に1つ取り消さないと、新しいキーは拒否されます。",
+      "gone": "このキーはありません",
+      "gone_why": "取り消された可能性があります。",
+      "theirs_sub": "{name}のキーです。変更できるのは持ち主だけですが、あなたは取り消すことができます。",
+      "start": {
+        "title": "何に使うキーですか？",
+        "sub": "どれかを選んで好きなように変えるか、何もない状態から始めてください。",
+        "none": "何もない状態から始める",
+        "none_what": "開けるものをすべて自分で選ぶ",
+        "templates": "テンプレート",
+        "use": "テンプレートを使う",
+        "custom": "カスタムキー",
+        "begin": "始める",
+        "saved": "あなたのテンプレート",
+        "import": "権限をインポート",
+        "import_what": "このFinStatsまたは別のFinStatsでエクスポートしたキーから",
+        "import_do": "インポート…"
+      },
+      "form": {
+        "title": "あなたのキー",
+        "from_template": "「{name}」をもとに入力しました。自由に変更してください。",
+        "edit_title": "「{name}」を変更",
+        "edit_sub": "キー自体は変わりません。使っているものに新しいキーを設定する必要はありません。"
+      },
+      "name": "名前",
+      "name_placeholder": "キッチンのダッシュボード、スマートフォンのカレンダー…",
+      "name_help": "整理するときに見分けられるようにするためです。",
+      "name_missing": "キーに名前を付けてください。",
+      "row": {
+        "help": "「読み取り」は見るだけ、「編集」は変更もできます。この一覧にないものはすべて閉じたままです。",
+        "what": "権限{n}",
+        "level": "{name}に対してキーができること",
+        "choose": "選択…",
+        "add": "さらに追加",
+        "added": "{n}行目を追加しました。何を開くか選んでください。",
+        "remove": "削除",
+        "remove_named": "{name}を削除",
+        "removed": "{name}を削除しました。",
+        "none": "キーで開けるものを1つ以上選んでください。",
+        "empty": "この行で何を開くか選ぶか、行を削除してください。",
+        "not_held": "あなた自身がこの権限をもう持っていないため、何も開けません。キーを保存するには削除してください。",
+        "needs_everyone": "{name}はサーバー全体に関わるため、キーは全員のデータ用にする必要があります。",
+        "make_everyone": "全員のデータ用にする",
+        "now_everyone": "キーは全員のデータ用になりました。",
+        "area": "分野",
+        "permission": "権限",
+        "access": "アクセス",
+        "area_n": "権限{n}の分野"
+      },
+      "calendar_locked": "カレンダーキーはずっとカレンダーキーのままです。シークレットがほかの人に見られた可能性のあるアドレスに入っているため、開ける範囲を広げることはできません。ほかの用途には別のキーを作成してください。",
+      "calendar_alone": "カレンダーだけを開くキーは、カレンダーが購読するアドレスに入れられます。同じ理由で、後から権限を増やすことはできません。",
+      "address": {
+        "help": "空欄なら、どこからでも使えます。アドレス（192.168.1.40）または範囲（192.168.1.0/24）。",
+        "label": "アドレス{n}",
+        "op": "アドレス{n}の扱い",
+        "is_in": "次に含まれる",
+        "is_not_in": "次に含まれない",
+        "add": "アドレスを追加",
+        "remove": "アドレス{n}を削除",
+        "operator": "演算子",
+        "value": "アドレスまたは範囲"
+      },
+      "length": {
+        "label": "使える期間の長さ",
         "d30": "30日",
         "d90": "90日",
-        "year": "1年"
+        "year": "1年",
+        "never": "取り消すまで",
+        "day": "指定した日まで"
       },
-      "keys_hint": "APIキー トークン スクリプト カレンダー 購読 取り消し token bearer script curl calendar ics subscribe revoke api keys",
-      "make": "キーを作成",
-      "make_hint": "作成 新規 トークン カレンダー フィード create new token calendar feed make key",
-      "card_sub": "キーにできるのはあなたにできることだけで、あなたのアクセスがなくなった時点で使えなくなります",
-      "new_key": "新しいキー「{name}」",
-      "shown_once": "表示は一度だけです。今すぐコピーしてください。FinStatsはハッシュしか保存しません。",
-      "copy_key": "キーをコピー",
-      "subscribe": "カレンダーでこのアドレスを購読してください。開けるのはフィードだけです。",
-      "copy_address": "アドレスをコピー",
-      "no_public_url": "FinStatsはまだ自身のアドレスを知らないため、このアドレスは内部からしか使えません。スマートフォンからも使えるリンクにするには、「通知」で設定してください。",
-      "send_as": "リクエストごとに{header}として送信してください。",
-      "done": "完了",
-      "name": "名前",
-      "name_placeholder": "ノートPCのスクリプト、スマホのカレンダー…",
-      "expires": "有効期限",
-      "what_it_opens": "開ける範囲",
-      "everything": "すべて",
-      "calendar_only": "カレンダーのみ",
-      "calendar": "カレンダー",
-      "name_missing": "キーに名前を付けてください。",
+      "starts": "最初の日",
+      "ends": "最後の日",
+      "ends_missing": "最後の日を選ぶか、取り消すまで使えるようにしてください。",
+      "ends_past": "その日は過ぎています。もっと後の日を選ぶか、取り消すまで使えるようにしてください。",
+      "ends_before": "最後の日が最初の日より前になっています。",
+      "to_summary": "確認する",
+      "summary": {
+        "sub": "これがキーの内容すべてです。まだ何も作成されていません。",
+        "edit_sub": "キーはこのようになります。まだ何も変更されていません。",
+        "added": "追加",
+        "removed": "削除",
+        "changed": "変更",
+        "never_more": "キーにできることが、あなた自身にできることを超えることはありません。持ち主が権限を失うと、その人のキーもすべて同じ権限を失います。",
+        "make": "キーを作成",
+        "save": "変更を保存",
+        "back": "内容を変える"
+      },
       "making": "作成中…",
-      "col_opens": "範囲",
-      "col_owner": "所有者",
-      "col_made": "作成日",
-      "col_last_used": "最終使用",
-      "col_actions": "操作",
-      "revoke_confirm": "取り消しますか？このキーを使っているものはすぐに使えなくなります。",
-      "revoking": "取り消し中…",
-      "revoke": "取り消す",
-      "revoke_ask": "取り消す…",
-      "you": "（あなた）",
-      "from_ip": "{ip}から",
-      "expired": "期限切れ",
-      "none_yet": "まだキーはありません。",
-      "foot": "あなたのキーは{mine}個で、上限は{max}個です。キーはハッシュとしてのみ保存され、バックアップには含まれず、キー自身でキーを作成・取り消しすることはできません。"
+      "fresh": {
+        "made": "「{name}」を作成しました",
+        "rolled": "「{name}」のキーを更新しました",
+        "once": "今すぐコピーしてください。表示されるのはこの一度だけで、FinStatsはキーを読み出せる情報を一切保存しません",
+        "done": "コピーしました",
+        "subscribe": "カレンダーでこのアドレスを購読してください",
+        "subscribe_help": "開けるのはカレンダーだけです。",
+        "try": "試してみる",
+        "try_help": "キーにできることが返ってきます。",
+        "try_later": "{when}まで拒否されます。その後は、キーにできることが返ってきます。"
+      },
+      "copy_key": "キーをコピー",
+      "copy_address": "アドレスをコピー",
+      "no_public_url": "FinStatsはまだ自身のアドレスを知らないため、このアドレスは内部からしか使えません。スマートフォンからも使えるリンクにするには、「通知」で設定してください。"
+    },
+    "mcp": {
+      "title": "MCPサーバー",
+      "sub": "ここで視聴されているものについての質問に、AIアシスタントが答えられるようにします",
+      "hint": "mcp ai アシスタント 人工知能 claude model context protocol llm chatgpt",
+      "what": "アシスタントは上のキーのどれかでサインインし、そのキーで開けるものだけを見ます。読み取った内容は、アシスタントを提供する会社に送られます。",
+      "make": "アシスタント用のキーを作成",
+      "address": "アドレス",
+      "claude": "Claude Code",
+      "others": "その他のアシスタント",
+      "copy_claude": "コマンドをコピー"
     },
     "network": {
       "lookup": "自宅のパブリックアドレスを認識",
@@ -869,6 +1057,10 @@
         "geoip": {
           "name": "位置情報データベース",
           "what": "新しい月の版が出たとき、DB-IPの無料の都市ファイル（約60 MB）をダウンロードします。セキュリティページでアドレスの位置を特定します"
+        },
+        "people_images": {
+          "name": "足りない人物写真を取得",
+          "what": "ライブラリの人物のうち写真のない全員について、画像をダウンロードするようJellyfinに頼みます。FinStatsがJellyfinに加える変更はこれだけです。管理者のみ"
         },
         "import": {
           "name": "Jellystatのインポート",
@@ -1009,7 +1201,9 @@
       },
       "result": {
         "plays_imported": "インポートした再生",
+        "plays_extended": "続きを見た分の時間を追加",
         "plays_skipped": "既存",
+        "unreadable_rows": "読み取れなかった行",
         "users": "ユーザー",
         "libraries": "ライブラリ",
         "items": "映画、シリーズ、トラック",
@@ -1051,6 +1245,9 @@
       "see_stats": "統計を見る",
       "failed": "インポートに失敗しました：{error}",
       "unknown_error": "不明なエラー",
+      "misplaced": { "other": "このバックアップの{count}回の再生が、別の人の再生としてもここに残っています。以前のインポートで、そのPlexユーザーが別の人に配線されていたためです。ゴミ箱に入れても30日間は元に戻せます。" },
+      "misplaced_trash": "ゴミ箱に移動",
+      "misplaced_keep": "残す",
       "nothing_half": "途中までインポートされたものはありません。ファイルが手を加えていない{name}のバックアップか確認して、もう一度アップロードしてください。",
       "upload_failed": "アップロードに失敗しました：{error}",
       "connect_wires": "配線をつなぐ",
@@ -1583,8 +1780,9 @@
     "auth": {
       "bearer_form": "`Authorization: Bearer <key>`の形式を使ってください",
       "sign_in_to_continue": "続けるにはサインインしてください",
-      "calendar_key_only": "このキーで開けるのはカレンダーフィードだけです",
-      "feed_key_in_address": "フィードのアドレスに入れられるのはカレンダーキーだけです。ほかのキーは Authorization ヘッダーで送ってください",
+      "key_lacks": "このキーにはその操作が許可されていません。必要な権限：{permission}",
+      "key_address": "このキーはこのアドレスからは使えません",
+      "feed_key_in_address": "フィードのアドレスに入れられるのは、カレンダーフィードだけを開くキーに限られます。ほかのキーは Authorization ヘッダーで送ってください",
       "feed_needs_key": "このフィードにはキーが必要です。アドレスに?key=…を追加してください",
       "too_many_attempts": {
         "other": "サインインの試行回数が多すぎます。{count}分後にもう一度お試しください。"
@@ -1592,26 +1790,140 @@
       "not_connected": "FinStatsはまだJellyfinに接続されていません",
       "enter_username": "Jellyfinのユーザー名を入力してください",
       "wrong_password": "ユーザー名またはパスワードが正しくありません",
+      "not_signed_in": "ユーザー名またはパスワードが正しくありません。正しいはずの場合は、1分待ってからもう一度お試しください",
       "unreachable": "サインインの確認のためにJellyfinに接続できませんでした",
+      "quick_off": "Jellyfinでクイックコネクトが無効になっています。パスワードでサインインしてください",
+      "quick_gone": "そのコードは期限切れです。新しいコードを取得してください",
+      "quick_busy": "承認待ちのコードがすでに多すぎます。数分待つか、パスワードでサインインしてください",
       "home_only": "Jellyfin はホームネットワークからのサインインだけを許可しています。",
       "no_access": "FinStatsへのアクセスが許可されていません。Jellyfinの管理者が設定で許可できます。",
       "setup_code": "FinStats のログにあるセットアップコードではありません",
       "already_set_up": "FinStatsはすでにセットアップ済みです",
       "not_admin": "このアカウントはJellyfinの管理者ではありません。管理者アカウントでFinStatsをセットアップしてください。"
     },
+    "grants": {
+      "level": {
+        "read": "読み取り",
+        "edit": "編集"
+      },
+      "area": {
+        "watching": "視聴",
+        "library": "ライブラリ",
+        "pipeline": "追加予定",
+        "yours": "あなた",
+        "server": "サーバー",
+        "administration": "管理"
+      },
+      "group": {
+        "now_playing": "再生中",
+        "activity": "アクティビティ",
+        "statistics": "統計",
+        "recap": "年間まとめ",
+        "library": "ライブラリ",
+        "health": "ライブラリ診断",
+        "upcoming": "近日公開",
+        "calendar": "カレンダーフィード",
+        "requests": "リクエスト",
+        "downloads": "ダウンロード",
+        "watchlist": "ウォッチリスト",
+        "profile": "プロフィールと外観",
+        "notifications": "通知",
+        "keys": "APIキー",
+        "server": "サーバー",
+        "addresses": "ネットワークアドレス",
+        "security": "セキュリティ",
+        "tasks": "タスク",
+        "settings": "設定",
+        "imports": "インポート",
+        "connections": "接続",
+        "backups": "バックアップ",
+        "audit": "監査",
+        "access": "ユーザーの権限"
+      },
+      "read": {
+        "now_playing": "今まさに再生されているもの",
+        "activity": "再生とそのタイムライン",
+        "statistics": "再生と視聴時間の数字とグラフ、そして視聴している人",
+        "recap": "一年のまとめとそのカード",
+        "library": "ライブラリ、作品、人物とその画像",
+        "health": "ライブラリに足りないものや問題点（ファイルパスを含む）",
+        "upcoming": "SonarrとRadarrから届く予定のエピソードと映画",
+        "calendar": "カレンダーアプリが購読する、近日公開のフィード",
+        "requests": "Seerrでリクエストされたものと、その進み具合",
+        "downloads": "今ダウンロード中のものと、これまでにダウンロードしたもの",
+        "watchlist": "自分のウォッチリスト",
+        "profile": "自分の外観と公開プロフィール",
+        "notifications": "通知の送り先と、そこに送られたもの",
+        "keys": "APIキーの一覧（キーそのものは含みません）",
+        "server": "Jellyfinサーバー：デバイス、ディスク、ログ、ファイルパス",
+        "addresses": "表示されるすべての場所でのIPアドレス、デバイスID、自宅での再生かどうか",
+        "security": "どこから視聴しているかと、セキュリティ警告",
+        "tasks": "予定されたタスクとその結果",
+        "settings": "FinStatsの設定",
+        "imports": "ユーザーとの対応付けを待っているインポート",
+        "connections": "FinStatsが接続するすべての先とそのアドレス",
+        "backups": "全員の全履歴を含むバックアップ",
+        "audit": "FinStatsで誰が何をしたか",
+        "access": "各ユーザーに許可されていることと、公開プロフィールを持つ人"
+      },
+      "edit": {
+        "activity": "再生をゴミ箱に移す、元に戻す",
+        "library": "Jellyfinが見失った作品の再生を、正しい作品に結び付ける",
+        "health": "検出結果を非表示にする、元に戻す",
+        "watchlist": "作品を追加・削除し、視聴済みにする",
+        "profile": "自分の外観を変える",
+        "notifications": "送り先にテストを送る",
+        "security": "警告を再び開く、位置情報データベースをダウンロードする",
+        "tasks": "タスクを実行する、実行時刻を変える",
+        "settings": "FinStatsの設定を変える（誰が入れるかを除く）",
+        "imports": "Jellystat、Streamystats、Tautulliから履歴をインポートする",
+        "backups": "バックアップを作成する"
+      },
+      "template": {
+        "calendar": "カレンダー",
+        "dashboard": "ダッシュボード",
+        "assistant": "AIアシスタント",
+        "monitoring": "監視",
+        "backup": "バックアップスクリプト",
+        "read_all": "すべて読み取り",
+        "everything": "すべて"
+      },
+      "template_what": {
+        "calendar": "近日公開を購読するカレンダーアプリ用",
+        "dashboard": "Home AssistantやHomepageなど用：再生中のもの、数字、近日公開",
+        "assistant": "視聴したものについての質問に答えるアシスタント用",
+        "monitoring": "サーバー、タスク、ライブラリを見守るスクリプト用",
+        "backup": "バックアップを作成して取得するスクリプト用",
+        "read_all": "自分が見られるものすべて。変更はできません",
+        "everything": "自分に許されている範囲で、キーにできることすべて"
+      }
+    },
     "keys": {
-      "session_only": "キーを管理するにはサインインしてください。キーでキーを作成・取り消しすることはできません",
       "session_needed": "これを行うにはサインインしてください。キーではできません",
       "name": "キーに60文字以内の名前を付けてください",
-      "expiry": "有効期限は1〜3650日です",
-      "scope": "範囲は`full`または`calendar`です",
-      "too_many": "すでに{max}個のキーを持っています。先に1つ取り消してください"
+      "too_many": "すでに{max}個のキーを持っています。先に1つ取り消してください",
+      "unknown_permission": "`{name}`という権限はありません",
+      "no_permission": "権限を1つ以上選んでください",
+      "people": "キーが誰のデータを読み取るかを指定してください：`me`または`everyone`",
+      "not_everyone": "あなたは全員のデータを見られないため、あなたのキーでも見られません",
+      "not_yours": "「{permission}」はあなた自身が持っていないため、キーに与えることはできません",
+      "needs_everyone": "「{permission}」は全員に関わるため、キーは全員のデータ用にする必要があります",
+      "ranges": "1つのリストに入れられるアドレスは{max}個までです",
+      "bad_address": "「{address}」はアドレスではありません。192.168.1.10のようなアドレスか、192.168.1.0/24のような範囲を入力してください",
+      "bad_prefix": "「{address}」は範囲ではありません。スラッシュの後の数字は32まで、IPv6では128までです",
+      "ended": "終わりには、これから先の日時を選んでください",
+      "ends_first": "キーの終わりは始まりより後にしてください",
+      "too_far": "10年以内の日時を選んでください",
+      "maker_only": "キーを変更できるのは作成した本人だけです。あなたは取り消すことができます",
+      "calendar_stays": "このキーのアドレスはカレンダーに登録されているため、カレンダーフィードしか開けません。ほかの用途には別のキーを作成してください",
+      "send_one": "確認したいキーを Authorization ヘッダーで送ってください",
+      "template_name": "テンプレートに60文字以内の名前を付けてください",
+      "too_many_templates": "すでに{max}個のテンプレートがあります。先に1つ削除してください"
     },
     "appearance": {
       "unknown_preset": "`{preset}`に該当するFinUIプリセットはありません。コードは項目ごとに1文字の英字または数字です（例：0101）"
     },
     "public": {
-      "session_only": "プロフィールを公開するにはサインインしてください。キーで何かを公開することはできません",
       "not_allowed": "このサーバーでは管理者が公開プロフィールを許可していません",
       "page_title": "FinStatsのプロフィール",
       "page_title_named": "FinStatsの{name}",
@@ -1815,7 +2127,7 @@
         "nov": "11月",
         "dec": "12月"
       },
-      "evenings_word": {"other": "誰かと過ごした夜"},
+      "evenings_word": { "other": "誰かと過ごした夜" },
       "together_line": "一緒に{hours}時間 · 視聴全体の{percent}%",
       "together_top": "いちばん人を集めた作品",
       "evenings": {
@@ -1827,7 +2139,7 @@
       "left_for_later": {
         "other": "後回しにした番組：{count}本"
       },
-      "requests_word": {"other": "件のリクエスト"},
+      "requests_word": { "other": "件のリクエスト" },
       "arrived": "{count}件が追加",
       "watched": "{count}件を視聴",
       "more_than": "{year}年より{percent}%増",
@@ -1944,6 +2256,12 @@
         "other": "{count}分"
       }
     },
+    "portraits": {
+      "progress": "Jellyfinに人物写真を要求中：{total}件中{done}件",
+      "none_missing": "すべての人物に写真があります",
+      "done": "ダウンロードした人物写真：{downloaded}。どこにも画像なし：{none}。応答なし：{failed}。",
+      "gave_up": "Jellyfinが最初の{count}人を続けて拒否したため、ジョブを停止しました：{error}"
+    },
     "sync": {
       "starting": "開始中…",
       "writing_backup": "バックアップを書き出し中",
@@ -2005,6 +2323,7 @@
       "userdata_read": {
         "other": "再生済みまたはお気に入りのアイテム{count}件"
       },
+      "not_read": "「{name}」を読み込めませんでした：{error}",
       "userdata_refused": { "other": "Jellyfin が返した {name} の再生済みまたはお気に入りの項目は {count} 件で、FinStats には {current} 件あります。足りない分の消去を拒否しました。Jellyfin の変更か読み取りの失敗のようです。何も変更されていません。" },
       "userdata_repeated": "Jellyfin が {name} の再生済みとお気に入りの項目の同じページをもう一度返しました。印はそのまま残しました。Jellyfin の変更か、間にあるプロキシのせいのようです。"
     },
@@ -2445,6 +2764,10 @@
       "containers": "コンテナ",
       "subtitles": "字幕",
       "selected_subtitle": "選択された字幕の言語",
+      "original_title": "原語",
+      "original_sub": "選ばれた音声トラックと、作品が作られた言語との比較",
+      "original_yes": "原語で視聴",
+      "original_no": "別の言語で視聴",
       "off": "オフ",
       "mono": "モノラル",
       "stereo": "ステレオ",
@@ -2531,7 +2854,8 @@
         "DirectPlayError": "ダイレクト再生エラー",
         "VideoRangeTypeNotSupported": "映像のレンジタイプがサポートされていません",
         "VideoCodecTagNotSupported": "映像コーデックのタグがサポートされていません",
-        "StreamCountExceedsLimit": "ストリーム数が上限を超えています"
+        "StreamCountExceedsLimit": "ストリーム数が上限を超えています",
+        "VideoRotationNotSupported": "映像の回転がサポートされていません"
       }
     },
     "together": {
@@ -2760,6 +3084,7 @@
       "next_episodes": "次のエピソード",
       "coming_releases": "今後の公開",
       "from_arr": "SonarrとRadarrから",
+      "original_language": "原語",
       "of_episodes": {
         "other": "{count}話中{seen}話"
       },
@@ -2917,6 +3242,26 @@
       "local": "ローカル",
       "remote": "リモート"
     },
+    "people": {
+      "sub": "ライブラリの作品に関わったすべての人：俳優と監督",
+      "find": "人物を検索",
+      "find_aria": "名前で人物を検索",
+      "sort_by": "並べ替え",
+      "sort": {
+        "name": "名前",
+        "titles": "作品の多い順"
+      },
+      "kind_label": "役割",
+      "all": "全員",
+      "actors": "俳優",
+      "directors": "監督",
+      "actor_director": "出演・監督",
+      "count": { "other": "{count}人" },
+      "no_match_title": "一致する人はいません",
+      "no_match_sub": "別の名前で試すか、全員を表示してください。",
+      "nobody_title": "まだ誰もいません",
+      "nobody_sub": "キャストとスタッフは、次のライブラリ読み取りで届きます。"
+    },
     "person": {
       "page_title": "人物",
       "titles_in_library": {
@@ -3035,6 +3380,250 @@
       }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "あなたの{year}年を再生",
+          "user": "{name}の{year}年を再生",
+          "server": "このサーバーの{year}年を再生"
+        },
+        "play_button_last12": {
+          "you": "あなたの過去12か月を再生",
+          "user": "{name}の過去12か月を再生",
+          "server": "このサーバーの過去12か月を再生"
+        },
+        "you_fallback": "あなた",
+        "story_aria": "画面で見た{year}",
+        "mute": "ミュート",
+        "unmute": "音を出す",
+        "volume": "音量",
+        "close_story": "ストーリーを閉じる",
+        "prev": "前のスライド",
+        "next": "次のスライド",
+        "hint_tap": "タップして続ける",
+        "hint_click": "クリックか→キーで続ける",
+        "theme": "テーマ曲",
+        "close_list": "リストを閉じる",
+        "intro_title": {
+          "you": "{name}、準備はいい？",
+          "user": "{name}の1年",
+          "server": "{name}の1年"
+        },
+        "intro_line": "画面で見た{year}。準備ができたら先へどうぞ。",
+        "intro_line_so_far": "画面で見た{year}、ここまで。準備ができたら先へどうぞ。",
+        "first_eyebrow": {
+          "you": "まずは、いちばん最初から",
+          "user": "すべてはここから始まった",
+          "server": "すべてはここから始まった"
+        },
+        "first_when": "{day}の{time}",
+        "first_title": {
+          "you": "{year}年、最初に見た作品",
+          "user": "{name}が{year}年に最初に見た作品",
+          "server": "{year}年、このサーバーで最初に再生された作品"
+        },
+        "first_title_last12": {
+          "you": "過去12か月で最初に見た作品",
+          "user": "{name}が過去12か月で最初に見た作品",
+          "server": "過去12か月にこのサーバーで最初に再生された作品"
+        },
+        "praise": {
+          "0": "ウォーミングアップ中",
+          "1": "調子が出てきた",
+          "2": "いいね",
+          "3": "お見事",
+          "4": "圧巻",
+          "5": "驚異的"
+        },
+        "hours_title": {
+          "you": "今年はたくさん見ました",
+          "user": "{name}は今年たくさん見ました",
+          "server": "このサーバーは今年たくさん再生しました"
+        },
+        "hours_kept": "ちゃんと数えておきました。",
+        "hours_unit": "時間の視聴",
+        "hours_days": "休みなく見続ければ{days}日分。1年のうち{active}に分けて見ました。",
+        "hours_spread": "1年のうち{active}に分けて見ました。",
+        "days_n": { "other": "{count}日" },
+        "month_eyebrow": {
+          "you": "いちばん見た月",
+          "user": "{name}がいちばん見た月",
+          "server": "このサーバーでいちばん見られた月"
+        },
+        "month_title": "{month}がピークでした",
+        "month_hour": "いちばん見た時間帯：{hour}。",
+        "month_day": "最も見た日：{day}、{time}。",
+        "era_eyebrow": {
+          "you": "見た作品はどのくらい古い？",
+          "user": "{name}が見た作品はどのくらい古い？",
+          "server": "ここで再生された作品はどのくらい古い？"
+        },
+        "era_title": "{era}生まれの作品",
+        "era_name": {
+          "early": "{decade}前半",
+          "mid": "{decade}半ば",
+          "late": "{decade}後半"
+        },
+        "decade_short": "{n}年代",
+        "decade_long": "{n}年代",
+        "era_moved": "1年の間に{from}から{to}へ移りました。",
+        "era_oldest": "最も古い作品：{title}（{year}年）。",
+        "genres_count": { "other": "この1年で{count}ジャンル" },
+        "genres_big": {
+          "you": "トップジャンル",
+          "user": "{name}のトップジャンル",
+          "server": "このサーバーのトップジャンル"
+        },
+        "genres_tap": "タップするとテーマ曲が流れます。",
+        "genres_row": "{title} · タップして聴く",
+        "persona_intro": {
+          "you": "あなたと画面は相性抜群",
+          "user": "見る人にはタイプがある",
+          "server": "見る人にはタイプがある"
+        },
+        "persona_ask": "さて、どんなタイプだった？",
+        "persona_eyebrow": {
+          "you": "あなたの視聴タイプ",
+          "user": "{name}の視聴タイプ",
+          "server": "このサーバーの視聴タイプ"
+        },
+        "persona_big": {
+          "you": "あなたは{persona}",
+          "user": "{name}は{persona}",
+          "server": "このサーバーは{persona}"
+        },
+        "persona_more": "前年より{share}増。",
+        "persona_less": "前年より{share}減。",
+        "shows_n": { "other": "{count}番組" },
+        "shows_big": {
+          "you": "{shows}があなたのお供でした",
+          "user": "{shows}が{name}のお供でした",
+          "server": "{shows}でこのサーバーは大忙し"
+        },
+        "countdown_cue": "でも、頂点に立ったのは1つだけ。カウントダウン、スタート。",
+        "cd_first": "見始めたのは{day}。全部で{episodes}。",
+        "cd_weeks": "{weeks}連続。もはや習慣です。",
+        "cd_month": "{episodes}、いちばん見たのは{month}。",
+        "weeks_n": { "other": "{count}週" },
+        "show_of_year": {
+          "you": "あなたの年間ベスト番組",
+          "user": "{name}の年間ベスト番組",
+          "server": "このサーバーの年間ベスト番組"
+        },
+        "shows_list": {
+          "you": "トップ番組",
+          "user": "{name}のトップ番組",
+          "server": "このサーバーのトップ番組"
+        },
+        "top_n": "トップ{count}",
+        "see_all": "{count}件すべて表示",
+        "most_in": "最多は{month}",
+        "crate_eyebrow": {
+          "you": "トップ映画",
+          "user": "{name}のトップ映画",
+          "server": "このサーバーのトップ映画"
+        },
+        "crate_title": "心に残った映画たち",
+        "crate_last": "そして、年間ベスト映画は…",
+        "crate_last_line": "{year} · {times}視聴 · 合計{time}。",
+        "crate_hint": "右にスライドで次の映画、左で前に戻ります。",
+        "crate_aria": "映画の束：右にスライドで次、左で前",
+        "times_n": { "other": "{count}回" },
+        "film_of_year": {
+          "you": "あなたの年間ベスト映画",
+          "user": "{name}の年間ベスト映画",
+          "server": "このサーバーの年間ベスト映画"
+        },
+        "actors_n": { "other": "{count}人の俳優" },
+        "pack_eyebrow": "キャスト",
+        "pack_big": {
+          "you": "画面で{actors}に出会いました",
+          "user": "{name}は画面で{actors}に出会いました",
+          "server": "ここの画面に{actors}が登場しました"
+        },
+        "pack_say": "トップ俳優はこの中に。パックの上端をスライドして破るか、タップしてください。",
+        "pack_open": "トップ俳優が登場。先へ進んで、1人ずつ会いましょう。",
+        "pack_aria": "パックを破って開ける",
+        "pack_band": "トップ俳優5人",
+        "pack_print_title": "画面で見た{year}",
+        "pack_print_foot": "トレーディングカード · 1位から5位",
+        "card_strip": "{year} · 俳優{rank}位",
+        "card_hours": "時間",
+        "card_here": "順位",
+        "card_titles": "作品",
+        "card_first": "初めて見た日",
+        "card_titles_long": "視聴した作品",
+        "card_days": "視聴した日数",
+        "card_weeks": "連続週数",
+        "card_top": "トップ作品",
+        "card_aria": "{name}のカードを裏返す",
+        "card_hint": "カードをタップして裏返す",
+        "card_tease": "いったい誰でしょう…",
+        "card_line": "画面でともに過ごした時間：{time}。",
+        "card_line_top": "画面でともに過ごした時間：{time}。ここでは誰よりも長い。",
+        "card_line_place": "画面でともに過ごした時間：{time}。ここの視聴者{count}人中{position}位。",
+        "actor_of_year": {
+          "you": "あなたのトップ俳優",
+          "user": "{name}のトップ俳優",
+          "server": "このサーバーのトップ俳優"
+        },
+        "actors_list": {
+          "you": "トップ俳優",
+          "user": "{name}のトップ俳優",
+          "server": "このサーバーのトップ俳優"
+        },
+        "new_eyebrow": "新しい出会い",
+        "new_shows_n": { "other": "{count}本の新しい番組" },
+        "new_big": {
+          "you": "{shows}に出会いました",
+          "user": "{name}は{shows}に出会いました",
+          "server": "{shows}がこのサーバーにやって来ました"
+        },
+        "new_line": "いちばん長く付き合ったのは{title}。見始めたのは{day}。",
+        "rec_eyebrow": "記録",
+        "rec_word": "記録",
+        "rec_big": {
+          "you": "あなたの1年の{records}",
+          "user": "{name}の1年の{records}",
+          "server": "このサーバーの{records}"
+        },
+        "rec_binge": "最大の一気見",
+        "rec_binge_sub": "{day}に{episodes}",
+        "rec_longest": "最長の1回の視聴",
+        "rec_streak": "最長連続記録",
+        "rec_streak_sub": "1日も欠かさず視聴",
+        "rec_again": "何度も見た作品",
+        "rec_again_sub": { "other": "{count}日にわたって" },
+        "machine_big": "そうそう、もうひとつ",
+        "machine_line": {
+          "you": "あなたのためにタイムマシンを作りました。{year}年で会いましょう。",
+          "user": "タイムマシンを作りました。{year}年で会いましょう。",
+          "server": "タイムマシンを作りました。{year}年で会いましょう。"
+        },
+        "years_eyebrow": {
+          "you": "画面で見たあなたの年月",
+          "user": "画面で見た{name}の年月",
+          "server": "このサーバーの年月"
+        },
+        "year_show": "年間ベスト番組：{title}、{time}。",
+        "year_movie": "映画：{title}。",
+        "year_total": "この年の視聴時間：{time}。",
+        "outro_eyebrow_so_far": "{year}、ここまで",
+        "outro_big": "ふう、すごい1年でした",
+        "outro_big_so_far": "ここまででもすごい1年",
+        "outro_line": {
+          "you": "さあ、栄光に浸りましょう。",
+          "user": "以上、{name}の1年でした。",
+          "server": "以上、このサーバーの1年でした。"
+        },
+        "save": "カードを保存",
+        "again": "もう一度見る",
+        "close": "閉じる",
+        "sum_shows": "トップ番組",
+        "sum_movies": "トップ映画",
+        "sum_hours": "視聴時間",
+        "sum_viewer": "視聴タイプ",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "このサーバー",
       "this_user": "このユーザー",
       "unknown_title": "不明なタイトル",
@@ -3406,7 +3995,9 @@
       "releases": {
         "other": "{count}件のリリース"
       },
-      "versions": "バージョン"
+      "versions": "バージョン",
+      "newer": "新しいバージョン",
+      "older": "古いバージョン"
     },
     "health": {
       "kind": {
@@ -3548,7 +4139,7 @@
         "available": "視聴可能",
         "declined": "却下",
         "failed": "失敗",
-        "removed": "Seerrから削除"
+        "removed": "削除済み"
       },
       "status": {
         "all": "すべて",
@@ -3927,6 +4518,9 @@
         "sign_out": "サインアウト",
         "setup_completed": "FinStatsをセットアップ",
         "key_created": "キーを作成",
+        "key_changed": "キーを変更",
+        "key_rolled": "キーのシークレットを更新",
+        "key_refused": "許可されていないアドレスからのキーを拒否",
         "key_revoked": "キーを取り消し",
         "key_used": "キーを初めて使用",
         "setting_changed": "設定を変更",
@@ -3947,6 +4541,7 @@
         "import_started": "インポートを開始",
         "import_finished": "インポートが完了",
         "play_deleted": "再生を削除",
+        "plays_deleted": "インポートで別の人に付いた再生を削除",
         "play_undeleted": "削除した再生を元に戻す",
         "trash_purged": "ゴミ箱を空に",
         "title_located": "見つからないタイトルを特定",
@@ -3967,10 +4562,13 @@
       },
       "detail": {
         "nothing": "なし",
+        "quick_connect": "クイックコネクトで",
         "permissions_everyone": "全員：{permissions}",
         "permissions_user": "ユーザー{user}：{permissions}",
         "expires": "有効期限{when}",
         "key": "キー{id}",
+        "key_everyone": "全員のデータ",
+        "key_me": "自分のデータのみ",
         "moved": "別のインスタンスへ移行",
         "target_personal": "{name}（{channel}、個人用）",
         "target_server": "{name}（{channel}、サーバー用）",
@@ -4048,7 +4646,7 @@
       },
       "bundled": {
         "title": "FinStatsに同梱",
-        "sub": "フォント、地図データ、位置情報データベース。コードではありませんが、同梱または読み込まれるものです"
+        "sub": "Preact、フォント、地図データ、位置情報データベース。Rustではありませんが、同梱または読み込まれるものです"
       },
       "crates": {
         "title": "Rustクレート",
@@ -4482,6 +5080,9 @@
     "updated": "{when}に更新"
   },
   "finui": {
+    "button": {
+      "working": "処理中…"
+    },
     "avatar_group": {
       "and_more": "{names}ほか{count}人"
     },
@@ -4547,6 +5148,18 @@
       "filter_rows": "行を絞り込む",
       "none": "一致する行はありません。",
       "filter_placeholder": "{label}…"
+    },
+    "date_range": {
+      "custom": "カスタム",
+      "title": "期間を指定",
+      "from": "開始日",
+      "to": "終了日",
+      "days": { "other": "{count}日間" },
+      "last_day": "次に最後の日を選んでください。",
+      "wrong_way": "最後の日を最初の日より前にすることはできません。",
+      "recent": "最近使った期間",
+      "cancel": "キャンセル",
+      "apply": "適用"
     },
     "date_picker": {
       "placeholder": "例：{example}",
@@ -4646,6 +5259,13 @@
     },
     "drawer": {
       "close": "閉じる"
+    },
+    "sheet": {
+      "close": "閉じる"
+    },
+    "jump_bar": {
+      "previous": "前へ",
+      "next": "次へ"
     },
     "number_stepper": {
       "in_unit": "{label}（単位：{unit}）",
@@ -5048,7 +5668,8 @@
       "Stability": "安定性",
       "Fixed": "修正",
       "Removed": "削除"
-    }
+    },
+    "more": "続きの更新履歴はここに読み込まれます"
   },
   "welcome": {
     "title": "FinStats へようこそ",
@@ -5069,5 +5690,61 @@
     "done": "完了",
     "skip": "スキップ",
     "skip_note": "イギリス英語、31/01/2026、13:05、デバイスの配色、FinStats。"
+  },
+  "update": {
+    "page_title": "FinStatsを更新中",
+    "bar_label": "データベースの更新",
+    "title_running": "データベースを更新しています",
+    "lead_running": "FinStats {version}では、データベースが将来を見据えた新しい構造になります。この更新は一度だけ行われ、完了するとFinStatsが自動的に開きます。",
+    "time_left": "残り時間",
+    "eta": {
+      "working": "計算中",
+      "note_waiting": "最初の再生が移されると、見積もりが表示されます",
+      "about_min": "約{n}分",
+      "about_s": "約{n}秒",
+      "seconds": "数秒",
+      "note_rate": "毎秒{n}件の再生（移しながら計測した値）",
+      "note_measured": "再生が移された速さをもとに計測"
+    },
+    "title_done": "データベースの準備ができました",
+    "lead_done": "すべての再生、作品、アカウントが新しい構造に移りました。FinStatsを開いています。",
+    "lead_done_counted": "すべての再生、作品、アカウントが新しい構造に移りました。取り残されたものはありません。再生は更新前が{n}件、更新後も{n}件です。FinStatsを開いています。",
+    "took": "所要時間",
+    "title_failed": "更新が止まりました。失われたものはありません。",
+    "lead_failed": "データベースは更新前とまったく同じ状態です。変更は取り消され、安全用コピーには一切触れていません。",
+    "failed": {
+      "disk": {
+        "title": "ディスクの空き容量が足りません",
+        "body": "更新の実行中は、データフォルダーに{size}ほどの空き容量が必要です。空き容量を増やして再試行するか、以前のバージョンに戻してください。どちらの場合も履歴はそのまま残っています。",
+        "body_free": "更新の実行中は、データフォルダーに{size}ほどの空き容量が必要ですが、現在の空きは{free}です。空き容量を増やして再試行するか、以前のバージョンに戻してください。どちらの場合も履歴はそのまま残っています。",
+        "as_much": "データベースのサイズを少し上回る"
+      },
+      "other": { "title": "何かが原因で止まりました", "body": "原因はFinStatsのログに記録されています。再試行するか、以前のバージョンに戻してください。どちらの場合も履歴はそのまま残っています。" }
+    },
+    "of": "{done} / {total}",
+    "stopped_at": "{where}で停止",
+    "stopped": "停止",
+    "not_run": "未実行",
+    "step_of": "手順{n} / {total}：{name}",
+    "all_done": "全{total}手順が完了",
+    "stopped_step": "手順{n} / {total}で停止：{name}",
+    "started": "{time}に開始、経過{duration}",
+    "finished": "{from}に開始、{to}に完了",
+    "stopped_times": "{from}に開始、{to}に停止",
+    "min_s": "{min}分{s}秒",
+    "s": "{s}秒",
+    "note_copy": "安全用コピーは、何かを変更する前に作成されます。更新が中断された場合、データベースは元のままで、更新は最初からやり直されます。",
+    "note_tab": "このタブは閉じてもかまいません。更新はサーバー上で実行され、戻ってきたときにはいつでもこのページで進み具合を確認できます。",
+    "note_done": "更新前の安全用コピーは、元に戻したくなったときのためにデータフォルダーに残されます。",
+    "state": { "done": "完了", "running": "実行中", "waiting": "待機中", "failed": "停止" },
+    "steps": {
+      "copy": { "name": "安全用コピー", "detail": "変更を加える前に、データベースをpre-update-backupsフォルダーにコピーしています" },
+      "server": { "name": "準備", "detail": "新しい構造に必要なものを追加しています" },
+      "plays": { "name": "再生", "detail": "すべての再生を新しい構造に移しています" },
+      "library": { "name": "作品とライブラリ", "detail": "映画、エピソード、ライブラリを新しい構造に移しています" },
+      "accounts": { "name": "アカウント", "detail": "アカウントとそれに属するものを新しい構造に移しています" },
+      "indexes": { "name": "インデックス", "detail": "ページを高速に保つインデックスを再構築しています" },
+      "check": { "name": "確認", "detail": "すべての再生を数え直し、漏れがないことを確かめています" }
+    }
   }
 }

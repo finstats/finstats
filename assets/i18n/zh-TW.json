@@ -151,6 +151,7 @@
     "together": "一起看",
     "users": "使用者",
     "libraries": "媒體庫",
+    "people": "人物",
     "playback": "播放",
     "pipeline": "即將上架",
     "server": "伺服器",
@@ -249,7 +250,19 @@
       "username_empty": "請輸入你的 Jellyfin 使用者名稱。",
       "wrong": "使用者名稱或密碼錯誤。",
       "admins_only": "只有 Jellyfin 管理員能在這裡登入。管理員可以在「設定 → 存取權限」中允許其他使用者。",
-      "too_many": "嘗試次數過多。請稍候一分鐘再試。"
+      "too_many": "嘗試次數過多。請稍候一分鐘再試。",
+      "quick": {
+        "use": "使用快速連線",
+        "starting": "正在取得代碼…",
+        "how": "在 Jellyfin 中開啟頭像下方的選單，選擇「快速連線」，然後輸入這個代碼。",
+        "code": "你的代碼",
+        "copy": "複製代碼",
+        "waiting": "正在等待你在 Jellyfin 中核准…",
+        "unreachable": "目前無法連線到 Jellyfin。仍在重試…",
+        "expired": "這個代碼已失效。",
+        "new_code": "取得新代碼",
+        "password": "改用密碼登入"
+      }
     },
     "sign_out": "登出"
   },
@@ -301,7 +314,7 @@
       "jellyfin": { "label": "Jellyfin", "sub": "FinStats 讀取資料的伺服器" },
       "account": { "label": "帳號", "sub": "目前登入的是誰，以及登出" },
       "appearance": { "label": "外觀", "sub": "FinStats 在你眼中的樣子" },
-      "keys": { "label": "API 金鑰", "sub": "從外部使用 FinStats：指令碼，以及可訂閱的行事曆" },
+      "keys": { "label": "API 與 MCP", "sub": "從外部使用 FinStats：供指令碼、行事曆和 AI 助理使用的金鑰" },
       "public": { "label": "公開個人檔案", "sub": "以連結分享個人檔案的一部分，附上可發布的卡片" },
       "collection": { "label": "收集", "sub": "追蹤播放的精細程度" },
       "network": { "label": "家用網路", "sub": "哪些播放算是本地播放" },
@@ -360,11 +373,11 @@
       "phone_menu_help": "選單在這裡的開啟方式。只保存在這個瀏覽器：每支手機和平板都保有自己的設定。",
       "preset": "FinUI 預設組合",
       "preset_hint": "外觀 樣式 佈景主題 顏色 強調色 圓角 密度 框線 卡片 按鈕 欄位 表格 選單 動態 圖示 對比 appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "在 FinUI create 產生的代碼：顏色、圓角、密度等等。每個頁面都會為你套用它；其他人各自選擇自己的。",
-      "preset_placeholder": "無：FinUI 原始樣式",
-      "preset_default": "每個選項都是預設值：FinUI 原始樣式。",
-      "preset_change": "在 FinUI create 中變更",
-      "preset_make": "在 FinUI create 中製作",
+      "preset_help": "變更 FinStats 的顏色、字型、圓角和間距，只對你生效。在 FinUI 網站上設計外觀，複製代碼並貼到這裡。",
+      "preset_placeholder": "貼上代碼",
+      "preset_default": "你正在使用標準外觀。",
+      "preset_change": "編輯此外觀",
+      "preset_make": "設計自己的外觀",
       "reset": "重設",
       "card_sub": "FinStats 在你眼中的樣子：由你決定，不影響別人",
       "preset_axis": {
@@ -724,55 +737,230 @@
       "not_allowed": "管理員尚未允許公開個人檔案。"
     },
     "keys": {
-      "scope": {
-        "full": "你能看到的一切",
-        "calendar": "僅限行事曆訂閱"
+      "title": "API 金鑰",
+      "card_sub": "金鑰只開放你選擇的內容，絕不會超出你自己能看到的範圍，並在你失去存取權限時立即失效",
+      "keys_hint": "token 權杖 bearer 指令碼 curl 行事曆 ics 訂閱 撤銷 輪替 權限",
+      "make": "建立金鑰",
+      "make_hint": "新增 建立 token 權杖 行事曆 訂閱 範本 權限",
+      "all": "所有金鑰",
+      "opens_more": { "other": "{list}，另有 {count} 項" },
+      "list": "{list} 和 {last}",
+      "col": {
+        "permissions": "權限",
+        "status": "狀態"
       },
-      "scope_help": {
-        "full": "{scope}：與你登入時相同，供指令碼和其他工具使用。",
-        "calendar": "{scope}：可以安全放進訂閱網址的金鑰。"
+      "import": {
+        "title": "匯入權限",
+        "help": "貼上從金鑰匯出的內容，或選擇其檔案。目前不會建立任何內容：只會填好表單。",
+        "text": "匯出的權限",
+        "file": "選擇檔案…",
+        "go": "填寫表單",
+        "bad": "這不是金鑰權限的匯出內容。",
+        "left_out": "已略過，因為你無權授予金鑰或這裡無法辨識：{list}。",
+        "filled": "已依你匯入的內容填寫。可隨意修改。"
       },
-      "expiry": {
-        "never": "永不",
+      "export": {
+        "menu": "匯出權限…",
+        "button": "匯出…",
+        "title": "「{name}」的權限",
+        "help": "金鑰可以做什麼、讀取誰的資料、可從哪裡使用。絕不包含金鑰值，因此可以放心保存和分享。",
+        "download": "下載"
+      },
+      "template": {
+        "save_menu": "另存為範本…",
+        "title": "另存為範本",
+        "name": "範本名稱",
+        "help": "它會保存權限和誰的資料，供建立新金鑰時使用。同名的範本會被取代。",
+        "save": "儲存範本",
+        "saved": "已將「{name}」儲存為範本。",
+        "remove": "移除範本「{name}」",
+        "remove_title": "要移除範本「{name}」嗎？",
+        "remove_text": "用它建立的金鑰維持不變。",
+        "remove_yes": "移除",
+        "removing": "移除中…",
+        "nothing": "目前沒有可授予金鑰的內容"
+      },
+      "about": {
+        "opens": "可存取範圍",
+        "whose": "誰的資料",
+        "from": "可從哪裡使用",
+        "when": "何時有效"
+      },
+      "whose": {
+        "me": "僅你自己的資料",
+        "me_help": "你的播放、你的數據、你的請求",
+        "everyone": "所有人的資料",
+        "everyone_help": "關於在此觀看的所有人，你能看到的一切",
+        "theirs": "僅 {name} 的資料",
+        "only_me": "僅你自己的資料。要建立可讀取所有人資料的金鑰，需要查看所有人活動的權限，而你沒有。",
+        "only_me_now": "這把金鑰原本用於所有人的資料，但你已不能再查看這些資料。現在儲存，它將只用於你自己的資料。"
+      },
+      "from": {
+        "anywhere": "任何地方",
+        "allow": "僅限 {list}",
+        "deny": "除 {list} 外的任何地方",
+        "both": "僅限 {allow}，但不包括 {deny}"
+      },
+      "when": {
+        "always": "從現在起，直到你撤銷它",
+        "from": "從 {from} 起，直到你撤銷它",
+        "until": "從現在起，至 {to}（含當天）",
+        "between": "從 {from} 至 {to}（含當天）"
+      },
+      "state": {
+        "expired": "已過期",
+        "expired_why": "它已於 {when} 失效。可編輯它並設定新的結束時間，或將其撤銷。",
+        "waiting": "尚未生效",
+        "waiting_why": "在 {when}（{until}）之前，它會被拒絕。",
+        "lost": "開放範圍減少",
+        "lost_all": "不再開放任何內容",
+        "lost_why_me": "你已不再擁有以下權限，因此這把金鑰也無法使用：{list}。",
+        "lost_why_them": "{name} 已不再擁有以下權限，因此這把金鑰也無法使用：{list}。",
+        "lost_everyone": "僅本人的資料",
+        "lost_everyone_me": "你已不能再查看所有人的活動，因此這把金鑰只讀取你自己的資料。",
+        "lost_everyone_them": "{name} 已不能再查看所有人的活動，因此這把金鑰只讀取 {name} 的資料。",
+        "active": "有效"
+      },
+      "by_you": "你",
+      "made_when": "建立於 {when}",
+      "used_when": "上次使用：{when}",
+      "used_from": "上次使用：{when}，來自 {ip}",
+      "never_used": "從未使用",
+      "expires_when": "{when}到期",
+      "no_end": "永久有效",
+      "actions_for": "{name} 的操作",
+      "edit": "編輯",
+      "look": "查看可存取範圍",
+      "roll_ask": "輪替…",
+      "roll": "輪替金鑰",
+      "rolling": "輪替中…",
+      "roll_title": "要輪替「{name}」嗎？",
+      "roll_text": "金鑰會取得新的金鑰值，其他一切保持不變。舊金鑰值立即失效，因此使用它的程式會停止運作，直到換上新的金鑰值。",
+      "revoke_ask": "撤銷…",
+      "revoke": "撤銷",
+      "revoking": "撤銷中…",
+      "revoke_title": "要撤銷「{name}」嗎？",
+      "revoke_text": "使用它的程式會立即停止運作，且金鑰無法復原。",
+      "revoke_text_theirs": "這是 {name} 的金鑰。使用它的程式會立即停止運作，且金鑰無法復原。",
+      "revoked": "已撤銷「{name}」。",
+      "saved": "已儲存「{name}」。從現在起依你的設定生效。",
+      "none_yet": "還沒有金鑰",
+      "none_why": "有了金鑰，指令碼、行事曆或 AI 助理不需要你的密碼就能讀取 FinStats。",
+      "foot": "你有 {mine} 把金鑰，最多 {max} 把。FinStats 只保存金鑰的雜湊值，絕不會將其放入備份，而且任何金鑰都無法建立或變更金鑰。",
+      "foot_full": "你有 {mine} 把金鑰，已達 {max} 把的上限：撤銷一把才能再建立。",
+      "full": "你已經有 {max} 把金鑰，達到上限。請先撤銷一把，否則新金鑰會被拒絕。",
+      "gone": "沒有這把金鑰",
+      "gone_why": "它可能已被撤銷。",
+      "theirs_sub": "{name} 的金鑰。只有擁有者才能變更它；你可以撤銷它。",
+      "start": {
+        "title": "這把金鑰要用來做什麼？",
+        "sub": "從其中一個範本開始並隨意修改，或從零開始。",
+        "none": "從零開始",
+        "none_what": "自行選擇它可以開啟的每一項",
+        "templates": "範本",
+        "use": "使用範本",
+        "custom": "自訂金鑰",
+        "begin": "開始",
+        "saved": "你的範本",
+        "import": "匯入權限",
+        "import_what": "來自這裡或另一個 FinStats 上匯出的金鑰",
+        "import_do": "匯入…"
+      },
+      "form": {
+        "title": "你的金鑰",
+        "from_template": "已依「{name}」填寫。可隨意修改。",
+        "edit_title": "變更「{name}」",
+        "edit_sub": "金鑰保持不變：使用它的程式都不需要換新金鑰。"
+      },
+      "name": "名稱",
+      "name_placeholder": "廚房的儀表板、手機行事曆…",
+      "name_help": "方便你日後整理時認出它。",
+      "name_missing": "請為金鑰命名。",
+      "row": {
+        "help": "「讀取」僅供查看；「編輯」還可以變更。不在這份清單中的一切都保持關閉。",
+        "what": "權限 {n}",
+        "level": "金鑰對「{name}」可以做什麼",
+        "choose": "請選擇…",
+        "add": "再新增一項",
+        "added": "已新增第 {n} 列。請選擇它開放的內容。",
+        "remove": "移除",
+        "remove_named": "移除「{name}」",
+        "removed": "已移除「{name}」。",
+        "none": "請至少選擇一項金鑰可以開啟的內容。",
+        "empty": "請選擇這一列開放的內容，或將其移除。",
+        "not_held": "你自己已不再擁有這項權限，因此它不開放任何內容。移除後才能儲存金鑰。",
+        "needs_everyone": "「{name}」涉及整個伺服器，因此金鑰必須用於所有人的資料。",
+        "make_everyone": "改為所有人的資料",
+        "now_everyone": "金鑰現在用於所有人的資料。",
+        "area": "類別",
+        "permission": "權限",
+        "access": "存取",
+        "area_n": "權限 {n} 的類別"
+      },
+      "calendar_locked": "行事曆金鑰始終是行事曆金鑰。它的金鑰值位於他人可能看過的網址中，因此永遠不能開放更多內容。其他用途請另外建立金鑰。",
+      "calendar_alone": "僅用於行事曆時，金鑰可以放在你的行事曆所訂閱的網址中。基於同樣的原因，以後無法再為它增加權限。",
+      "address": {
+        "help": "留空表示任何地方。可填寫位址（192.168.1.40）或範圍（192.168.1.0/24）。",
+        "label": "位址 {n}",
+        "op": "位址 {n} 的判定方式",
+        "is_in": "屬於",
+        "is_not_in": "不屬於",
+        "add": "新增位址",
+        "remove": "移除位址 {n}",
+        "operator": "運算子",
+        "value": "位址或位址範圍"
+      },
+      "length": {
+        "label": "有效時間",
         "d30": "30 天",
         "d90": "90 天",
-        "year": "一年"
+        "year": "一年",
+        "never": "直到被撤銷",
+        "day": "直到某一天"
       },
-      "keys_hint": "金鑰 權杖 指令碼 行事曆 訂閱 撤銷 token bearer script curl calendar ics subscribe revoke",
-      "make": "建立金鑰",
-      "make_hint": "建立 新增 權杖 行事曆 訂閱 create new token calendar feed",
-      "card_sub": "金鑰能做的事就是你能做的事，不會更多，而且在你失去存取權的那一刻就失效",
-      "new_key": "你的新金鑰「{name}」",
-      "shown_once": "只顯示這一次。請立即複製；FinStats 只保存它的雜湊值。",
-      "copy_key": "複製金鑰",
-      "subscribe": "讓你的行事曆訂閱這個網址。它只能開啟行事曆訂閱，其他都不行。",
-      "copy_address": "複製網址",
-      "no_public_url": "FinStats 還不知道自己的位址，所以這個網址只能在內部使用。到「通知」中設定，就能得到在手機上也能用的連結。",
-      "send_as": "每次請求都以 {header} 傳送。",
-      "done": "完成",
-      "name": "名稱",
-      "name_placeholder": "筆電指令碼、手機行事曆…",
-      "expires": "到期",
-      "what_it_opens": "可存取範圍",
-      "everything": "全部",
-      "calendar_only": "僅限行事曆",
-      "calendar": "行事曆",
-      "name_missing": "請為金鑰命名。",
+      "starts": "第一天",
+      "ends": "最後一天",
+      "ends_missing": "請選擇最後一天，或讓它一直有效，直到你撤銷它。",
+      "ends_past": "那一天已經過去。請選擇更晚的日期，或讓金鑰一直有效，直到你撤銷它。",
+      "ends_before": "最後一天早於第一天。",
+      "to_summary": "確認",
+      "summary": {
+        "sub": "這就是金鑰的全部內容。目前尚未建立。",
+        "edit_sub": "金鑰將會是這樣。目前尚未變更。",
+        "added": "新增",
+        "removed": "已移除",
+        "changed": "已變更",
+        "never_more": "金鑰的權限絕不會超過你自己的。擁有者失去某項權限時，其所有金鑰也會一併失去。",
+        "make": "建立金鑰",
+        "save": "儲存變更",
+        "back": "返回修改"
+      },
       "making": "建立中…",
-      "col_opens": "範圍",
-      "col_owner": "擁有者",
-      "col_made": "建立時間",
-      "col_last_used": "上次使用",
-      "col_actions": "動作",
-      "revoke_confirm": "要撤銷嗎？所有使用它的東西會立即停止運作。",
-      "revoking": "撤銷中…",
-      "revoke": "撤銷",
-      "revoke_ask": "撤銷…",
-      "you": "（你）",
-      "from_ip": "來自 {ip}",
-      "expired": "已過期",
-      "none_yet": "還沒有金鑰。",
-      "foot": "你的有 {mine} 把，最多 {max} 把。金鑰只以雜湊值保存，絕不會包含在備份中，本身也無法建立或撤銷金鑰。"
+      "fresh": {
+        "made": "已建立「{name}」",
+        "rolled": "「{name}」已換上新金鑰",
+        "once": "請立即複製：它只會顯示這一次，FinStats 不會保存任何可還原它的資訊",
+        "done": "我已複製",
+        "subscribe": "在你的行事曆中訂閱這個網址",
+        "subscribe_help": "它只能開啟行事曆，其他一概不能。",
+        "try": "試試看",
+        "try_help": "回應會說明金鑰可以做什麼。",
+        "try_later": "在 {when} 之前，它會被拒絕。之後，回應會說明金鑰可以做什麼。"
+      },
+      "copy_key": "複製金鑰",
+      "copy_address": "複製網址",
+      "no_public_url": "FinStats 還不知道自己的位址，所以這個網址只能在內部使用。到「通知」中設定，就能得到在手機上也能用的連結。"
+    },
+    "mcp": {
+      "title": "MCP 伺服器",
+      "sub": "讓 AI 助理回答關於這裡觀看內容的問題",
+      "hint": "mcp ai 人工智慧 助理 claude model context protocol llm chatgpt",
+      "what": "助理使用上面的某把金鑰登入，只能看到該金鑰開放的內容。它讀取的內容會傳送給助理背後的公司。",
+      "make": "為助理建立金鑰",
+      "address": "網址",
+      "claude": "Claude Code",
+      "others": "其他助理",
+      "copy_claude": "複製指令"
     },
     "network": {
       "lookup": "辨識我自己的公開位址",
@@ -869,6 +1057,10 @@
         "geoip": {
           "name": "地理位置資料庫",
           "what": "有新月份時下載 DB-IP 的免費城市檔案（約 60 MB）。用於在安全性頁面上定位位址"
+        },
+        "people_images": {
+          "name": "取得缺少的人物照片",
+          "what": "請 Jellyfin 替媒體庫中每位沒有照片的人物下載圖片。這是 FinStats 唯一會在 Jellyfin 中更動的東西；僅限管理員"
         },
         "import": {
           "name": "Jellystat 匯入",
@@ -1009,7 +1201,9 @@
       },
       "result": {
         "plays_imported": "已匯入的播放",
+        "plays_extended": "後來接著看，已補上時間",
         "plays_skipped": "已存在",
+        "unreadable_rows": "無法讀取",
         "users": "使用者",
         "libraries": "媒體庫",
         "items": "電影、影集和曲目",
@@ -1051,6 +1245,9 @@
       "see_stats": "查看你的統計",
       "failed": "匯入失敗：{error}",
       "unknown_error": "未知錯誤",
+      "misplaced": { "other": "這份備份中有 {count} 次播放在這裡也算到了別人名下，因為先前匯入時，那位 Plex 使用者被接到了另一個人。移到垃圾桶後，30 天內都可以恢復。" },
+      "misplaced_trash": "移到垃圾桶",
+      "misplaced_keep": "保留",
       "nothing_half": "沒有任何東西只匯入一半。請確認檔案是未經修改的 {name} 備份，然後再上傳一次。",
       "upload_failed": "上傳失敗：{error}",
       "connect_wires": "接上連線",
@@ -1583,8 +1780,9 @@
     "auth": {
       "bearer_form": "請使用 `Authorization: Bearer <key>`",
       "sign_in_to_continue": "請登入以繼續",
-      "calendar_key_only": "這把金鑰只能開啟行事曆訂閱",
-      "feed_key_in_address": "訂閱位址中只能放行事曆金鑰。其他金鑰請放在 Authorization 標頭中傳送",
+      "key_lacks": "這把金鑰無權執行此操作。它需要權限「{permission}」",
+      "key_address": "這把金鑰不能從這個位址使用",
+      "feed_key_in_address": "訂閱網址中只能放僅能開啟行事曆訂閱的金鑰。其他金鑰請放在 Authorization 標頭中傳送",
       "feed_needs_key": "這個訂閱需要金鑰：請在網址後加上 ?key=…",
       "too_many_attempts": {
         "other": "登入嘗試次數過多。請在 {count} 分鐘後再試。"
@@ -1592,26 +1790,140 @@
       "not_connected": "FinStats 尚未連線到 Jellyfin",
       "enter_username": "請輸入你的 Jellyfin 使用者名稱",
       "wrong_password": "使用者名稱或密碼錯誤",
+      "not_signed_in": "使用者名稱或密碼錯誤。如果確定無誤，請等待一分鐘後再試",
       "unreachable": "無法連線到 Jellyfin 驗證你的登入",
+      "quick_off": "Jellyfin 已關閉快速連線。請使用密碼登入",
+      "quick_gone": "該代碼已過期。請取得新代碼",
+      "quick_busy": "等待核准的代碼過多。請稍候幾分鐘，或使用密碼登入",
       "home_only": "Jellyfin 只允許你從家用網路登入。",
       "no_access": "你尚未獲得 FinStats 的存取權。Jellyfin 管理員可以在設定中允許你。",
       "setup_code": "這不是 FinStats 記錄檔中的設定碼",
       "already_set_up": "FinStats 已經設定完成",
       "not_admin": "這個帳號不是 Jellyfin 管理員。請用管理員帳號設定 FinStats。"
     },
+    "grants": {
+      "level": {
+        "read": "讀取",
+        "edit": "編輯"
+      },
+      "area": {
+        "watching": "觀看",
+        "library": "媒體庫",
+        "pipeline": "即將上架",
+        "yours": "你",
+        "server": "伺服器",
+        "administration": "管理"
+      },
+      "group": {
+        "now_playing": "正在播放",
+        "activity": "活動",
+        "statistics": "統計",
+        "recap": "年度回顧",
+        "library": "媒體庫",
+        "health": "媒體庫健康度",
+        "upcoming": "即將推出",
+        "calendar": "行事曆訂閱",
+        "requests": "請求",
+        "downloads": "下載",
+        "watchlist": "待看清單",
+        "profile": "個人資料與外觀",
+        "notifications": "通知",
+        "keys": "API 金鑰",
+        "server": "伺服器",
+        "addresses": "網路位址",
+        "security": "安全性",
+        "tasks": "工作",
+        "settings": "設定",
+        "imports": "匯入",
+        "connections": "連線",
+        "backups": "備份",
+        "audit": "稽核",
+        "access": "人員權限"
+      },
+      "read": {
+        "now_playing": "目前正在播放的內容",
+        "activity": "播放紀錄及其時間軸",
+        "statistics": "以數字和圖表呈現的播放與觀看時間，以及觀看的人",
+        "recap": "年度回顧及其卡片",
+        "library": "媒體庫、作品、人物及其圖片",
+        "health": "媒體庫中缺少或有問題的內容，含檔案路徑",
+        "upcoming": "即將從 Sonarr 和 Radarr 到來的影集和電影",
+        "calendar": "行事曆應用程式訂閱的即將推出內容",
+        "requests": "Seerr 中的請求及其進度",
+        "downloads": "正在下載的內容，以及先前下載過的內容",
+        "watchlist": "你自己的待看清單",
+        "profile": "你自己的外觀和公開個人資料",
+        "notifications": "通知目的地，以及已傳送給它們的內容",
+        "keys": "API 金鑰清單，絕不包含金鑰本身",
+        "server": "Jellyfin 伺服器：裝置、磁碟、記錄和檔案路徑",
+        "addresses": "IP 位址、裝置 ID 以及是否在家播放，凡顯示之處皆包含",
+        "security": "人們從哪裡觀看，以及安全性警示",
+        "tasks": "排程工作及其執行結果",
+        "settings": "FinStats 的設定",
+        "imports": "等待與你的使用者配對的匯入",
+        "connections": "FinStats 連線的所有對象及其位址",
+        "backups": "備份，其中包含所有人的完整紀錄",
+        "audit": "誰在 FinStats 中做了什麼",
+        "access": "每個人可以做什麼，以及誰有公開個人資料"
+      },
+      "edit": {
+        "activity": "將播放紀錄移到垃圾桶，以及還原",
+        "library": "當 Jellyfin 遺失某個作品時，將播放紀錄連結到正確的作品",
+        "health": "忽略檢查結果，以及還原",
+        "watchlist": "新增和移除作品，並標記為已看",
+        "profile": "變更你的外觀",
+        "notifications": "傳送測試到目的地",
+        "security": "重新開啟警示，以及下載位置資料庫",
+        "tasks": "執行工作，並變更執行時間",
+        "settings": "變更 FinStats 的設定，但不包括誰可以登入",
+        "imports": "從 Jellystat、Streamystats 和 Tautulli 匯入紀錄",
+        "backups": "建立備份"
+      },
+      "template": {
+        "calendar": "行事曆",
+        "dashboard": "儀表板",
+        "assistant": "AI 助理",
+        "monitoring": "監控",
+        "backup": "備份指令碼",
+        "read_all": "讀取全部",
+        "everything": "全部"
+      },
+      "template_what": {
+        "calendar": "供訂閱即將推出內容的行事曆應用程式使用",
+        "dashboard": "供 Home Assistant、Homepage 等使用：正在播放、數據和即將推出",
+        "assistant": "供回答你看過什麼的助理使用",
+        "monitoring": "供留意伺服器、工作和媒體庫的指令碼使用",
+        "backup": "供建立並下載備份的指令碼使用",
+        "read_all": "你自己看得到的一切，不做任何變更",
+        "everything": "金鑰能做的一切，以你自己的權限為限"
+      }
+    },
     "keys": {
-      "session_only": "請登入以管理金鑰；金鑰本身無法建立或撤銷金鑰",
       "session_needed": "請登入後執行此操作；金鑰無法執行",
       "name": "請為金鑰取一個最多 60 個字元的名稱",
-      "expiry": "有效期限為 1 到 3650 天",
-      "scope": "範圍必須是 `full` 或 `calendar`",
-      "too_many": "你已經有 {max} 把金鑰；請先撤銷一把"
+      "too_many": "你已經有 {max} 把金鑰；請先撤銷一把",
+      "unknown_permission": "沒有 `{name}` 這項權限",
+      "no_permission": "請至少選擇一項權限",
+      "people": "請指明金鑰讀取誰的資料：`me` 或 `everyone`",
+      "not_everyone": "你不能查看所有人的資料，因此你的金鑰也不能",
+      "not_yours": "你不能將「{permission}」授予金鑰，因為你自己沒有這項權限",
+      "needs_everyone": "「{permission}」涉及所有人，因此金鑰必須用於所有人的資料",
+      "ranges": "一份清單最多包含 {max} 個位址",
+      "bad_address": "「{address}」不是位址。請輸入類似 192.168.1.10 的位址，或類似 192.168.1.0/24 的範圍",
+      "bad_prefix": "「{address}」不是範圍。斜線後的數字最大為 32，IPv6 最大為 128",
+      "ended": "請選擇尚未過去的結束時間",
+      "ends_first": "金鑰的結束時間必須晚於開始時間",
+      "too_far": "請選擇十年以內的時間",
+      "maker_only": "只有建立者才能變更金鑰。你可以撤銷它",
+      "calendar_stays": "這把金鑰的網址已用於行事曆，因此它只能開啟行事曆訂閱。其他用途請另外建立金鑰",
+      "send_one": "請將要檢查的金鑰放在 Authorization 標頭中傳送",
+      "template_name": "請為範本取一個最多 60 個字元的名稱",
+      "too_many_templates": "你已經有 {max} 個範本；請先移除一個"
     },
     "appearance": {
       "unknown_preset": "`{preset}` 不是任何 FinUI 預設組合：代碼是每個選項一個字母或數字，例如 0101"
     },
     "public": {
-      "session_only": "請登入以公開個人檔案；金鑰無法公開任何東西",
       "not_allowed": "管理員尚未允許這台伺服器上的公開個人檔案",
       "page_title": "FinStats 個人檔案",
       "page_title_named": "{name} 的 FinStats",
@@ -1815,7 +2127,7 @@
         "nov": "11 月",
         "dec": "12 月"
       },
-      "evenings_word": {"other": "個有人陪的晚上"},
+      "evenings_word": { "other": "個有人陪的晚上" },
       "together_line": "一起看了 {hours} 小時 · 占你觀看的 {percent}%",
       "together_top": "最常讓大家聚在一起的作品",
       "evenings": {
@@ -1827,7 +2139,7 @@
       "left_for_later": {
         "other": "還有 {count} 部影集留待以後"
       },
-      "requests_word": {"other": "個請求"},
+      "requests_word": { "other": "個請求" },
       "arrived": "{count} 個已上架",
       "watched": "{count} 個已觀看",
       "more_than": "比 {year} 年多 {percent}%",
@@ -1944,6 +2256,12 @@
         "other": "{count} 分鐘"
       }
     },
+    "portraits": {
+      "progress": "正在向 Jellyfin 要求人物照片：{done} / {total}",
+      "none_missing": "每位人物都已經有照片",
+      "done": "已下載的人物照片：{downloaded}。到處都找不到圖片：{none}。沒有回應：{failed}。",
+      "gave_up": "Jellyfin 連續拒絕了最前面的 {count} 人，工作已停止：{error}"
+    },
     "sync": {
       "starting": "開始中…",
       "writing_backup": "正在寫入備份",
@@ -2005,6 +2323,7 @@
       "userdata_read": {
         "other": "{count} 個已播放或我的最愛項目"
       },
+      "not_read": "無法讀取「{name}」：{error}",
       "userdata_refused": { "other": "Jellyfin 為 {name} 傳回了 {count} 個已播放或最愛的項目，而 FinStats 中有 {current} 個。拒絕清除缺少的項目：這看起來像是 Jellyfin 的變更或讀取出錯。沒有任何變更。" },
       "userdata_repeated": "Jellyfin 再次傳回了 {name} 的已播放和最愛項目的同一頁。其標記保持原樣：這看起來像是 Jellyfin 的變更或中間有代理。"
     },
@@ -2445,6 +2764,10 @@
       "containers": "容器",
       "subtitles": "字幕",
       "selected_subtitle": "選用的字幕語言",
+      "original_title": "原始語言",
+      "original_sub": "所選音軌與作品原始語言的對照",
+      "original_yes": "以原始語言觀看",
+      "original_no": "以其他語言觀看",
       "off": "關閉",
       "mono": "單聲道",
       "stereo": "立體聲",
@@ -2531,7 +2854,8 @@
         "DirectPlayError": "直接播放錯誤",
         "VideoRangeTypeNotSupported": "不支援的影片動態範圍類型",
         "VideoCodecTagNotSupported": "不支援的影片編解碼器標籤",
-        "StreamCountExceedsLimit": "串流數量超過限制"
+        "StreamCountExceedsLimit": "串流數量超過限制",
+        "VideoRotationNotSupported": "不支援影片旋轉"
       }
     },
     "together": {
@@ -2760,6 +3084,7 @@
       "next_episodes": "接下來的單集",
       "coming_releases": "即將推出",
       "from_arr": "來自 Sonarr 和 Radarr",
+      "original_language": "原始語言",
       "of_episodes": {
         "other": "{count} 集中的 {seen} 集"
       },
@@ -2917,6 +3242,26 @@
       "local": "本地",
       "remote": "遠端"
     },
+    "people": {
+      "sub": "媒體庫作品中的所有人物：演員和導演",
+      "find": "尋找人物",
+      "find_aria": "用名字尋找人物",
+      "sort_by": "排序方式",
+      "sort": {
+        "name": "名字",
+        "titles": "作品最多"
+      },
+      "kind_label": "身分",
+      "all": "所有人",
+      "actors": "演員",
+      "directors": "導演",
+      "actor_director": "演員兼導演",
+      "count": { "other": "{count} 人" },
+      "no_match_title": "沒有符合的人物",
+      "no_match_sub": "換個名字試試，或顯示所有人。",
+      "nobody_title": "這裡還沒有人",
+      "nobody_sub": "下一次讀取媒體庫時，演職人員就會出現。"
+    },
     "person": {
       "page_title": "人物",
       "titles_in_library": {
@@ -3035,6 +3380,250 @@
       }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "播放你的 {year} 年",
+          "user": "播放 {name} 的 {year} 年",
+          "server": "播放這台伺服器的 {year} 年"
+        },
+        "play_button_last12": {
+          "you": "播放你的過去 12 個月",
+          "user": "播放 {name} 的過去 12 個月",
+          "server": "播放這台伺服器的過去 12 個月"
+        },
+        "you_fallback": "朋友",
+        "story_aria": "螢幕上的 {year}",
+        "mute": "靜音",
+        "unmute": "開啟聲音",
+        "volume": "音量",
+        "close_story": "關閉故事",
+        "prev": "上一頁",
+        "next": "下一頁",
+        "hint_tap": "點一下繼續",
+        "hint_click": "點擊或按 → 繼續",
+        "theme": "主題曲",
+        "close_list": "關閉清單",
+        "intro_title": {
+          "you": "準備好了嗎，{name}？",
+          "user": "{name} 的一年",
+          "server": "{name} 的一年"
+        },
+        "intro_line": "螢幕上的 {year}。準備好了就繼續。",
+        "intro_line_so_far": "螢幕上的 {year}，到目前為止。準備好了就繼續。",
+        "first_eyebrow": {
+          "you": "讓我們從最開頭說起",
+          "user": "一切從這裡開始",
+          "server": "一切從這裡開始"
+        },
+        "first_when": "{day} {time}",
+        "first_title": {
+          "you": "你在 {year} 年看的第一部作品",
+          "user": "{name} 在 {year} 年看的第一部作品",
+          "server": "{year} 年這台伺服器播放的第一部作品"
+        },
+        "first_title_last12": {
+          "you": "過去 12 個月裡你看的第一部作品",
+          "user": "過去 12 個月裡 {name} 看的第一部作品",
+          "server": "過去 12 個月裡這台伺服器播放的第一部作品"
+        },
+        "praise": {
+          "0": "熱身中",
+          "1": "漸入佳境",
+          "2": "不錯",
+          "3": "厲害",
+          "4": "了不起",
+          "5": "嘆為觀止"
+        },
+        "hours_title": {
+          "you": "這一年你看了不少",
+          "user": "這一年 {name} 看了不少",
+          "server": "這一年這台伺服器播放了不少"
+        },
+        "hours_kept": "我們都幫你數好了。",
+        "hours_unit": "小時的觀看",
+        "hours_days": "相當於不間斷地看了 {days} 天，分布在這一年的 {active}裡。",
+        "hours_spread": "分布在這一年的 {active}裡。",
+        "days_n": { "other": "{count} 天" },
+        "month_eyebrow": {
+          "you": "你看最多的月份",
+          "user": "{name} 看最多的月份",
+          "server": "這台伺服器最忙的月份"
+        },
+        "month_title": "就是{month}",
+        "month_hour": "最忙的時段：{hour}。",
+        "month_day": "最忙的一天：{day}，看了 {time}。",
+        "era_eyebrow": {
+          "you": "你看的作品有多老？",
+          "user": "{name} 看的作品有多老？",
+          "server": "這裡播放的作品有多老？"
+        },
+        "era_title": "{era}的作品",
+        "era_name": {
+          "early": "{decade}初期",
+          "mid": "{decade}中期",
+          "late": "{decade}後期"
+        },
+        "decade_short": "{n} 年代",
+        "decade_long": "{n} 年代",
+        "era_moved": "這一年裡，從 {from}移到了 {to}。",
+        "era_oldest": "最老的作品：《{title}》（{year}）。",
+        "genres_count": { "other": "這一年看了 {count} 種類型" },
+        "genres_big": {
+          "you": "你最愛的類型",
+          "user": "{name} 最愛的類型",
+          "server": "這台伺服器的熱門類型"
+        },
+        "genres_tap": "點一個，聽聽它的主題曲。",
+        "genres_row": "{title} · 點一下聆聽",
+        "persona_intro": {
+          "you": "你和螢幕很來電",
+          "user": "每位觀眾都有自己的類型",
+          "server": "每位觀眾都有自己的類型"
+        },
+        "persona_ask": "那麼，究竟是哪一種？",
+        "persona_eyebrow": {
+          "you": "你的觀看個性",
+          "user": "{name} 的觀看個性",
+          "server": "這台伺服器的觀看個性"
+        },
+        "persona_big": {
+          "you": "你是{persona}",
+          "user": "{name} 是{persona}",
+          "server": "這台伺服器是{persona}"
+        },
+        "persona_more": "比前一年多 {share}。",
+        "persona_less": "比前一年少 {share}。",
+        "shows_n": { "other": "{count} 部影集" },
+        "shows_big": {
+          "you": "{shows}陪你度過",
+          "user": "{shows}陪伴了 {name}",
+          "server": "{shows}讓這台伺服器忙個不停"
+        },
+        "countdown_cue": "但有一部脫穎而出。倒數開始。",
+        "cd_first": "{day}第一次觀看，共 {episodes}。",
+        "cd_weeks": "連續 {weeks}。嚴格來說，這叫習慣。",
+        "cd_month": "{episodes}，{month}看最多。",
+        "weeks_n": { "other": "{count} 週" },
+        "show_of_year": {
+          "you": "你的年度影集",
+          "user": "{name} 的年度影集",
+          "server": "這台伺服器的年度影集"
+        },
+        "shows_list": {
+          "you": "你的最愛影集",
+          "user": "{name} 的最愛影集",
+          "server": "這台伺服器的熱門影集"
+        },
+        "top_n": "前 {count} 名",
+        "see_all": "查看全部 {count} 個",
+        "most_in": "{month}最多",
+        "crate_eyebrow": {
+          "you": "你的最愛電影",
+          "user": "{name} 的最愛電影",
+          "server": "這台伺服器的熱門電影"
+        },
+        "crate_title": "有幾部電影留在心裡",
+        "crate_last": "年度電影是……",
+        "crate_last_line": "{year} · 看了 {times} · 共 {time}。",
+        "crate_hint": "向右滑看下一部電影，向左滑返回。",
+        "crate_aria": "一疊電影：向右滑看下一部，向左滑看上一部",
+        "times_n": { "other": "{count} 次" },
+        "film_of_year": {
+          "you": "你的年度電影",
+          "user": "{name} 的年度電影",
+          "server": "這台伺服器的年度電影"
+        },
+        "actors_n": { "other": "{count} 位演員" },
+        "pack_eyebrow": "演員陣容",
+        "pack_big": {
+          "you": "你在螢幕上見到了 {actors}",
+          "user": "{name} 在螢幕上見到了 {actors}",
+          "server": "{actors}在這裡的螢幕上亮相"
+        },
+        "pack_say": "你的最愛演員就封在裡面。沿著卡包上緣滑動把它撕開，或點一下。",
+        "pack_open": "你的最愛演員都在這裡。繼續，逐一認識他們。",
+        "pack_aria": "撕開卡包",
+        "pack_band": "五大演員",
+        "pack_print_title": "螢幕上的 {year}",
+        "pack_print_foot": "收藏卡包 · 第 1 至 5 名",
+        "card_strip": "{year} · 演員第 {rank} 名",
+        "card_hours": "時數",
+        "card_here": "排名",
+        "card_titles": "作品",
+        "card_first": "初次見到",
+        "card_titles_long": "看過的作品",
+        "card_days": "觀看天數",
+        "card_weeks": "連續週數",
+        "card_top": "看最多的作品",
+        "card_aria": "把 {name} 的卡片翻面",
+        "card_hint": "點一下卡片翻面",
+        "card_tease": "會是誰呢……",
+        "card_line": "在螢幕上共度 {time}。",
+        "card_line_top": "在螢幕上共度 {time}，比這裡的任何人都多。",
+        "card_line_place": "在螢幕上共度 {time}，在這裡的 {count} 位觀眾中排第 {position}。",
+        "actor_of_year": {
+          "you": "你的最愛演員",
+          "user": "{name} 的最愛演員",
+          "server": "這台伺服器的最熱門演員"
+        },
+        "actors_list": {
+          "you": "你的最愛演員榜",
+          "user": "{name} 的最愛演員榜",
+          "server": "這台伺服器的熱門演員"
+        },
+        "new_eyebrow": "新發現",
+        "new_shows_n": { "other": "{count} 部新影集" },
+        "new_big": {
+          "you": "{shows}找到了你",
+          "user": "{shows}找到了 {name}",
+          "server": "{shows}來到了這台伺服器"
+        },
+        "new_line": "陪伴最久的是《{title}》，第一次觀看是在 {day}。",
+        "rec_eyebrow": "紀錄",
+        "rec_word": "紀錄",
+        "rec_big": {
+          "you": "你這一年的{records}",
+          "user": "{name} 這一年的{records}",
+          "server": "這台伺服器的{records}"
+        },
+        "rec_binge": "最瘋狂的追劇",
+        "rec_binge_sub": "{day}，{episodes}",
+        "rec_longest": "最長的一次觀看",
+        "rec_streak": "最長連續天數",
+        "rec_streak_sub": "一天接一天地觀看",
+        "rec_again": "一看再看",
+        "rec_again_sub": { "other": "在 {count} 個不同的日子" },
+        "machine_big": "喔，還有一件事",
+        "machine_line": {
+          "you": "我們為你打造了一台時光機。{year} 年見。",
+          "user": "我們打造了一台時光機。{year} 年見。",
+          "server": "我們打造了一台時光機。{year} 年見。"
+        },
+        "years_eyebrow": {
+          "you": "你在螢幕前的這些年",
+          "user": "{name} 在螢幕前的這些年",
+          "server": "這台伺服器的這些年"
+        },
+        "year_show": "年度影集：《{title}》，{time}。",
+        "year_movie": "電影：《{title}》。",
+        "year_total": "那一年共看了 {time}。",
+        "outro_eyebrow_so_far": "{year}，到目前為止",
+        "outro_big": "呼，真是精彩的一年",
+        "outro_big_so_far": "這一年到現在已經很精彩",
+        "outro_line": {
+          "you": "現在，盡情享受你的榮耀吧。",
+          "user": "這就是 {name} 的一年。",
+          "server": "這就是這台伺服器的一年。"
+        },
+        "save": "儲存卡片",
+        "again": "再看一次",
+        "close": "關閉",
+        "sum_shows": "熱門影集",
+        "sum_movies": "熱門電影",
+        "sum_hours": "觀看時數",
+        "sum_viewer": "觀看個性",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "這台伺服器",
       "this_user": "這位使用者",
       "unknown_title": "未知作品",
@@ -3406,7 +3995,9 @@
       "releases": {
         "other": "{count} 個版本"
       },
-      "versions": "版本"
+      "versions": "版本",
+      "newer": "較新版本",
+      "older": "較舊版本"
     },
     "health": {
       "kind": {
@@ -3548,7 +4139,7 @@
         "available": "可觀看",
         "declined": "已拒絕",
         "failed": "失敗",
-        "removed": "已從 Seerr 消失"
+        "removed": "已消失"
       },
       "status": {
         "all": "全部",
@@ -3927,6 +4518,9 @@
         "sign_out": "登出",
         "setup_completed": "設定了 FinStats",
         "key_created": "建立了金鑰",
+        "key_changed": "變更了金鑰",
+        "key_rolled": "為金鑰更換了新的金鑰值",
+        "key_refused": "拒絕了來自不允許位址的金鑰",
         "key_revoked": "撤銷了金鑰",
         "key_used": "首次使用金鑰",
         "setting_changed": "變更了設定",
@@ -3947,6 +4541,7 @@
         "import_started": "匯入開始",
         "import_finished": "匯入完成",
         "play_deleted": "刪除了播放",
+        "plays_deleted": "刪除了匯入時誤歸他人的播放",
         "play_undeleted": "恢復了刪除的播放",
         "trash_purged": "清空了垃圾桶",
         "title_located": "定位了遺失的作品",
@@ -3967,10 +4562,13 @@
       },
       "detail": {
         "nothing": "無",
+        "quick_connect": "透過快速連線",
         "permissions_everyone": "所有人：{permissions}",
         "permissions_user": "使用者 {user}：{permissions}",
         "expires": "{when}到期",
         "key": "金鑰 {id}",
+        "key_everyone": "所有人的資料",
+        "key_me": "僅自己的資料",
         "moved": "已移到另一個執行個體",
         "target_personal": "{name}（{channel}，個人）",
         "target_server": "{name}（{channel}，伺服器）",
@@ -4048,7 +4646,7 @@
       },
       "bundled": {
         "title": "隨 FinStats 附帶",
-        "sub": "字型、地圖資料和地理位置資料庫：雖然不是程式碼，但同樣會隨附或被讀取"
+        "sub": "Preact、字型、地圖資料和地理位置資料庫：雖然不是 Rust，但同樣會隨附或被讀取"
       },
       "crates": {
         "title": "Rust crate",
@@ -4482,6 +5080,9 @@
     "updated": "{when}更新"
   },
   "finui": {
+    "button": {
+      "working": "處理中…"
+    },
     "avatar_group": {
       "and_more": "{names} 及另外 {count} 人"
     },
@@ -4547,6 +5148,18 @@
       "filter_rows": "篩選資料列",
       "none": "沒有符合的資料列。",
       "filter_placeholder": "{label}…"
+    },
+    "date_range": {
+      "custom": "自訂",
+      "title": "自訂範圍",
+      "from": "從",
+      "to": "到",
+      "days": { "other": "{count} 天" },
+      "last_day": "現在選擇最後一天。",
+      "wrong_way": "最後一天不能早於第一天。",
+      "recent": "最近使用",
+      "cancel": "取消",
+      "apply": "套用"
     },
     "date_picker": {
       "placeholder": "例如 {example}",
@@ -4646,6 +5259,13 @@
     },
     "drawer": {
       "close": "關閉"
+    },
+    "sheet": {
+      "close": "關閉"
+    },
+    "jump_bar": {
+      "previous": "上一個",
+      "next": "下一個"
     },
     "number_stepper": {
       "in_unit": "{label}，單位：{unit}",
@@ -5048,7 +5668,8 @@
       "Stability": "穩定性",
       "Fixed": "修正",
       "Removed": "移除"
-    }
+    },
+    "more": "更多更新說明會在此載入"
   },
   "welcome": {
     "title": "歡迎使用 FinStats",
@@ -5069,5 +5690,61 @@
     "done": "完成",
     "skip": "略過",
     "skip_note": "英式英文、31/01/2026、13:05、裝置的配色和 FinStats。"
+  },
+  "update": {
+    "page_title": "正在更新 FinStats",
+    "bar_label": "資料庫更新",
+    "title_running": "正在更新你的資料庫",
+    "lead_running": "FinStats {version} 為你的資料庫換上能因應未來的全新結構。這只會進行一次，完成後 FinStats 會自動開啟。",
+    "time_left": "剩餘時間",
+    "eta": {
+      "working": "計算中",
+      "note_waiting": "第一批播放搬移後就會有預估時間",
+      "about_min": "大約 {n} 分鐘",
+      "about_s": "大約 {n} 秒",
+      "seconds": "幾秒鐘",
+      "note_rate": "每秒 {n} 次播放，搬移時實際測得",
+      "note_measured": "依播放搬移的速度測得"
+    },
+    "title_done": "你的資料庫已準備好",
+    "lead_done": "每一次播放、每一部作品和每一個帳號都已在新結構中。FinStats 正在開啟。",
+    "lead_done_counted": "每一次播放、每一部作品和每一個帳號都已在新結構中。沒有任何遺漏：更新前 {n} 次播放，更新後 {n} 次。FinStats 正在開啟。",
+    "took": "花費時間",
+    "title_failed": "更新已停止。沒有遺失任何東西。",
+    "lead_failed": "你的資料庫和之前完全一樣：變更已復原，安全副本從未被動過。",
+    "failed": {
+      "disk": {
+        "title": "磁碟空間不足",
+        "body": "更新執行期間，資料資料夾需要大約 {size} 的可用空間。請釋出一些空間後再試一次，或回到你原本使用的版本。無論如何，你的記錄都完好無缺。",
+        "body_free": "更新執行期間，資料資料夾需要大約 {size} 的可用空間，而目前可用 {free}。請釋出一些空間後再試一次，或回到你原本使用的版本。無論如何，你的記錄都完好無缺。",
+        "as_much": "略大於資料庫大小"
+      },
+      "other": { "title": "有狀況讓更新停了下來", "body": "FinStats 的記錄檔會說明原因。請再試一次，或回到你原本使用的版本。無論如何，你的記錄都完好無缺。" }
+    },
+    "of": "{done} / {total}",
+    "stopped_at": "停在 {where}",
+    "stopped": "已停止",
+    "not_run": "未執行",
+    "step_of": "第 {n} 步，共 {total} 步：{name}",
+    "all_done": "全部 {total} 步已完成",
+    "stopped_step": "停在第 {n} 步，共 {total} 步：{name}",
+    "started": "{time} 開始，目前已花 {duration}",
+    "finished": "{from} 開始，{to} 完成",
+    "stopped_times": "{from} 開始，{to} 停止",
+    "min_s": "{min} 分 {s} 秒",
+    "s": "{s} 秒",
+    "note_copy": "安全副本會在任何變更之前建立。如果更新中斷，你的資料庫會維持原狀，更新會重新開始。",
+    "note_tab": "你可以關閉這個分頁。更新在伺服器上執行，你隨時回來，這個頁面都會顯示目前的進度。",
+    "note_done": "更新前的安全副本會留在你的資料資料夾中，以備你日後想要回復。",
+    "state": { "done": "完成", "running": "執行中", "waiting": "等待中", "failed": "已停止" },
+    "steps": {
+      "copy": { "name": "安全副本", "detail": "在變更任何東西之前，將資料庫複製到 pre-update-backups 資料夾" },
+      "server": { "name": "準備", "detail": "加入新結構需要的內容" },
+      "plays": { "name": "播放", "detail": "將每一次播放搬到新結構" },
+      "library": { "name": "作品與媒體庫", "detail": "將電影、單集和媒體庫搬到新結構" },
+      "accounts": { "name": "帳號", "detail": "將帳號及其所屬內容搬到新結構" },
+      "indexes": { "name": "索引", "detail": "重建讓頁面保持快速的索引" },
+      "check": { "name": "檢查", "detail": "重新清點每一次播放，確認沒有遺漏" }
+    }
   }
 }

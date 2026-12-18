@@ -1,0 +1,1 @@
+import{A as s}from"./chunk-2RAQNPWB.js";function g({size:a=24}){let o={width:a,height:a,alt:"",decoding:"async"};return s("span",{className:"brand-logo",children:[s("img",{...o,className:"brand-logo-light",src:"/assets/mark-light.svg"}),s("img",{...o,className:"brand-logo-dark",src:"/assets/mark-dark.svg"})]})}export{g as a};

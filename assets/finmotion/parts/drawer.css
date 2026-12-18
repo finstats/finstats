@@ -1,0 +1,6 @@
+/* FinMotion: drawer. A drawer slides in on glide, and a bottom sheet is held by its head. */
+.fui-drawer:not(.fui-drawer--held) { animation-duration: var(--spring-glide-dur); animation-timing-function: var(--spring-glide-curve); }
+/* Pulled up past its place, a sheet has its own colour on below it, as far as it gives (drawer.ts GIVE): shadows, each
+   within the shortest sheet's height of the one before so that no gap shows between them. */
+.fui-drawer--bottom.fui-modal:not(.fui-drawer--held) { border-width: 1px 0 0; box-shadow: 0 60px 0 var(--bg-2), 0 120px 0 var(--bg-2), 0 -18px 50px color-mix(in srgb, var(--shadow) 40%, transparent); }
+.fui-drawer[data-fm-held] > .fui-modal__head { touch-action: none; user-select: none; cursor: grab; }

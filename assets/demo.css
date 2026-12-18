@@ -1,9 +1,7 @@
-/* The demo's own marks: the word "Demo" in the status bar, and beside the name in a phone's top bar. */
-.sb-demo { gap: 6px; color: var(--text-muted); }
-.sb-demo-mark {
-  padding: 2px 5px; border-radius: var(--radius-sm);
+/* The demo's own mark: the word "Demo" beside the name, wherever the app writes it as its brand (assets/js/demo.js). */
+.demo-mark {
+  margin-inline-start: 6px; padding: 2px 5px; border-radius: var(--radius-sm);
   background: var(--accent-wash); color: var(--accent-hi);
-  font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-size: 10px;
+  font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-size: 10px; line-height: 1.4;
+  align-self: center; vertical-align: 2px; white-space: nowrap;
 }
-.topbar .sb-demo-mark { align-self: center; }
-.fui-top-bar .sb-demo-mark { vertical-align: 2px; margin-left: 4px; }

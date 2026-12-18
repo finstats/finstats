@@ -1,7 +1,7 @@
-/* FinMotion: how FinUI moves, from web/assets/finmotion in registry.json's order. */
+/* FinMotion: how FinUI moves, in registry.json's order. */
 
 /* FinMotion: the springs. The first of FinMotion's stylesheets, which a page loads after FinUI's own.
-   Four springs, each a feeling (springs.js computes them; a test holds them to it). A movement reads one whole:
+   Four springs, each a feeling (springs.ts computes them; a test holds them to it). A movement reads one whole:
    var(--spring-snap) is a duration and a curve. --fm-pace is FinUI's Motion choice (motion() reads it from --ease):
    Quick is quicker, Slow slower, Off still. */
 /* Registered, so the browser works the times out: a script reading --spring-snap-dur is told 0.433s, not calc() text. */
@@ -30,12 +30,11 @@
   :root { --fm-pace: 0 !important; }
 }
 
-/* FinMotion: tabs. One line under the row (tabs.js places it and moves it); once it is laid, FinUI's own edge under the
+/* FinMotion: tabs. One line under the row (tabs.ts places it and moves it); once it is laid, FinUI's own edge under the
    chosen tab steps aside for it. */
-.fui-tabs__list:has(> .fm-tabs__line) { position: relative; }
-.fm-tabs--lined > .fui-tabs__tab[aria-selected="true"] { border-bottom-color: transparent; }
+.fui-tabs__list[data-fm-lined] { position: relative; }
+.fui-tabs__list[data-fm-lined] > .fui-tabs__tab[aria-selected="true"] { border-bottom-color: transparent; }
 .fm-tabs__line { position: absolute; bottom: 0; height: 2px; border-radius: var(--radius-pill); background: var(--accent); pointer-events: none; }
-.fui-tabs__list:not(.fm-tabs--lined) > .fm-tabs__line { display: none; }
 
 /* FinMotion: copy. The ring that spreads from where the button was pressed. */
 .fui-copy__button:has(> .fm-copy__ring) { position: relative; overflow: hidden; }
@@ -60,9 +59,8 @@
 
 /* FinMotion: progress on film. A taller track drawn as a strip (sprocket holes along both edges, frames between) that
    slides along as the share grows; the share itself is a wash over it, ending in the accent's edge. */
-.fui-progress.fm-film { --fm-progress-at: 0; }
 .fm-film .fui-progress__track { height: 30px; border-radius: var(--radius-control); background: var(--bg-sunken); border: 1px solid var(--border); }
-.fm-progress__frames { position: absolute; inset: 0; opacity: .55;
+.fm-progress__frames { --fm-progress-at: 0; position: absolute; inset: 0; opacity: .55;
   background: repeating-linear-gradient(90deg, var(--text-faint) 0 6px, transparent 6px 16px) top / 100% 5px repeat-x,
     repeating-linear-gradient(90deg, var(--text-faint) 0 6px, transparent 6px 16px) bottom / 100% 5px repeat-x,
     repeating-linear-gradient(90deg, var(--track) 0 46px, var(--bg-sunken) 46px 48px);
@@ -70,21 +68,23 @@
   transition: background-position var(--spring-settle); }
 .fm-film .fui-progress__fill { border-radius: 0; background: color-mix(in srgb, var(--accent) 30%, transparent); border-right: 2px solid var(--accent-hi); }
 
-/* FinMotion: toast. In the region every card stands on the same foot, placed by toast.js; it turns about a point far
+/* FinMotion: toast. In the region every card stands on the same foot, placed by toast.ts; it turns about a point far
    below, so a fan is an arc. FinUI's own entrance gives way to FinMotion's. */
 .fui-toast__region > .fui-toast { position: absolute; right: 0; bottom: 0; width: 100%; transform-origin: 50% 600%; animation: none; }
 
 /* FinMotion: drawer. A drawer slides in on glide, and a bottom sheet is held by its head. */
 .fui-drawer:not(.fui-drawer--held) { animation-duration: var(--spring-glide-dur); animation-timing-function: var(--spring-glide-curve); }
-.fm-drawer__grip { touch-action: none; cursor: grab; }
-.fui-drawer--bottom.fui-modal:has(.fm-drawer__grip:active) { transition: none; }
+/* Pulled up past its place, a sheet has its own colour on below it, as far as it gives (drawer.ts GIVE): shadows, each
+   within the shortest sheet's height of the one before so that no gap shows between them. */
+.fui-drawer--bottom.fui-modal:not(.fui-drawer--held) { border-width: 1px 0 0; box-shadow: 0 60px 0 var(--bg-2), 0 120px 0 var(--bg-2), 0 -18px 50px color-mix(in srgb, var(--shadow) 40%, transparent); }
+.fui-drawer[data-fm-held] > .fui-modal__head { touch-action: none; user-select: none; cursor: grab; }
 
 /* FinMotion: modal. A dialog arrives: it rises a little and comes up to size as the page behind it dims. (A drawer slides in
    its own way.) */
 .fui-modal:not(.fui-drawer) { animation: fm-modal-arrive var(--spring-settle) both; }
 @keyframes fm-modal-arrive { from { opacity: 0; transform: translateY(10px) scale(.97); } }
 
-/* FinMotion: poster. Catching the light: the poster turns towards the pointer (poster.js), and a sheen sits where the light
+/* FinMotion: poster. Catching the light: the poster turns towards the pointer (poster.ts), and a sheen sits where the light
    would fall. */
 .fui-poster.fm-light { position: relative; }
 .fm-poster__sheen { position: absolute; inset: 0; pointer-events: none; --fm-poster-x: 50%; --fm-poster-y: 50%;
@@ -97,12 +97,16 @@
 .fm-gathers .fui-page-header__title { transform-origin: 0 50%; scale: calc(1 - .32 * var(--fm-gathered)); margin-bottom: calc(-6px * var(--fm-gathered)); }
 .fm-gathers .fui-page-header__sub { opacity: calc(1 - 1.6 * var(--fm-gathered)); max-height: calc(3em * (1 - var(--fm-gathered))); overflow: hidden; }
 
-/* FinMotion: odometer. Each digit a reel behind a window one line tall; the reel moves, the window stays. What it says is
-   text beside the reels, there for a screen reader and not for the eye. */
-.fm-odometer { --fm-odometer-line: 1.15em; display: inline-flex; font-variant-numeric: tabular-nums; }
-.fm-odometer__said { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.fm-odometer__reels { display: inline-flex; line-height: var(--fm-odometer-line); }
-.fm-odometer__col { display: inline-block; height: var(--fm-odometer-line); overflow: hidden; }
-.fm-odometer__reel { display: flex; flex-direction: column; }
-.fm-odometer__reel > span { height: var(--fm-odometer-line); text-align: center; }
-.fm-odometer__char { white-space: pre; }
+/* FinMotion: odometer. While a number rolls, its reels lie over it: each digit a reel behind a window one line tall; the
+   reel moves, the window stays. The number itself is under them all the while, unseen but there to be read, copied and laid
+   out by, so the reels' own characters are drawn by this file and are no text of the page. */
+.fm-odometer { font-variant-numeric: tabular-nums; }
+[data-fm-rolling] { position: relative; -webkit-text-fill-color: transparent; }
+.fm-odometer__reels { --fm-odometer-line: 1.15em; position: absolute; inset: 0; display: flex; align-items: center; line-height: var(--fm-odometer-line); white-space: pre; pointer-events: none; -webkit-text-fill-color: currentColor; }
+/* As wide as the character it stands for: that one is in it, unseen. */
+.fm-odometer__col { position: relative; flex: none; height: var(--fm-odometer-line); overflow: visible clip; }
+.fm-odometer__col::before { content: attr(data-char); }
+.fm-odometer__col:has(> .fm-odometer__reel)::before { visibility: hidden; }
+/* Twice round, with half a round to spare at either end: a roll may pass 0 or 9 on its way. */
+.fm-odometer__reel { position: absolute; top: 0; left: -1em; right: -1em; text-align: center; }
+.fm-odometer__reel::before { content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9\A 0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9\A 0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9"; }

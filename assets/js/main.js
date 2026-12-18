@@ -1,9 +1,1 @@
-// FinStats SPA entry point. A browser wears one of two layouts (Settings → Appearance; theme.js has marked which before
-// the first paint), and only that layout's modules are loaded: Simple mode never fetches the half of FinStats it leaves out.
-// The words come first: every page module may say t('…') as it is evaluated, so the catalogue of the language this
-// browser reads in is in use before either layout is imported.
-
-import { loadLanguage } from './i18n.js';
-
-await loadLanguage();
-import(document.documentElement.dataset.layout === 'simple' ? './simple/app.js' : './app.js');
+import"./chunks/chunk-FMVIVNHC.js";import{G as m,H as o}from"./chunks/chunk-2RAQNPWB.js";m().then(()=>document.documentElement.dataset.layout==="simple"?import("./chunks/app-L77HG3ZA.js"):import("./chunks/app-ZBJRNYRH.js")).catch(t=>{console.error(t),c()});function c(){let t=document.createElement("main"),n=document.createElement("div"),a=document.createElement("h1"),e=document.createElement("button");t.className="bare",n.className="auth-card",a.className="auth-title",a.textContent=o("boot.not_responding"),e.type="button",e.className="fui-button fui-button--primary",e.textContent=o("common.try_again"),e.addEventListener("click",()=>location.reload()),n.append(a,e),t.append(n),document.getElementById("app")?.replaceChildren(t)}

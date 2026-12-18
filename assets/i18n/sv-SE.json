@@ -111,6 +111,7 @@
     "together": "Tillsammans",
     "users": "Användare",
     "libraries": "Bibliotek",
+    "people": "Personer",
     "playback": "Uppspelning",
     "pipeline": "På väg",
     "server": "Server",
@@ -205,7 +206,19 @@
       "username_empty": "Ange ditt användarnamn i Jellyfin.",
       "wrong": "Fel användarnamn eller lösenord.",
       "admins_only": "Bara administratörer i Jellyfin kan logga in här. En administratör kan släppa in andra användare under Inställningar → Åtkomst.",
-      "too_many": "För många försök. Vänta en minut och försök sedan igen."
+      "too_many": "För många försök. Vänta en minut och försök sedan igen.",
+      "quick": {
+        "use": "Använd snabbanslutning",
+        "starting": "Hämtar en kod…",
+        "how": "Öppna menyn under din bild i Jellyfin, välj Snabbanslutning och ange den här koden.",
+        "code": "Din kod",
+        "copy": "Kopiera koden",
+        "waiting": "Väntar på godkännande i Jellyfin…",
+        "unreachable": "Det går inte att nå Jellyfin just nu. Försöker fortfarande…",
+        "expired": "Den här koden fungerar inte längre.",
+        "new_code": "Hämta en ny kod",
+        "password": "Använd ditt lösenord i stället"
+      }
     },
     "sign_out": "Logga ut"
   },
@@ -255,7 +268,7 @@
       "jellyfin": { "label": "Jellyfin", "sub": "Servern som FinStats läser från" },
       "account": { "label": "Konto", "sub": "Vem som är inloggad här, och utloggning" },
       "appearance": { "label": "Utseende", "sub": "Hur FinStats ser ut för dig" },
-      "keys": { "label": "API-nycklar", "sub": "Använd FinStats utifrån: skript och en kalender att prenumerera på" },
+      "keys": { "label": "API och MCP", "sub": "Använd FinStats utifrån: nycklar för skript, kalendrar och AI-assistenter" },
       "public": { "label": "Offentlig profil", "sub": "Dela en del av din profil via en länk, med ett kort att publicera" },
       "collection": { "label": "Insamling", "sub": "Hur noga uppspelningar följs" },
       "network": { "label": "Hemnätverk", "sub": "Vilka uppspelningar som räknas som lokala" },
@@ -314,11 +327,11 @@
       "phone_menu_help": "Hur menyn öppnas här. Sparas bara i den här webbläsaren: varje telefon och surfplatta har sitt eget val.",
       "preset": "FinUI-förinställning",
       "preset_hint": "utseende tema färger accentfärg hörnradie täthet kanter kort knappar fält tabeller meny rörelse ikoner kontrast finui förinställning kod anpassa appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast preset code customize create",
-      "preset_help": "En kod som skapats i FinUI create: färger, hörn, täthet med mera. Alla sidor använder den för dig; andra väljer sin egen.",
-      "preset_placeholder": "Ingen: FinUI som det levereras",
-      "preset_default": "Alla val står på standard: FinUI som det levereras.",
-      "preset_change": "Ändra den i FinUI create",
-      "preset_make": "Skapa en i FinUI create",
+      "preset_help": "Ändra färger, typsnitt, hörn och avstånd i FinStats, bara för dig. Designa ett utseende på FinUI:s webbplats, kopiera koden och klistra in den här.",
+      "preset_placeholder": "Klistra in en kod",
+      "preset_default": "Du använder standardutseendet.",
+      "preset_change": "Redigera utseendet",
+      "preset_make": "Designa ditt eget utseende",
       "reset": "Återställ",
       "card_sub": "Hur FinStats ser ut för dig: ditt val, ingen annans",
       "preset_axis": {
@@ -670,55 +683,230 @@
       "not_allowed": "En administratör har inte tillåtit offentliga profiler."
     },
     "keys": {
-      "scope": {
-        "full": "Allt du får se",
-        "calendar": "Bara kalenderflödet"
+      "title": "API-nycklar",
+      "card_sub": "En nyckel öppnar det du väljer, aldrig mer än du själv får se, och slutar fungera i samma stund som din åtkomst gör det",
+      "keys_hint": "token bearer skript curl kalender ics prenumerera återkalla förnya behörigheter",
+      "make": "Skapa en nyckel",
+      "make_hint": "skapa ny token kalender mall behörigheter",
+      "all": "Alla nycklar",
+      "opens_more": { "one": "{list} och {count} till", "other": "{list} och {count} till" },
+      "list": "{list} och {last}",
+      "col": {
+        "permissions": "Behörigheter",
+        "status": "Status"
       },
-      "scope_help": {
-        "full": "{scope}: samma som när du är inloggad, för skript och andra verktyg.",
-        "calendar": "{scope}: en nyckel som du tryggt kan lägga i en prenumerationsadress."
+      "import": {
+        "title": "Importera behörigheter",
+        "help": "Klistra in det som exporterades från en nyckel, eller välj filen. Inget skapas än: formuläret fylls i.",
+        "text": "Exporterade behörigheter",
+        "file": "Välj en fil…",
+        "go": "Fyll i formuläret",
+        "bad": "Det där är inte en export av en nyckels behörigheter.",
+        "left_out": "Utelämnade, eftersom du inte kan ge dem till en nyckel eller de är okända här: {list}.",
+        "filled": "Ifyllt från det du importerade. Ändra det du vill."
       },
-      "expiry": {
-        "never": "Aldrig",
+      "export": {
+        "menu": "Exportera behörigheter…",
+        "button": "Exportera…",
+        "title": "Behörigheterna för ”{name}”",
+        "help": "Vad nyckeln får göra, vems data och varifrån. Aldrig dess hemlighet, så den är säker att spara och dela.",
+        "download": "Ladda ner"
+      },
+      "template": {
+        "save_menu": "Spara som mall…",
+        "title": "Spara som mall",
+        "name": "Mallens namn",
+        "help": "Den sparar behörigheterna och vems data, så att nya nycklar kan börja därifrån. En med samma namn ersätts.",
+        "save": "Spara mallen",
+        "saved": "”{name}” är sparad som mall.",
+        "remove": "Ta bort mallen {name}",
+        "remove_title": "Ta bort mallen ”{name}”?",
+        "remove_text": "Nycklar som skapats från den förblir som de är.",
+        "remove_yes": "Ta bort",
+        "removing": "Tar bort…",
+        "nothing": "Inget du kan ge en nyckel nu"
+      },
+      "about": {
+        "opens": "Vad den öppnar",
+        "whose": "Vems data",
+        "from": "Var den får användas från",
+        "when": "När den fungerar"
+      },
+      "whose": {
+        "me": "Bara dina egna data",
+        "me_help": "Dina uppspelningar, dina siffror, dina förfrågningar",
+        "everyone": "Allas data",
+        "everyone_help": "Allt du får se om alla som tittar här",
+        "theirs": "Bara data om {name}",
+        "only_me": "Bara dina egna data. En nyckel för allas data kräver behörighet att se allas aktivitet, och den har du inte.",
+        "only_me_now": "Den här nyckeln skapades för allas data, som du inte längre får se. Sparar du den nu gäller den dina egna."
+      },
+      "from": {
+        "anywhere": "Varifrån som helst",
+        "allow": "Bara från {list}",
+        "deny": "Varifrån som helst utom {list}",
+        "both": "Bara från {allow}, men inte från {deny}"
+      },
+      "when": {
+        "always": "Från och med nu, tills du återkallar den",
+        "from": "Från {from}, tills du återkallar den",
+        "until": "Från och med nu, till och med {to}",
+        "between": "Från {from} till och med {to}"
+      },
+      "state": {
+        "expired": "Utgången",
+        "expired_why": "Den slutade fungera {when}. Redigera den för att ge den ett nytt slut, eller återkalla den.",
+        "waiting": "Inte börjat",
+        "waiting_why": "Den nekas till {when} ({until}).",
+        "lost": "Öppnar mindre",
+        "lost_all": "Öppnar ingenting",
+        "lost_why_me": "Du har inte längre {list}, så den här nyckeln öppnar det inte heller.",
+        "lost_why_them": "{name} har inte längre {list}, så den här nyckeln öppnar det inte heller.",
+        "lost_everyone": "Bara egna data",
+        "lost_everyone_me": "Du får inte längre se allas aktivitet, så den här nyckeln läser bara dina egna data.",
+        "lost_everyone_them": "{name} får inte längre se allas aktivitet, så den här nyckeln läser bara data om {name}.",
+        "active": "Aktiv"
+      },
+      "by_you": "Du",
+      "made_when": "Skapad {when}",
+      "used_when": "Senast använd {when}",
+      "used_from": "Senast använd {when} från {ip}",
+      "never_used": "Aldrig använd",
+      "expires_when": "Går ut {when}",
+      "no_end": "Inget slut",
+      "actions_for": "Åtgärder för {name}",
+      "edit": "Redigera",
+      "look": "Se vad den öppnar",
+      "roll_ask": "Förnya…",
+      "roll": "Förnya nyckeln",
+      "rolling": "Förnyar…",
+      "roll_title": "Förnya ”{name}”?",
+      "roll_text": "Nyckeln får en ny hemlighet och behåller allt annat. Den gamla slutar fungera direkt, så det som använder den stannar tills det får den nya.",
+      "revoke_ask": "Återkalla…",
+      "revoke": "Återkalla",
+      "revoking": "Återkallar…",
+      "revoke_title": "Återkalla ”{name}”?",
+      "revoke_text": "Det som använder den stannar direkt, och den går inte att få tillbaka.",
+      "revoke_text_theirs": "Nyckeln tillhör {name}. Det som använder den stannar direkt, och den går inte att få tillbaka.",
+      "revoked": "”{name}” är återkallad.",
+      "saved": "”{name}” är sparad. Den fungerar som du ställde in den, från och med nu.",
+      "none_yet": "Inga nycklar än",
+      "none_why": "En nyckel låter ett skript, en kalender eller en AI-assistent läsa FinStats utan ditt lösenord.",
+      "foot": "{mine} av dina, högst {max}. FinStats sparar bara en hash av en nyckel, lägger den aldrig i en säkerhetskopia, och ingen nyckel kan skapa eller ändra nycklar.",
+      "foot_full": "{mine} av dina, och {max} är det mesta: återkalla en för att skapa en ny.",
+      "full": "Du har redan {max} nycklar, vilket är det mesta. Återkalla en först, annars nekas den nya.",
+      "gone": "Ingen sådan nyckel",
+      "gone_why": "Den kan ha återkallats.",
+      "theirs_sub": "En nyckel som tillhör {name}. Bara ägaren kan ändra den; du får återkalla den.",
+      "start": {
+        "title": "Vad ska nyckeln användas till?",
+        "sub": "Börja med en av dem här och ändra det du vill, eller börja från noll.",
+        "none": "Börja från noll",
+        "none_what": "Välj själv allt den får öppna",
+        "templates": "Mallar",
+        "use": "Använd mallen",
+        "custom": "Egen nyckel",
+        "begin": "Kom igång",
+        "saved": "Dina mallar",
+        "import": "Importera behörigheter",
+        "import_what": "Från en export av en nyckel, här eller i en annan FinStats",
+        "import_do": "Importera…"
+      },
+      "form": {
+        "title": "Din nyckel",
+        "from_template": "Ifylld från ”{name}”. Ändra det du vill.",
+        "edit_title": "Ändra ”{name}”",
+        "edit_sub": "Nyckeln är densamma: inget som använder den behöver en ny."
+      },
+      "name": "Namn",
+      "name_placeholder": "Skärmen i köket, kalendern i mobilen…",
+      "name_help": "Så att du känner igen den när du städar.",
+      "name_missing": "Ge nyckeln ett namn.",
+      "row": {
+        "help": "Läsa är att titta; Redigera är att ändra också. Allt som inte står i listan förblir stängt.",
+        "what": "Behörighet {n}",
+        "level": "Vad nyckeln får göra med {name}",
+        "choose": "Välj…",
+        "add": "Lägg till en till",
+        "added": "Rad {n} tillagd. Välj vad den öppnar.",
+        "remove": "Ta bort",
+        "remove_named": "Ta bort {name}",
+        "removed": "{name} borttagen.",
+        "none": "Välj minst en sak som nyckeln får öppna.",
+        "empty": "Välj vad den här raden öppnar, eller ta bort den.",
+        "not_held": "Du har inte längre det här själv, så det öppnar ingenting. Ta bort det för att spara nyckeln.",
+        "needs_everyone": "{name} gäller hela servern, så nyckeln måste gälla allas data.",
+        "make_everyone": "Låt den gälla alla",
+        "now_everyone": "Nyckeln gäller nu allas data.",
+        "area": "Område",
+        "permission": "Behörighet",
+        "access": "Åtkomst",
+        "area_n": "Område för behörighet {n}"
+      },
+      "calendar_locked": "En kalendernyckel förblir en kalendernyckel. Dess hemlighet står i en adress som andra kan ha sett, så den kan aldrig öppna mer. Skapa en annan nyckel för allt annat.",
+      "calendar_alone": "Med bara kalendern får nyckeln stå i adressen som din kalender prenumererar på. Av samma skäl kan den aldrig få mer senare.",
+      "address": {
+        "help": "Ingenting här betyder varifrån som helst. En adress (192.168.1.40) eller ett intervall (192.168.1.0/24).",
+        "label": "Adress {n}",
+        "op": "Hur adress {n} räknas",
+        "is_in": "Är i",
+        "is_not_in": "Är inte i",
+        "add": "Lägg till en adress",
+        "remove": "Ta bort adress {n}",
+        "operator": "Operator",
+        "value": "Adress eller adressintervall"
+      },
+      "length": {
+        "label": "Hur länge den fungerar",
         "d30": "30 dagar",
         "d90": "90 dagar",
-        "year": "Ett år"
+        "year": "Ett år",
+        "never": "Tills den återkallas",
+        "day": "Till en dag"
       },
-      "keys_hint": "nyckel token bearer skript curl kalender ics prenumerera återkalla script calendar subscribe revoke",
-      "make": "Skapa en nyckel",
-      "make_hint": "skapa ny token kalenderflöde create new calendar feed",
-      "card_sub": "En nyckel gör det du får göra, inget mer, och slutar fungera samma stund som din åtkomst gör det",
-      "new_key": "Din nya nyckel ”{name}”",
-      "shown_once": "Visas en gång. Kopiera den nu; FinStats sparar bara en hash av den.",
-      "copy_key": "Kopiera nyckel",
-      "subscribe": "Prenumerera på den här adressen i din kalender. Den öppnar flödet och inget annat.",
-      "copy_address": "Kopiera adress",
-      "no_public_url": "FinStats känner inte till sin egen adress än, så den här fungerar bara inifrån. Ange den under Aviseringar för en länk som fungerar från telefonen.",
-      "send_as": "Skicka den som {header} med varje begäran.",
-      "done": "Klar",
-      "name": "Namn",
-      "name_placeholder": "Skript på laptopen, kalender i telefonen…",
-      "expires": "Upphör",
-      "what_it_opens": "Vad den öppnar",
-      "everything": "Allt",
-      "calendar_only": "Bara kalender",
-      "calendar": "Kalender",
-      "name_missing": "Ge nyckeln ett namn.",
+      "starts": "Första dagen",
+      "ends": "Sista dagen",
+      "ends_missing": "Välj den sista dagen, eller låt den fungera tills du återkallar den.",
+      "ends_past": "Den dagen är förbi. Välj en senare, eller låt nyckeln fungera tills du återkallar den.",
+      "ends_before": "Den sista dagen är före den första.",
+      "to_summary": "Se över",
+      "summary": {
+        "sub": "Det här är allt nyckeln blir. Inget är skapat än.",
+        "edit_sub": "Så här blir nyckeln. Inget är ändrat än.",
+        "added": "Ny",
+        "removed": "Borttagen",
+        "changed": "Ändrad",
+        "never_more": "En nyckel kan aldrig mer än du. Förlorar ägaren en behörighet förlorar alla ägarens nycklar den också.",
+        "make": "Skapa nyckeln",
+        "save": "Spara ändringarna",
+        "back": "Ändra något"
+      },
       "making": "Skapar…",
-      "col_opens": "Öppnar",
-      "col_owner": "Ägare",
-      "col_made": "Skapad",
-      "col_last_used": "Senast använd",
-      "col_actions": "Åtgärder",
-      "revoke_confirm": "Återkalla den? Allt som använder den slutar fungera direkt.",
-      "revoking": "Återkallar…",
-      "revoke": "Återkalla",
-      "revoke_ask": "Återkalla…",
-      "you": "(du)",
-      "from_ip": "från {ip}",
-      "expired": "har upphört",
-      "none_yet": "Inga nycklar än.",
-      "foot": "Du har {mine}, högst {max}. En nyckel sparas bara som en hash, ingår aldrig i en säkerhetskopia och kan inte själv skapa eller återkalla nycklar."
+      "fresh": {
+        "made": "”{name}” är skapad",
+        "rolled": "”{name}” har fått en ny nyckel",
+        "once": "Kopiera den nu: den visas bara den här gången, och FinStats sparar inget den går att läsa ur",
+        "done": "Jag har kopierat den",
+        "subscribe": "Låt din kalender prenumerera på den här adressen",
+        "subscribe_help": "Den öppnar kalendern och inget annat.",
+        "try": "Prova den",
+        "try_help": "Svaret säger vad nyckeln får göra.",
+        "try_later": "Den nekas till {when}. Därefter säger svaret vad nyckeln får göra."
+      },
+      "copy_key": "Kopiera nyckeln",
+      "copy_address": "Kopiera adressen",
+      "no_public_url": "FinStats känner inte till sin egen adress än, så den här fungerar bara inifrån. Ange den under Aviseringar för en länk som fungerar från telefonen."
+    },
+    "mcp": {
+      "title": "MCP-server",
+      "sub": "Låt en AI-assistent svara på frågor om vad som tittas på här",
+      "hint": "mcp ai assistent claude model context protocol llm chatgpt",
+      "what": "Assistenten loggar in med en av nycklarna ovan och ser bara det nyckeln öppnar. Det den läser går till företaget bakom assistenten.",
+      "make": "Skapa en nyckel för en assistent",
+      "address": "Adress",
+      "claude": "Claude Code",
+      "others": "Andra assistenter",
+      "copy_claude": "Kopiera kommandot"
     },
     "network": {
       "lookup": "Känn igen min egen offentliga adress",
@@ -815,6 +1003,10 @@
         "geoip": {
           "name": "Geolokaliseringsdatabas",
           "what": "Laddar ner DB-IP:s kostnadsfria stadsfil när en nyare månad har kommit (cirka 60 MB). Placerar adresser på sidan Säkerhet"
+        },
+        "people_images": {
+          "name": "Hämta saknade porträtt",
+          "what": "Ber Jellyfin ladda ner en bild till varje person i dina bibliotek som saknar en. Det enda FinStats ändrar i Jellyfin; bara för administratörer"
         },
         "import": {
           "name": "Import från Jellystat",
@@ -949,7 +1141,9 @@
       },
       "result": {
         "plays_imported": "Importerade uppspelningar",
+        "plays_extended": "Fortsatta sedan dess, tid tillagd",
         "plays_skipped": "Fanns redan",
+        "unreadable_rows": "Kunde inte läsas",
         "users": "Användare",
         "libraries": "Bibliotek",
         "items": "Filmer, serier och spår",
@@ -989,6 +1183,9 @@
       "see_stats": "Se din statistik",
       "failed": "Importen misslyckades: {error}",
       "unknown_error": "okänt fel",
+      "misplaced": { "one": "{count} uppspelning i den här säkerhetskopian finns här även hos någon annan, från en import där den Plex-användaren var kopplad till en annan person. Från papperskorgen kan den tas tillbaka i 30 dagar.", "other": "{count} uppspelningar i den här säkerhetskopian finns här även hos någon annan, från en import där den Plex-användaren var kopplad till en annan person. Från papperskorgen kan de tas tillbaka i 30 dagar." },
+      "misplaced_trash": "Flytta till papperskorgen",
+      "misplaced_keep": "Behåll dem",
       "nothing_half": "Inget blev halvimporterat. Kontrollera att filen är en oförändrad säkerhetskopia från {name} och ladda sedan upp den igen.",
       "upload_failed": "Uppladdningen misslyckades: {error}",
       "connect_wires": "Koppla kablarna",
@@ -1491,33 +1688,148 @@
     "auth": {
       "bearer_form": "Använd `Authorization: Bearer <key>`",
       "sign_in_to_continue": "Logga in för att fortsätta",
-      "calendar_key_only": "Den här nyckeln öppnar bara kalenderflödet",
-      "feed_key_in_address": "Bara en kalendernyckel får stå i flödets adress. Skicka alla andra nycklar i Authorization-huvudet",
+      "key_lacks": "Det får den här nyckeln inte göra. Den behöver behörigheten {permission}",
+      "key_address": "Den här nyckeln får inte användas från den här adressen",
+      "feed_key_in_address": "Bara en nyckel som öppnar kalenderprenumerationen och inget annat får stå i dess adress. Skicka alla andra nycklar i Authorization-huvudet",
       "feed_needs_key": "Det här flödet kräver en nyckel: lägg till ?key=… i adressen",
       "too_many_attempts": { "one": "För många inloggningsförsök. Försök igen om {count} minut.", "other": "För många inloggningsförsök. Försök igen om {count} minuter." },
       "not_connected": "FinStats är inte anslutet till Jellyfin än",
       "enter_username": "Ange ditt användarnamn i Jellyfin",
       "wrong_password": "Fel användarnamn eller lösenord",
+      "not_signed_in": "Fel användarnamn eller lösenord. Är du säker på att det stämmer, vänta en minut och försök igen",
       "unreachable": "Kunde inte nå Jellyfin för att kontrollera din inloggning",
+      "quick_off": "Snabbanslutning är avstängd i Jellyfin. Logga in med ditt lösenord",
+      "quick_gone": "Den koden har gått ut. Hämta en ny",
+      "quick_busy": "För många koder väntar redan. Vänta några minuter, eller logga in med ditt lösenord",
       "home_only": "Jellyfin låter dig bara logga in från hemnätverket.",
       "no_access": "Du har inte fått åtkomst till FinStats. En administratör i Jellyfin kan släppa in dig under Inställningar.",
       "setup_code": "Det är inte installationskoden i FinStats logg",
       "already_set_up": "FinStats är redan konfigurerat",
       "not_admin": "Det kontot är inte administratör i Jellyfin. Konfigurera FinStats med ett administratörskonto."
     },
+    "grants": {
+      "level": {
+        "read": "Läsa",
+        "edit": "Redigera"
+      },
+      "area": {
+        "watching": "Tittande",
+        "library": "Bibliotek",
+        "pipeline": "På väg",
+        "yours": "Personligt",
+        "server": "Server",
+        "administration": "Administration"
+      },
+      "group": {
+        "now_playing": "Spelas nu",
+        "activity": "Aktivitet",
+        "statistics": "Statistik",
+        "recap": "Återblick",
+        "library": "Bibliotek",
+        "health": "Bibliotekshälsa",
+        "upcoming": "Kommer snart",
+        "calendar": "Kalenderprenumeration",
+        "requests": "Önskemål",
+        "downloads": "Nedladdningar",
+        "watchlist": "Min lista",
+        "profile": "Profil och utseende",
+        "notifications": "Aviseringar",
+        "keys": "API-nycklar",
+        "server": "Server",
+        "addresses": "Nätverksadresser",
+        "security": "Säkerhet",
+        "tasks": "Uppgifter",
+        "settings": "Inställningar",
+        "imports": "Import",
+        "connections": "Anslutningar",
+        "backups": "Säkerhetskopior",
+        "audit": "Granskning",
+        "access": "Användarnas åtkomst"
+      },
+      "read": {
+        "now_playing": "Det som spelas just nu",
+        "activity": "Uppspelningar och deras tidslinjer",
+        "statistics": "Uppspelningar och visningstid i siffror och diagram, och vilka som tittar",
+        "recap": "Ett år i återblick, med korten",
+        "library": "Bibliotek, titlar, personer och deras bilder",
+        "health": "Det som saknas eller är fel i biblioteken, med filsökvägar",
+        "upcoming": "Avsnitt och filmer på väg från Sonarr och Radarr",
+        "calendar": "Det flöde en kalenderapp prenumererar på, med det som kommer snart",
+        "requests": "Det som har önskats i Seerr, och hur långt det har kommit",
+        "downloads": "Det som laddas ned nu, och det som har laddats ned tidigare",
+        "watchlist": "Din egen lista",
+        "profile": "Ditt eget utseende och din offentliga profil",
+        "notifications": "Mottagare av aviseringar, och vad som har skickats till dem",
+        "keys": "Listan över API-nycklar, aldrig själva nycklarna",
+        "server": "Jellyfin-servern: enheter, diskar, logg och filsökvägar",
+        "addresses": "IP-adresser, enhets-id:n och om något spelades hemma, överallt där de visas",
+        "security": "Var folk tittar ifrån, och säkerhetsvarningarna",
+        "tasks": "De schemalagda uppgifterna, och hur de gick",
+        "settings": "Inställningarna i FinStats",
+        "imports": "En import som väntar på att kopplas till dina användare",
+        "connections": "Allt FinStats ansluter till, med adresserna",
+        "backups": "Säkerhetskopiorna, som innehåller allas hela historik",
+        "audit": "Vem som gjorde vad i FinStats",
+        "access": "Vad var och en får göra, och vilka som har en offentlig profil"
+      },
+      "edit": {
+        "activity": "Flytta uppspelningar till papperskorgen, och hämta tillbaka dem",
+        "library": "Knyta uppspelningar till den titel de hör till, när Jellyfin har tappat bort den",
+        "health": "Avfärda fynd, och hämta tillbaka dem",
+        "watchlist": "Lägga till och ta bort titlar, och markera dem som sedda",
+        "profile": "Ändra ditt utseende",
+        "notifications": "Skicka ett test till en mottagare",
+        "security": "Öppna varningar igen, och ladda ned platsdatabasen",
+        "tasks": "Köra uppgifter, och ändra när de körs",
+        "settings": "Ändra inställningarna i FinStats, utom vilka som släpps in",
+        "imports": "Importera historik från Jellystat, Streamystats och Tautulli",
+        "backups": "Göra en säkerhetskopia"
+      },
+      "template": {
+        "calendar": "Kalender",
+        "dashboard": "Instrumentpanel",
+        "assistant": "AI-assistent",
+        "monitoring": "Övervakning",
+        "backup": "Skript för säkerhetskopior",
+        "read_all": "Läsa allt",
+        "everything": "Allt"
+      },
+      "template_what": {
+        "calendar": "För en kalenderapp som prenumererar på det som kommer snart",
+        "dashboard": "För Home Assistant, Homepage och liknande: det som spelas, siffror och det som kommer snart",
+        "assistant": "För en assistent som svarar på frågor om det du har sett",
+        "monitoring": "För ett skript som håller ett öga på servern, dess uppgifter och biblioteken",
+        "backup": "För ett skript som gör säkerhetskopior och hämtar dem",
+        "read_all": "Allt du själv får se, och inga ändringar",
+        "everything": "Allt en nyckel kan göra, så långt du själv får göra det"
+      }
+    },
     "keys": {
-      "session_only": "Logga in för att hantera nycklar; en nyckel kan inte skapa eller återkalla nycklar",
       "session_needed": "Logga in för att göra detta; en nyckel kan inte göra det",
       "name": "Ge nyckeln ett namn på högst 60 tecken",
-      "expiry": "En giltighetstid är 1 till 3650 dagar",
-      "scope": "Omfånget är `full` eller `calendar`",
-      "too_many": "Du har redan {max} nycklar; återkalla en först"
+      "too_many": "Du har redan {max} nycklar; återkalla en först",
+      "unknown_permission": "Behörigheten `{name}` finns inte",
+      "no_permission": "Välj minst en behörighet",
+      "people": "Ange vems data nyckeln läser: `me` eller `everyone`",
+      "not_everyone": "Du får inte se allas data, så det får inte din nyckel heller",
+      "not_yours": "Du kan inte ge en nyckel ”{permission}”, eftersom du inte har det själv",
+      "needs_everyone": "”{permission}” gäller alla, så nyckeln måste gälla allas data",
+      "ranges": "En lista rymmer högst {max} adresser",
+      "bad_address": "”{address}” är inte en adress. Skriv en som 192.168.1.10, eller ett intervall som 192.168.1.0/24",
+      "bad_prefix": "”{address}” är inte ett intervall. Talet efter snedstrecket är högst 32, eller 128 för IPv6",
+      "ended": "Välj ett slut som ännu inte har passerat",
+      "ends_first": "Nyckeln måste sluta efter att den börjar",
+      "too_far": "Välj en tidpunkt inom tio år",
+      "maker_only": "Bara den som skapade en nyckel kan ändra den. Du kan återkalla den",
+      "calendar_stays": "Den här nyckelns adress finns i en kalender, så den kan bara öppna kalenderprenumerationen. Skapa en annan nyckel för allt annat",
+      "send_one": "Skicka nyckeln du vill kontrollera i Authorization-huvudet",
+      "template_name": "Ge mallen ett namn på högst 60 tecken",
+      "too_many_templates": "Du har redan {max} mallar; ta bort en först"
     },
     "appearance": {
       "unknown_preset": "`{preset}` motsvarar ingen förinställning i FinUI: en kod är en bokstav eller siffra per val, till exempel 0101"
     },
     "public": {
-      "session_only": "Logga in för att publicera en profil; en nyckel kan inte göra något offentligt",
       "not_allowed": "En administratör har inte tillåtit offentliga profiler på den här servern",
       "page_title": "En profil i FinStats",
       "page_title_named": "{name} på FinStats",
@@ -1703,13 +2015,13 @@
         "nov": "november",
         "dec": "december"
       },
-      "evenings_word": {"one": "kväll i sällskap", "other": "kvällar i sällskap"},
+      "evenings_word": { "one": "kväll i sällskap", "other": "kvällar i sällskap" },
       "together_line": "{hours} h tillsammans · {percent} % av ditt tittande",
       "together_top": "Det som samlade folk mest",
       "evenings": { "one": "{count} kväll", "other": "{count} kvällar" },
       "finished": { "one": "{count} serie sedd till slutet", "other": "{count} serier sedda till slutet" },
       "left_for_later": { "one": "och {count} serie sparad till senare", "other": "och {count} serier sparade till senare" },
-      "requests_word": {"one": "önskemål", "other": "önskemål"},
+      "requests_word": { "one": "önskemål", "other": "önskemål" },
       "arrived": "{count} kom till servern",
       "watched": "{count} sedda",
       "more_than": "{percent} % mer än {year}",
@@ -1822,6 +2134,12 @@
       "hours": { "one": "{count} timme", "other": "{count} timmar" },
       "minutes": { "one": "{count} minut", "other": "{count} minuter" }
     },
+    "portraits": {
+      "progress": "Ber Jellyfin om porträtt: {done} av {total}",
+      "none_missing": "Alla personer har redan ett porträtt",
+      "done": "Nedladdade porträtt: {downloaded}. Ingen bild någonstans: {none}. Inget svar: {failed}.",
+      "gave_up": "Jellyfin avvisade de första {count} personerna i rad, så jobbet stoppades: {error}"
+    },
     "sync": {
       "starting": "Startar…",
       "writing_backup": "Skriver säkerhetskopia",
@@ -1855,6 +2173,7 @@
       "server_read_without_plugins": { "one": "{count} enhet; tilläggen gick inte att läsa", "other": "{count} enheter; tilläggen gick inte att läsa" },
       "reading_watched": "Läser vad {name} har sett",
       "userdata_read": { "one": "{count} spelat objekt eller favorit", "other": "{count} spelade objekt eller favoriter" },
+      "not_read": "”{name}” kunde inte läsas: {error}",
       "userdata_refused": { "one": "Jellyfin returnerade {count} spelat objekt eller favorit för {name} där FinStats har {current}. Vägrar rensa de som saknas: det ser ut som en ändring i Jellyfin eller en dålig läsning. Inget ändrades.", "other": "Jellyfin returnerade {count} spelade objekt eller favoriter för {name} där FinStats har {current}. Vägrar rensa de som saknas: det ser ut som en ändring i Jellyfin eller en dålig läsning. Inget ändrades." },
       "userdata_repeated": "Jellyfin svarade med samma sida av {name}s spelade objekt och favoriter igen. Deras markeringar behölls som de var: det ser ut som en ändring i Jellyfin eller en proxy i vägen."
     },
@@ -2267,6 +2586,10 @@
       "containers": "Containrar",
       "subtitles": "Undertexter",
       "selected_subtitle": "Valt undertextspråk",
+      "original_title": "Originalspråk",
+      "original_sub": "Det valda ljudspåret bredvid språket titeln gjordes på",
+      "original_yes": "På originalspråket",
+      "original_no": "På ett annat språk",
       "off": "Av",
       "mono": "Mono",
       "stereo": "Stereo",
@@ -2347,7 +2670,8 @@
         "DirectPlayError": "Fel vid direktuppspelning",
         "VideoRangeTypeNotSupported": "Videons omfångstyp stöds inte",
         "VideoCodecTagNotSupported": "Videokodekens tagg stöds inte",
-        "StreamCountExceedsLimit": "Antalet strömmar överskrider gränsen"
+        "StreamCountExceedsLimit": "Antalet strömmar överskrider gränsen",
+        "VideoRotationNotSupported": "Videorotation stöds inte"
       }
     },
     "together": {
@@ -2560,6 +2884,7 @@
       "next_episodes": "Nästa avsnitt",
       "coming_releases": "Kommande släpp",
       "from_arr": "Från Sonarr och Radarr",
+      "original_language": "Original",
       "of_episodes": { "one": "{seen} av {count} avsnitt", "other": "{seen} av {count} avsnitt" },
       "n_more": "+{count} till",
       "by_episode": "per avsnitt",
@@ -2703,6 +3028,26 @@
       "local": "Lokalt",
       "remote": "Fjärr"
     },
+    "people": {
+      "sub": "Alla som krediteras i dina bibliotek: skådespelare och regissörer",
+      "find": "Hitta en person",
+      "find_aria": "Hitta en person efter namn",
+      "sort_by": "Sortera efter",
+      "sort": {
+        "name": "Namn",
+        "titles": "Flest titlar"
+      },
+      "kind_label": "Roll",
+      "all": "Alla",
+      "actors": "Skådespelare",
+      "directors": "Regissörer",
+      "actor_director": "Skådespelare och regissör",
+      "count": { "one": "{count} person", "other": "{count} personer" },
+      "no_match_title": "Ingen matchar",
+      "no_match_sub": "Prova ett annat namn, eller alla.",
+      "nobody_title": "Ingen här än",
+      "nobody_sub": "De medverkande kommer med nästa läsning av biblioteket."
+    },
     "person": {
       "page_title": "Person",
       "titles_in_library": { "one": "{count} titel i biblioteket", "other": "{count} titlar i biblioteket" },
@@ -2809,6 +3154,250 @@
       "movie_sittings": { "one": "Film · sedd vid {count} tillfälle", "other": "Film · sedd vid {count} tillfällen" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "Spela upp ditt {year}",
+          "user": "Spela upp {year} för {name}",
+          "server": "Spela upp serverns {year}"
+        },
+        "play_button_last12": {
+          "you": "Spela upp dina senaste 12 månader",
+          "user": "Spela upp de senaste 12 månaderna för {name}",
+          "server": "Spela upp serverns senaste 12 månader"
+        },
+        "you_fallback": "du",
+        "story_aria": "{year} på skärmen",
+        "mute": "Stäng av ljudet",
+        "unmute": "Slå på ljudet",
+        "volume": "Volym",
+        "close_story": "Stäng berättelsen",
+        "prev": "Föregående bild",
+        "next": "Nästa bild",
+        "hint_tap": "Tryck för att fortsätta",
+        "hint_click": "Klicka eller tryck på → för att fortsätta",
+        "theme": "ledmotiv",
+        "close_list": "Stäng listan",
+        "intro_title": {
+          "you": "Redo, {name}?",
+          "user": "Året för {name}",
+          "server": "Året för {name}"
+        },
+        "intro_line": "{year} på skärmen. Gå vidare när du är redo.",
+        "intro_line_so_far": "{year} på skärmen, hittills. Gå vidare när du är redo.",
+        "first_eyebrow": {
+          "you": "Vi börjar från början",
+          "user": "Det började från början",
+          "server": "Det började från början"
+        },
+        "first_when": "{day} kl. {time}",
+        "first_title": {
+          "you": "Det första du såg {year}",
+          "user": "Det första {name} såg {year}",
+          "server": "Det första som spelades på servern {year}"
+        },
+        "first_title_last12": {
+          "you": "Det första du såg de senaste 12 månaderna",
+          "user": "Det första {name} såg de senaste 12 månaderna",
+          "server": "Det första som spelades på servern de senaste 12 månaderna"
+        },
+        "praise": {
+          "0": "Värmer upp",
+          "1": "Nu rullar det",
+          "2": "Snyggt",
+          "3": "Imponerande",
+          "4": "Anmärkningsvärt",
+          "5": "Häpnadsväckande"
+        },
+        "hours_title": {
+          "you": "Du såg mycket i år",
+          "user": "{name} såg mycket i år",
+          "server": "Servern spelade mycket i år"
+        },
+        "hours_kept": "Vi räknade.",
+        "hours_unit": "timmar sedda",
+        "hours_days": "Det är {days} dagar framför skärmen utan paus, fördelat på {active} av året.",
+        "hours_spread": "Fördelat på {active} av året.",
+        "days_n": { "one": "{count} dag", "other": "{count} dagar" },
+        "month_eyebrow": {
+          "you": "Din största månad",
+          "user": "Den största månaden för {name}",
+          "server": "Serverns största månad"
+        },
+        "month_title": "Det blev {month}",
+        "month_hour": "Den mest belastade timmen: {hour}.",
+        "month_day": "Den största dagen: {day}, med {time} framför skärmen.",
+        "era_eyebrow": {
+          "you": "Hur gammalt är det du såg?",
+          "user": "Hur gammalt är det {name} såg?",
+          "server": "Hur gammalt är det som spelades här?"
+        },
+        "era_title": "Gjort i {era}",
+        "era_name": {
+          "early": "början av {decade}",
+          "mid": "mitten av {decade}",
+          "late": "slutet av {decade}"
+        },
+        "decade_short": "{n}-talet",
+        "decade_long": "{n}-talet",
+        "era_moved": "Under året gick det från {from} till {to}.",
+        "era_oldest": "Den äldsta titeln: {title} ({year}).",
+        "genres_count": { "one": "{count} genre i år", "other": "{count} genrer i år" },
+        "genres_big": {
+          "you": "Dina toppgenrer",
+          "user": "Toppgenrer för {name}",
+          "server": "Serverns toppgenrer"
+        },
+        "genres_tap": "Tryck på en för att höra dess ledmotiv.",
+        "genres_row": "{title} · tryck för att lyssna",
+        "persona_intro": {
+          "you": "Du och skärmen hade kemi",
+          "user": "Varje tittare är en typ",
+          "server": "Varje tittare är en typ"
+        },
+        "persona_ask": "Så vilken sorts tittare blev det?",
+        "persona_eyebrow": {
+          "you": "Din tittarpersonlighet",
+          "user": "Tittarpersonlighet för {name}",
+          "server": "Serverns tittarpersonlighet"
+        },
+        "persona_big": {
+          "you": "Du var årets {persona}",
+          "user": "{name} var årets {persona}",
+          "server": "Servern var årets {persona}"
+        },
+        "persona_more": "{share} mer än året innan.",
+        "persona_less": "{share} mindre än året innan.",
+        "shows_n": { "one": "{count} serie", "other": "{count} serier" },
+        "shows_big": {
+          "you": "{shows} höll dig sällskap",
+          "user": "{shows} höll {name} sällskap",
+          "server": "{shows} höll servern sysselsatt"
+        },
+        "countdown_cue": "Men en höjde sig över alla andra. Nu räknar vi ner.",
+        "cd_first": "Först sedd {day}. {episodes} totalt.",
+        "cd_weeks": "{weeks} i rad. Tekniskt sett är det en vana.",
+        "cd_month": "{episodes}, flest i {month}.",
+        "weeks_n": { "one": "{count} vecka", "other": "{count} veckor" },
+        "show_of_year": {
+          "you": "Årets serie för dig",
+          "user": "Årets serie för {name}",
+          "server": "Årets serie på servern"
+        },
+        "shows_list": {
+          "you": "Dina toppserier",
+          "user": "Toppserier för {name}",
+          "server": "Serverns toppserier"
+        },
+        "top_n": "Topp {count}",
+        "see_all": "Visa alla {count}",
+        "most_in": "Mest i {month}",
+        "crate_eyebrow": {
+          "you": "Dina toppfilmer",
+          "user": "Toppfilmer för {name}",
+          "server": "Serverns toppfilmer"
+        },
+        "crate_title": "Några filmer fastnade",
+        "crate_last": "Och årets film är …",
+        "crate_last_line": "{year} · sedd {times} · {time} totalt.",
+        "crate_hint": "Dra högen åt höger för nästa film, åt vänster för att gå tillbaka.",
+        "crate_aria": "Högen med filmer: dra åt höger för nästa, åt vänster för den föregående",
+        "times_n": { "one": "{count} gång", "other": "{count} gånger" },
+        "film_of_year": {
+          "you": "Årets film för dig",
+          "user": "Årets film för {name}",
+          "server": "Årets film på servern"
+        },
+        "actors_n": { "one": "{count} skådespelare", "other": "{count} skådespelare" },
+        "pack_eyebrow": "Rollistan",
+        "pack_big": {
+          "you": "Du såg {actors} på skärmen",
+          "user": "{name} såg {actors} på skärmen",
+          "server": "{actors} syntes på skärmen här"
+        },
+        "pack_say": "Dina toppskådespelare är förseglade här inne. Svep längs paketets överkant för att riva upp det, eller tryck på det.",
+        "pack_open": "Dina toppskådespelare. Gå vidare för att möta dem, en i taget.",
+        "pack_aria": "Riv upp paketet",
+        "pack_band": "TOPP 5 SKÅDESPELARE",
+        "pack_print_title": "{year} på skärmen",
+        "pack_print_foot": "SAMLARKORT · NR 1 TILL 5",
+        "card_strip": "{year} · skådespelare nr {rank}",
+        "card_hours": "Timmar",
+        "card_here": "Här",
+        "card_titles": "Titlar",
+        "card_first": "Först sedd",
+        "card_titles_long": "Sedda titlar",
+        "card_days": "Dagar sedda",
+        "card_weeks": "Veckor i rad",
+        "card_top": "Topptitel",
+        "card_aria": "Vänd på kortet med {name}",
+        "card_hint": "Tryck på kortet för att vända det",
+        "card_tease": "Vem kan det vara …",
+        "card_line": "{time} tillsammans framför skärmen.",
+        "card_line_top": "{time} tillsammans framför skärmen, mer än någon annan här.",
+        "card_line_place": "{time} tillsammans framför skärmen, nr {position} av {count} tittare här.",
+        "actor_of_year": {
+          "you": "Din toppskådespelare",
+          "user": "Toppskådespelare för {name}",
+          "server": "Serverns toppskådespelare"
+        },
+        "actors_list": {
+          "you": "Dina toppskådespelare",
+          "user": "Toppskådespelare för {name}",
+          "server": "Serverns toppskådespelare"
+        },
+        "new_eyebrow": "Upptäckter",
+        "new_shows_n": { "one": "{count} ny serie", "other": "{count} nya serier" },
+        "new_big": {
+          "you": "{shows} hittade dig",
+          "user": "{shows} hittade {name}",
+          "server": "{shows} hittade servern"
+        },
+        "new_line": "Den som stannade längst: {title}, först sedd {day}.",
+        "rec_eyebrow": "Rekord",
+        "rec_word": "rekord",
+        "rec_big": {
+          "you": "Ditt års {records}",
+          "user": "Årets {records} för {name}",
+          "server": "Serverns {records}"
+        },
+        "rec_binge": "Det största maratonet",
+        "rec_binge_sub": "{episodes} {day}",
+        "rec_longest": "Den längsta sittningen",
+        "rec_streak": "Den längsta sviten",
+        "rec_streak_sub": "av tittande, dag efter dag",
+        "rec_again": "Tillbaka för mer",
+        "rec_again_sub": { "one": "på {count} dag", "other": "på {count} olika dagar" },
+        "machine_big": "Just det, en sak till",
+        "machine_line": {
+          "you": "Vi har byggt en tidsmaskin åt dig. Vi ses {year}.",
+          "user": "Vi har byggt en tidsmaskin. Vi ses {year}.",
+          "server": "Vi har byggt en tidsmaskin. Vi ses {year}."
+        },
+        "years_eyebrow": {
+          "you": "Dina år på skärmen",
+          "user": "Åren på skärmen för {name}",
+          "server": "Serverns år"
+        },
+        "year_show": "Årets serie: {title}, {time}.",
+        "year_movie": "Filmen: {title}.",
+        "year_total": "{time} på skärmen det året.",
+        "outro_eyebrow_so_far": "{year}, hittills",
+        "outro_big": "Puh, vilket år",
+        "outro_big_so_far": "Vilket år hittills",
+        "outro_line": {
+          "you": "Njut av glansen nu.",
+          "user": "Det var året för {name}.",
+          "server": "Det var serverns år."
+        },
+        "save": "Spara kortet",
+        "again": "Se igen",
+        "close": "Stäng",
+        "sum_shows": "Toppserier",
+        "sum_movies": "Toppfilmer",
+        "sum_hours": "Timmar sedda",
+        "sum_viewer": "Tittare",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "Den här servern",
       "this_user": "Den här användaren",
       "unknown_title": "Okänd titel",
@@ -3140,7 +3729,9 @@
       "empty_sub": "Den här versionen byggdes utan ändringslogg.",
       "running": "Körs nu",
       "releases": { "one": "{count} version", "other": "{count} versioner" },
-      "versions": "Versioner"
+      "versions": "Versioner",
+      "newer": "Nyare version",
+      "older": "Äldre version"
     },
     "health": {
       "kind": {
@@ -3266,7 +3857,7 @@
         "available": "Här",
         "declined": "Avböjd",
         "failed": "Misslyckades",
-        "removed": "Borta från Seerr"
+        "removed": "Borta"
       },
       "status": {
         "all": "Alla",
@@ -3601,6 +4192,9 @@
         "sign_out": "Loggade ut",
         "setup_completed": "Konfigurerade FinStats",
         "key_created": "Skapade en nyckel",
+        "key_changed": "Ändrade en nyckel",
+        "key_rolled": "Gav en nyckel en ny hemlighet",
+        "key_refused": "Nekade en nyckel från en adress den inte får användas från",
         "key_revoked": "Återkallade en nyckel",
         "key_used": "Använde en nyckel för första gången",
         "setting_changed": "Ändrade inställningar",
@@ -3621,6 +4215,7 @@
         "import_started": "Import startad",
         "import_finished": "Import slutförd",
         "play_deleted": "Tog bort en uppspelning",
+        "plays_deleted": "Tog bort uppspelningar som en import hade gett någon annan",
         "play_undeleted": "Tog tillbaka en borttagen uppspelning",
         "trash_purged": "Tömde papperskorgen",
         "title_located": "Hittade en saknad titel",
@@ -3641,10 +4236,13 @@
       },
       "detail": {
         "nothing": "inget",
+        "quick_connect": "med snabbanslutning",
         "permissions_everyone": "alla: {permissions}",
         "permissions_user": "användare {user}: {permissions}",
         "expires": "upphör {when}",
         "key": "nyckel {id}",
+        "key_everyone": "allas data",
+        "key_me": "bara egna data",
         "moved": "flyttad till en annan instans",
         "target_personal": "{name} ({channel}, personlig)",
         "target_server": "{name} ({channel}, server)",
@@ -3708,7 +4306,7 @@
       },
       "bundled": {
         "title": "Medföljer FinStats",
-        "sub": "Typsnitt, kartdata och geolokaliseringsdatabasen: inte kod, men levererade eller lästa ändå"
+        "sub": "Preact, typsnitt, kartdata och geolokaliseringsdatabasen: inte Rust, men levererade eller lästa ändå"
       },
       "crates": {
         "title": "Rust-paket",
@@ -4090,6 +4688,9 @@
     "updated": "uppdaterad {when}"
   },
   "finui": {
+    "button": {
+      "working": "Arbetar…"
+    },
     "avatar_group": {
       "and_more": "{names} och {count} till"
     },
@@ -4153,6 +4754,18 @@
       "filter_rows": "Filtrera rader",
       "none": "Inga rader matchar.",
       "filter_placeholder": "{label}…"
+    },
+    "date_range": {
+      "custom": "Anpassad",
+      "title": "Anpassad period",
+      "from": "Från",
+      "to": "Till",
+      "days": { "one": "{count} dag", "other": "{count} dagar" },
+      "last_day": "Välj nu den sista dagen.",
+      "wrong_way": "Den sista dagen kan inte vara före den första.",
+      "recent": "Nyligen använda",
+      "cancel": "Avbryt",
+      "apply": "Använd"
     },
     "date_picker": {
       "placeholder": "t.ex. {example}",
@@ -4252,6 +4865,13 @@
     },
     "drawer": {
       "close": "Stäng"
+    },
+    "sheet": {
+      "close": "Stäng"
+    },
+    "jump_bar": {
+      "previous": "Föregående",
+      "next": "Nästa"
     },
     "number_stepper": {
       "in_unit": "{label}, i {unit}",
@@ -4648,7 +5268,8 @@
       "Stability": "Stabilitet",
       "Fixed": "Åtgärdat",
       "Removed": "Borttaget"
-    }
+    },
+    "more": "Fler ändringar läses in här"
   },
   "welcome": {
     "title": "Välkommen till FinStats",
@@ -4669,5 +5290,61 @@
     "done": "Klar",
     "skip": "Hoppa över",
     "skip_note": "Brittisk engelska, 31/01/2026, 13:05, enhetens färger och FinStats."
+  },
+  "update": {
+    "page_title": "Uppdaterar FinStats",
+    "bar_label": "Databasuppdatering",
+    "title_running": "Uppdaterar din databas",
+    "lead_running": "FinStats {version} ger din databas en ny, framtidssäker struktur. Det sker en gång, och FinStats öppnas av sig själv när det är klart.",
+    "time_left": "Tid kvar",
+    "eta": {
+      "working": "Räknar på det",
+      "note_waiting": "En uppskattning kommer när de första uppspelningarna har flyttats",
+      "about_min": "Ungefär {n} min",
+      "about_s": "Ungefär {n} s",
+      "seconds": "Några sekunder",
+      "note_rate": "{n} uppspelningar i sekunden, mätt medan de flyttades",
+      "note_measured": "Mätt utifrån hur snabbt uppspelningarna flyttades"
+    },
+    "title_done": "Din databas är klar",
+    "lead_done": "Varje uppspelning, titel och konto ligger i den nya strukturen. FinStats öppnas.",
+    "lead_done_counted": "Varje uppspelning, titel och konto ligger i den nya strukturen. Inget lämnades kvar: {n} uppspelningar före uppdateringen, {n} efter. FinStats öppnas.",
+    "took": "Det tog",
+    "title_failed": "Uppdateringen stannade. Inget gick förlorat.",
+    "lead_failed": "Din databas är precis som den var: ändringen ångrades, och säkerhetskopian rördes aldrig.",
+    "failed": {
+      "disk": {
+        "title": "Inte tillräckligt med utrymme på disken",
+        "body": "Uppdateringen behöver ungefär {size} ledigt i datamappen medan den körs. Frigör utrymme och försök igen, eller gå tillbaka till versionen du hade. Oavsett vilket är din historik intakt.",
+        "body_free": "Uppdateringen behöver ungefär {size} ledigt i datamappen medan den körs, och {free} är ledigt. Frigör utrymme och försök igen, eller gå tillbaka till versionen du hade. Oavsett vilket är din historik intakt.",
+        "as_much": "lite mer än databasens storlek"
+      },
+      "other": { "title": "Något stoppade den", "body": "Loggen för FinStats säger vad. Försök igen, eller gå tillbaka till versionen du hade. Oavsett vilket är din historik intakt." }
+    },
+    "of": "{done} av {total}",
+    "stopped_at": "stoppad vid {where}",
+    "stopped": "stoppad",
+    "not_run": "inte körd",
+    "step_of": "Steg {n} av {total}: {name}",
+    "all_done": "Alla {total} steg är klara",
+    "stopped_step": "Stoppad vid steg {n} av {total}: {name}",
+    "started": "Startade {time}, {duration} hittills",
+    "finished": "Startade {from}, klar {to}",
+    "stopped_times": "Startade {from}, stoppades {to}",
+    "min_s": "{min} min {s} s",
+    "s": "{s} s",
+    "note_copy": "Säkerhetskopian tas innan något ändras. Om uppdateringen avbryts är din databas som den var, och uppdateringen börjar om.",
+    "note_tab": "Du kan stänga den här fliken. Uppdateringen körs på servern, och den här sidan visar hur långt den har kommit när du kommer tillbaka.",
+    "note_done": "Säkerhetskopian från före uppdateringen ligger kvar i din datamapp, ifall du någon gång vill gå tillbaka.",
+    "state": { "done": "Klar", "running": "Körs", "waiting": "Väntar", "failed": "Stoppad" },
+    "steps": {
+      "copy": { "name": "Säkerhetskopia", "detail": "Kopierar databasen till mappen pre-update-backups innan något ändras" },
+      "server": { "name": "Förbereder", "detail": "Lägger till det som den nya strukturen behöver" },
+      "plays": { "name": "Uppspelningar", "detail": "Flyttar varje uppspelning till den nya strukturen" },
+      "library": { "name": "Titlar och bibliotek", "detail": "Flyttar filmer, avsnitt och bibliotek till den nya strukturen" },
+      "accounts": { "name": "Konton", "detail": "Flyttar konton och det som hör till dem till den nya strukturen" },
+      "indexes": { "name": "Index", "detail": "Bygger om indexen som håller sidorna snabba" },
+      "check": { "name": "Kontroll", "detail": "Räknar varje uppspelning igen och ser till att ingen saknas" }
+    }
   }
 }

@@ -111,6 +111,7 @@
     "together": "Birlikte",
     "users": "Kullanıcılar",
     "libraries": "Kütüphaneler",
+    "people": "Kişiler",
     "playback": "Oynatma",
     "pipeline": "Yolda",
     "server": "Sunucu",
@@ -205,7 +206,19 @@
       "username_empty": "Jellyfin kullanıcı adınızı girin.",
       "wrong": "Kullanıcı adı veya parola yanlış.",
       "admins_only": "Burada yalnızca Jellyfin yöneticileri oturum açabilir. Bir yönetici, Ayarlar → Erişim bölümünden diğer kullanıcılara izin verebilir.",
-      "too_many": "Çok fazla deneme yapıldı. Bir dakika bekleyip tekrar deneyin."
+      "too_many": "Çok fazla deneme yapıldı. Bir dakika bekleyip tekrar deneyin.",
+      "quick": {
+        "use": "Hızlı Bağlan’ı kullan",
+        "starting": "Kod alınıyor…",
+        "how": "Jellyfin’de resminizin altındaki menüyü açın, Hızlı Bağlan’ı seçin ve bu kodu girin.",
+        "code": "Kodunuz",
+        "copy": "Kodu kopyala",
+        "waiting": "Jellyfin’de onay bekleniyor…",
+        "unreachable": "Şu anda Jellyfin’e ulaşılamıyor. Denemeye devam ediliyor…",
+        "expired": "Bu kod artık geçerli değil.",
+        "new_code": "Yeni kod al",
+        "password": "Bunun yerine parolanızı kullanın"
+      }
     },
     "sign_out": "Oturumu kapat"
   },
@@ -255,7 +268,7 @@
       "jellyfin": { "label": "Jellyfin", "sub": "FinStats’in okuduğu sunucu" },
       "account": { "label": "Hesap", "sub": "Burada kimin oturum açtığı ve oturumu kapatma" },
       "appearance": { "label": "Görünüm", "sub": "FinStats’in size nasıl göründüğü" },
-      "keys": { "label": "API anahtarları", "sub": "FinStats’i dışarıdan kullanın: betikler ve abone olunacak bir takvim" },
+      "keys": { "label": "API ve MCP", "sub": "FinStats’i dışarıdan kullanın: betikler, takvimler ve yapay zekâ asistanları için anahtarlar" },
       "public": { "label": "Herkese açık profil", "sub": "Profilinizin bir kısmını bir bağlantıyla ve paylaşılacak bir kartla paylaşın" },
       "collection": { "label": "Toplama", "sub": "Oynatmaların ne kadar yakından izlendiği" },
       "network": { "label": "Ev ağı", "sub": "Hangi oynatmaların yerel sayıldığı" },
@@ -314,11 +327,11 @@
       "phone_menu_help": "Menünün burada nasıl açıldığı. Yalnızca bu tarayıcıda saklanır: her telefon ve tablet kendi ayarını korur.",
       "preset": "FinUI hazır ayarı",
       "preset_hint": "görünüm tema renkler vurgu köşe yoğunluk kenarlıklar kartlar düğmeler alanlar tablolar menü hareket simgeler kontrast hazır ayar kod özelleştir appearance look theme colours accent radius density borders cards buttons fields tables menu motion icons contrast finui preset code customize create",
-      "preset_help": "FinUI create’te hazırlanan bir kod: renkler, köşeler, yoğunluk ve daha fazlası. Her sayfa sizin için bu görünümle açılır; diğerleri kendilerininkini seçer.",
-      "preset_placeholder": "Yok: FinUI’ın varsayılan hâli",
-      "preset_default": "Her seçim varsayılanında: FinUI’ın varsayılan hâli.",
-      "preset_change": "FinUI create’te değiştir",
-      "preset_make": "FinUI create’te bir tane oluştur",
+      "preset_help": "FinStats’ın renklerini, yazı tiplerini, köşelerini ve boşluklarını yalnızca kendiniz için değiştirin. FinUI sitesinde bir görünüm tasarlayın, kodunu kopyalayıp buraya yapıştırın.",
+      "preset_placeholder": "Kod yapıştırın",
+      "preset_default": "Standart görünümü kullanıyorsunuz.",
+      "preset_change": "Bu görünümü düzenle",
+      "preset_make": "Kendi görünümünü tasarla",
       "reset": "Sıfırla",
       "card_sub": "FinStats’in size nasıl göründüğü: sizin seçiminiz, başka kimsenin değil",
       "preset_axis": {
@@ -670,55 +683,230 @@
       "not_allowed": "Bir yönetici herkese açık profillere izin vermedi."
     },
     "keys": {
-      "scope": {
-        "full": "Görebildiğiniz her şey",
-        "calendar": "Yalnızca takvim akışı"
+      "title": "API anahtarları",
+      "card_sub": "Bir anahtar seçtiğiniz şeyleri açar, sizin görebildiğinizden fazlasını asla açmaz ve erişiminiz bittiği anda çalışmayı bırakır",
+      "keys_hint": "token bearer betik script curl takvim ics abone iptal yenile izinler",
+      "make": "Anahtar oluştur",
+      "make_hint": "yeni token oluştur takvim akışı şablon izinler",
+      "all": "Tüm anahtarlar",
+      "opens_more": { "one": "{list} ve {count} tane daha", "other": "{list} ve {count} tane daha" },
+      "list": "{list} ve {last}",
+      "col": {
+        "permissions": "İzinler",
+        "status": "Durum"
       },
-      "scope_help": {
-        "full": "{scope}: oturum açtığınızdakiyle aynı erişim; betikler ve diğer araçlar için.",
-        "calendar": "{scope}: bir abonelik adresine güvenle koyabileceğiniz bir anahtar."
+      "import": {
+        "title": "İzinleri içe aktar",
+        "help": "Bir anahtardan dışa aktarılanı yapıştırın ya da dosyasını seçin. Henüz hiçbir şey oluşturulmaz: form doldurulur.",
+        "text": "Dışa aktarılan izinler",
+        "file": "Dosya seç…",
+        "go": "Formu doldur",
+        "bad": "Bu, bir anahtarın izinlerinin dışa aktarımı değil.",
+        "left_out": "Bir anahtara veremeyeceğiniz ya da burada bilinmeyen izinler dışarıda bırakıldı: {list}.",
+        "filled": "İçe aktardığınıza göre dolduruldu. İstediğinizi değiştirin."
       },
-      "expiry": {
-        "never": "Hiçbir zaman",
+      "export": {
+        "menu": "İzinleri dışa aktar…",
+        "button": "Dışa aktar…",
+        "title": "“{name}” anahtarının izinleri",
+        "help": "Anahtarın neler yapabileceği, kimin verileri ve nereden. Gizli değeri asla yer almaz; bu yüzden saklamak ve paylaşmak güvenlidir.",
+        "download": "İndir"
+      },
+      "template": {
+        "save_menu": "Şablon olarak kaydet…",
+        "title": "Şablon olarak kaydet",
+        "name": "Şablon adı",
+        "help": "Yeni anahtarlara buradan başlamak için izinleri ve kimin verileri olduğunu saklar. Aynı adı taşıyan şablonun yerini alır.",
+        "save": "Şablonu kaydet",
+        "saved": "“{name}” şablon olarak kaydedildi.",
+        "remove": "{name} şablonunu kaldır",
+        "remove_title": "“{name}” şablonu kaldırılsın mı?",
+        "remove_text": "Ondan oluşturulan anahtarlar oldukları gibi kalır.",
+        "remove_yes": "Kaldır",
+        "removing": "Kaldırılıyor…",
+        "nothing": "Şu an bir anahtara verebileceğiniz hiçbir şey yok"
+      },
+      "about": {
+        "opens": "Neyi açar",
+        "whose": "Kimin verileri",
+        "from": "Nereden kullanılabilir",
+        "when": "Ne zaman çalışır"
+      },
+      "whose": {
+        "me": "Yalnızca kendi verileriniz",
+        "me_help": "Oynatmalarınız, rakamlarınız, istekleriniz",
+        "everyone": "Herkesin verileri",
+        "everyone_help": "Burada izleyen herkes hakkında görebildiğiniz her şey",
+        "theirs": "Yalnızca {name} kullanıcısının verileri",
+        "only_me": "Yalnızca kendi verileriniz. Herkesin verileri için bir anahtar, herkesin etkinliğini görme izni gerektirir; bu izin sizde yok.",
+        "only_me_now": "Bu anahtar, artık göremediğiniz herkesin verileri için oluşturulmuştu. Şimdi kaydederseniz yalnızca sizin verileriniz için geçerli olur."
+      },
+      "from": {
+        "anywhere": "Her yerden",
+        "allow": "Yalnızca şuradan: {list}",
+        "deny": "Şurası dışında her yerden: {list}",
+        "both": "Yalnızca şuradan: {allow}; şuradan değil: {deny}"
+      },
+      "when": {
+        "always": "Şu andan itibaren, siz iptal edene kadar",
+        "from": "{from} tarihinden itibaren, siz iptal edene kadar",
+        "until": "Şu andan itibaren, {to} günü dahil",
+        "between": "{from} tarihinden itibaren, {to} günü dahil"
+      },
+      "state": {
+        "expired": "Süresi doldu",
+        "expired_why": "Çalışmayı bıraktığı zaman: {when}. Yeni bir bitiş vermek için düzenleyin ya da iptal edin.",
+        "waiting": "Başlamadı",
+        "waiting_why": "Şu zamana kadar reddedilir: {when} ({until}).",
+        "lost": "Daha azını açıyor",
+        "lost_all": "Hiçbir şey açmıyor",
+        "lost_why_me": "Artık şu izinlere sahip değilsiniz: {list}. Bu yüzden bu anahtar da onları açmıyor.",
+        "lost_why_them": "{name} artık şu izinlere sahip değil: {list}. Bu yüzden bu anahtar da onları açmıyor.",
+        "lost_everyone": "Yalnızca kendi verileri",
+        "lost_everyone_me": "Artık herkesin etkinliğini göremiyorsunuz, bu yüzden bu anahtar yalnızca kendi verilerinizi okur.",
+        "lost_everyone_them": "{name} artık herkesin etkinliğini göremiyor, bu yüzden bu anahtar yalnızca {name} kullanıcısının verilerini okur.",
+        "active": "Etkin"
+      },
+      "by_you": "Siz",
+      "made_when": "{when} oluşturuldu",
+      "used_when": "Son kullanım: {when}",
+      "used_from": "Son kullanım: {when}, {ip} adresinden",
+      "never_used": "Hiç kullanılmadı",
+      "expires_when": "Süresi {when} dolacak",
+      "no_end": "Bitişi yok",
+      "actions_for": "{name} için işlemler",
+      "edit": "Düzenle",
+      "look": "Neyi açtığına bak",
+      "roll_ask": "Yenile…",
+      "roll": "Anahtarı yenile",
+      "rolling": "Yenileniyor…",
+      "roll_title": "“{name}” yenilensin mi?",
+      "roll_text": "Anahtar yeni bir gizli değer alır, geri kalan her şeyi korur. Eskisi hemen çalışmayı bırakır; onu kullanan her şey, yenisi verilene kadar durur.",
+      "revoke_ask": "İptal et…",
+      "revoke": "İptal et",
+      "revoking": "İptal ediliyor…",
+      "revoke_title": "“{name}” iptal edilsin mi?",
+      "revoke_text": "Onu kullanan her şey hemen durur ve anahtar geri getirilemez.",
+      "revoke_text_theirs": "Bu anahtar {name} kullanıcısına ait. Onu kullanan her şey hemen durur ve anahtar geri getirilemez.",
+      "revoked": "“{name}” iptal edildi.",
+      "saved": "“{name}” kaydedildi. Artık bıraktığınız haliyle çalışır.",
+      "none_yet": "Henüz anahtar yok",
+      "none_why": "Bir anahtarla betikler, takvimler ya da yapay zekâ asistanları, parolanız olmadan FinStats’i okuyabilir.",
+      "foot": "Sizin anahtarlarınız: {mine}, en fazla {max}. FinStats bir anahtarın yalnızca özetini (hash) saklar, onu asla bir yedeğe koymaz; hiçbir anahtar da anahtar oluşturamaz ya da değiştiremez.",
+      "foot_full": "Sizin anahtarlarınız: {mine}, üst sınır {max}: yenisini oluşturmak için birini iptal edin.",
+      "full": "Zaten {max} anahtarınız var, bu da üst sınır. Önce birini iptal edin, yoksa yenisi reddedilir.",
+      "gone": "Böyle bir anahtar yok",
+      "gone_why": "İptal edilmiş olabilir.",
+      "theirs_sub": "{name} kullanıcısının anahtarı. Onu yalnızca sahibi değiştirebilir; siz iptal edebilirsiniz.",
+      "start": {
+        "title": "Anahtar ne için?",
+        "sub": "Bunlardan biriyle başlayıp istediğinizi değiştirin ya da boştan başlayın.",
+        "none": "Boştan başla",
+        "none_what": "Açabileceği her şeyi kendiniz seçin",
+        "templates": "Şablonlar",
+        "use": "Şablonu kullan",
+        "custom": "Özel anahtar",
+        "begin": "Başla",
+        "saved": "Şablonlarınız",
+        "import": "İzinleri içe aktar",
+        "import_what": "Buradaki ya da başka bir FinStats’teki bir anahtarın dışa aktarımından",
+        "import_do": "İçe aktar…"
+      },
+      "form": {
+        "title": "Anahtarınız",
+        "from_template": "“{name}” şablonuna göre dolduruldu. İstediğinizi değiştirin.",
+        "edit_title": "“{name}” anahtarını değiştir",
+        "edit_sub": "Anahtar aynı kalır: onu kullanan hiçbir şeyin yenisine ihtiyacı olmaz."
+      },
+      "name": "Ad",
+      "name_placeholder": "Mutfaktaki ekran, telefondaki takvim…",
+      "name_help": "Temizlik yaparken onu tanıyabilmeniz için.",
+      "name_missing": "Anahtara bir ad verin.",
+      "row": {
+        "help": "Okuma yalnızca bakar; Düzenleme değişiklik de yapar. Bu listede olmayan her şey kapalı kalır.",
+        "what": "İzin {n}",
+        "level": "Anahtarın {name} ile ne yapabileceği",
+        "choose": "Seçin…",
+        "add": "Bir tane daha ekle",
+        "added": "{n}. satır eklendi. Neyi açacağını seçin.",
+        "remove": "Kaldır",
+        "remove_named": "Kaldır: {name}",
+        "removed": "{name} kaldırıldı.",
+        "none": "Anahtarın açabileceği en az bir şey seçin.",
+        "empty": "Bu satırın neyi açacağını seçin ya da satırı kaldırın.",
+        "not_held": "Bu izin artık sizde de yok, bu yüzden hiçbir şey açmıyor. Anahtarı kaydetmek için kaldırın.",
+        "needs_everyone": "{name} tüm sunucuyla ilgili, bu yüzden anahtarın herkesin verileri için olması gerekir.",
+        "make_everyone": "Herkesin verileri için yap",
+        "now_everyone": "Anahtar artık herkesin verileri için.",
+        "area": "Alan",
+        "permission": "İzin",
+        "access": "Erişim",
+        "area_n": "{n}. iznin alanı"
+      },
+      "calendar_locked": "Takvim anahtarı takvim anahtarı olarak kalır. Gizli değeri başkalarının görmüş olabileceği bir adreste durur, bu yüzden asla daha fazlasını açamaz. Başka her şey için yeni bir anahtar oluşturun.",
+      "calendar_alone": "Yalnızca takvimi açan bir anahtar, takviminizin abone olduğu adreste durabilir. Aynı nedenle ona sonradan daha fazlası verilemez.",
+      "address": {
+        "help": "Burası boşsa her yerden demektir. Bir adres (192.168.1.40) ya da bir aralık (192.168.1.0/24).",
+        "label": "Adres {n}",
+        "op": "Adres {n} nasıl sayılır",
+        "is_in": "Şunun içinde",
+        "is_not_in": "Şunun dışında",
+        "add": "Adres ekle",
+        "remove": "{n}. adresi kaldır",
+        "operator": "İşleç",
+        "value": "Adres veya aralık"
+      },
+      "length": {
+        "label": "Ne kadar süre çalışır",
         "d30": "30 gün",
         "d90": "90 gün",
-        "year": "Bir yıl"
+        "year": "Bir yıl",
+        "never": "İptal edilene kadar",
+        "day": "Bir güne kadar"
       },
-      "keys_hint": "anahtar belirteç betik takvim abone ol iptal et token bearer script curl calendar ics subscribe revoke",
-      "make": "Anahtar oluştur",
-      "make_hint": "oluştur yeni belirteç takvim akışı create new token calendar feed",
-      "card_sub": "Bir anahtar sizin yapabildiklerinizi yapar, fazlasını değil; erişiminiz bittiği anda o da durur",
-      "new_key": "Yeni anahtarınız: “{name}”",
-      "shown_once": "Yalnızca bir kez gösterilir. Şimdi kopyalayın; FinStats yalnızca karmasını (hash) saklar.",
-      "copy_key": "Anahtarı kopyala",
-      "subscribe": "Takviminizi bu adrese abone edin. Yalnızca akışı açar, başka hiçbir şeyi değil.",
-      "copy_address": "Adresi kopyala",
-      "no_public_url": "FinStats kendi adresini henüz bilmiyor, bu yüzden bu adres yalnızca iç ağdan çalışır. Telefonunuzdan da çalışan bir bağlantı için adresi Bildirimler bölümünde ayarlayın.",
-      "send_as": "Her istekle birlikte {header} olarak gönderin.",
-      "done": "Tamam",
-      "name": "Ad",
-      "name_placeholder": "Dizüstü betiği, Telefon takvimi…",
-      "expires": "Geçerlilik",
-      "what_it_opens": "Neyi açar",
-      "everything": "Her şey",
-      "calendar_only": "Yalnızca takvim",
-      "calendar": "Takvim",
-      "name_missing": "Anahtara bir ad verin.",
+      "starts": "İlk gün",
+      "ends": "Son gün",
+      "ends_missing": "Son gününü seçin ya da siz iptal edene kadar çalışmasına izin verin.",
+      "ends_past": "O gün geçti. Daha sonraki bir günü seçin ya da anahtarın siz iptal edene kadar çalışmasına izin verin.",
+      "ends_before": "Son gün ilk günden önce.",
+      "to_summary": "Gözden geçir",
+      "summary": {
+        "sub": "Anahtar tam olarak böyle olacak. Henüz hiçbir şey oluşturulmadı.",
+        "edit_sub": "Anahtar böyle olacak. Henüz hiçbir şey değişmedi.",
+        "added": "Yeni",
+        "removed": "Kaldırıldı",
+        "changed": "Değişti",
+        "never_more": "Bir anahtar asla sizin yapabildiğinizden fazlasını yapmaz. Sahibinden bir izin alınırsa, tüm anahtarları da o izni kaybeder.",
+        "make": "Anahtarı oluştur",
+        "save": "Değişiklikleri kaydet",
+        "back": "Bir şeyi değiştir"
+      },
       "making": "Oluşturuluyor…",
-      "col_opens": "Açtığı",
-      "col_owner": "Sahibi",
-      "col_made": "Oluşturuldu",
-      "col_last_used": "Son kullanım",
-      "col_actions": "İşlemler",
-      "revoke_confirm": "İptal edilsin mi? Onu kullanan her şey anında durur.",
-      "revoking": "İptal ediliyor…",
-      "revoke": "İptal et",
-      "revoke_ask": "İptal et…",
-      "you": "(siz)",
-      "from_ip": "{ip} adresinden",
-      "expired": "süresi doldu",
-      "none_yet": "Henüz anahtar yok.",
-      "foot": "Sizin {mine} anahtarınız var, en fazla {max}. Bir anahtar yalnızca karma olarak saklanır, hiçbir yedeğe girmez ve kendisi anahtar oluşturamaz ya da iptal edemez."
+      "fresh": {
+        "made": "“{name}” oluşturuldu",
+        "rolled": "“{name}” yenilendi",
+        "once": "Şimdi kopyalayın: yalnızca bu kez gösterilir ve FinStats onu geri okuyabileceği hiçbir şey saklamaz",
+        "done": "Kopyaladım",
+        "subscribe": "Takviminizi bu adrese abone edin",
+        "subscribe_help": "Takvimi açar, başka hiçbir şeyi açmaz.",
+        "try": "Deneyin",
+        "try_help": "Yanıt, anahtarın neler yapabileceğini söyler.",
+        "try_later": "Şu zamana kadar reddedilir: {when}. Sonrasında yanıt, anahtarın neler yapabileceğini söyler."
+      },
+      "copy_key": "Anahtarı kopyala",
+      "copy_address": "Adresi kopyala",
+      "no_public_url": "FinStats kendi adresini henüz bilmiyor, bu yüzden bu adres yalnızca iç ağdan çalışır. Telefonunuzdan da çalışan bir bağlantı için adresi Bildirimler bölümünde ayarlayın."
+    },
+    "mcp": {
+      "title": "MCP sunucusu",
+      "sub": "Bir yapay zekâ asistanının burada izlenenlerle ilgili soruları yanıtlamasına izin verin",
+      "hint": "mcp yapay zekâ ai asistan claude model context protocol llm chatgpt",
+      "what": "Asistan yukarıdaki anahtarlardan biriyle oturum açar ve yalnızca o anahtarın açtığını görür. Okudukları, asistanın arkasındaki şirkete gider.",
+      "make": "Asistan için anahtar oluştur",
+      "address": "Adres",
+      "claude": "Claude Code",
+      "others": "Diğer asistanlar",
+      "copy_claude": "Komutu kopyala"
     },
     "network": {
       "lookup": "Kendi genel adresimi tanı",
@@ -815,6 +1003,10 @@
         "geoip": {
           "name": "Konum veritabanı",
           "what": "Daha yeni bir ay çıktığında DB-IP’nin ücretsiz şehir dosyasını indirir (yaklaşık 60 MB). Güvenlik sayfasında adresleri konumlandırır"
+        },
+        "people_images": {
+          "name": "Eksik portreleri getir",
+          "what": "Kütüphanelerinizdeki fotoğrafı olmayan her kişi için Jellyfin’den bir fotoğraf indirmesini ister. FinStats’in Jellyfin’de değiştirdiği tek şey; yalnızca yöneticiler"
         },
         "import": {
           "name": "Jellystat içe aktarması",
@@ -949,7 +1141,9 @@
       },
       "result": {
         "plays_imported": "İçe aktarılan oynatmalar",
+        "plays_extended": "O zamandan beri sürdürülen, süresi eklenen",
         "plays_skipped": "Zaten buradaydı",
+        "unreadable_rows": "Okunamayan",
         "users": "Kullanıcılar",
         "libraries": "Kütüphaneler",
         "items": "Filmler, diziler ve parçalar",
@@ -989,6 +1183,9 @@
       "see_stats": "İstatistiklerinizi görün",
       "failed": "İçe aktarma başarısız oldu: {error}",
       "unknown_error": "bilinmeyen hata",
+      "misplaced": { "one": "Bu yedekteki {count} oynatma, o Plex kullanıcısının başka bir kişiye bağlandığı bir içe aktarmadan dolayı burada başkasında da var. Çöp kutusundan 30 gün boyunca geri getirilebilir.", "other": "Bu yedekteki {count} oynatma, o Plex kullanıcısının başka bir kişiye bağlandığı bir içe aktarmadan dolayı burada başkasında da var. Çöp kutusundan 30 gün boyunca geri getirilebilirler." },
+      "misplaced_trash": "Çöp kutusuna taşı",
+      "misplaced_keep": "Kalsın",
       "nothing_half": "Hiçbir şey yarım içe aktarılmadı. Dosyanın değiştirilmemiş bir {name} yedeği olduğunu kontrol edip yeniden yükleyin.",
       "upload_failed": "Yükleme başarısız oldu: {error}",
       "connect_wires": "Kabloları bağlayın",
@@ -1491,33 +1688,148 @@
     "auth": {
       "bearer_form": "`Authorization: Bearer <key>` kullanın",
       "sign_in_to_continue": "Devam etmek için oturum açın",
-      "calendar_key_only": "Bu anahtar yalnızca takvim akışını açar",
-      "feed_key_in_address": "Akışın adresine yalnızca bir takvim anahtarı konabilir. Diğer anahtarları Authorization başlığında gönderin",
+      "key_lacks": "Bu anahtarın buna izni yok. Gereken izin: {permission}",
+      "key_address": "Bu anahtar bu adresten kullanılamaz",
+      "feed_key_in_address": "Akışın adresine yalnızca takvim akışını açan ve başka hiçbir şeyi açmayan bir anahtar konabilir. Diğer anahtarları Authorization başlığında gönderin",
       "feed_needs_key": "Bu akış bir anahtar gerektirir: adresine ?key=… ekleyin",
       "too_many_attempts": { "one": "Çok fazla oturum açma denemesi. {count} dakika sonra tekrar deneyin.", "other": "Çok fazla oturum açma denemesi. {count} dakika sonra tekrar deneyin." },
       "not_connected": "FinStats henüz Jellyfin’e bağlı değil",
       "enter_username": "Jellyfin kullanıcı adınızı girin",
       "wrong_password": "Kullanıcı adı veya parola yanlış",
+      "not_signed_in": "Kullanıcı adı veya parola yanlış. Doğru olduğundan eminseniz bir dakika bekleyip yeniden deneyin",
       "unreachable": "Oturum açma bilgilerinizi kontrol etmek için Jellyfin’e ulaşılamadı",
+      "quick_off": "Jellyfin’de Hızlı Bağlan kapalı. Parolanızla oturum açın",
+      "quick_gone": "Bu kodun süresi doldu. Yeni bir kod alın",
+      "quick_busy": "Zaten çok fazla kod bekliyor. Birkaç dakika bekleyin ya da parolanızla oturum açın",
       "home_only": "Jellyfin yalnızca ev ağından oturum açmanıza izin veriyor.",
       "no_access": "Size FinStats erişimi verilmemiş. Bir Jellyfin yöneticisi Ayarlar’dan izin verebilir.",
       "setup_code": "Bu, FinStats günlüğündeki kurulum kodu değil",
       "already_set_up": "FinStats zaten kurulu",
       "not_admin": "Bu hesap bir Jellyfin yöneticisi değil. FinStats’i bir yönetici hesabıyla kurun."
     },
+    "grants": {
+      "level": {
+        "read": "Okuma",
+        "edit": "Düzenleme"
+      },
+      "area": {
+        "watching": "İzleme",
+        "library": "Kütüphane",
+        "pipeline": "Yolda",
+        "yours": "Kişisel",
+        "server": "Sunucu",
+        "administration": "Yönetim"
+      },
+      "group": {
+        "now_playing": "Şimdi oynatılıyor",
+        "activity": "Etkinlik",
+        "statistics": "İstatistikler",
+        "recap": "Yıl özeti",
+        "library": "Kütüphane",
+        "health": "Kütüphane sağlığı",
+        "upcoming": "Yakında",
+        "calendar": "Takvim akışı",
+        "requests": "İstekler",
+        "downloads": "İndirmeler",
+        "watchlist": "İzleme listesi",
+        "profile": "Profil ve görünüm",
+        "notifications": "Bildirimler",
+        "keys": "API anahtarları",
+        "server": "Sunucu",
+        "addresses": "Ağ adresleri",
+        "security": "Güvenlik",
+        "tasks": "Görevler",
+        "settings": "Ayarlar",
+        "imports": "İçe aktar",
+        "connections": "Bağlantılar",
+        "backups": "Yedekler",
+        "audit": "Denetim",
+        "access": "Kişilerin erişimi"
+      },
+      "read": {
+        "now_playing": "Şu anda oynatılanlar",
+        "activity": "Oynatmalar ve zaman çizelgeleri",
+        "statistics": "Sayılar ve grafiklerle oynatmalar, izleme süresi ve izleyen kişiler",
+        "recap": "Bir yılın özeti ve kartları",
+        "library": "Kütüphaneler, yapımlar, kişiler ve görselleri",
+        "health": "Kütüphanelerde eksik ya da hatalı olanlar, dosya yollarıyla",
+        "upcoming": "Sonarr ve Radarr üzerinden yolda olan bölümler ve filmler",
+        "calendar": "Bir takvim uygulamasının abone olduğu, yakında gelecekleri gösteren akış",
+        "requests": "Seerr'de istenenler ve hangi aşamada oldukları",
+        "downloads": "Şu anda indirilenler ve daha önce indirilmiş olanlar",
+        "watchlist": "Kendi izleme listeniz",
+        "profile": "Kendi görünümünüz ve herkese açık profiliniz",
+        "notifications": "Bildirim alıcıları ve onlara gönderilenler",
+        "keys": "API anahtarlarının listesi, asla anahtarların kendisi değil",
+        "server": "Jellyfin sunucusu: cihazlar, diskler, günlük ve dosya yolları",
+        "addresses": "IP adresleri, cihaz kimlikleri ve evde izlenip izlenmediği, gösterildikleri her yerde",
+        "security": "İnsanların nereden izlediği ve güvenlik uyarıları",
+        "tasks": "Zamanlanmış görevler ve nasıl sonuçlandıkları",
+        "settings": "FinStats ayarları",
+        "imports": "Kullanıcılarınızla eşleştirilmeyi bekleyen bir içe aktarma",
+        "connections": "FinStats'ın bağlandığı her şey, adresleriyle",
+        "backups": "Herkesin tüm geçmişini içeren yedekler",
+        "audit": "FinStats'ta kimin ne yaptığı",
+        "access": "Herkesin neye izni olduğu ve kimin herkese açık profili bulunduğu"
+      },
+      "edit": {
+        "activity": "Oynatmaları çöp kutusuna taşıma ve geri alma",
+        "library": "Jellyfin izini kaybettiğinde oynatmaları ait oldukları yapıma bağlama",
+        "health": "Bulguları yok sayma ve geri getirme",
+        "watchlist": "Yapım ekleme, çıkarma ve izlendi olarak işaretleme",
+        "profile": "Görünümünüzü değiştirme",
+        "notifications": "Bir alıcıya deneme gönderme",
+        "security": "Uyarıları yeniden açma ve konum veritabanını indirme",
+        "tasks": "Görevleri çalıştırma ve ne zaman çalışacaklarını değiştirme",
+        "settings": "Kimlerin girebileceği dışında FinStats ayarlarını değiştirme",
+        "imports": "Jellystat, Streamystats ve Tautulli'den geçmiş içe aktarma",
+        "backups": "Yedek alma"
+      },
+      "template": {
+        "calendar": "Takvim",
+        "dashboard": "Gösterge paneli",
+        "assistant": "Yapay zekâ asistanı",
+        "monitoring": "İzleme ve takip",
+        "backup": "Yedekleme betiği",
+        "read_all": "Her şeyi okuma",
+        "everything": "Her şey"
+      },
+      "template_what": {
+        "calendar": "Yakında geleceklere abone olan bir takvim uygulaması için",
+        "dashboard": "Home Assistant, Homepage ve benzerleri için: oynatılanlar, sayılar ve yakında gelecekler",
+        "assistant": "İzledikleriniz hakkındaki soruları yanıtlayan bir asistan için",
+        "monitoring": "Sunucuyu, görevlerini ve kütüphaneleri gözleyen bir betik için",
+        "backup": "Yedek alan ve bunları indiren bir betik için",
+        "read_all": "Kendinizin görebildiği her şey, değişiklik yapmadan",
+        "everything": "Bir anahtarın yapabildiği her şey, sizin yetkiniz ölçüsünde"
+      }
+    },
     "keys": {
-      "session_only": "Anahtarları yönetmek için oturum açın; bir anahtar anahtar oluşturamaz ya da iptal edemez",
       "session_needed": "Bunu yapmak için oturum açın; bir anahtar bunu yapamaz",
       "name": "Anahtara en fazla 60 karakterlik bir ad verin",
-      "expiry": "Geçerlilik süresi 1 ile 3650 gün arasındadır",
-      "scope": "Kapsam `full` ya da `calendar` olur",
-      "too_many": "Zaten {max} anahtarınız var; önce birini iptal edin"
+      "too_many": "Zaten {max} anahtarınız var; önce birini iptal edin",
+      "unknown_permission": "`{name}` diye bir izin yok",
+      "no_permission": "En az bir izin seçin",
+      "people": "Anahtarın kimin verilerini okuyacağını belirtin: `me` ya da `everyone`",
+      "not_everyone": "Herkesin verilerini göremezsiniz, bu yüzden anahtarınız da göremez",
+      "not_yours": "Bir anahtara “{permission}” iznini veremezsiniz, çünkü sizde de yok",
+      "needs_everyone": "“{permission}” herkesle ilgili, bu yüzden anahtarın herkesin verileri için olması gerekir",
+      "ranges": "Bir listede en fazla {max} adres olabilir",
+      "bad_address": "“{address}” bir adres değil. 192.168.1.10 gibi bir adres ya da 192.168.1.0/24 gibi bir aralık yazın",
+      "bad_prefix": "“{address}” bir aralık değil. Eğik çizgiden sonraki sayı en fazla 32, IPv6 için 128 olabilir",
+      "ended": "Henüz geçmemiş bir bitiş seçin",
+      "ends_first": "Anahtarın bitişi başlangıcından sonra olmalı",
+      "too_far": "On yıl içinde bir zaman seçin",
+      "maker_only": "Bir anahtarı yalnızca oluşturan kişi değiştirebilir. Siz iptal edebilirsiniz",
+      "calendar_stays": "Bu anahtarın adresi bir takvimde duruyor, bu yüzden yalnızca takvim akışını açabilir. Başka her şey için yeni bir anahtar oluşturun",
+      "send_one": "Kontrol etmek istediğiniz anahtarı Authorization başlığında gönderin",
+      "template_name": "Şablona en fazla 60 karakterlik bir ad verin",
+      "too_many_templates": "Zaten {max} şablonunuz var; önce birini kaldırın"
     },
     "appearance": {
       "unknown_preset": "`{preset}` hiçbir FinUI hazır ayarına karşılık gelmiyor: bir kod her seçim için bir harf ya da rakamdır, örneğin 0101"
     },
     "public": {
-      "session_only": "Bir profil yayınlamak için oturum açın; bir anahtar hiçbir şeyi herkese açık yapamaz",
       "not_allowed": "Bir yönetici bu sunucuda herkese açık profillere izin vermedi",
       "page_title": "Bir FinStats profili",
       "page_title_named": "FinStats’te {name}",
@@ -1703,13 +2015,13 @@
         "nov": "Kasım",
         "dec": "Aralık"
       },
-      "evenings_word": {"one": "akşam birlikte", "other": "akşam birlikte"},
+      "evenings_word": { "one": "akşam birlikte", "other": "akşam birlikte" },
       "together_line": "{hours} sa birlikte · izlediklerinizin %{percent} kadarı",
       "together_top": "İnsanları en çok bir araya getiren",
       "evenings": { "one": "{count} akşam", "other": "{count} akşam" },
       "finished": { "one": "{count} dizi sonuna kadar izlendi", "other": "{count} dizi sonuna kadar izlendi" },
       "left_for_later": { "one": "ve {count} dizi sonraya bırakıldı", "other": "ve {count} dizi sonraya bırakıldı" },
-      "requests_word": {"one": "istek", "other": "istek"},
+      "requests_word": { "one": "istek", "other": "istek" },
       "arrived": "{count} geldi",
       "watched": "{count} izlendi",
       "more_than": "{year} yılından %{percent} fazla",
@@ -1822,6 +2134,12 @@
       "hours": { "one": "{count} saat", "other": "{count} saat" },
       "minutes": { "one": "{count} dakika", "other": "{count} dakika" }
     },
+    "portraits": {
+      "progress": "Jellyfin’den portreler isteniyor: {done} / {total}",
+      "none_missing": "Herkesin zaten bir portresi var",
+      "done": "İndirilen portreler: {downloaded}. Hiçbir yerde fotoğrafı olmayan: {none}. Yanıt alınamayan: {failed}.",
+      "gave_up": "Jellyfin art arda ilk {count} kişiyi reddetti, bu yüzden görev durdu: {error}"
+    },
     "sync": {
       "starting": "Başlatılıyor…",
       "writing_backup": "Yedek yazılıyor",
@@ -1855,6 +2173,7 @@
       "server_read_without_plugins": { "one": "{count} cihaz; eklentiler okunamadı", "other": "{count} cihaz; eklentiler okunamadı" },
       "reading_watched": "İzlenenler okunuyor: {name}",
       "userdata_read": { "one": "{count} oynatılmış ya da favori öğe", "other": "{count} oynatılmış ya da favori öğe" },
+      "not_read": "“{name}” okunamadı: {error}",
       "userdata_refused": { "one": "Jellyfin, FinStats'ta {current} varken {name} için {count} oynatılmış veya favori öğe döndürdü. Eksik olanlar temizlenmiyor: bu bir Jellyfin değişikliğine ya da hatalı bir okumaya benziyor. Hiçbir şey değişmedi.", "other": "Jellyfin, FinStats'ta {current} varken {name} için {count} oynatılmış veya favori öğe döndürdü. Eksik olanlar temizlenmiyor: bu bir Jellyfin değişikliğine ya da hatalı bir okumaya benziyor. Hiçbir şey değişmedi." },
       "userdata_repeated": "Jellyfin, {name} kullanıcısının oynatılmış ve favori öğelerinin aynı sayfasını yeniden döndürdü. İşaretleri olduğu gibi bırakıldı: bu bir Jellyfin değişikliğine ya da araya giren bir proxy'ye benziyor."
     },
@@ -2267,6 +2586,10 @@
       "containers": "Kapsayıcılar",
       "subtitles": "Altyazılar",
       "selected_subtitle": "Seçilen altyazı dili",
+      "original_title": "Orijinal dil",
+      "original_sub": "Seçilen ses parçası ile içeriğin çekildiği dil",
+      "original_yes": "Orijinal dilde",
+      "original_no": "Başka bir dilde",
       "off": "Kapalı",
       "mono": "Mono",
       "stereo": "Stereo",
@@ -2347,7 +2670,8 @@
         "DirectPlayError": "Doğrudan oynatma hatası",
         "VideoRangeTypeNotSupported": "Video aralık türü desteklenmiyor",
         "VideoCodecTagNotSupported": "Video codec etiketi desteklenmiyor",
-        "StreamCountExceedsLimit": "Akış sayısı sınırı aşıyor"
+        "StreamCountExceedsLimit": "Akış sayısı sınırı aşıyor",
+        "VideoRotationNotSupported": "Video döndürme desteklenmiyor"
       }
     },
     "together": {
@@ -2560,6 +2884,7 @@
       "next_episodes": "Sonraki bölümler",
       "coming_releases": "Yaklaşan yayınlar",
       "from_arr": "Sonarr ve Radarr’dan",
+      "original_language": "Orijinal",
       "of_episodes": { "one": "{count} bölümden {seen}", "other": "{count} bölümden {seen}" },
       "n_more": "+{count} daha",
       "by_episode": "bölüme göre",
@@ -2703,6 +3028,26 @@
       "local": "Yerel",
       "remote": "Uzak"
     },
+    "people": {
+      "sub": "Kütüphanelerinizde adı geçen herkes: oyuncular ve yönetmenler",
+      "find": "Kişi bul",
+      "find_aria": "Ada göre kişi bul",
+      "sort_by": "Sırala",
+      "sort": {
+        "name": "Ad",
+        "titles": "En çok içerik"
+      },
+      "kind_label": "Görev",
+      "all": "Herkes",
+      "actors": "Oyuncular",
+      "directors": "Yönetmenler",
+      "actor_director": "Oyuncu ve yönetmen",
+      "count": { "one": "{count} kişi", "other": "{count} kişi" },
+      "no_match_title": "Eşleşen kimse yok",
+      "no_match_sub": "Başka bir ad deneyin ya da herkesi seçin.",
+      "nobody_title": "Burada henüz kimse yok",
+      "nobody_sub": "Oyuncular ve ekip bir sonraki kütüphane okumasıyla gelir."
+    },
     "person": {
       "page_title": "Kişi",
       "titles_in_library": { "one": "Kütüphanede {count} içerik", "other": "Kütüphanede {count} içerik" },
@@ -2809,6 +3154,250 @@
       "movie_sittings": { "one": "Film · {count} seferde izlendi", "other": "Film · {count} seferde izlendi" }
     },
     "recap": {
+      "play": {
+        "play_button": {
+          "you": "{year} yılınızı oynatın",
+          "user": "{year} yılını oynatın: {name}",
+          "server": "Bu sunucunun {year} yılını oynatın"
+        },
+        "play_button_last12": {
+          "you": "Son 12 ayınızı oynatın",
+          "user": "Son 12 ayı oynatın: {name}",
+          "server": "Bu sunucunun son 12 ayını oynatın"
+        },
+        "you_fallback": "izleyici",
+        "story_aria": "Ekranda {year}",
+        "mute": "Sesi kapat",
+        "unmute": "Sesi aç",
+        "volume": "Ses düzeyi",
+        "close_story": "Hikâyeyi kapat",
+        "prev": "Önceki slayt",
+        "next": "Sonraki slayt",
+        "hint_tap": "Devam etmek için dokunun",
+        "hint_click": "Devam etmek için tıklayın ya da → tuşuna basın",
+        "theme": "tema müziği",
+        "close_list": "Listeyi kapat",
+        "intro_title": {
+          "you": "Hazır mısınız, {name}?",
+          "user": "{name}: bu yıl",
+          "server": "{name}: bu yıl"
+        },
+        "intro_line": "Ekranda {year}. Hazır olduğunuzda ilerleyin.",
+        "intro_line_so_far": "Ekranda {year}, şimdiye kadar. Hazır olduğunuzda ilerleyin.",
+        "first_eyebrow": {
+          "you": "En baştan başlayalım",
+          "user": "Her şey en baştan başladı",
+          "server": "Her şey en baştan başladı"
+        },
+        "first_when": "{day}, {time}",
+        "first_title": {
+          "you": "{year} yılında izlediğiniz ilk şey",
+          "user": "{name}: {year} yılında izlenen ilk şey",
+          "server": "{year} yılında bu sunucuda oynatılan ilk şey"
+        },
+        "first_title_last12": {
+          "you": "Son 12 ayda izlediğiniz ilk şey",
+          "user": "{name}: son 12 ayda izlenen ilk şey",
+          "server": "Son 12 ayda bu sunucuda oynatılan ilk şey"
+        },
+        "praise": {
+          "0": "Isınıyoruz",
+          "1": "Hızlanıyoruz",
+          "2": "Güzel",
+          "3": "Etkileyici",
+          "4": "Olağanüstü",
+          "5": "Muhteşem"
+        },
+        "hours_title": {
+          "you": "Bu yıl çok şey izlediniz",
+          "user": "{name} bu yıl çok şey izledi",
+          "server": "Bu sunucu bu yıl çok şey oynattı"
+        },
+        "hours_kept": "Biz saydık.",
+        "hours_unit": "saat izlendi",
+        "hours_days": "Bu, ara vermeden ekranda {days} gün demek. Yıl içinde {active} izlendi.",
+        "hours_spread": "Yıl içinde {active} izlendi.",
+        "days_n": { "one": "{count} gün", "other": "{count} gün" },
+        "month_eyebrow": {
+          "you": "En yoğun ayınız",
+          "user": "{name}: en yoğun ay",
+          "server": "Bu sunucunun en yoğun ayı"
+        },
+        "month_title": "Zirvede {month} var",
+        "month_hour": "En yoğun saat: {hour}.",
+        "month_day": "En yoğun gün: {day}, ekranda {time}.",
+        "era_eyebrow": {
+          "you": "İzledikleriniz kaç yaşında?",
+          "user": "{name}: izlenenler kaç yaşında?",
+          "server": "Burada oynatılanlar kaç yaşında?"
+        },
+        "era_title": "Öne çıkan: {era}",
+        "era_name": {
+          "early": "{decade}nın başı",
+          "mid": "{decade}nın ortası",
+          "late": "{decade}nın sonu"
+        },
+        "decade_short": "{n} yılları",
+        "decade_long": "{n} yılları",
+        "era_moved": "Yıl içinde şöyle değişti: {from} → {to}.",
+        "era_oldest": "En eski içerik: {title} ({year}).",
+        "genres_count": { "one": "Bu yıl {count} tür", "other": "Bu yıl {count} tür" },
+        "genres_big": {
+          "you": "En çok izlediğiniz türler",
+          "user": "{name}: en çok izlenen türler",
+          "server": "Bu sunucuda en çok izlenen türler"
+        },
+        "genres_tap": "Müziğini duymak için birine dokunun.",
+        "genres_row": "{title} · dinlemek için dokunun",
+        "persona_intro": {
+          "you": "Ekranla aranızda bir çekim vardı",
+          "user": "Her izleyicinin bir tarzı vardır",
+          "server": "Her izleyicinin bir tarzı vardır"
+        },
+        "persona_ask": "Peki nasıl bir izleyiciydi?",
+        "persona_eyebrow": {
+          "you": "İzleme kişiliğiniz",
+          "user": "{name}: izleme kişiliği",
+          "server": "Bu sunucunun izleme kişiliği"
+        },
+        "persona_big": {
+          "you": "İşte siz: {persona}",
+          "user": "İşte {name}: {persona}",
+          "server": "İşte bu sunucu: {persona}"
+        },
+        "persona_more": "Önceki yıldan {share} fazla.",
+        "persona_less": "Önceki yıldan {share} az.",
+        "shows_n": { "one": "{count} dizi", "other": "{count} dizi" },
+        "shows_big": {
+          "you": "{shows} size eşlik etti",
+          "user": "{name} yalnız kalmadı: {shows}",
+          "server": "{shows} bu sunucuyu meşgul etti"
+        },
+        "countdown_cue": "Ama biri hepsinin üstüne çıktı. Geri sayım başlasın.",
+        "cd_first": "İlk izlenme: {day}. Toplam {episodes}.",
+        "cd_weeks": "Art arda {weeks}. Teknik olarak buna alışkanlık denir.",
+        "cd_month": "{episodes}, en çok izlendiği ay: {month}.",
+        "weeks_n": { "one": "{count} hafta", "other": "{count} hafta" },
+        "show_of_year": {
+          "you": "Yılın diziniz",
+          "user": "{name}: yılın dizisi",
+          "server": "Bu sunucuda yılın dizisi"
+        },
+        "shows_list": {
+          "you": "En çok izlediğiniz diziler",
+          "user": "{name}: en çok izlenen diziler",
+          "server": "Bu sunucuda en çok izlenen diziler"
+        },
+        "top_n": "İlk {count}",
+        "see_all": "Tümünü gör ({count})",
+        "most_in": "En çok: {month}",
+        "crate_eyebrow": {
+          "you": "En çok izlediğiniz filmler",
+          "user": "{name}: en çok izlenen filmler",
+          "server": "Bu sunucuda en çok izlenen filmler"
+        },
+        "crate_title": "Birkaç film akılda kaldı",
+        "crate_last": "Ve yılın filmi…",
+        "crate_last_line": "{year} · {times} izlendi · toplam {time}.",
+        "crate_hint": "Sonraki film için desteyi sağa, geri dönmek için sola kaydırın.",
+        "crate_aria": "Film destesi: sonraki için sağa, önceki için sola kaydırın",
+        "times_n": { "one": "{count} kez", "other": "{count} kez" },
+        "film_of_year": {
+          "you": "Yılın filminiz",
+          "user": "{name}: yılın filmi",
+          "server": "Bu sunucuda yılın filmi"
+        },
+        "actors_n": { "one": "{count} oyuncu", "other": "{count} oyuncu" },
+        "pack_eyebrow": "Oyuncular",
+        "pack_big": {
+          "you": "Ekranda {actors} gördünüz",
+          "user": "{name} ekranda {actors} gördü",
+          "server": "Burada ekranda {actors} vardı"
+        },
+        "pack_say": "En çok izlediğiniz oyuncular bu paketin içinde. Yırtıp açmak için paketin üst kenarı boyunca kaydırın ya da pakete dokunun.",
+        "pack_open": "En çok izlediğiniz oyuncular. Onlarla tek tek tanışmak için ilerleyin.",
+        "pack_aria": "Paketi yırtıp aç",
+        "pack_band": "İLK 5 OYUNCU",
+        "pack_print_title": "Ekranda {year}",
+        "pack_print_foot": "KOLEKSİYON KARTLARI · #1–5",
+        "card_strip": "{year} · #{rank} oyuncu",
+        "card_hours": "Saat",
+        "card_here": "Burada",
+        "card_titles": "İçerik",
+        "card_first": "İlk görülme",
+        "card_titles_long": "İzlenen içerik",
+        "card_days": "İzlenen gün",
+        "card_weeks": "Art arda hafta",
+        "card_top": "En çok izlenen içerik",
+        "card_aria": "Kartı çevir: {name}",
+        "card_hint": "Çevirmek için karta dokunun",
+        "card_tease": "Kim olabilir…",
+        "card_line": "Ekranda birlikte {time}.",
+        "card_line_top": "Ekranda birlikte {time}, buradaki herkesten fazla.",
+        "card_line_place": "Ekranda birlikte {time}, buradaki {count} izleyici arasında #{position}.",
+        "actor_of_year": {
+          "you": "1 numaralı oyuncunuz",
+          "user": "{name}: 1 numaralı oyuncu",
+          "server": "Bu sunucunun 1 numaralı oyuncusu"
+        },
+        "actors_list": {
+          "you": "En çok izlediğiniz oyuncular",
+          "user": "{name}: en çok izlenen oyuncular",
+          "server": "Bu sunucuda en çok izlenen oyuncular"
+        },
+        "new_eyebrow": "Keşifler",
+        "new_shows_n": { "one": "{count} yeni dizi", "other": "{count} yeni dizi" },
+        "new_big": {
+          "you": "{shows} sizi buldu",
+          "user": "{name} ile tanışan {shows}",
+          "server": "{shows} bu sunucuyu buldu"
+        },
+        "new_line": "En uzun kalan: {title}, ilk izlenme {day}.",
+        "rec_eyebrow": "Rekorlar",
+        "rec_word": "rekorları",
+        "rec_big": {
+          "you": "Yılınızın {records}",
+          "user": "{name}: yılın {records}",
+          "server": "Bu sunucunun {records}"
+        },
+        "rec_binge": "En büyük maraton",
+        "rec_binge_sub": "{episodes}, {day}",
+        "rec_longest": "En uzun oturuş",
+        "rec_streak": "En uzun seri",
+        "rec_streak_sub": "gün be gün izleme",
+        "rec_again": "Bir daha, bir daha",
+        "rec_again_sub": { "one": "{count} günde", "other": "{count} farklı günde" },
+        "machine_big": "Ha, bir şey daha",
+        "machine_line": {
+          "you": "Size bir zaman makinesi yaptık. {year} yılında görüşürüz.",
+          "user": "Bir zaman makinesi yaptık. {year} yılında görüşürüz.",
+          "server": "Bir zaman makinesi yaptık. {year} yılında görüşürüz."
+        },
+        "years_eyebrow": {
+          "you": "Ekrandaki yıllarınız",
+          "user": "{name}: ekrandaki yıllar",
+          "server": "Bu sunucunun yılları"
+        },
+        "year_show": "Yılın dizisi: {title}, {time}.",
+        "year_movie": "Filmi: {title}.",
+        "year_total": "O yıl ekranda {time}.",
+        "outro_eyebrow_so_far": "{year}, şimdiye kadar",
+        "outro_big": "Vay be, ne yıldı",
+        "outro_big_so_far": "Şimdiden ne yıl oldu",
+        "outro_line": {
+          "you": "Şimdi zaferinizin tadını çıkarın.",
+          "user": "{name} için yıl böyle geçti.",
+          "server": "Bu sunucunun yılı böyle geçti."
+        },
+        "save": "Kartı kaydet",
+        "again": "Yeniden izle",
+        "close": "Kapat",
+        "sum_shows": "En çok izlenen diziler",
+        "sum_movies": "En çok izlenen filmler",
+        "sum_hours": "İzlenen saat",
+        "sum_viewer": "İzleyici",
+        "sum_foot": "FinStats · {year}"
+      },
       "this_server": "Bu sunucu",
       "this_user": "Bu kullanıcı",
       "unknown_title": "Bilinmeyen içerik",
@@ -3140,7 +3729,9 @@
       "empty_sub": "Bu derleme bir değişiklik günlüğü olmadan yapıldı.",
       "running": "Şu an çalışan",
       "releases": { "one": "{count} sürüm", "other": "{count} sürüm" },
-      "versions": "Sürümler"
+      "versions": "Sürümler",
+      "newer": "Daha yeni sürüm",
+      "older": "Daha eski sürüm"
     },
     "health": {
       "kind": {
@@ -3266,7 +3857,7 @@
         "available": "Geldi",
         "declined": "Reddedildi",
         "failed": "Başarısız",
-        "removed": "Seerr’den kalktı"
+        "removed": "Kalktı"
       },
       "status": {
         "all": "Tümü",
@@ -3601,6 +4192,9 @@
         "sign_out": "Oturumu kapattı",
         "setup_completed": "FinStats’i kurdu",
         "key_created": "Anahtar oluşturdu",
+        "key_changed": "Bir anahtarı değiştirdi",
+        "key_rolled": "Bir anahtara yeni gizli değer verdi",
+        "key_refused": "Bir anahtarı, kullanılamayacağı bir adresten geldiği için reddetti",
         "key_revoked": "Anahtar iptal etti",
         "key_used": "Bir anahtarı ilk kez kullandı",
         "setting_changed": "Ayarları değiştirdi",
@@ -3621,6 +4215,7 @@
         "import_started": "İçe aktarma başladı",
         "import_finished": "İçe aktarma bitti",
         "play_deleted": "Oynatma sildi",
+        "plays_deleted": "Bir içe aktarmanın başkasına verdiği oynatmaları sildi",
         "play_undeleted": "Silinen oynatmayı geri getirdi",
         "trash_purged": "Çöp kutusunu boşalttı",
         "title_located": "Eksik bir içeriği buldu",
@@ -3641,10 +4236,13 @@
       },
       "detail": {
         "nothing": "hiçbir şey",
+        "quick_connect": "Hızlı Bağlan ile",
         "permissions_everyone": "herkes: {permissions}",
         "permissions_user": "kullanıcı {user}: {permissions}",
         "expires": "bitiş: {when}",
         "key": "anahtar {id}",
+        "key_everyone": "herkesin verileri",
+        "key_me": "yalnızca kendi verileri",
         "moved": "başka bir kuruluma taşındı",
         "target_personal": "{name} ({channel}, kişisel)",
         "target_server": "{name} ({channel}, sunucu)",
@@ -3708,7 +4306,7 @@
       },
       "bundled": {
         "title": "FinStats ile birlikte gelenler",
-        "sub": "Yazı tipleri, harita verileri ve konum veritabanı: kod değiller, ama yine de birlikte gelir ya da okunurlar"
+        "sub": "Preact, yazı tipleri, harita verileri ve konum veritabanı: Rust değiller, ama yine de birlikte gelir ya da okunurlar"
       },
       "crates": {
         "title": "Rust paketleri",
@@ -4090,6 +4688,9 @@
     "updated": "güncellendi: {when}"
   },
   "finui": {
+    "button": {
+      "working": "İşleniyor…"
+    },
     "avatar_group": {
       "and_more": "{names} ve {count} kişi daha"
     },
@@ -4153,6 +4754,18 @@
       "filter_rows": "Satırları filtrele",
       "none": "Eşleşen satır yok.",
       "filter_placeholder": "{label}…"
+    },
+    "date_range": {
+      "custom": "Özel",
+      "title": "Özel aralık",
+      "from": "Başlangıç",
+      "to": "Bitiş",
+      "days": { "one": "{count} gün", "other": "{count} gün" },
+      "last_day": "Şimdi son günü seçin.",
+      "wrong_way": "Son gün ilk günden önce olamaz.",
+      "recent": "Son kullanılanlar",
+      "cancel": "İptal",
+      "apply": "Uygula"
     },
     "date_picker": {
       "placeholder": "örn. {example}",
@@ -4252,6 +4865,13 @@
     },
     "drawer": {
       "close": "Kapat"
+    },
+    "sheet": {
+      "close": "Kapat"
+    },
+    "jump_bar": {
+      "previous": "Önceki",
+      "next": "Sonraki"
     },
     "number_stepper": {
       "in_unit": "{label}, birim: {unit}",
@@ -4648,7 +5268,8 @@
       "Stability": "Kararlılık",
       "Fixed": "Düzeltildi",
       "Removed": "Kaldırıldı"
-    }
+    },
+    "more": "Diğer notlar buraya yüklenir"
   },
   "welcome": {
     "title": "FinStats'a hoş geldiniz",
@@ -4669,5 +5290,61 @@
     "done": "Bitti",
     "skip": "Atla",
     "skip_note": "İngiliz İngilizcesi, 31/01/2026, 13:05, cihazın renkleri ve FinStats."
+  },
+  "update": {
+    "page_title": "FinStats güncelleniyor",
+    "bar_label": "Veritabanı güncellemesi",
+    "title_running": "Veritabanınız güncelleniyor",
+    "lead_running": "FinStats {version}, veritabanınıza geleceğe hazır yeni bir yapı kazandırıyor. Bu işlem bir kez yapılır ve bittiğinde FinStats kendiliğinden açılır.",
+    "time_left": "Kalan süre",
+    "eta": {
+      "working": "Hesaplanıyor",
+      "note_waiting": "İlk oynatmalar taşındığında bir tahmin gösterilir",
+      "about_min": "Yaklaşık {n} dk",
+      "about_s": "Yaklaşık {n} sn",
+      "seconds": "Birkaç saniye",
+      "note_rate": "Saniyede {n} oynatma, taşınırken ölçüldü",
+      "note_measured": "Oynatmaların ne kadar hızlı taşındığına göre ölçüldü"
+    },
+    "title_done": "Veritabanınız hazır",
+    "lead_done": "Her oynatma, içerik ve hesap yeni yapıda. FinStats açılıyor.",
+    "lead_done_counted": "Her oynatma, içerik ve hesap yeni yapıda. Geride hiçbir şey kalmadı: güncellemeden önce {n} oynatma, sonra {n}. FinStats açılıyor.",
+    "took": "Geçen süre",
+    "title_failed": "Güncelleme durdu. Hiçbir şey kaybolmadı.",
+    "lead_failed": "Veritabanınız tam olarak eskisi gibi: değişiklik geri alındı ve güvenlik kopyasına hiç dokunulmadı.",
+    "failed": {
+      "disk": {
+        "title": "Diskte yeterli yer yok",
+        "body": "Güncelleme çalışırken veri klasöründe yaklaşık {size} boş alana ihtiyaç duyar. Yer açıp tekrar deneyin ya da önceki sürümünüze dönün. Her iki durumda da geçmişiniz olduğu gibi duruyor.",
+        "body_free": "Güncelleme çalışırken veri klasöründe yaklaşık {size} boş alana ihtiyaç duyar; şu anda boş alan {free}. Yer açıp tekrar deneyin ya da önceki sürümünüze dönün. Her iki durumda da geçmişiniz olduğu gibi duruyor.",
+        "as_much": "veritabanının boyutundan biraz fazla"
+      },
+      "other": { "title": "Bir şey onu durdurdu", "body": "Ne olduğu FinStats günlüğünde yazıyor. Tekrar deneyin ya da önceki sürümünüze dönün. Her iki durumda da geçmişiniz olduğu gibi duruyor." }
+    },
+    "of": "{done} / {total}",
+    "stopped_at": "{where} noktasında durdu",
+    "stopped": "durdu",
+    "not_run": "çalışmadı",
+    "step_of": "Adım {n} / {total}: {name}",
+    "all_done": "{total} adımın hepsi tamamlandı",
+    "stopped_step": "Adım {n} / {total} sırasında durdu: {name}",
+    "started": "Başladı: {time}, şu ana kadar {duration}",
+    "finished": "Başladı: {from}, bitti: {to}",
+    "stopped_times": "Başladı: {from}, durdu: {to}",
+    "min_s": "{min} dk {s} sn",
+    "s": "{s} sn",
+    "note_copy": "Güvenlik kopyası, herhangi bir şey değişmeden önce alınır. Güncelleme yarıda kesilirse veritabanınız olduğu gibi kalır ve güncelleme yeniden başlar.",
+    "note_tab": "Bu sekmeyi kapatabilirsiniz. Güncelleme sunucuda çalışır ve ne zaman geri dönerseniz bu sayfa nerede olduğunu gösterir.",
+    "note_done": "Güncellemeden önceki güvenlik kopyası, bir gün geri dönmek isterseniz diye veri klasörünüzde durur.",
+    "state": { "done": "Bitti", "running": "Çalışıyor", "waiting": "Bekliyor", "failed": "Durdu" },
+    "steps": {
+      "copy": { "name": "Güvenlik kopyası", "detail": "Herhangi bir şey değiştirilmeden önce veritabanı pre-update-backups klasörüne kopyalanıyor" },
+      "server": { "name": "Hazırlık", "detail": "Yeni yapının ihtiyaç duyduğu şeyler ekleniyor" },
+      "plays": { "name": "Oynatmalar", "detail": "Her oynatma yeni yapıya taşınıyor" },
+      "library": { "name": "İçerikler ve kütüphaneler", "detail": "Filmler, bölümler ve kütüphaneler yeni yapıya taşınıyor" },
+      "accounts": { "name": "Hesaplar", "detail": "Hesaplar ve onlara ait olanlar yeni yapıya taşınıyor" },
+      "indexes": { "name": "Dizinler", "detail": "Sayfaları hızlı tutan dizinler yeniden oluşturuluyor" },
+      "check": { "name": "Kontrol", "detail": "Her oynatma yeniden sayılıyor ve hiçbirinin eksik kalmadığından emin olunuyor" }
+    }
   }
 }

@@ -1,0 +1,1 @@
+{"bucket":"month","keys":["Movie","Episode","Audio","Other"],"rows":[{"by":{"Audio":[12,2580],"Episode":[43,100954],"Movie":[11,64719],"Other":[0,0]},"date":"2026-11","plays":66,"watch_s":168253},{"by":{"Audio":[16,3493],"Episode":[107,247539],"Movie":[44,199299],"Other":[0,0]},"date":"2026-12","plays":167,"watch_s":450331}]}

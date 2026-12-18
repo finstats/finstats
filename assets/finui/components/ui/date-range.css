@@ -1,0 +1,29 @@
+/* FinUI: date-range. Two fields over the two months of a calendar, one line that counts the days or says what is wrong, the
+   whole history as a track, the ranges used lately, and what applies it. Each part keeps its size: nothing under the pointer
+   moves while a range is chosen. */
+.fui-date-range { --fui-date-range-day: calc(var(--density) * 32px); display: grid; gap: 12px; min-width: 0; }
+.fui-date-range__box { width: 604px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: 14px 16px 0; overflow-y: auto; overscroll-behavior: contain; }
+.fui-date-range__fields { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.fui-date-range__said { min-height: 20px; margin-top: -5px; line-height: 20px; }
+.fui-date-range__said .fui-field__error { margin-top: 0; line-height: inherit; }
+.fui-date-range__said .fui-field__error .icon { margin-top: 3px; }
+.fui-date-range__count { font-size: 12.5px; color: var(--text-muted); }
+.fui-date-range .fui-calendar { max-width: none; }
+.fui-date-range .fui-calendar__day, .fui-date-range .is-outside { height: var(--fui-date-range-day); }
+.fui-date-range__history { display: grid; gap: 4px; }
+.fui-date-range__ends { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--text-faint); }
+.fui-date-range__recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fui-date-range__recent-label { margin-right: 4px; font-size: 12px; color: var(--text-faint); }
+/* It stays in view where the panel is taller than the window and scrolls. */
+.fui-date-range__foot { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 10px 0 12px; border-top: 1px solid var(--border-soft); background: var(--bg-2); }
+@media (max-width: 820px) {
+  /* A finger's size, and room inside the sheet's scrolling body for a field's ring. */
+  .fui-date-range { --fui-date-range-day: calc(var(--density) * 36px); padding: 3px 3px 0; }
+  .fui-date-range__recent-label { width: 100%; }
+  .fui-date-range__foot { padding: 10px 0 2px; }
+  .fui-date-range__foot > .fui-button { flex: 1; min-height: calc(var(--density) * 40px); }
+}
+@media (max-width: 639px) { .fui-date-range__fields { gap: 12px; } }
+/* The gallery's picker, and its panel held open under it. */
+.fui-date-range__demo { display: grid; justify-items: start; gap: 12px; max-width: 100%; }
+.fui-date-range__demo > .fui-date-range { width: 324px; max-width: 100%; padding: 14px 16px 0; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius); }
