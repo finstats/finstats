@@ -1537,8 +1537,8 @@ mod tests {
     #[test]
     fn released_migrations_are_never_edited() {
         use sha2::Digest;
-        const RELEASED: usize = 44; // 2.4.1
-        const HASH: &str = "e08a076cc31315a3e1ec3e6568ebedd0df51500b64abf2172caebe205fb5e699";
+        const RELEASED: usize = 47; // 2.5.0
+        const HASH: &str = "c04fccb592745e113a7e083d40b58a3703a3bb61936eb9be813b6ba04fe8695f";
         let mut h = sha2::Sha256::new();
         for m in &MIGRATIONS[..RELEASED] {
             h.update(m.as_bytes());
