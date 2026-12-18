@@ -179,8 +179,8 @@ developer files at the root: `README.md` (a short landing page: the pitch, the h
 `qa/` is the release gate, kept in the public QA repository (`github.com/finstats/qa`, checked out beside FinStats as
 `../qa` with `finstats/`, `finui/` and `finmotion/` folders; `../qa/link.sh` links `qa` here to `../qa/finstats`, and
 FinStats ignores `/qa`). Every value in it is invented, and its static stage holds it to the live database as it holds
-FinStats. CI runs its everyday gate on every push and every pull request, as the `qa` job of `docker.yml`, allowed to
-fail: a feature lands here before its checks land there. **The QA repository is never pushed while work is in progress;
+FinStats. **CI does not run it: it is run locally** (the owner, 2026-12-18; in CI its browser stage held every run up
+for most of an hour), before a pull request is opened and before every release. **The QA repository is never pushed while work is in progress;
 it is pushed right after the pull request it belongs to is merged** (the owner, 2026-12-18), so the checks on GitHub
 match the code on GitHub. `qa/run.sh` runs static checks, an API
 suite and a real-browser suite against a throwaway instance built from generated data. Run it before every release and add
@@ -394,7 +394,7 @@ licence texts are other projects' words as they wrote them. A QA static check ho
   `gh pr create --base dev` with `.github/PULL_REQUEST_TEMPLATE.md` filled in (no LLM attribution in it either). Under
   "How it was checked" say what was run, and name the image to try, `ghcr.io/finstats/finstats:pr-<number>`. Then give
   the owner the pull request's address.
-- **CI on every pull request**: the unit tests, the QA gate (allowed to fail), and the build for amd64 and arm64. A pull
+- **CI on every pull request**: the unit tests and the build for amd64 and arm64 (the QA suite is run locally). A pull
   request from a branch of this repository also publishes **`ghcr.io/finstats/finstats:pr-<number>`**, both platforms,
   rebuilt at every push to the branch from the branch merged into its base; the run's summary shows the `docker pull`
   line. A fork's pull request is built and published nowhere, and the workflow never uses `pull_request_target`, which
