@@ -26,5 +26,5 @@ ui/node_modules
 ui/.linked
 
 # Local tools and references: never part of an image
-qa/
+qa
 ux-rules.md
