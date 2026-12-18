@@ -3,7 +3,8 @@
 #   push to main      → ghcr.io/<owner>/finstats:edge
 #   push to dev       → :dev, the next version before it is released, and its pre-release on GitHub, kept up to date
 #   tag vX.Y.Z        → :X.Y.Z, :X.Y, :X and :latest, plus a GitHub release with that version's patch notes
-#   pull request      → tests and a build of both platforms, nothing is published
+#   pull request      → tests, a build of both platforms, and :pr-<number> to try it before it is merged; a pull
+#                       request from a fork is built and published nowhere
 #
 # Beside the tests, the QA suite (github.com/finstats/qa) runs its everyday gate against this commit. It may fail without
 # stopping anything: a new feature lands here before its checks land there, so a red QA job is a report, not a gate.
@@ -23,6 +24,11 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Whether this run publishes an image. A fork's pull request does not: its token cannot write packages, and it is
+  # never handed one (no pull_request_target, which would run the fork's Dockerfile beside a token that can).
+  PUBLISH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
 concurrency:
   group: docker-${{ github.ref }}
@@ -139,7 +145,7 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -151,19 +157,19 @@ jobs:
           context: .
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ github.event_name != 'pull_request' }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
           # A tag publishes :latest, so it builds from nothing: the cache is one store per repository, which every job
           # of a run on main may write.
           cache-from: ${{ !startsWith(github.ref, 'refs/tags/') && format('type=gha,scope={0}', env.PLATFORM_PAIR) || '' }}
           cache-to: ${{ !startsWith(github.ref, 'refs/tags/') && format('type=gha,scope={0},mode=max', env.PLATFORM_PAIR) || '' }}
       - name: Hand the digest to the next job
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         run: |
           mkdir -p "${{ runner.temp }}/digests"
           digest="${{ steps.build.outputs.digest }}"
           touch "${{ runner.temp }}/digests/${digest#sha256:}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         with:
           name: digests-${{ env.PLATFORM_PAIR }}
           path: ${{ runner.temp }}/digests/*
@@ -173,7 +179,8 @@ jobs:
   publish:
     name: Publish the multi-platform tags
     needs: build
-    if: github.event_name != 'pull_request'
+    # env.PUBLISH, which a job's if cannot read.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -203,6 +210,7 @@ jobs:
             type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
             type=edge,branch=main
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
+            type=ref,event=pr
       - name: Join the platforms under each tag
         working-directory: ${{ runner.temp }}/digests
         run: |
@@ -210,7 +218,9 @@ jobs:
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf "$IMAGE@sha256:%s " *)
       - name: Show what was published
-        run: docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
+        run: |
+          docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
+          printf '```sh\ndocker pull %s:%s\n```\n' "$IMAGE" "${{ steps.meta.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: GitHub release

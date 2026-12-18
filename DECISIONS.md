@@ -2503,6 +2503,13 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 11. **The web UI is built in the image's build stage** (2.5.0), from the same sources and never from this machine's
     `web/assets/js` (`.dockerignore`). Node and npm are Alpine's, of the branch the pinned base image is, as `musl-dev` is;
     the npm packages are what the lock file says, and none of the three is in the runtime image.
+12. **A pull request from a branch of this repository publishes its image as `:pr-<number>`; one from a fork publishes
+    nothing** (the owner, 2026-12-18: every change reaches `dev` through a pull request, and is tried from its image before
+    it is merged). Whether a run publishes is one expression, `PUBLISH` at the top of `docker.yml`, which every login, push
+    and digest step asks and the `publish` job repeats (a job's `if` cannot read `env`). A fork's token cannot write
+    packages, and the workflow never runs on `pull_request_target`: that would build a stranger's Dockerfile beside a
+    token that can. The image is public, so nothing embargoed is ever opened as a pull request. QA's `workflow` rule holds
+    all of it.
 
 ## Licence notice (`licenses.rs`, `THIRD-PARTY.json`, `GET /api/licenses`, `/licenses`)
 
