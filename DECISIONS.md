@@ -2510,6 +2510,10 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     packages, and the workflow never runs on `pull_request_target`: that would build a stranger's Dockerfile beside a
     token that can. The image is public, so nothing embargoed is ever opened as a pull request. QA's `workflow` rule holds
     all of it.
+13. **CI does not run the QA suite** (the owner, 2026-12-18). As an allowed failure it held every run up for 40 to 55
+    minutes, most of it the browser stage waiting out timeouts on a runner, and was red on every run, so it reported
+    nothing a person read. The suite is run locally, before a pull request is opened and before every release; QA's
+    `workflow` rule refuses a job that checks the QA repository out.
 
 ## Licence notice (`licenses.rs`, `THIRD-PARTY.json`, `GET /api/licenses`, `/licenses`)
 
