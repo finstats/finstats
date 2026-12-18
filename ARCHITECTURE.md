@@ -70,7 +70,8 @@ init makes every `transaction()` IMMEDIATE and sets `journal_size_limit`. `Db::o
    `upgrade_steps`.
 
 History lives in `playbacks` (one row per play, from any of four producers, §6.1) and `playback_events` (the timeline of
-plays FinStats saw itself). Every reading of history goes through the view `visible_playbacks` (`deleted_at IS NULL`);
+plays FinStats saw itself). Every reading of history goes through the view `visible_playbacks` (`deleted_at IS NULL`, and no theme media: the
+theme songs a client plays by itself, kept with Jellyfin's `extra_type` and never shown);
 the table is read directly only for identity (§12.2). Contracts: "Database".
 
 ### 3.1 Ids that carry their server

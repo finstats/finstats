@@ -148,11 +148,25 @@ export function setTheme(t: Theme): void {
 }
 export function applyTheme(): void {
   const t = theme.get(), root = document.documentElement;
-  if (t === 'device') delete root.dataset.theme; else root.dataset.theme = t;
+  atOnce(() => { if (t === 'device') delete root.dataset.theme; else root.dataset.theme = t; });
   // the browser's own bar: each tag carries one scheme's colour; a choice switches the other off
   for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
     m.dataset.media ??= m.media;
     const light = m.dataset.media.includes('light');
     m.media = t === 'device' ? m.dataset.media : (t === 'light') === light ? 'all' : 'not all';
   }
+}
+/** Changes the page's colours at once: every link, button and card that fades its colour on hover would otherwise fade
+ *  into the other theme, each at its own pace. The fades the change started are finished at once (asking for them takes
+ *  the new colours first); hover fades as before, and the switch itself still moves. */
+const COLOUR = /color|background|border|fill|stroke|shadow|outline/;
+function atOnce(change: () => void): void {
+  change();
+  for (const a of document.getAnimations()) {
+    if (a instanceof CSSTransition && COLOUR.test(a.transitionProperty) && !(a.effect as KeyframeEffect | null)?.target?.closest('.fui-theme-switch')) a.finish();
+  }
+}
+/** The device turning light or dark changes the page as a choice does: at once. */
+export function followDevice(): void {
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (theme.get() === 'device') atOnce(() => {}); });
 }

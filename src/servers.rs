@@ -1139,7 +1139,7 @@ mod tests {
             ("notify_events", "kind severity user_name title body data private"),
             ("notify_targets", "kind name url secret topic events min_severity last_error options"),
             ("playback_events", "kind detail"),
-            ("playbacks", "source user_name item_name item_type series_name client device_name device_id app_version remote_ip play_method container video_codec video_range audio_codec audio_language subtitle_codec subtitle_language transcode"),
+            ("playbacks", "source user_name item_name item_type series_name client device_name device_id app_version remote_ip play_method container video_codec video_range audio_codec audio_language subtitle_codec subtitle_language transcode extra_type"),
             ("public_profiles", "token display_name sections"),
             ("requests", "media_type imdb_id title seasons seerr_user_name jellyfin_username"),
             ("security_alerts", "kind severity user_name details resolved_by note"),

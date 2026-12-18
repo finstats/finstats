@@ -361,7 +361,13 @@ fn record_from_session(s: &Value, now: i64) -> Option<PlayRecord> {
         pause_count: 0,
         seek_count: 0,
         start_position_s: ticks_to_s(&play_state["PositionTicks"]),
+        extra_type: opt_str(&item["ExtraType"]),
     })
+}
+
+/// What a destination is told of a play beginning or ending: nothing of theme media, which a client plays by itself.
+fn notice(rec: &PlayRecord, starting: bool, row_id: i64, watched_s: i64) -> Option<crate::notify::Event> {
+    (!rec.is_theme_media()).then(|| play_event(rec, starting, row_id, watched_s))
 }
 
 /// A play beginning or ending, as the thing a destination is told. The title, the person and the device
@@ -1434,10 +1440,16 @@ async fn tick(
     group_window_s: i64,
 ) -> Result<()> {
     let written = record(app, tracked, devices_seen, gone, sessions, merge_window_s, group_window_s).await;
-    let mut live: Vec<Value> = tracked.iter().map(|(k, t)| live_json(k, t)).collect();
-    live.sort_by_key(|v| v["started_at"].as_i64().unwrap_or(0));
-    *app.live.write().unwrap() = live;
+    *app.live.write().unwrap() = live_list(tracked);
     written
+}
+
+/// What is playing, as every page and the live channel see it, first begun first: theme media is followed and written,
+/// never shown.
+fn live_list(tracked: &HashMap<String, Tracked>) -> Vec<Value> {
+    let mut live: Vec<Value> = tracked.iter().filter(|(_, t)| !t.rec.is_theme_media()).map(|(k, t)| live_json(k, t)).collect();
+    live.sort_by_key(|v| v["started_at"].as_i64().unwrap_or(0));
+    live
 }
 
 /// What one session list changes, written: progress due, plays that began, plays that ended, devices seen. The first
@@ -1542,8 +1554,10 @@ async fn record(
             let (checker, who) = (app.clone(), rec.user_id.clone());
             tokio::spawn(async move { crate::security::check_person(&checker, who).await });
             // …and, for whoever asked to hear about it, somebody has started watching something.
-            let (teller, event) = (app.clone(), play_event(&rec, true, row_id, s.watched.round() as i64));
-            tokio::spawn(async move { crate::notify::raise(&teller, event).await; });
+            if let Some(event) = notice(&rec, true, row_id, s.watched.round() as i64) {
+                let teller = app.clone();
+                tokio::spawn(async move { crate::notify::raise(&teller, event).await; });
+            }
             let heard = Heard { check_in, at: tick_at, wall: now, watched: s.watched, position_s: rec.position_s };
             tracked.insert(
                 key,
@@ -1580,8 +1594,10 @@ async fn record(
         }
         for (row_id, rec, _) in finished {
             tracing::info!("{} stopped {} after {}s", for_log(&rec.user_name), for_log(&rec.item_name), rec.duration_s);
-            if rec.duration_s >= MIN_KEEP_S {
-                let (teller, event) = (app.clone(), play_event(&rec, false, row_id, rec.duration_s));
+            if rec.duration_s >= MIN_KEEP_S
+                && let Some(event) = notice(&rec, false, row_id, rec.duration_s)
+            {
+                let teller = app.clone();
                 tokio::spawn(async move { crate::notify::raise(&teller, event).await; });
             }
         }
@@ -1973,6 +1989,37 @@ mod tests {
         let tracked = Tracked { heard: Heard { check_in: None, at: Instant::now(), wall: 0, watched: 0.0, position_s: None }, activity: None, row_id: started[1].row_id, rec: from("bob", Some("203.0.113.41")), watched: 0.0, paused: 0.0, is_paused: false, is_local: started[1].is_local,
                                 user_has_image: false, last_tick: Instant::now(), last_persist: Instant::now(), transcode_progress: None, unsaved: vec![] };
         assert_eq!(live_json("k", &tracked)["is_local"], json!(false), "the live session says it too");
+    }
+
+    /// A client plays a show's theme song when somebody opens the show's page, and Jellyfin lists it as a session like any
+    /// other (2.5.1, the owner: "logging it in the db is fine but don't display it"). It is written, marked as what
+    /// Jellyfin says it is, and neither shown as playing nor told to anybody. A trailer somebody chose to play is a play.
+    #[test]
+    fn theme_media_is_written_and_marked_but_neither_shown_nor_told() {
+        let session = |id: &str, name: &str, kind: &str, extra: Option<&str>| {
+            json!({ "Id": id, "UserId": "u1", "UserName": "alice", "DeviceId": id, "Client": "Jellyfin Web",
+                    "NowPlayingItem": { "Id": id, "Name": name, "Type": kind, "ExtraType": extra, "RunTimeTicks": 300_000_000i64 }, "PlayState": { "PositionTicks": 0 } })
+        };
+        let theme = record_from_session(&session("t1", "Theme Song", "Audio", Some("ThemeSong")), 5000).unwrap();
+        let video = record_from_session(&session("t2", "Backdrop", "Video", Some("ThemeVideo")), 5000).unwrap();
+        let trailer = record_from_session(&session("t3", "Trailer", "Video", Some("Trailer")), 5000).unwrap();
+        let film = record_from_session(&session("m1", "Big Buck Bunny", "Movie", None), 5000).unwrap();
+        assert_eq!([&theme, &video, &trailer, &film].map(|r| r.extra_type.clone()), [Some("ThemeSong".into()), Some("ThemeVideo".into()), Some("Trailer".into()), None]);
+
+        let mut c = migrated();
+        let started = start_plays(&mut c, vec![theme.clone(), film.clone()], 5000, 600).unwrap();
+        let marked = |id: i64| c.query_row("SELECT extra_type FROM playbacks WHERE id = ?1", [id], |r| r.get::<_, Option<String>>(0)).unwrap();
+        assert_eq!((marked(started[0].row_id), marked(started[1].row_id)), (Some("ThemeSong".into()), None), "written, and marked");
+
+        let follow = |rec: &PlayRecord| Tracked { heard: Heard { check_in: None, at: Instant::now(), wall: 0, watched: 0.0, position_s: None }, activity: None, row_id: 1, rec: rec.clone(), watched: 0.0, paused: 0.0,
+                                                  is_paused: false, is_local: None, user_has_image: false, last_tick: Instant::now(), last_persist: Instant::now(), transcode_progress: None, unsaved: vec![] };
+        let tracked = HashMap::from([("t1".to_string(), follow(&theme)), ("t2".into(), follow(&video)), ("t3".into(), follow(&trailer)), ("m1".into(), follow(&film))]);
+        let shown: Vec<String> = live_list(&tracked).iter().map(|v| v["item_name"].as_str().unwrap().to_string()).collect();
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        assert!(shown.contains(&"Trailer".into()) && shown.contains(&"Big Buck Bunny".into()), "{shown:?}");
+
+        assert!(notice(&theme, true, 1, 0).is_none() && notice(&video, false, 1, 30).is_none(), "nobody is told of theme media");
+        assert!(notice(&trailer, true, 1, 0).is_some() && notice(&film, false, 1, 300).is_some());
     }
 
     /// A play says whether its person has a picture, read once when it starts, so a page drawing it asks for no picture that

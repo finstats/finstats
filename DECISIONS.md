@@ -669,6 +669,15 @@ Contents:
    play's detail does.
 9. "A play FinStats saw itself" is `playback::SEEN_LIVE`, and whether a play is at home is `PlayRecord::is_local`, each
    written once.
+10. **Theme media is written and never shown** (2.5.1, the owner: "logging it in the db is fine but don't display it"). A
+    client plays a title's theme song (or theme video) by itself when somebody opens its page, and Jellyfin lists it as a
+    session like any play. The collector writes it with what Jellyfin calls it (`NowPlayingItem.ExtraType`, column
+    `extra_type`); `THEME_MEDIA` is Jellyfin's own "theme media" (`BaseItem.IsThemeMedia`: `ThemeSong`, `ThemeVideo`).
+    Both views leave it out (migration 48), so every reading of history does, and the collector keeps it out of what is
+    playing (`live_list`) and out of every notice (`notice`). Any other extra (a trailer somebody chose) is a play. The
+    plays recorded before the mark are marked once by `unmarked_theme_song_sql!`: a play FinStats saw itself, of audio
+    from no library and no show, whose title the library does not hold, ten minutes long at most (the owner's were 13 to
+    30 seconds). Never asked of a new play: a song played before the library read that holds it looks the same.
 
 ## Imports (`import.rs`, `api.rs`)
 
@@ -1933,6 +1942,9 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     the pass that reads the whole file first): a row whose id has no server, or one FinStats does not follow, is not
     something FinStats wrote, and the file is refused as no backup of FinStats'. Kept as written, such a row was history
     that belonged to nobody ("Servers" 10).
+22. **A play keeps its theme mark through a backup** (2.5.1, "Play rows" 10): a backup made since says `extra_type` on
+    every play, null or not, and is taken as it says; one made before knows no such key, and each of its plays is judged
+    by the rule migration 48 used (`MARK_THEME_SONG`), so an older backup brings no theme song back into history.
 
 ## Trash (`trash.rs`, migration 37, 2.2.0)
 
@@ -2248,6 +2260,10 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
     on the start page, each with *Use template* and a remove that asks first; *Import permissions* beside *Start from
     nothing*; *Export permissions…* and *Save as template…* in a key's menu and on the summary. An import lives in memory
     like the draft (11): its address opened without it begins again.
+18. **A year of two digits is read wherever four are** (2.5.1, the owner: `4 feb 25` is 4 February 2025): as the year
+    ending in them nearest this year, the one gone by when both are as near (FinUI's `fullYear`), in the format chosen in
+    Appearance (`dayAsWritten`, 14) and in FinUI's own readings (`5.10.26`, `5 Oct 26`, `Oct 5 26`, month names in the
+    language). Not after a year written first in FinUI's own reading (`2026-10-05` keeps four): `25-02-04` is day first.
 
 ## Navigation (`shell.tsx`, `search.tsx`, `menus.tsx`, FinUI `desktop-nav`, `mobile-nav`, `search`, `context-menu`)
 
@@ -2324,6 +2340,12 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
    `shell.tsx`: three stops Light · Device · Dark, a `role="slider"`; click, drag or keys; its knob's icon animates in, never
    with reduced motion) keeps the choice in `localStorage` (`finstats.theme`, absent = Device), which `theme.ts` (a classic,
    blocking script in both pages' `<head>`) puts on `<html data-theme>` before the first paint.
+5. **The theme changes at once** (2.5.1, the owner): what fades its colour on hover (links, buttons, segments, cards) faded
+   into the other theme too, each at its own pace. `atOnce` in `lib/state.ts` finishes the colour transitions a change has
+   started, for a choice and for the device's own turn (its `change` event); hover fades as before and the switch's knob
+   still moves. Not a stylesheet hold (`transition: none` while it changes): the device's event can come after the browser
+   has already started the fades, and the rule would sit in FinStats' CSS for what is a page's behaviour. QA: "the colours
+   change at once".
 
 ## FinUI (its own repository, `finui.rs`, `web.rs`, `appearance.rs`)
 

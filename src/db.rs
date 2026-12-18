@@ -814,6 +814,21 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ALTER TABLE playbacks ADD COLUMN server_id INTEGER GENERATED ALWAYS AS (CAST(substr(user_id, 1, instr(user_id, ':') - 1) AS INTEGER)) VIRTUAL;
     ALTER TABLE server_events ADD COLUMN server_id INTEGER NOT NULL DEFAULT 1;
     "#,
+    // user_version 48: Theme media (2.5.1). A client plays a title's theme song (or theme video) by itself when somebody
+    //      opens its page, and Jellyfin lists it as a session like any play. It is kept, with what Jellyfin calls it
+    //      (`ExtraType`), and out of history: both views leave Jellyfin's two kinds of theme media out by name
+    //      (`playback::THEME_MEDIA`). The plays from before the mark are marked by what they have in common
+    //      (`unmarked_theme_song_sql!`), the condition a restore of an older backup asks of its plays too.
+    concat!(
+        "
+    ALTER TABLE playbacks ADD COLUMN extra_type TEXT;
+    UPDATE playbacks SET extra_type = 'ThemeSong' WHERE ", crate::unmarked_theme_song_sql!(), ";
+    DROP VIEW visible_playbacks;
+    CREATE VIEW visible_playbacks AS SELECT * FROM playbacks WHERE deleted_at IS NULL AND extra_type IS NOT 'ThemeSong' AND extra_type IS NOT 'ThemeVideo';
+    DROP VIEW trashed_playbacks;
+    CREATE VIEW trashed_playbacks AS SELECT * FROM playbacks WHERE deleted_at IS NOT NULL AND extra_type IS NOT 'ThemeSong' AND extra_type IS NOT 'ThemeVideo';
+    "
+    ),
 ];
 
 /// What a migration needs done that SQL alone cannot say, by the schema version it brings: run right after its SQL, in
@@ -1537,14 +1552,52 @@ mod tests {
     #[test]
     fn released_migrations_are_never_edited() {
         use sha2::Digest;
-        const RELEASED: usize = 44; // 2.4.1
-        const HASH: &str = "e08a076cc31315a3e1ec3e6568ebedd0df51500b64abf2172caebe205fb5e699";
+        const RELEASED: usize = 47; // 2.5.0
+        const HASH: &str = "c04fccb592745e113a7e083d40b58a3703a3bb61936eb9be813b6ba04fe8695f";
         let mut h = sha2::Sha256::new();
         for m in &MIGRATIONS[..RELEASED] {
             h.update(m.as_bytes());
             h.update([0]);
         }
         assert_eq!(hex::encode(h.finalize()), HASH, "a migration a release already ran was edited; add a new one instead");
+    }
+
+    /// Theme media (2.5.1) is kept and out of every reading of history, the trash's too. The plays recorded before
+    /// FinStats read Jellyfin's mark are marked once by what they have in common: a play FinStats saw itself, of audio
+    /// from no library and no show, whose title the library does not hold, as short as a theme song is.
+    #[test]
+    fn theme_media_is_kept_out_of_history_and_the_plays_from_before_its_mark_are_marked_once() {
+        let c = Connection::open_in_memory().unwrap();
+        for i in 0..47 {
+            apply(&c, i, &crate::servers::silent).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO items(id, library_id, type, name, updated_at) VALUES ('1:s1', '1:music', 'Audio', 'Opening', 0);
+             INSERT INTO playbacks(id, source, source_id, user_id, user_name, item_id, item_name, item_type, library_id, series_id, runtime_s, started_at, ended_at, duration_s, deleted_at) VALUES
+               (1, 'live', NULL, '1:u1', 'alice', '1:t1', 'Theme Song', 'Audio', NULL, NULL, 30, 100, 120, 20, NULL),
+               (2, 'live', NULL, '1:u1', 'alice', '1:s1', 'Opening', 'Audio', '1:music', NULL, 30, 200, 230, 30, NULL),
+               (3, 'live', NULL, '1:u1', 'alice', '1:p1', 'A Long Talk', 'Audio', NULL, NULL, 3600, 300, 900, 600, NULL),
+               (4, 'jellystat', 'js:1', '1:u1', 'alice', '1:t2', 'Theme Song', 'Audio', NULL, NULL, 30, 400, 420, 20, NULL),
+               (5, 'live', NULL, '1:u1', 'alice', '1:m1', 'Big Buck Bunny', 'Movie', NULL, NULL, 30, 500, 520, 20, NULL),
+               (6, 'live', NULL, '1:u1', 'alice', '1:t3', 'Theme Song', 'Audio', NULL, NULL, NULL, 600, 620, 20, NULL),
+               (7, 'live', NULL, '1:u1', 'alice', '1:t4', 'Theme Song', 'Audio', NULL, NULL, 25, 700, 720, 20, 800);",
+        )
+        .unwrap();
+        apply(&c, 47, &crate::servers::silent).unwrap();
+        let ids = |sql: &str| -> Vec<i64> { c.prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect() };
+        assert_eq!(ids("SELECT id FROM playbacks WHERE extra_type = 'ThemeSong' ORDER BY id"), [1, 7], "a song in a library, a long one, an imported one, a film and one of no length are no theme songs");
+        assert_eq!(ids("SELECT id FROM visible_playbacks ORDER BY id"), [2, 3, 4, 5, 6]);
+        assert_eq!(ids("SELECT id FROM trashed_playbacks"), Vec::<i64>::new(), "nor is one in the trash shown there");
+        assert_eq!(ids("SELECT COUNT(*) FROM playbacks"), [7], "every row is kept");
+
+        // From here on the collector writes Jellyfin's own mark: theme media of both kinds is out, any other extra is a play.
+        c.execute_batch(
+            "INSERT INTO playbacks(id, source, user_id, user_name, item_id, item_name, item_type, started_at, ended_at, duration_s, extra_type) VALUES
+               (8, 'live', '1:u1', 'alice', '1:v1', 'Backdrop', 'Video', 900, 930, 30, 'ThemeVideo'),
+               (9, 'live', '1:u1', 'alice', '1:v2', 'Trailer', 'Video', 950, 1050, 100, 'Trailer');",
+        )
+        .unwrap();
+        assert_eq!(ids("SELECT id FROM visible_playbacks WHERE id > 7"), [9]);
     }
 
     /// A play in the trash is out of every reading of history (the view) and still there for identity (the table).

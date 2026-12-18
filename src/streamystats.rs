@@ -237,6 +237,7 @@ fn record(conn: &Connection, d: &Value) -> Result<Option<PlayRecord>> {
         pause_count: 0,
         seek_count: 0,
         start_position_s: None,
+        extra_type: None,
     }))
 }
 
