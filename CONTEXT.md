@@ -1,6 +1,6 @@
 # CONTEXT.md
 
-> **Last updated:** 2026-12-18 (every change reaches `dev` through a pull request, and one from a branch here publishes `:pr-<number>`; the QA suite no longer runs in CI, only locally; the QA suite public as `github.com/finstats/qa` and linked in as `qa`; 2.5.0: the web UI, FinUI and FinMotion written as React in TypeScript and bundled in one step (`ui/`, `build.rs`, `tsx.rs`), pages that hold still while they load and charts that move into another range (`columns.tsx`, `morph.ts`), ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description, Patch notes answered and drawn a chunk at a time (`changelog-chunks.ts`); 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
+> **Last updated:** 2026-12-25 (recommendations, on branch `feat/recommendations`: `recommend/`, migration 48, `/me/recommendations*`, `/plugin/home` (trending from TMDB or Seerr, the plugin's seasons, row titles in every language; `recommendations` and `plugin` permissions for keys), `finstats recommend-eval`, Jellyfin's collections; every change reaches `dev` through a pull request, and one from a branch here publishes `:pr-<number>`; the QA suite no longer runs in CI, only locally; the QA suite public as `github.com/finstats/qa` and linked in as `qa`; 2.5.0: the web UI, FinUI and FinMotion written as React in TypeScript and bundled in one step (`ui/`, `build.rs`, `tsx.rs`), pages that hold still while they load and charts that move into another range (`columns.tsx`, `morph.ts`), ids that carry their server (`ids.rs`, `servers.rs`, migration 47) and the screen shown while the database is updated (`update.rs`); permissions for API keys (`grants.rs`), templates of one's own for them (`key_templates`) with import and export, the MCP server at `/mcp`, signing in with Quick Connect, the OpenAPI description, Patch notes answered and drawn a chunk at a time (`changelog-chunks.ts`); 2.4.1: the phone menu, filter lists and the recap's story on a small screen, a version bar in Patch notes, dates on `jiff`, FinUI and FinMotion from their repositories; 2.4.0: an audit and a bug hunt over it all; "Play your year": the recap as a full-screen story, with theme songs; the language a title was made in, from Jellyfin 12; the "Fetch missing portraits" job; `/people`), on branch `dev` (crate version 2.5.0; schema `user_version` 47; newest pushed tag `v2.3.2`).
 >
 > A briefing for whoever starts work here next, a person or an AI assistant: what FinStats is, how the pieces fit,
 > where things belong, which rules hold, and what is missing. It is the distilled map. `ARCHITECTURE.md` explains how
@@ -52,7 +52,8 @@ finstats/
 ├── src/                          The whole server. Flat: one module per subsystem (see §3 and §7).
 │   ├── web.rs                    Every file of the UI: web/, and FinUI's and FinMotion's styles from their packages.
 │   ├── tsx.rs                    Tests only: reads the pages' TypeScript for the tests that hold them to their rules.
-│   └── finui/preset.rs           Decodes a FinUI preset code into token-file overlays.
+│   ├── finui/preset.rs           Decodes a FinUI preset code into token-file overlays.
+│   └── recommend/                Recommendations: signals, features, taste, score, pick, build, serve, export, trending, http, eval (§7)
 ├── build.rs                      Refuses to build while web/assets/js/ is missing, and says what to run
 ├── ui/                           The web UI's source (see §8)
 │   ├── build.mjs                 src/ + FinUI + FinMotion → web/assets/js/ (esbuild); links both from cargo into .linked/
@@ -144,6 +145,7 @@ until FinStats is ready (`update.rs`, "Update screen" in DECISIONS). Then `serve
 | Notifications | `notify::run` | Sends queued deliveries with backoff |
 | Image cache prune | `api::prune_image_cache` | Daily |
 | Public IP | `network::refresh_if_unknown` | One-shot at start-up if never learned |
+| Recommendations | `recommend::run` | Once a minute (or on `recommend::wake`): works every score out again when what they come from changed, and daily |
 
 Shutdown is graceful on Ctrl-C / SIGTERM, or on `AppState::request_halt` (data-integrity guard), which exits with
 **code 70** and a reason on stderr.
@@ -242,7 +244,7 @@ MISC
 | Table | PK | Key columns | Notes |
 |---|---|---|---|
 | **libraries** | id | name, collection_type, removed | A library leaving Jellyfin takes its titles with it |
-| **items** | id | library_id, type, name, original_title, series_id, season_id, index_number, index_number_end, parent_index_number, album, album_artist, runtime_s, date_created, provider_ids, image_tag, backdrop_tag, path, size_bytes, codecs, width/height, audio/subtitle_languages, original_language (Jellyfin 12), removed | A file exists when `path`/`size_bytes` are set |
+| **items** | id | library_id, type, name, original_title, series_id, season_id, index_number, index_number_end, parent_index_number, album, album_artist, runtime_s, date_created, provider_ids, image_tag, backdrop_tag, path, size_bytes, codecs, width/height, audio/subtitle_languages, original_language (Jellyfin 12), tags (JSON, for the recommendations), removed | A file exists when `path`/`size_bytes` are set |
 | **item_people** | (item_id, person_id, kind) | name, role, sort, image_tag | Actors (first 12) and directors of films/shows only |
 | **item_external** | (item_id, source) | value | Rebuilt from `provider_ids` by `pipeline::rebuild_external` |
 | **user_items** | (user_id, item_id) | played, is_favorite, play_count | Jellyfin's flags |
@@ -280,6 +282,14 @@ MISC
 | **task_runs** | task | state, started_at, finished_at | |
 | **settings** | key | value | Key/value store (see 4.5) |
 | **servers** | id (AUTOINCREMENT) | jellyfin_id, name, custom_name, version, sign_in, play_links, added_at | What each Jellyfin is called, never how it is reached; row 1 made by migration 47. New in 2.5.0 |
+| **rec_feedback** | (user_id, item_id) | thumb (-1/0/1), rating (1 to 5), at | A person's word on a title (copies folded). In backups. New in migration 48 |
+| **rec_blocks** | (user_id, target) | label, at | "Do not recommend": `title:<id>` or a feature (`genre:horror`). In backups |
+| **rec_preferences** | (user_id, feature) | label, level (2, 1, -1, -2), at | Love, like, dislike, avoid. In backups |
+| **rec_settings** | user_id | randomness, wildcard_pct (NULL: the server's), at | In backups |
+| **rec_scores** | (user_id, domain, item_id) | score, wild, because (JSON), computed_at, seen | Every film and show per person, `seen` for what they watched (a show: started), drawn only when they ask. Derived, rebuilt whole |
+| **collections**, **collection_items** | id; (collection_id, item_id) | name, updated_at | Jellyfin's collections (box sets) and their titles, replaced whole after each library read (`sync::read_collections`). New in migration 48 |
+| **rec_title_features**, **rec_features**, **rec_copies** | (item_id, feature), feature, copy_id | weight; label, movies, shows; item_id | The library as the engine sees it, for filters and blocks. Derived |
+| **rec_impressions**, **rec_opened** | -, (user_id, item_id) | shown_at; at | What was shown and opened, for fatigue. Derived, pruned after 60 days |
 
 ### 4.4 Views and indexes that matter
 
@@ -297,7 +307,8 @@ The `Settings` blob (`state.rs`) groups: access (`allow_user_login`, `default_pe
 (`active_interval_s`, `idle_interval_s`), history rules (`merge_window_s` 600, `min_play_s`, `group_window_s` 60),
 network (`public_ip_lookup`, `home_addresses`), security (`travel_speed_kmh`, `travel_min_km`), backups
 (`backup_every_d`, `backup_keep`), scheduling (`schedules`: job → triggers; legacy `follow_jellyfin_scan`,
-`sync_interval_h`, `geoip_download` only seed defaults), links (`public_url`, `jellyfin_public_url`, `public_profiles`).
+`sync_interval_h`, `geoip_download` only seed defaults), links (`public_url`, `jellyfin_public_url`, `public_profiles`), recommendations (`recommend_randomness` 35,
+`recommend_wildcard_pct` 10: the server's defaults, which a person may override).
 
 Other `settings` keys: `app_version` (downgrade guard), `upgrade_steps`, `update_copy`, `backups_requested` (a manager's
 backups, pruned apart; not exported), `jellyfin_url`,
@@ -310,7 +321,7 @@ Format 2 since 2.5.0 (its ids carry their server, and its first line lists `serv
 first server as it is read (`servers::file_row`), and an older FinStats refuses format 2. gzip JSON Lines (`finstats-backup-YYYYMMDD-HHMMSS.jsonl.gz`, in UTC, trying the current second and up to 1,023 earlier seconds on name collisions, never written over an existing file; placement and undo-delete require hard-link support): header, the settings blob, then rows tagged by table and
 matched **by column name** both ways. `backup::TABLES`: playbacks, playback_events, manual_seen, user_permissions,
 home_addresses, server_events, devices, security_alerts, audit, watchlist, located, health_dismissed, appearance, welcomed,
-key_templates.
+key_templates, rec_feedback, rec_blocks, rec_preferences, rec_settings.
 
 Never exported: secrets (Jellyfin URL/key, sessions, api_keys, services, notify_targets), the library (re-readable),
 Pipeline tables, derived tables, public_profiles, library access (`visible_items`, `users.access_*`). Restore reads the whole
@@ -355,6 +366,8 @@ in `openapi.rs`, and its permission in the docs' table.
 | `/keys`, `/keys/{id}`, `/keys/{id}/roll`, `/keys/permissions`, `/keys/verify`, `/keys/templates`, `/keys/templates/{id}` | GET/POST/PUT/DELETE | AuthUser; writes need a session, changing and rolling the key's maker; a template is its keeper's own | keys, grants |
 | `/openapi.json` | GET | AuthUser (any key) | openapi |
 | `/changelog` (`?from=<version>&limit=<n>`: the two newest releases unless asked, and every version in a line) | GET | AuthUser (any key) | changelog |
+| `/me/recommendations` (`?kind=movie\|show&count&feature`), `/me/recommendations/{opened,feedback/{item_id},blocks,blocks/preview,preferences,settings,features}` | various | caller only (AuthUser; `recommendations:read`/`edit` for a key), library access | recommend::http, recommend::serve |
+| `/plugin/home` | GET/POST | JellyfinAdmin (`plugin:read`/`edit` for a key, everybody's data): everybody's rows, `POST` with the plugin's seasons | recommend::http, recommend::export |
 | `/calendar.ics` | GET | CalendarKey (a key with `calendar:read` alone in `?key=`, any with it as Bearer, never cookie) | ical |
 | `/upcoming`, `/requests*` | GET | AuthUser, pinned scope | pipeline |
 | `/downloads*` | GET | DownloadsViewer | downloads, pipeline |
@@ -479,7 +492,7 @@ run by hand only, by an administrator, and is the one job that writes to Jellyfi
 interval, start-up, after Jellyfin's library scan), chosen by the pure `schedule::due`; last runs in `task_runs`.
 **`trustworthy_removal`** refuses a read (a library's items, the users, a person's played/favourite flags) that comes back empty or catastrophically shrunk: data kept, task failed,
 process halts (exit 70); `FINSTATS_ALLOW_LIBRARY_SHRINK=1` overrides. After a read, `backfill_playbacks` fills library
-ids / runtimes / S·E numbers, runs `relink`, `pipeline::link` and `watchlist::resolve`; health and capacity recompute
+ids / runtimes / S·E numbers, reads Jellyfin's collections (as an administrator; a failure only warns), runs `relink`, `pipeline::link` and `watchlist::resolve`; health and capacity recompute
 beside it, never inside it.
 
 **Relink and locate (`relink.rs`, `locate.rs`).** Jellyfin ids come from file paths, so a rename orphans plays.
@@ -523,6 +536,16 @@ the era, the wall's posters, new shows, the years before), app only. Theme songs
 **Profile, timeline, recent, watchlist.** `profile.rs` (show progress; seen = play ≥ 80 %, Jellyfin's flag, or a manual
 mark), `timeline.rs` (folded stops, `(started_at, id)` cursor), `recent.rs` (episodes of one show on one day fold),
 `watchlist.rs` (caller-only, state computed at read time; copies of one title are one).
+
+**Recommendations (`recommend/`).** Points per person per unwatched title, worked out whole by `build::rebuild` (one
+transaction; about a second for 25 people and 1,700 titles in a debug build) whenever `recommend::fingerprint` changes,
+and read by `serve::draw`, which only shuffles: films and shows are two domains and never one list. `signals` turns a
+history into a strength per title (a show is one title), `features` a title into `kind:value` features, `taste` the
+strengths into per-feature affinities (enjoyment and seeking, a long and a current horizon), `score` a title into points
+(bounded per kind), `pick` a pool into a weighted random draw with fatigue. `eval` is the backtest
+(`finstats recommend-eval [--search N]`). `export` is everybody's picks for the Jellyfin plugin
+(`/api/plugin/home`, an administrator's key; `POST` with the plugin's seasons; each row's title in every language). `trending` is TMDB's list of the week,
+from a TMDB connection (`services::Kind::Tmdb`) or Seerr, in memory only. Contracts: "Recommendations".
 
 **Public profiles (`public.rs`, `card.rs`).** `/u/:token` without an account. Built from the owner's id alone, typed
 structs, only plays that ended before the last local midnight a day ago (so a page changes once a day), uniform 404. PNG
@@ -787,6 +810,7 @@ FINSTATS_DATA_DIR=./data FINSTATS_BIND=127.0.0.1:8088 cargo run        # serve (
 cargo run -- import-jellystat <backup.jsonl>
 cargo run -- import-streamystats <backup.json>
 cargo run -- backup | restore <file> [--with-settings] | relink | --version | --help   # restore: history only by default
+cargo run -- recommend-eval [--search N]                # backtest the recommendations on ./data (copy it first)
 
 # Tests and checks
 cargo test                                              # all unit tests (~0.5 s; CI runs cargo test --locked)

@@ -814,6 +814,97 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ALTER TABLE playbacks ADD COLUMN server_id INTEGER GENERATED ALWAYS AS (CAST(substr(user_id, 1, instr(user_id, ':') - 1) AS INTEGER)) VIRTUAL;
     ALTER TABLE server_events ADD COLUMN server_id INTEGER NOT NULL DEFAULT 1;
     "#,
+    // user_version 48: Recommendations (`recommend`). What people said and chose is theirs and is backed up: a
+    //      thumb and a rating per title, the titles and features they asked never to be recommended, feature preferences
+    //      and their own randomness. The rest is worked out again from the library and the history
+    //      (`recommend::build::rebuild`): every person's points per title, each title's features and copies, and what
+    //      was shown when. Jellyfin's collections (box sets) and the titles in each, and a title's tags (mostly TMDB's
+    //      keywords: "time travel", "based on comic", a JSON array), as the next library read finds them. Every id in
+    //      them carries its server, as everywhere since 47.
+    r#"
+    CREATE TABLE rec_feedback (
+        user_id TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        thumb   INTEGER NOT NULL DEFAULT 0,   -- -1 dislike, 0 none, 1 like
+        rating  INTEGER,                      -- 1 to 5
+        at      INTEGER NOT NULL,
+        PRIMARY KEY (user_id, item_id)
+    ) WITHOUT ROWID;
+    CREATE TABLE rec_blocks (
+        user_id TEXT NOT NULL,
+        target  TEXT NOT NULL,                -- title:<item id> or a feature (genre:horror, actor:<person id>, ...)
+        label   TEXT NOT NULL,
+        at      INTEGER NOT NULL,
+        PRIMARY KEY (user_id, target)
+    ) WITHOUT ROWID;
+    CREATE TABLE rec_preferences (
+        user_id TEXT NOT NULL,
+        feature TEXT NOT NULL,
+        label   TEXT NOT NULL,
+        level   INTEGER NOT NULL,             -- 2 love, 1 like, -1 dislike, -2 avoid
+        at      INTEGER NOT NULL,
+        PRIMARY KEY (user_id, feature)
+    ) WITHOUT ROWID;
+    CREATE TABLE rec_settings (
+        user_id      TEXT PRIMARY KEY,
+        randomness   INTEGER,                 -- 0 to 100; NULL: the server's
+        wildcard_pct INTEGER,                 -- 0 to 50; NULL: the server's
+        at           INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE TABLE rec_scores (
+        user_id     TEXT NOT NULL,
+        domain      TEXT NOT NULL,            -- movie | show
+        item_id     TEXT NOT NULL,
+        score       REAL NOT NULL,
+        wild        INTEGER NOT NULL,
+        because     TEXT NOT NULL,
+        computed_at INTEGER NOT NULL,
+        seen        INTEGER NOT NULL DEFAULT 0,   -- they watched it already ("Hide what I've watched")
+        PRIMARY KEY (user_id, domain, item_id)
+    ) WITHOUT ROWID;
+    CREATE TABLE rec_title_features (
+        item_id TEXT NOT NULL,
+        feature TEXT NOT NULL,
+        weight  REAL NOT NULL,
+        PRIMARY KEY (item_id, feature)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_rec_title_features_feature ON rec_title_features(feature);
+    CREATE TABLE rec_features (
+        feature TEXT PRIMARY KEY,
+        label   TEXT NOT NULL,
+        movies  INTEGER NOT NULL,
+        shows   INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE TABLE rec_copies (
+        copy_id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_rec_copies_item ON rec_copies(item_id);
+    CREATE TABLE rec_impressions (
+        user_id  TEXT NOT NULL,
+        item_id  TEXT NOT NULL,
+        shown_at INTEGER NOT NULL
+    );
+    CREATE INDEX idx_rec_impressions ON rec_impressions(user_id, item_id, shown_at);
+    CREATE TABLE rec_opened (
+        user_id TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        at      INTEGER NOT NULL,
+        PRIMARY KEY (user_id, item_id)
+    ) WITHOUT ROWID;
+    CREATE TABLE collections (
+        id         TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE TABLE collection_items (
+        collection_id TEXT NOT NULL,
+        item_id       TEXT NOT NULL,
+        PRIMARY KEY (collection_id, item_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_collection_items_item ON collection_items(item_id);
+    ALTER TABLE items ADD COLUMN tags TEXT;
+    "#,
 ];
 
 /// What a migration needs done that SQL alone cannot say, by the schema version it brings: run right after its SQL, in

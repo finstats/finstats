@@ -1452,6 +1452,8 @@ mod tests {
             (Group::Connections, "where services are, for setting them up"),
             (Group::Audit, "who did what: the record is kept for people to read"),
             (Group::Access, "what everybody may do"),
+            (Group::Recommendations, "a draw for the For you page, and what a person told it"),
+            (Group::Plugin, "everybody's picks at once, for the Jellyfin plugin alone"),
         ];
         for g in Group::ALL {
             let used = TOOLS.iter().flat_map(|t| t.needs).any(|u| matches!(route(u).takes, Takes::One(h, _) if h == g));

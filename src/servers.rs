@@ -48,6 +48,18 @@ pub const ID_COLUMNS: &[(&str, &[&str])] = &[
     ("security_alerts", &["user_id"]),
     ("health_findings", &["item_id"]),
     ("health_libraries", &["library_id"]),
+    // Made after the update (48, the recommendations): born with their servers, and passed over by it.
+    ("collections", &["id"]),
+    ("collection_items", &["collection_id", "item_id"]),
+    ("rec_feedback", &["user_id", "item_id"]),
+    ("rec_blocks", &["user_id"]),
+    ("rec_preferences", &["user_id"]),
+    ("rec_settings", &["user_id"]),
+    ("rec_scores", &["user_id", "item_id"]),
+    ("rec_title_features", &["item_id"]),
+    ("rec_copies", &["copy_id", "item_id"]),
+    ("rec_impressions", &["user_id", "item_id"]),
+    ("rec_opened", &["user_id", "item_id"]),
 ];
 
 /// Every column an id is only a part of: each has its rule below, applied by `parts_of_the_library`,
@@ -65,6 +77,13 @@ pub const PARTS: &[(&str, &str)] = &[
     ("health_dismissed", "key"),
     ("audit", "target"),
     ("audit", "detail"),
+    // A feature or a target names a person or a title by id (`actor:1:c41d…`, `title:1:c41d…`). Made after the update
+    // and in no backup from before it, so no rule is needed: they are written with their servers.
+    ("rec_blocks", "target"),
+    ("rec_preferences", "feature"),
+    ("rec_title_features", "feature"),
+    ("rec_features", "feature"),
+    ("rec_scores", "because"),
 ];
 
 /// The plain id columns of one table.
@@ -418,7 +437,13 @@ pub fn file_under(tx: &Connection, server: i64, report: Report) -> Result<()> {
     tx.execute(&format!("UPDATE playbacks SET {} WHERE source_id GLOB 'restored:*' OR source_id GLOB 'tautulli:*:*'", source_id_sql(server)), [])?;
 
     // The library, then everything about people: every other plain id column, a table at a time.
-    let others: Vec<&(&str, &[&str])> = ID_COLUMNS.iter().filter(|(t, _)| *t != "playbacks").collect();
+    // A table made by a later migration (the recommendations') is not there yet: it is born with its servers.
+    let mut others: Vec<&(&str, &[&str])> = vec![];
+    for listed in ID_COLUMNS.iter().filter(|(t, _)| *t != "playbacks") {
+        if exists(tx, listed.0)? {
+            others.push(listed);
+        }
+    }
     for (step, library) in [(Step::Library, true), (Step::Accounts, false)] {
         let tables: Vec<&&(&str, &[&str])> = others.iter().filter(|(t, _)| LIBRARY_TABLES.contains(t) == library).collect();
         let mut rows = Vec::with_capacity(tables.len());
@@ -487,6 +512,11 @@ fn plays_outside_sql(column: &str) -> String {
     format!("SELECT EXISTS(SELECT 1 FROM playbacks WHERE {column} < ?1 AND {column} <> '') OR EXISTS(SELECT 1 FROM playbacks WHERE {column} >= ?2)")
 }
 
+/// Whether the schema has `table` yet: the update runs at 47, and tables made after it are listed too.
+fn exists(conn: &Connection, table: &str) -> Result<bool> {
+    Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)", [table], |r| r.get(0))?)
+}
+
 /// One text column, rewritten row by row with a rule: only the rows the rule changes are written.
 fn each(tx: &Connection, table: &str, column: &str, rule: impl Fn(&str) -> String) -> Result<()> {
     let rows: Vec<(String, String)> = {
@@ -543,6 +573,10 @@ pub fn without_a_server(conn: &Connection, server: i64) -> Result<Vec<(String, S
 fn without_a_server_in(conn: &Connection, server: i64, but: &[&str]) -> Result<Vec<(String, String, i64)>> {
     let mut left = vec![];
     for (table, columns) in ID_COLUMNS.iter().filter(|(table, _)| !but.contains(table)) {
+        // A table made by a later migration is not there yet while the update runs.
+        if !exists(conn, table)? {
+            continue;
+        }
         let wrong: Vec<String> = columns.iter().map(|c| format!("SUM({c} <> '' AND {c} NOT GLOB '{server}:*')")).collect();
         let counts: Vec<Option<i64>> = conn.query_row(&format!("SELECT {} FROM {table}", wrong.join(", ")), [], |r| (0..columns.len()).map(|i| r.get(i)).collect())?;
         for (column, n) in columns.iter().zip(counts) {
@@ -746,7 +780,11 @@ mod tests {
         // The file a 2.4 would have written: the header, then every row of every table a backup holds.
         let mut lines = vec![json!({ "finstats_backup": 1, "app_version": "2.4.1" }).to_string()];
         for table in crate::backup::TABLES {
+            // A table made after 2.4 (the recommendations') had nothing to back up.
             let columns = all(&old, &format!("SELECT name FROM pragma_table_info('{table}')"));
+            if columns.is_empty() {
+                continue;
+            }
             let object = columns.iter().map(|c| format!("'{c}', \"{c}\"")).collect::<Vec<_>>().join(", ");
             for row in all(&old, &format!("SELECT json_object({object}) FROM {table}")) {
                 lines.push(format!("{{\"t\":\"{table}\",\"r\":{row}}}"));
@@ -1129,10 +1167,11 @@ mod tests {
             ("health_dismissed", "fingerprint note by"),
             ("health_findings", "kind title fingerprint"),
             ("home_addresses", "ip source"),
+            ("collections", "name"),
             ("ip_locations", "ip country_code country region city timezone"),
             ("item_external", "source value"),
             ("item_people", "kind name role image_tag"),
-            ("items", "type name series_name album album_artist premiere_date official_rating genres overview image_tag backdrop_tag container path video_codec video_range audio_codec provider_ids studios audio_languages subtitle_languages original_title original_language"),
+            ("items", "tags type name series_name album album_artist premiere_date official_rating genres overview image_tag backdrop_tag container path video_codec video_range audio_codec provider_ids studios audio_languages subtitle_languages original_title original_language"),
             ("key_templates", "name permissions"),
             ("libraries", "name collection_type image_tag"),
             ("notify_deliveries", "state error"),
@@ -1141,6 +1180,10 @@ mod tests {
             ("playback_events", "kind detail"),
             ("playbacks", "source user_name item_name item_type series_name client device_name device_id app_version remote_ip play_method container video_codec video_range audio_codec audio_language subtitle_codec subtitle_language transcode"),
             ("public_profiles", "token display_name sections"),
+            ("rec_blocks", "label"),
+            ("rec_features", "label"),
+            ("rec_preferences", "label"),
+            ("rec_scores", "domain"),
             ("requests", "media_type imdb_id title seasons seerr_user_name jellyfin_username"),
             ("security_alerts", "kind severity user_name details resolved_by note"),
             ("server_events", "name overview short_overview type severity remote_ip"),

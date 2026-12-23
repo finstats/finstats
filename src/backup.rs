@@ -8,7 +8,7 @@
 //!
 //! What is in it: plays and their timelines, manual seen-marks, permissions, home addresses, the
 //! server log, known devices, security alerts, FinStats' own audit log, watchlists, titles located by hand, dismissed
-//! findings, each person's look and the settings ([`TABLES`]). What is not, on purpose: the Jellyfin address and API
+//! findings, each person's look, what people told the recommendations and the settings ([`TABLES`]). What is not, on purpose: the Jellyfin address and API
 //! key, sign-in sessions, API keys, and the library itself (items, people, played flags), which the next sync
 //! reads from Jellyfin again. A backup is still a complete viewing history with IP addresses in it:
 //! treat the file accordingly.
@@ -44,7 +44,7 @@ const SUFFIX: &str = ".jsonl.gz";
 
 /// In the order they are written, which is also the order they must be read in: a timeline row
 /// needs its play to exist.
-pub(crate) const TABLES: [&str; 15] = ["playbacks", "playback_events", "manual_seen", "user_permissions", "home_addresses", "server_events", "devices", "security_alerts", "audit", "watchlist", "located", "health_dismissed", "appearance", "welcomed", "key_templates"];
+pub(crate) const TABLES: [&str; 19] = ["playbacks", "playback_events", "manual_seen", "user_permissions", "home_addresses", "server_events", "devices", "security_alerts", "audit", "watchlist", "located", "health_dismissed", "appearance", "welcomed", "key_templates", "rec_feedback", "rec_blocks", "rec_preferences", "rec_settings"];
 
 /// The servers a backup's ids are counted from, for its first line.
 fn servers(conn: &Connection) -> Result<Vec<Value>> {
@@ -893,9 +893,9 @@ fn apply(tx: &Connection, v: &Value, st: &mut Restoring) -> Result<()> {
         // A moment no server ran at: one row of the log from years to come stopped every later read of it.
         "server_events" | "devices" if !at_a_real_time(row, if table == "devices" { &["first_seen", "last_seen"] } else { &["date"] }) => {}
         // `located`: where the owner said a title is; `health_dismissed`: a finding set aside; `appearance`: how FinStats
-        // looks to a person; `welcomed`: who has had the welcome. A choice this database already has for the same id,
-        // finding or person stands.
-        "manual_seen" | "home_addresses" | "server_events" | "devices" | "located" | "health_dismissed" | "appearance" | "welcomed" => {
+        // looks to a person; `welcomed`: who has had the welcome; `rec_*`: what a person told the recommendations. A choice
+        // this database already has for the same id, finding, person, title or feature stands.
+        "manual_seen" | "home_addresses" | "server_events" | "devices" | "located" | "health_dismissed" | "appearance" | "welcomed" | "rec_feedback" | "rec_blocks" | "rec_preferences" | "rec_settings" => {
             let t = TABLES.iter().find(|t| **t == table).copied().unwrap_or("devices");
             if insert_row(tx, t, &st.known[t], row, &[], "INSERT OR IGNORE")? {
                 st.res.other_rows += 1;
@@ -1525,6 +1525,40 @@ mod tests {
         let c = target.conn().unwrap();
         let rows: Vec<(String, i64)> = c.prepare("SELECT user_id, at FROM welcomed ORDER BY user_id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
         assert_eq!(rows, [("1:alice".into(), 100), ("1:bob".into(), 50)]);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// What people told the recommendations (a thumb, a rating, a block, a preference, their own randomness) is theirs,
+    /// and Jellyfin cannot give it back: it travels. A choice this database already has for the same title or feature
+    /// stands. The scores and what was shown are worked out again, so they stay behind.
+    #[test]
+    fn what_people_told_the_recommendations_travels_and_the_scores_stay_behind() {
+        let tmp = std::env::temp_dir().join(format!("finstats-recommend-backup-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let source = Db::open(&tmp.join("source.db")).unwrap();
+        source
+            .conn()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO rec_feedback(user_id, item_id, thumb, rating, at) VALUES ('1:alice', '1:bbb', 1, 5, 100), ('1:bob', '1:bbb', -1, NULL, 100);
+                 INSERT INTO rec_blocks(user_id, target, label, at) VALUES ('1:alice', 'genre:horror', 'Horror', 100);
+                 INSERT INTO rec_preferences(user_id, feature, label, level, at) VALUES ('1:alice', 'genre:drama', 'Drama', 2, 100);
+                 INSERT INTO rec_settings(user_id, randomness, wildcard_pct, at) VALUES ('1:alice', 80, NULL, 100);
+                 INSERT INTO rec_scores(user_id, domain, item_id, score, wild, because, computed_at) VALUES ('1:alice', 'movie', '1:sintel', 1.0, 0, '[]', 100);
+                 INSERT INTO rec_impressions(user_id, item_id, shown_at) VALUES ('1:alice', '1:sintel', 100);",
+            )
+            .unwrap();
+        let made = export(&source, &dir(&tmp), None).unwrap();
+        let target = Db::open(&tmp.join("target.db")).unwrap();
+        target.conn().unwrap().execute_batch("INSERT INTO rec_feedback(user_id, item_id, thumb, rating, at) VALUES ('1:bob', '1:bbb', 1, NULL, 200)").unwrap();
+        restore(&target, &dir(&tmp).join(&made.name), false, None).unwrap();
+        let c = target.conn().unwrap();
+        let thumbs: Vec<(String, i64)> = c.prepare("SELECT user_id, thumb FROM rec_feedback ORDER BY user_id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(thumbs, [("1:alice".into(), 1), ("1:bob".into(), 1)]);
+        let count = |t: &str| -> i64 { c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0)).unwrap() };
+        assert_eq!((count("rec_blocks"), count("rec_preferences"), count("rec_settings")), (1, 1, 1));
+        assert_eq!((count("rec_scores"), count("rec_impressions")), (0, 0));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

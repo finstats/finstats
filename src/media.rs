@@ -99,6 +99,15 @@ pub fn genres(v: &Value) -> Option<String> {
     (!kept.is_empty()).then(|| json!(kept).to_string())
 }
 
+/// The most tags one title keeps: TMDB gives a well described film forty or fifty.
+const TAGS_MAX: usize = 80;
+
+/// A title's tags as they are kept, a JSON array: the first [`TAGS_MAX`] short ones. `None` when there are none.
+pub fn tags(v: &Value) -> Option<String> {
+    let kept: Vec<&str> = v.as_array()?.iter().filter_map(Value::as_str).map(str::trim).filter(|g| !g.is_empty() && g.chars().count() <= GENRE_TEXT_MAX).take(TAGS_MAX).collect();
+    (!kept.is_empty()).then(|| json!(kept).to_string())
+}
+
 /// The most languages one title's tracks are kept in: twice what the fullest disc has.
 const LANGUAGES_MAX: usize = 64;
 

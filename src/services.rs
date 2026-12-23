@@ -1,4 +1,4 @@
-//! Connections to the services around Jellyfin: Sonarr, Radarr and Seerr. Download clients are read through Sonarr's and
+//! Connections to the services around Jellyfin: Sonarr, Radarr and Seerr, and TMDB for what is trending. Download clients are read through Sonarr's and
 //! Radarr's queues, never connected.
 //!
 //! FinStats only ever *reads* from them. Everything that makes that safe lives here:
@@ -122,16 +122,20 @@ pub enum Kind {
     Sonarr,
     Radarr,
     Seerr,
+    /// The Movie Database, for what is trending this week (the recommendations' "Trending" rows). The only connection
+    /// that is outside the network as a rule, and the only one asked for nothing about the library or its people.
+    Tmdb,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Sonarr, Kind::Radarr, Kind::Seerr];
+    pub const ALL: [Kind; 4] = [Kind::Sonarr, Kind::Radarr, Kind::Seerr, Kind::Tmdb];
 
     pub fn key(self) -> &'static str {
         match self {
             Kind::Sonarr => "sonarr",
             Kind::Radarr => "radarr",
             Kind::Seerr => "seerr",
+            Kind::Tmdb => "tmdb",
         }
     }
 
@@ -140,6 +144,7 @@ impl Kind {
             Kind::Sonarr => "Sonarr",
             Kind::Radarr => "Radarr",
             Kind::Seerr => "Seerr",
+            Kind::Tmdb => "TMDB",
         }
     }
 
@@ -152,6 +157,7 @@ impl Kind {
             Kind::Sonarr => "http://192.168.1.10:8989",
             Kind::Radarr => "http://192.168.1.10:7878",
             Kind::Seerr => "http://192.168.1.10:5055",
+            Kind::Tmdb => "https://api.themoviedb.org",
         }
     }
 
@@ -384,6 +390,15 @@ pub fn refuse(status: StatusCode, headers: &HeaderMap, svc: &Service) -> anyhow:
 /// The one refusal that is about the key rather than the address.
 const KEY_REFUSED: &str = "server.services.key_refused";
 
+/// The secret, as a header: TMDB's read access token is a bearer token, the others' keys are `X-Api-Key`.
+fn signed(req: reqwest::RequestBuilder, svc: &Service) -> reqwest::RequestBuilder {
+    match svc.kind {
+        Kind::Tmdb => req.bearer_auth(svc.secret()),
+        _ => req.header("X-Api-Key", svc.secret()),
+    }
+}
+
+
 /// The most a service's JSON answer may be, unpacked. The largest real one (a whole Sonarr library) is a few megabytes.
 pub const JSON_MAX: usize = 16 << 20;
 
@@ -564,7 +579,7 @@ impl<'de> serde::de::Visitor<'de> for Node<'_> {
     }
 }
 
-/// `GET` on Sonarr, Radarr or Seerr. The key is a header; the query never carries it.
+/// `GET` on Sonarr, Radarr, Seerr or TMDB. The key is a header; the query never carries it.
 pub async fn get_json(app: &App, svc: &Service, path: &str, query: &[(&str, String)]) -> Result<Value> {
     get_json_within(app, svc, path, query, Limits::READ).await
 }
@@ -572,7 +587,7 @@ pub async fn get_json(app: &App, svc: &Service, path: &str, query: &[(&str, Stri
 /// `GET` and JSON, read no further than `limits` allow, and parsed off the threads that serve requests: a large answer
 /// is seconds of work that no timeout of the caller's can interrupt.
 pub async fn get_json_within(app: &App, svc: &Service, path: &str, query: &[(&str, String)], limits: Limits) -> Result<Value> {
-    let resp = app.services_http.of(svc).get(format!("{}{path}", svc.url)).header("X-Api-Key", svc.secret()).query(query).send().await.map_err(|e| explain(e, svc))?;
+    let resp = signed(app.services_http.of(svc).get(format!("{}{path}", svc.url)), svc).query(query).send().await.map_err(|e| explain(e, svc))?;
     if !resp.status().is_success() {
         return Err(refuse(resp.status(), resp.headers(), svc));
     }
@@ -584,7 +599,7 @@ pub async fn get_json_within(app: &App, svc: &Service, path: &str, query: &[(&st
 
 /// Bytes from Sonarr or Radarr (a poster). `None` for a 404 and for anything larger than `cap`.
 pub async fn get_bytes(app: &App, svc: &Service, path: &str, cap: usize) -> Result<Option<Vec<u8>>> {
-    let resp = app.services_http.of(svc).get(format!("{}{path}", svc.url)).header("X-Api-Key", svc.secret()).header(ACCEPT, "image/*").send().await.map_err(|e| explain(e, svc))?;
+    let resp = signed(app.services_http.of(svc).get(format!("{}{path}", svc.url)), svc).header(ACCEPT, "image/*").send().await.map_err(|e| explain(e, svc))?;
     if resp.status() == StatusCode::NOT_FOUND {
         return Ok(None);
     }
@@ -624,6 +639,14 @@ pub async fn test(app: &App, svc: &Service) -> Result<(String, String)> {
             let Some(version) = status["version"].as_str() else { return Err(words("server.services.not_seerr", vec![("url", svc.url.clone())])) };
             get_json(app, svc, "/api/v1/auth/me", &[]).await?;
             Ok(("Seerr".into(), version.to_string()))
+        }
+        Kind::Tmdb => {
+            // Says whether the token is good, and nothing else: no account, no library.
+            let answer = get_json(app, svc, "/3/authentication", &[]).await?;
+            if answer["success"].as_bool() != Some(true) {
+                return Err(words("server.services.not_tmdb", vec![("url", svc.url.clone())]));
+            }
+            Ok(("TMDB".into(), "3".into()))
         }
     }
 }

@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use serde_json::{Value, json};
 
-use crate::db::{self, parse_ts, rusqlite::Connection, rusqlite::params};
+use crate::db::{self, parse_ts, rusqlite::Connection, rusqlite::OptionalExtension, rusqlite::params};
 use crate::jellyfin::Jellyfin;
 use crate::media::{Streams, int, ticks_to_s, opt_str};
 use crate::state::App;
@@ -556,9 +556,9 @@ pub fn upsert_item(conn: &Connection, library_id: &str, it: &Value, now: i64) ->
         "INSERT INTO items(id, library_id, type, name, series_id, season_id, series_name, index_number, parent_index_number,
             album, album_artist, runtime_s, production_year, premiere_date, date_created, community_rating, official_rating,
             genres, overview, image_tag, backdrop_tag, container, path, size_bytes, bitrate,
-            video_codec, width, height, video_range, audio_codec, audio_channels, provider_ids, studios, bit_depth, framerate, audio_languages, subtitle_languages, original_title, index_number_end, original_language, removed, updated_at)
+            video_codec, width, height, video_range, audio_codec, audio_channels, provider_ids, studios, bit_depth, framerate, audio_languages, subtitle_languages, original_title, index_number_end, original_language, tags, removed, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23,
-            ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, 0, ?32)
+            ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, 0, ?32)
          ON CONFLICT(id) DO UPDATE SET library_id = excluded.library_id, type = excluded.type, name = excluded.name,
             series_id = excluded.series_id, season_id = excluded.season_id, series_name = excluded.series_name,
             index_number = excluded.index_number, parent_index_number = excluded.parent_index_number,
@@ -573,7 +573,7 @@ pub fn upsert_item(conn: &Connection, library_id: &str, it: &Value, now: i64) ->
             audio_channels = excluded.audio_channels, provider_ids = excluded.provider_ids, studios = excluded.studios,
             bit_depth = excluded.bit_depth, framerate = excluded.framerate,
             audio_languages = excluded.audio_languages, subtitle_languages = excluded.subtitle_languages, original_title = excluded.original_title,
-            index_number_end = excluded.index_number_end, original_language = excluded.original_language, removed = 0, updated_at = excluded.updated_at",
+            index_number_end = excluded.index_number_end, original_language = excluded.original_language, tags = excluded.tags, removed = 0, updated_at = excluded.updated_at",
     )?
     .execute(params![
         crate::ids::from_first(id),
@@ -617,6 +617,7 @@ pub fn upsert_item(conn: &Connection, library_id: &str, it: &Value, now: i64) ->
         opt_str(&it["OriginalTitle"]),
         crate::playback::index_number(&it["IndexNumberEnd"]),
         it["OriginalLanguage"].as_str().and_then(crate::media::language_code),
+        crate::media::tags(&it["Tags"]),
     ])?;
     Ok(true)
 }
@@ -928,6 +929,10 @@ async fn sync_libraries(app: &App, jf: &Jellyfin) -> Result<String> {
             }
         })
         .await?;
+    // Collections only group what is already read; one that cannot be read never fails the library read.
+    if let Err(e) = read_collections(app, jf).await {
+        tracing::warn!("reading Jellyfin's collections failed: {e:#}");
+    }
     // What this read brought is hidden from whoever something hides titles from, until Jellyfin lists it for them.
     read_visible(app, jf, false).await;
     if !whole {
@@ -1307,6 +1312,48 @@ async fn sync_server(app: &App, jf: &Jellyfin) -> Result<String> {
         Some(n) => crate::i18n::t("server.sync.server_read", &[("count", device_count.into()), ("plugins", n.into())]),
         None => crate::i18n::t("server.sync.server_read_without_plugins", &[("count", device_count.into())]),
     })
+}
+
+// ---------------------------------------------------------------- collections
+
+/// Jellyfin's collections (box sets) and the titles in each, replacing what was held: what Jellyfin lists now is all
+/// there is. Read after the libraries, so a collection's films are titles FinStats knows; one it does not is kept as an
+/// id all the same and simply matches nothing.
+pub(crate) fn store_collections(c: &mut Connection, sets: &[(String, String, Vec<String>)], now: i64) -> Result<usize> {
+    let tx = c.transaction()?;
+    tx.execute_batch("DELETE FROM collection_items; DELETE FROM collections;")?;
+    {
+        let mut set = tx.prepare("INSERT OR REPLACE INTO collections(id, name, updated_at) VALUES (?1, ?2, ?3)")?;
+        let mut member = tx.prepare("INSERT OR IGNORE INTO collection_items(collection_id, item_id) VALUES (?1, ?2)")?;
+        for (id, name, items) in sets {
+            set.execute(params![crate::ids::from_first(id), name, now])?;
+            for it in items {
+                member.execute(params![crate::ids::from_first(id), crate::ids::from_first(it)])?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(sets.len())
+}
+
+/// Every collection with its titles, read as an administrator sees them (Jellyfin lists a box set's titles only for a
+/// person). A collection that cannot be read is passed over; none read at all leaves what was held as it was.
+async fn read_collections(app: &App, jf: &Jellyfin) -> Result<usize> {
+    let admin: Option<String> = app
+        .db
+        .call(|c| Ok(c.query_row("SELECT id FROM users WHERE is_admin = 1 AND removed = 0 AND is_disabled = 0 ORDER BY id LIMIT 1", [], |r| r.get(0)).optional()?))
+        .await?;
+    let Some(admin) = admin else { return Ok(0) };
+    // Jellyfin is asked with its own id for them.
+    let admin = crate::ids::bare(&admin).to_string();
+    let mut sets = vec![];
+    for (id, name) in jf.collections(&admin).await? {
+        if let Ok(items) = jf.collection_items(&admin, &id).await {
+            sets.push((id, name, items));
+        }
+    }
+    let now = db::now();
+    app.db.call(move |c| store_collections(c, &sets, now)).await
 }
 
 // ---------------------------------------------------------------- per-user played & favourite flags
@@ -1875,6 +1922,23 @@ mod tests {
         let c = crate::db::test_conn();
         assert!(upsert_item(&c, "lib1", &json!({ "Id": "m1", "Name": "Big Buck Bunny", "Type": "Movie" }), 100).unwrap());
         assert!(!upsert_item(&c, "lib1", &json!({ "id": "m2", "name": "Sintel", "type": "Movie" }), 100).unwrap());
+    }
+
+    /// What Jellyfin lists as a collection now is all there is, kept under the first server.
+    #[test]
+    fn collections_are_replaced_by_what_jellyfin_lists_now() {
+        let mut c = crate::db::test_conn();
+        let set = |id: &str, name: &str, items: &[&str]| (id.to_string(), name.to_string(), items.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        store_collections(&mut c, &[set("AAAA-1", "Pratfall Collection", &["F-1", "F-2", "F-3"]), set("bb", "Gone", &["x"])], 100).unwrap();
+        let members = |c: &Connection| -> Vec<(String, String)> {
+            c.prepare("SELECT collection_id, item_id FROM collection_items ORDER BY 1, 2").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+        };
+        assert_eq!(members(&c).len(), 4);
+        assert!(members(&c).contains(&("1:aaaa1".to_string(), "1:f1".to_string())), "ids as FinStats keeps them: {:?}", members(&c));
+        store_collections(&mut c, &[set("aaaa1", "Pratfall Collection", &["f1", "f2"])], 200).unwrap();
+        assert_eq!(members(&c), [("1:aaaa1".to_string(), "1:f1".to_string()), ("1:aaaa1".to_string(), "1:f2".to_string())]);
+        let sets: i64 = c.query_row("SELECT COUNT(*) FROM collections", [], |r| r.get(0)).unwrap();
+        assert_eq!(sets, 1);
     }
 
     /// Items are marked removed library by library, as each is read; a library Jellyfin no longer lists is

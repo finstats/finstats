@@ -461,6 +461,20 @@ impl Jellyfin {
         })
     }
 
+    /// Every collection (box set) as `(id, name)`, as `user_id` (an administrator) sees them.
+    pub async fn collections(&self, user_id: &str) -> Result<Vec<(String, String)>> {
+        let q = [("userId", user_id.to_string()), ("Recursive", "true".into()), ("IncludeItemTypes", "BoxSet".into()), ("EnableImages", "false".into()), ("EnableUserData", "false".into())];
+        let v = self.get_json("/Items", &q).await?;
+        Ok(v["Items"].as_array().map(|a| a.iter().filter_map(|it| Some((it["Id"].as_str()?.to_string(), it["Name"].as_str().unwrap_or("").to_string()))).collect()).unwrap_or_default())
+    }
+
+    /// The ids of the titles in one collection, as `user_id` sees them: Jellyfin lists a box set's titles only for a person.
+    pub async fn collection_items(&self, user_id: &str, collection_id: &str) -> Result<Vec<String>> {
+        let q = [("userId", user_id.to_string()), ("ParentId", collection_id.to_string()), ("EnableImages", "false".into()), ("EnableUserData", "false".into())];
+        let v = self.get_json("/Items", &q).await?;
+        Ok(v["Items"].as_array().map(|a| a.iter().filter_map(|it| it["Id"].as_str().map(str::to_string)).collect()).unwrap_or_default())
+    }
+
     /// One page of a library's items. Returns (items, total).
     pub async fn items_page(&self, library_id: &str, start: usize, limit: usize) -> Result<(Vec<Value>, usize)> {
         let q = library_query(library_id, start, limit);
@@ -726,7 +740,7 @@ fn library_query(library_id: &str, start: usize, limit: usize) -> Vec<(&'static 
         ("ParentId", crate::ids::bare(library_id).to_string()),
         ("Recursive", "true".into()),
         ("IncludeItemTypes", ITEM_TYPES.into()),
-        ("Fields", "Genres,DateCreated,MediaSources,Path,Overview,OriginalTitle,ProviderIds,Studios".into()),
+        ("Fields", "Genres,DateCreated,MediaSources,Path,Overview,OriginalTitle,ProviderIds,Studios,Tags".into()),
         // Missing and unaired episodes exist in Jellyfin as virtual items without a file. They are
         // not part of the library as far as statistics go.
         ("ExcludeLocationTypes", "Virtual".into()),

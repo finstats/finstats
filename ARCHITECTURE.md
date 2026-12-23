@@ -12,7 +12,7 @@ user-facing manual and the HTTP contract are in the docs repository (`../docs`, 
 **Contents.** §1 The process · §2 Data flow · §3 The database (§3.1 ids that carry their server, §3.2 the update to 2.5.0 and its screen) · §4 Reading Jellyfin (§4.1 the client, §4.2 library
 reads, §4.3 scheduling, §4.4 Jellyfin's jobs) · §5 Collecting plays (§5.1 two transports, §5.2 modes, §5.3 play rows) ·
 §6 History from elsewhere (§6.1 the four producers, §6.2 one duplicate rule, §6.3 relink and locate) · §7 Answering
-questions (§7.1 Scope, §7.2 library access, §7.3 insights, §7.4 groups, §7.5 search, §7.6 a person's pages, §7.7 recap,
+questions (§7.1 Scope, §7.2 library access, §7.3 insights, §7.4 groups, §7.5 search, §7.6 a person's pages, §7.6a recommendations, §7.7 recap,
 §7.8 library health and capacity) · §8 People and credentials (§8.1 sign-in, §8.2 keys, §8.3 permissions, §8.4 public
 profiles) · §9 Network and security · §10 Around Jellyfin: Pipeline · §11 Telling people (§11.1 notifications, §11.2 the
 live channel) · §12 Keeping data (§12.1 backups, §12.2 the trash) · §13 Serving HTTP (§13.1 the MCP server) · §14 Languages · §15 The web UI
@@ -240,6 +240,44 @@ word. Contracts: "Search".
 `profile.rs` (show progress, "seen", streaks), `timeline.rs` (one person's plays folded into stops), `watchlist.rs`
 (their own list, worked out at read time), `browse.rs` (a library's titles, and everybody credited in the libraries: `/people`), `recent.rs` (the dashboard's Recently added).
 Contracts: "Profiles", "Watchlist", "Timeline", "Browse", "Recently added".
+
+### 7.6a Recommendations
+
+`recommend/` gives each person films and shows they might like, from their own history, as points per title. Films and
+shows are two domains with a shared core: each has its own taste, base rates and weights, and they never share a list.
+
+```
+visible_playbacks, user_items, manual_seen, watchlist, rec_feedback, rec_preferences, rec_blocks
+        │ build::read (one Snapshot)
+        ▼
+signals: a strength per (person, title)   features: a title as weighted kind:value features (tags, franchise too)
+        │                                         │
+        └────────────► taste: per-feature affinity (enjoyment + seeking, long + current horizon,
+                              the other domain filling gaps, preferences added)
+                                  │
+                                  ▼
+                        score: points per unwatched title (bounded per kind) ──► rec_scores
+                                                                                  │
+   /api/me/recommendations ◄── serve::draw (blocks, access, filter, fatigue, pick) ◄┘
+```
+
+`recommend::run` looks once a minute (or at once when a person's thumb, block or preference wakes it) at a fingerprint of
+everything the scores come from, and works all of them out again when it changed, or once a day. The library is small
+enough that there is nothing incremental to get wrong. A draw computes nothing: it filters the stored scores (what the
+person may see, never what they blocked, a feature if asked), turns them into standard scores, takes off fatigue (shown
+lately and not opened) and draws with Gumbel noise at the person's temperature, a wildcard share from further down;
+three or more of one Jellyfin collection among the best matches are drawn as one card. What a person watched is scored
+too (`seen`) and drawn only when they ask. With `best=1` the draw is their best matches in order instead, nothing
+drawn and nothing remembered as shown; every title carries `match`, its place among what they have not watched as 0 to
+100, and `/why/{item_id}` says what made it (`serve::why`, from the `because` stored with each score).
+`/api/plugin/home` (`export::home`, a Jellyfin administrator's key) is everybody's picks at once for the Jellyfin
+plugin's rows on the web client's home screen: picked for you (a few draws of each domain, not remembered as shown),
+new for you, newest, favourite genres, next in a franchise, best matches, trending (`trending`: TMDB's weekly list
+from a TMDB or Seerr connection, kept in memory for 6 hours, matched by TMDB id), and the seasons the plugin posts
+(genres or tags each; the plugin shows each only between its dates). The plugin orders and picks among them. Each
+row's title comes in every language FinStats speaks (`titles`), and the plugin shows each person their web client's.
+`eval::backtest` hides each person's last titles and reports where the engine, popularity and the rating would have put
+them; its numbers set the defaults. Contracts: "Recommendations".
 
 ### 7.7 Recap
 
