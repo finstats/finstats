@@ -1,4 +1,4 @@
-// Settings → Connections: Sonarr, Radarr, Seerr and the torrent clients. Jellyfin administrators only. A connection is
+// Settings → Connections: Sonarr, Radarr, Seerr, TMDB and the torrent clients. Jellyfin administrators only. A connection is
 // tested before it is saved (the server does that too), and a key or password is write-only: the API says whether one is
 // stored, never what it is.
 
@@ -43,7 +43,7 @@ interface Services {
 }
 
 /** The kinds the catalogue has words for; another is described in the server's. */
-const KNOWN = ['sonarr', 'radarr', 'seerr'];
+const KNOWN = ['sonarr', 'radarr', 'seerr', 'tmdb'];
 const REFRESH_MS = 30_000;
 
 /** Which pages there are depends on what is connected: ask again who we are and what there is. */

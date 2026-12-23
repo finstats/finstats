@@ -277,7 +277,8 @@ from a TMDB or Seerr connection, kept in memory for 6 hours, matched by TMDB id)
 (genres or tags each; the plugin shows each only between its dates). The plugin orders and picks among them. Each
 row's title comes in every language FinStats speaks (`titles`), and the plugin shows each person their web client's.
 `eval::backtest` hides each person's last titles and reports where the engine, popularity and the rating would have put
-them; its numbers set the defaults. Contracts: "Recommendations".
+them; its numbers set the defaults. The page is `/for-you` (`pages/foryou.tsx`), which only draws and says what the
+person told it. Contracts: "Recommendations".
 
 ### 7.7 Recap
 
