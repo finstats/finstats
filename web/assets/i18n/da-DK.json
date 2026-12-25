@@ -107,6 +107,7 @@
     "dashboard": "Oversigt",
     "recap": "Tilbageblik",
     "my_profile": "Min profil",
+    "for_you": "Til dig",
     "activity": "Aktivitet",
     "together": "Sammen",
     "users": "Brugere",
@@ -1605,6 +1606,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "Anbefalinger er til film (movie) eller serier (show)",
+      "bad_target": "Der er ingen titel eller egenskab med det navn at filtrere på, foretrække eller blokere",
+      "bad_thumb": "En tommelfinger er op (1), ned (-1) eller ingen (0)",
+      "bad_rating": "En bedømmelse er fra 1 til 5",
+      "bad_level": "En præference er elsker (2), kan lide (1), kan ikke lide (-1), undgå (-2) eller ingen (0)",
+      "bad_randomness": "Tilfældighed går fra 0 til 100",
+      "bad_wildcards": "Jokere går fra 0 til 50 procent",
+      "row_picks_films": "Film udvalgt til dig",
+      "row_picks_shows": "Serier udvalgt til dig",
+      "row_newest_films": "Nyeste film",
+      "row_newest_shows": "Nyeste serier",
+      "row_genre_films": "{genre}: film til dig",
+      "row_genre_shows": "{genre}: serier til dig",
+      "row_franchise": "Næste i en filmserie, du er begyndt på",
+      "row_new_films": "Nye film til dig",
+      "row_new_shows": "Nye serier til dig",
+      "row_best_films": "Film, der passer dig bedst",
+      "row_best_shows": "Serier, der passer dig bedst",
+      "row_trending_films": "Populære film lige nu",
+      "row_trending_shows": "Populære serier lige nu",
+      "season_christmas": "Jul",
+      "season_new_year": "Nytårsaften",
+      "season_valentine": "Valentinsdag",
+      "season_easter": "Påskekrimi",
+      "season_summer": "Sommer",
+      "season_halloween": "Halloween"
+    },
     "errors": {
       "not_found": "{what} blev ikke fundet",
       "not_permitted": "Du har ikke tilladelse til at {what}. En Jellyfin-administrator kan give den under Indstillinger.",
@@ -1732,10 +1761,12 @@
         "requests": "Anmodninger",
         "downloads": "Downloads",
         "watchlist": "Min liste",
+        "recommendations": "Anbefalinger",
         "profile": "Profil og udseende",
         "notifications": "Notifikationer",
         "keys": "API-nøgler",
         "server": "Server",
+        "plugin": "Jellyfin-plugin",
         "addresses": "Netværksadresser",
         "security": "Sikkerhed",
         "tasks": "Opgaver",
@@ -1758,10 +1789,12 @@
         "requests": "Det, folk har bedt om i Seerr, og hvor langt det er nået",
         "downloads": "Det, der hentes nu, og det, der er hentet før",
         "watchlist": "Din egen liste",
+        "recommendations": "Hvad der anbefales dig, og hvorfor",
         "profile": "Dit eget udseende og din offentlige profil",
         "notifications": "Modtagere af notifikationer, og hvad der er sendt til dem",
         "keys": "Listen over API-nøgler, aldrig selve nøglerne",
         "server": "Jellyfin-serveren: enheder, diske, log og filstier",
+        "plugin": "Alles rækker til startskærmen i pluginet FinStats Recommendations",
         "addresses": "IP-adresser, enheds-id'er og om noget blev afspillet hjemme, overalt hvor de vises",
         "security": "Hvor folk ser fra, og sikkerhedsadvarslerne",
         "tasks": "De planlagte opgaver, og hvordan de gik",
@@ -1777,13 +1810,15 @@
         "library": "Knytte afspilninger til den titel, de hører til, når Jellyfin har mistet den af syne",
         "health": "Afvise fund, og hente dem tilbage",
         "watchlist": "Tilføje og fjerne titler, og markere dem som set",
+        "recommendations": "Tommelfingre, bedømmelser, blokeringer og præferencer, og hvor tilfældigt det er",
         "profile": "Ændre dit udseende",
         "notifications": "Sende en test til en modtager",
         "security": "Åbne advarsler igen, og hente stedsdatabasen",
         "tasks": "Køre opgaver, og ændre hvornår de køres",
         "settings": "Ændre indstillingerne i FinStats, bortset fra hvem der lukkes ind",
         "imports": "Importere historik fra Jellystat, Streamystats og Tautulli",
-        "backups": "Lave en sikkerhedskopi"
+        "backups": "Lave en sikkerhedskopi",
+        "plugin": "Det samme, spurgt med årstiderne fra pluginets indstillinger"
       },
       "template": {
         "calendar": "Kalender",
@@ -2413,7 +2448,8 @@
       "what": {
         "sonarr": "Serier: hvad der sendes hvornår, og hvad der downloades",
         "radarr": "Film: hvad der udkommer hvornår, og hvad der downloades",
-        "seerr": "Anmodninger: hvem der bad om hvad (Seerr, Jellyseerr eller Overseerr)"
+        "seerr": "Anmodninger: hvem der bad om hvad (Seerr, Jellyseerr eller Overseerr)",
+        "tmdb": "Trending: hvad der er populært i denne uge, til anbefalingerne (The Movie Database)"
       },
       "like": "{service}, f.eks. {example}",
       "http_only": "Adressen skal begynde med http:// eller https://",
@@ -2433,6 +2469,7 @@
       "answers_as": "{url} svarer, men som {app}, ikke som {service}",
       "answers_as_other": "{url} svarer, men som noget andet, ikke som {service}",
       "not_seerr": "{url} svarede ikke som Seerr",
+      "not_tmdb": "{url} svarede ikke som TMDB",
       "unknown_kind": "Ukendt type tjeneste `{kind}`",
       "say_kind": "Angiv, hvilken type tjeneste dette er",
       "enter_address": "Indtast adressen på {service}",
@@ -3109,6 +3146,101 @@
       "in_progress_n": "I gang · {count}",
       "finished_n": "Færdige · {count}",
       "all": "Alle"
+    },
+    "for_you": {
+      "hide_seen": "Skjul det, jeg har set",
+      "why_aria": "{n} % match for {title}: hvorfor?",
+      "why_head": "Hvorfor {n} % match",
+      "why_intro_films": "{title} scorer højere for dig end {n} % af de film, du ikke har set. Det her talte mest.",
+      "why_intro_shows": "{title} scorer højere for dig end {n} % af de serier, du ikke er begyndt på. Det her talte mest.",
+      "why_for": "Taler for",
+      "why_against": "Taler imod",
+      "why_watched_films": {
+        "one": "Du har set {count} film med dette: {examples}.",
+        "other": "Du har set {count} film med dette, som {examples}."
+      },
+      "why_watched_shows": {
+        "one": "Du har set {count} serie med dette: {examples}.",
+        "other": "Du har set {count} serier med dette, som {examples}."
+      },
+      "why_watched_none": "Intet, du har set, har det; det kommer fra din smag i resten, eller fra hvad du har fortalt FinStats.",
+      "why_seen": "Du har set denne.",
+      "why_watchlist": "Den er på din watchliste.",
+      "why_rating_good": "Godt bedømt på Jellyfin ({rating}), hvilket lægger lidt til.",
+      "why_rating_low": "Lavt bedømt på Jellyfin ({rating}), hvilket trækker lidt fra.",
+      "kinds": {
+        "genre": "Genre",
+        "actor": "Skuespiller",
+        "director": "Instruktør",
+        "studio": "Studie",
+        "lang": "Sprog",
+        "decade": "Årti",
+        "length": "Længde",
+        "tag": "Tag",
+        "franchise": "Serie af film"
+      },
+      "mode_label": "Udvalg eller bedste match",
+      "picks": "Udvalg",
+      "best": "Bedste match",
+      "best_sub": "Dine højeste scorer, de bedste først. Den samme liste hver gang.",
+      "show_collections": "Vis samlinger",
+      "show_match": "Vis match %",
+      "match": "{n} % match",
+      "watched": "Set",
+      "collection_count": {
+        "one": "{count} film til dig",
+        "other": "{count} film til dig"
+      },
+      "collection_sub": {
+        "one": "{count} film i denne samling er blandt dit udvalg.",
+        "other": "{count} film i denne samling er blandt dit udvalg."
+      },
+      "collection_open": {
+        "one": "{name}: {count} film, åbn listen",
+        "other": "{name}: {count} film, åbn listen"
+      },
+      "title": "Til dig",
+      "sub": "Udvalgt fra det, du ser. Hver opdatering er en ny trækning.",
+      "kind_label": "Film eller serier",
+      "films": "Film",
+      "shows": "Serier",
+      "genre_label": "Genre",
+      "any_genre": "Alle genrer",
+      "refresh": "Nyt udvalg",
+      "like": "Synes om",
+      "dislike": "Synes ikke om",
+      "block": "Anbefal ikke",
+      "like_aria": "Synes om {title}",
+      "dislike_aria": "Synes ikke om {title}",
+      "block_aria": "Anbefal ikke {title}",
+      "block_genre": "Anbefal ikke {label}",
+      "empty_title": "Intet at anbefale endnu",
+      "empty_sub": "Udvalget dukker op her, når biblioteket er læst, og der er noget, du ikke har set.",
+      "empty_filter_title": "Intet tilbage her",
+      "empty_filter_sub": "Du har set eller blokeret alt i denne genre.",
+      "blocked_filter_title": "{label} anbefales ikke",
+      "blocked_filter_sub": "Du bad om aldrig at få {label} anbefalet. Fortryd det for at se et udvalg her.",
+      "unblock": "Anbefal {label} igen",
+      "confirm_head": "Anbefal ikke?",
+      "confirm_title_body": "{title} bliver ikke anbefalet til dig igen. Du kan fortryde det når som helst under Anbefales ikke.",
+      "confirm_feature": "{label} bliver udeladt af alle dine anbefalinger, også filtrene. Du kan fortryde det når som helst under Anbefales ikke.",
+      "confirm_count": {
+        "one": "Det skjuler {count} titel.",
+        "other": "Det skjuler {count} titler."
+      },
+      "confirm": "Anbefal ikke",
+      "cancel": "Annuller",
+      "blocked_head": "Anbefales ikke",
+      "blocked_none": "Intet. Alt, hvad du beder om aldrig at få anbefalet, står her, så det kan fortrydes.",
+      "undo": "Fortryd",
+      "undo_aria": "Anbefal {label} igen",
+      "chance_head": "Sådan trækkes udvalget",
+      "chance_sub": "Lav tilfældighed holder sig til dine bedste match; høj går længere ned ad din liste. Jokere er forslag lidt uden for det, du plejer at se.",
+      "randomness": "Tilfældighed",
+      "wildcards": "Jokere",
+      "percent": "{n} %",
+      "use_server": "Brug serverens valg ({randomness}, {wildcards})",
+      "failed": "Det lykkedes ikke: {error}"
     },
     "watchlist": {
       "group": {
@@ -5237,13 +5369,15 @@
     "kind": {
       "sonarr": "Serier: hvad der sendes hvornår, og hvad der downloades",
       "radarr": "Film: hvad der udkommer hvornår, og hvad der downloades",
-      "seerr": "Anmodninger: hvem der bad om hvad (Seerr, Jellyseerr eller Overseerr)"
+      "seerr": "Anmodninger: hvem der bad om hvad (Seerr, Jellyseerr eller Overseerr)",
+      "tmdb": "Trending: hvad der er populært i denne uge, til anbefalingerne (The Movie Database)"
     },
     "keep_secret": "Lad stå tomt for at beholde den gemte.",
     "secret_help": {
       "sonarr": "Sonarr → Settings → General → Security → API Key.",
       "radarr": "Radarr → Settings → General → Security → API Key.",
-      "seerr": "Seerr → Settings → General → API Key."
+      "seerr": "Seerr → Settings → General → API Key.",
+      "tmdb": "themoviedb.org → Indstillinger → API → API Read Access Token (den lange, ikke API-nøglen). Adresse: https://api.themoviedb.org."
     },
     "unchanged": "Uændret",
     "enter_address": "Indtast adressen på {service}, f.eks. {example}.",

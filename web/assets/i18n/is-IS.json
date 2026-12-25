@@ -107,6 +107,7 @@
     "dashboard": "Yfirlit",
     "recap": "Uppgjör",
     "my_profile": "Prófíllinn minn",
+    "for_you": "Fyrir þig",
     "activity": "Virkni",
     "together": "Saman",
     "users": "Notendur",
@@ -1605,6 +1606,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "Meðmæli eru fyrir kvikmyndir (movie) eða þáttaraðir (show)",
+      "bad_target": "Enginn titill eða eiginleiki ber það nafn til að sía eftir, kjósa eða banna",
+      "bad_thumb": "Þumall er upp (1), niður (-1) eða enginn (0)",
+      "bad_rating": "Einkunn er frá 1 til 5",
+      "bad_level": "Ósk er elska (2), líkar (1), líkar ekki (-1), forðast (-2) eða engin (0)",
+      "bad_randomness": "Tilviljun er frá 0 til 100",
+      "bad_wildcards": "Laukar eru frá 0 til 50 prósentum",
+      "row_picks_films": "Kvikmyndir valdar fyrir þig",
+      "row_picks_shows": "Þættir valdir fyrir þig",
+      "row_newest_films": "Nýjustu kvikmyndirnar",
+      "row_newest_shows": "Nýjustu þættirnir",
+      "row_genre_films": "{genre}: kvikmyndir fyrir þig",
+      "row_genre_shows": "{genre}: þættir fyrir þig",
+      "row_franchise": "Næst í myndaröð sem þú byrjaðir á",
+      "row_new_films": "Nýjar kvikmyndir fyrir þig",
+      "row_new_shows": "Nýir þættir fyrir þig",
+      "row_best_films": "Kvikmyndir sem henta þér best",
+      "row_best_shows": "Þættir sem henta þér best",
+      "row_trending_films": "Vinsælar kvikmyndir núna",
+      "row_trending_shows": "Vinsælir þættir núna",
+      "season_christmas": "Jól",
+      "season_new_year": "Gamlárskvöld",
+      "season_valentine": "Valentínusardagur",
+      "season_easter": "Páskakrimmar",
+      "season_summer": "Sumar",
+      "season_halloween": "Hrekkjavaka"
+    },
     "errors": {
       "not_found": "{what} fannst ekki",
       "not_permitted": "Þú hefur ekki heimild til þessa ({what}). Stjórnandi í Jellyfin getur veitt hana í Stillingum.",
@@ -1732,10 +1761,12 @@
         "requests": "Beiðnir",
         "downloads": "Niðurhal",
         "watchlist": "Áhorfslisti",
+        "recommendations": "Meðmæli",
         "profile": "Prófíll og útlit",
         "notifications": "Tilkynningar",
         "keys": "API-lyklar",
         "server": "Þjónn",
+        "plugin": "Jellyfin-viðbót",
         "addresses": "Netföng tækja",
         "security": "Öryggi",
         "tasks": "Verkefni",
@@ -1758,10 +1789,12 @@
         "requests": "Það sem beðið hefur verið um í Seerr, og hve langt það er komið",
         "downloads": "Það sem er að hlaðast niður núna, og það sem hefur verið sótt áður",
         "watchlist": "Þinn eigin áhorfslisti",
+        "recommendations": "Hvað þér er mælt með, og hvers vegna",
         "profile": "Þitt eigið útlit og opinberi prófíllinn þinn",
         "notifications": "Viðtakendur tilkynninga, og hvað hefur verið sent þeim",
         "keys": "Listinn yfir API-lykla, aldrei lyklarnir sjálfir",
         "server": "Jellyfin-þjónninn: tæki, diskar, annáll og skráarslóðir",
+        "plugin": "Raðir allra fyrir upphafsskjá viðbótarinnar FinStats Recommendations",
         "addresses": "IP-tölur, auðkenni tækja og hvort horft var heima, hvar sem það birtist",
         "security": "Hvaðan fólk horfir, og öryggisviðvaranirnar",
         "tasks": "Áætluðu verkefnin, og hvernig þau gengu",
@@ -1777,13 +1810,15 @@
         "library": "Tengja spilanir við titilinn sem þær tilheyra, þegar Jellyfin hefur misst sjónar á honum",
         "health": "Vísa niðurstöðum frá og sækja þær aftur",
         "watchlist": "Bæta við og fjarlægja titla, og merkja þá sem séða",
+        "recommendations": "Þumlar, einkunnir, bönn og óskir, og hversu tilviljanakennt það er",
         "profile": "Breyta útlitinu þínu",
         "notifications": "Senda prófun á viðtakanda",
         "security": "Opna viðvaranir aftur og sækja staðsetningargagnagrunninn",
         "tasks": "Keyra verkefni og breyta því hvenær þau keyra",
         "settings": "Breyta stillingum FinStats, öðrum en hverjir komast inn",
         "imports": "Flytja inn sögu úr Jellystat, Streamystats og Tautulli",
-        "backups": "Taka öryggisafrit"
+        "backups": "Taka öryggisafrit",
+        "plugin": "Það sama, beðið um með árstíðunum úr stillingum viðbótarinnar"
       },
       "template": {
         "calendar": "Dagatal",
@@ -2413,7 +2448,8 @@
       "what": {
         "sonarr": "Þáttaraðir: hvað fer í loftið hvenær, og hvað er verið að sækja",
         "radarr": "Kvikmyndir: hvað kemur út hvenær, og hvað er verið að sækja",
-        "seerr": "Beiðnir: hver bað um hvað (Seerr, Jellyseerr eða Overseerr)"
+        "seerr": "Beiðnir: hver bað um hvað (Seerr, Jellyseerr eða Overseerr)",
+        "tmdb": "Vinsælt: það sem er vinsælt þessa vikuna, fyrir meðmælin (The Movie Database)"
       },
       "like": "{service}, til dæmis {example}",
       "http_only": "Vistfangið verður að byrja á http:// eða https://",
@@ -2433,6 +2469,7 @@
       "answers_as": "{url} svarar, en sem {app}, ekki sem {service}",
       "answers_as_other": "{url} svarar, en sem eitthvað annað, ekki sem {service}",
       "not_seerr": "{url} svaraði ekki eins og Seerr",
+      "not_tmdb": "{url} svaraði ekki eins og TMDB",
       "unknown_kind": "Óþekkt tegund þjónustu `{kind}`",
       "say_kind": "Segðu hvaða tegund þjónustu þetta er",
       "enter_address": "Sláðu inn vistfang {service}",
@@ -3109,6 +3146,101 @@
       "in_progress_n": "Í gangi · {count}",
       "finished_n": "Kláraðar · {count}",
       "all": "Allar"
+    },
+    "for_you": {
+      "hide_seen": "Fela það sem ég hef horft á",
+      "why_aria": "{n}% samsvörun fyrir {title}: hvers vegna?",
+      "why_head": "Hvers vegna {n}% samsvörun",
+      "why_intro_films": "{title} fær hærri einkunn hjá þér en {n}% af kvikmyndunum sem þú hefur ekki horft á. Þetta vó mest.",
+      "why_intro_shows": "{title} fær hærri einkunn hjá þér en {n}% af þáttaröðunum sem þú hefur ekki byrjað á. Þetta vó mest.",
+      "why_for": "Mælir með",
+      "why_against": "Mælir á móti",
+      "why_watched_films": {
+        "one": "Þú horfðir á {count} kvikmynd með þessu: {examples}.",
+        "other": "Þú horfðir á {count} kvikmyndir með þessu, eins og {examples}."
+      },
+      "why_watched_shows": {
+        "one": "Þú horfðir á {count} þáttaröð með þessu: {examples}.",
+        "other": "Þú horfðir á {count} þáttaraðir með þessu, eins og {examples}."
+      },
+      "why_watched_none": "Ekkert sem þú horfðir á hefur þetta; það kemur frá smekk þínum á hinu, eða frá því sem þú sagðir FinStats.",
+      "why_seen": "Þú hefur horft á þetta.",
+      "why_watchlist": "Það er á áhorfslistanum þínum.",
+      "why_rating_good": "Vel metið á Jellyfin ({rating}), sem bætir aðeins við.",
+      "why_rating_low": "Illa metið á Jellyfin ({rating}), sem dregur aðeins frá.",
+      "kinds": {
+        "genre": "Tegund",
+        "actor": "Leikari",
+        "director": "Leikstjóri",
+        "studio": "Kvikmyndaver",
+        "lang": "Tungumál",
+        "decade": "Áratugur",
+        "length": "Lengd",
+        "tag": "Merki",
+        "franchise": "Sería"
+      },
+      "mode_label": "Val eða bestu samsvaranir",
+      "picks": "Val",
+      "best": "Bestu samsvaranir",
+      "best_sub": "Hæstu einkunnir þínar, bestu fyrst. Sami listinn í hvert sinn.",
+      "show_collections": "Sýna söfn",
+      "show_match": "Sýna samsvörun %",
+      "match": "{n}% samsvörun",
+      "watched": "Horft á",
+      "collection_count": {
+        "one": "{count} kvikmynd fyrir þig",
+        "other": "{count} kvikmyndir fyrir þig"
+      },
+      "collection_sub": {
+        "one": "{count} kvikmynd í þessu safni er í vali þínu.",
+        "other": "{count} kvikmyndir í þessu safni eru í vali þínu."
+      },
+      "collection_open": {
+        "one": "{name}: {count} kvikmynd, opna listann",
+        "other": "{name}: {count} kvikmyndir, opna listann"
+      },
+      "title": "Fyrir þig",
+      "sub": "Valið út frá því sem þú horfir á. Hver uppfærsla er nýr útdráttur.",
+      "kind_label": "Kvikmyndir eða þáttaraðir",
+      "films": "Kvikmyndir",
+      "shows": "Þáttaraðir",
+      "genre_label": "Tegund",
+      "any_genre": "Allar tegundir",
+      "refresh": "Nýtt val",
+      "like": "Líkar",
+      "dislike": "Líkar ekki",
+      "block": "Ekki mæla með",
+      "like_aria": "Líkar {title}",
+      "dislike_aria": "Líkar ekki {title}",
+      "block_aria": "Ekki mæla með {title}",
+      "block_genre": "Ekki mæla með {label}",
+      "empty_title": "Ekkert til að mæla með ennþá",
+      "empty_sub": "Valið birtist hér þegar safnið hefur verið lesið og eitthvað er sem þú hefur ekki horft á.",
+      "empty_filter_title": "Ekkert eftir hér",
+      "empty_filter_sub": "Þú hefur horft á eða bannað allt í þessari tegund.",
+      "blocked_filter_title": "Ekki er mælt með {label}",
+      "blocked_filter_sub": "Þú baðst um að aldrei yrði mælt með {label}. Afturkallaðu það til að sjá val hér.",
+      "unblock": "Mæla aftur með {label}",
+      "confirm_head": "Ekki mæla með?",
+      "confirm_title_body": "Ekki verður aftur mælt með {title} við þig. Þú getur afturkallað þetta hvenær sem er undir Ekki mælt með.",
+      "confirm_feature": "{label} verður sleppt úr öllum meðmælum þínum, síum líka. Þú getur afturkallað þetta hvenær sem er undir Ekki mælt með.",
+      "confirm_count": {
+        "one": "Það felur {count} titil.",
+        "other": "Það felur {count} titla."
+      },
+      "confirm": "Ekki mæla með",
+      "cancel": "Hætta við",
+      "blocked_head": "Ekki mælt með",
+      "blocked_none": "Ekkert. Allt sem þú biður um að aldrei verði mælt með er talið upp hér, til að afturkalla.",
+      "undo": "Afturkalla",
+      "undo_aria": "Mæla aftur með {label}",
+      "chance_head": "Hvernig valið er dregið",
+      "chance_sub": "Lítil tilviljun heldur sig við bestu samsvaranirnar þínar; mikil fer lengra niður listann. Laukar eru tillögur aðeins utan þess sem þú horfir venjulega á.",
+      "randomness": "Tilviljun",
+      "wildcards": "Laukar",
+      "percent": "{n}%",
+      "use_server": "Nota val þjónsins ({randomness}, {wildcards})",
+      "failed": "Það tókst ekki: {error}"
     },
     "watchlist": {
       "group": {
@@ -5237,13 +5369,15 @@
     "kind": {
       "sonarr": "Þáttaraðir: hvað fer í loftið hvenær, og hvað er verið að sækja",
       "radarr": "Kvikmyndir: hvað kemur út hvenær, og hvað er verið að sækja",
-      "seerr": "Beiðnir: hver bað um hvað (Seerr, Jellyseerr eða Overseerr)"
+      "seerr": "Beiðnir: hver bað um hvað (Seerr, Jellyseerr eða Overseerr)",
+      "tmdb": "Vinsælt: það sem er vinsælt þessa vikuna, fyrir meðmælin (The Movie Database)"
     },
     "keep_secret": "Hafðu autt til að halda því sem er geymt.",
     "secret_help": {
       "sonarr": "Sonarr → Settings → General → Security → API Key.",
       "radarr": "Radarr → Settings → General → Security → API Key.",
-      "seerr": "Seerr → Settings → General → API Key."
+      "seerr": "Seerr → Settings → General → API Key.",
+      "tmdb": "themoviedb.org → Stillingar → API → API Read Access Token (langa, ekki API-lykillinn). Vistfang: https://api.themoviedb.org."
     },
     "unchanged": "Óbreytt",
     "enter_address": "Sláðu inn vistfang {service}, til dæmis {example}.",

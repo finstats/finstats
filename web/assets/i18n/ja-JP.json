@@ -147,6 +147,7 @@
     "dashboard": "ダッシュボード",
     "recap": "年間まとめ",
     "my_profile": "マイプロフィール",
+    "for_you": "あなたへ",
     "activity": "アクティビティ",
     "together": "一緒に視聴",
     "users": "ユーザー",
@@ -1691,6 +1692,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "おすすめは映画（movie）か番組（show）です",
+      "bad_target": "その名前で絞り込み、好み、ブロックできるタイトルや特徴はありません",
+      "bad_thumb": "評価は高評価（1）、低評価（-1）、なし（0）のいずれかです",
+      "bad_rating": "星の評価は 1 から 5 です",
+      "bad_level": "好みは大好き（2）、好き（1）、苦手（-1）、避ける（-2）、なし（0）のいずれかです",
+      "bad_randomness": "ランダムさは 0 から 100 です",
+      "bad_wildcards": "ワイルドカードは 0 から 50 パーセントです",
+      "row_picks_films": "あなたへのおすすめ映画",
+      "row_picks_shows": "あなたへのおすすめ番組",
+      "row_newest_films": "最新の映画",
+      "row_newest_shows": "最新の番組",
+      "row_genre_films": "{genre}：あなたへの映画",
+      "row_genre_shows": "{genre}：あなたへの番組",
+      "row_franchise": "見始めたシリーズの次の作品",
+      "row_new_films": "あなたへの新着映画",
+      "row_new_shows": "あなたへの新着番組",
+      "row_best_films": "あなたに最も合う映画",
+      "row_best_shows": "あなたに最も合う番組",
+      "row_trending_films": "話題の映画",
+      "row_trending_shows": "話題の番組",
+      "season_christmas": "クリスマス",
+      "season_new_year": "大晦日",
+      "season_valentine": "バレンタインデー",
+      "season_easter": "イースターのミステリー",
+      "season_summer": "夏",
+      "season_halloween": "ハロウィン"
+    },
     "errors": {
       "not_found": "{what}が見つかりません",
       "not_permitted": "この操作（{what}）を行う権限がありません。Jellyfinの管理者が設定で付与できます。",
@@ -1826,10 +1855,12 @@
         "requests": "リクエスト",
         "downloads": "ダウンロード",
         "watchlist": "ウォッチリスト",
+        "recommendations": "おすすめ",
         "profile": "プロフィールと外観",
         "notifications": "通知",
         "keys": "APIキー",
         "server": "サーバー",
+        "plugin": "Jellyfin プラグイン",
         "addresses": "ネットワークアドレス",
         "security": "セキュリティ",
         "tasks": "タスク",
@@ -1852,10 +1883,12 @@
         "requests": "Seerrでリクエストされたものと、その進み具合",
         "downloads": "今ダウンロード中のものと、これまでにダウンロードしたもの",
         "watchlist": "自分のウォッチリスト",
+        "recommendations": "あなたへのおすすめと、その理由",
         "profile": "自分の外観と公開プロフィール",
         "notifications": "通知の送り先と、そこに送られたもの",
         "keys": "APIキーの一覧（キーそのものは含みません）",
         "server": "Jellyfinサーバー：デバイス、ディスク、ログ、ファイルパス",
+        "plugin": "FinStats Recommendations プラグインのホーム画面に出す全員の行",
         "addresses": "表示されるすべての場所でのIPアドレス、デバイスID、自宅での再生かどうか",
         "security": "どこから視聴しているかと、セキュリティ警告",
         "tasks": "予定されたタスクとその結果",
@@ -1871,13 +1904,15 @@
         "library": "Jellyfinが見失った作品の再生を、正しい作品に結び付ける",
         "health": "検出結果を非表示にする、元に戻す",
         "watchlist": "作品を追加・削除し、視聴済みにする",
+        "recommendations": "高評価・低評価、星の評価、ブロック、好み、そしてランダムさ",
         "profile": "自分の外観を変える",
         "notifications": "送り先にテストを送る",
         "security": "警告を再び開く、位置情報データベースをダウンロードする",
         "tasks": "タスクを実行する、実行時刻を変える",
         "settings": "FinStatsの設定を変える（誰が入れるかを除く）",
         "imports": "Jellystat、Streamystats、Tautulliから履歴をインポートする",
-        "backups": "バックアップを作成する"
+        "backups": "バックアップを作成する",
+        "plugin": "同じものを、プラグインの設定にある季節つきで"
       },
       "template": {
         "calendar": "カレンダー",
@@ -2569,7 +2604,8 @@
       "what": {
         "sonarr": "シリーズ：いつ放送されるか、何をダウンロード中か",
         "radarr": "映画：いつ公開されるか、何をダウンロード中か",
-        "seerr": "リクエスト：誰が何をリクエストしたか（Seerr、Jellyseerr、Overseerr）"
+        "seerr": "リクエスト：誰が何をリクエストしたか（Seerr、Jellyseerr、Overseerr）",
+        "tmdb": "トレンド：今週の人気作品、おすすめ用（The Movie Database）"
       },
       "like": "{service}（例：{example}）",
       "http_only": "アドレスはhttp://またはhttps://で始まる必要があります",
@@ -2589,6 +2625,7 @@
       "answers_as": "{url}は応答しますが、{service}ではなく{app}として応答しています",
       "answers_as_other": "{url}は応答しますが、{service}ではなく別のものとして応答しています",
       "not_seerr": "{url}の応答はSeerrのものではありませんでした",
+      "not_tmdb": "{url} は TMDB として応答しませんでした",
       "unknown_kind": "不明なサービスの種類`{kind}`",
       "say_kind": "サービスの種類を指定してください",
       "enter_address": "{service}のアドレスを入力してください",
@@ -3329,6 +3366,95 @@
       "in_progress_n": "視聴途中 · {count}",
       "finished_n": "見終わった · {count}",
       "all": "すべて"
+    },
+    "for_you": {
+      "hide_seen": "見たものを隠す",
+      "why_aria": "{title} の一致度 {n}%：なぜ？",
+      "why_head": "一致度 {n}% の理由",
+      "why_intro_films": "{title} は、あなたがまだ見ていない映画の {n}% よりも高いスコアです。最も効いたのはこれです。",
+      "why_intro_shows": "{title} は、あなたがまだ始めていない番組の {n}% よりも高いスコアです。最も効いたのはこれです。",
+      "why_for": "プラスの要因",
+      "why_against": "マイナスの要因",
+      "why_watched_films": {
+        "other": "これを含む映画を {count} 本見ました。例：{examples}。"
+      },
+      "why_watched_shows": {
+        "other": "これを含む番組を {count} 本見ました。例：{examples}。"
+      },
+      "why_watched_none": "見たものにはこれがありません。ほかの作品の好みか、FinStats に伝えたことから来ています。",
+      "why_seen": "これは見たことがあります。",
+      "why_watchlist": "ウォッチリストに入っています。",
+      "why_rating_good": "Jellyfin での評価が高く（{rating}）、少し加点されます。",
+      "why_rating_low": "Jellyfin での評価が低く（{rating}）、少し減点されます。",
+      "kinds": {
+        "genre": "ジャンル",
+        "actor": "俳優",
+        "director": "監督",
+        "studio": "スタジオ",
+        "lang": "言語",
+        "decade": "年代",
+        "length": "長さ",
+        "tag": "タグ",
+        "franchise": "シリーズ"
+      },
+      "mode_label": "ピックアップかベストマッチか",
+      "picks": "ピックアップ",
+      "best": "ベストマッチ",
+      "best_sub": "あなたの最高スコア順。毎回同じリストです。",
+      "show_collections": "コレクションを表示",
+      "show_match": "一致度 % を表示",
+      "match": "一致度 {n}%",
+      "watched": "視聴済み",
+      "collection_count": {
+        "other": "あなたへの映画 {count} 本"
+      },
+      "collection_sub": {
+        "other": "このコレクションの映画 {count} 本がピックアップに入っています。"
+      },
+      "collection_open": {
+        "other": "{name}：映画 {count} 本、リストを開く"
+      },
+      "title": "あなたへ",
+      "sub": "あなたの視聴から選びました。更新するたびに新しい抽選です。",
+      "kind_label": "映画か番組か",
+      "films": "映画",
+      "shows": "番組",
+      "genre_label": "ジャンル",
+      "any_genre": "すべてのジャンル",
+      "refresh": "新しいピックアップ",
+      "like": "好き",
+      "dislike": "好きじゃない",
+      "block": "おすすめしない",
+      "like_aria": "{title} が好き",
+      "dislike_aria": "{title} が好きじゃない",
+      "block_aria": "{title} をおすすめしない",
+      "block_genre": "{label} をおすすめしない",
+      "empty_title": "まだおすすめできるものがありません",
+      "empty_sub": "ライブラリが読み込まれ、まだ見ていないものがあれば、ここにピックアップが表示されます。",
+      "empty_filter_title": "ここにはもう何もありません",
+      "empty_filter_sub": "このジャンルはすべて見たか、ブロックしました。",
+      "blocked_filter_title": "{label} はおすすめされません",
+      "blocked_filter_sub": "{label} を二度とおすすめしないよう頼みました。ここでピックアップを見るには取り消してください。",
+      "unblock": "{label} をまたおすすめする",
+      "confirm_head": "おすすめしませんか？",
+      "confirm_title_body": "{title} は今後おすすめされません。「おすすめしない」からいつでも取り消せます。",
+      "confirm_feature": "{label} は絞り込みも含め、すべてのおすすめから外されます。「おすすめしない」からいつでも取り消せます。",
+      "confirm_count": {
+        "other": "これで {count} 件のタイトルが隠れます。"
+      },
+      "confirm": "おすすめしない",
+      "cancel": "キャンセル",
+      "blocked_head": "おすすめしない",
+      "blocked_none": "なし。おすすめしないよう頼んだものはここに並び、取り消せます。",
+      "undo": "取り消す",
+      "undo_aria": "{label} をまたおすすめする",
+      "chance_head": "ピックアップの選ばれ方",
+      "chance_sub": "ランダムさが低いとベストマッチに留まり、高いとリストのもっと下まで届きます。ワイルドカードは、いつも見るものから少し外れた提案です。",
+      "randomness": "ランダムさ",
+      "wildcards": "ワイルドカード",
+      "percent": "{n}%",
+      "use_server": "サーバーの設定を使う（{randomness}、{wildcards}）",
+      "failed": "うまくいきませんでした：{error}"
     },
     "watchlist": {
       "group": {
@@ -5637,13 +5763,15 @@
     "kind": {
       "sonarr": "シリーズ：いつ放送されるか、何をダウンロード中か",
       "radarr": "映画：いつ公開されるか、何をダウンロード中か",
-      "seerr": "リクエスト：誰が何をリクエストしたか（Seerr、Jellyseerr、Overseerr）"
+      "seerr": "リクエスト：誰が何をリクエストしたか（Seerr、Jellyseerr、Overseerr）",
+      "tmdb": "トレンド：今週の人気作品、おすすめ用（The Movie Database）"
     },
     "keep_secret": "空欄にすると保存済みのものを使い続けます。",
     "secret_help": {
       "sonarr": "Sonarr → Settings → General → Security → API Key。",
       "radarr": "Radarr → Settings → General → Security → API Key。",
-      "seerr": "Seerr → Settings → General → API Key。"
+      "seerr": "Seerr → Settings → General → API Key。",
+      "tmdb": "themoviedb.org → Settings → API → API Read Access Token（長いほう。API キーではありません）。アドレス：https://api.themoviedb.org。"
     },
     "unchanged": "変更なし",
     "enter_address": "{service}のアドレスを入力してください（例：{example}）。",

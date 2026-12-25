@@ -147,6 +147,7 @@
     "dashboard": "仪表板",
     "recap": "年度回顾",
     "my_profile": "我的资料",
+    "for_you": "为你推荐",
     "activity": "活动",
     "together": "一起看",
     "users": "用户",
@@ -1691,6 +1692,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "推荐针对电影（movie）或剧集（show）",
+      "bad_target": "没有这个名称的标题或特征可供筛选、偏好或屏蔽",
+      "bad_thumb": "赞踩为赞（1）、踩（-1）或无（0）",
+      "bad_rating": "评分为 1 到 5",
+      "bad_level": "偏好为最爱（2）、喜欢（1）、不喜欢（-1）、避开（-2）或无（0）",
+      "bad_randomness": "随机程度为 0 到 100",
+      "bad_wildcards": "惊喜推荐为 0 到 50%",
+      "row_picks_films": "为你挑选的电影",
+      "row_picks_shows": "为你挑选的剧集",
+      "row_newest_films": "最新电影",
+      "row_newest_shows": "最新剧集",
+      "row_genre_films": "为你推荐的{genre}电影",
+      "row_genre_shows": "为你推荐的{genre}剧集",
+      "row_franchise": "你已开始的系列的下一部",
+      "row_new_films": "为你推荐的新电影",
+      "row_new_shows": "为你推荐的新剧集",
+      "row_best_films": "最适合你的电影",
+      "row_best_shows": "最适合你的剧集",
+      "row_trending_films": "热门电影",
+      "row_trending_shows": "热门剧集",
+      "season_christmas": "圣诞节",
+      "season_new_year": "跨年夜",
+      "season_valentine": "情人节",
+      "season_easter": "复活节推理",
+      "season_summer": "夏日",
+      "season_halloween": "万圣节"
+    },
     "errors": {
       "not_found": "未找到{what}",
       "not_permitted": "你无权{what}。Jellyfin 管理员可以在“设置”中授予此权限。",
@@ -1826,10 +1855,12 @@
         "requests": "请求",
         "downloads": "下载",
         "watchlist": "待看清单",
+        "recommendations": "推荐",
         "profile": "个人资料与外观",
         "notifications": "通知",
         "keys": "API 密钥",
         "server": "服务器",
+        "plugin": "Jellyfin 插件",
         "addresses": "网络地址",
         "security": "安全",
         "tasks": "任务",
@@ -1852,10 +1883,12 @@
         "requests": "Seerr 中的请求及其进度",
         "downloads": "正在下载的内容和以前下载过的内容",
         "watchlist": "你自己的待看清单",
+        "recommendations": "为你推荐什么，以及原因",
         "profile": "你自己的外观和公开资料",
         "notifications": "通知目标以及已发送给它们的内容",
         "keys": "API 密钥列表，绝不包含密钥本身",
         "server": "Jellyfin 服务器：设备、磁盘、日志和文件路径",
+        "plugin": "FinStats Recommendations 插件主屏幕上所有人的行",
         "addresses": "IP 地址、设备 ID 以及是否在家播放，凡显示之处均包含",
         "security": "人们从哪里观看，以及安全警报",
         "tasks": "计划任务及其运行结果",
@@ -1871,13 +1904,15 @@
         "library": "当 Jellyfin 丢失某个作品时，将播放记录关联到正确的作品",
         "health": "忽略检查结果，以及恢复",
         "watchlist": "添加和移除作品，并标记为已看",
+        "recommendations": "赞与踩、评分、屏蔽和偏好，以及随机程度",
         "profile": "更改你的外观",
         "notifications": "向通知目标发送测试",
         "security": "重新打开警报，以及下载位置数据库",
         "tasks": "运行任务，并更改运行时间",
         "settings": "更改 FinStats 的设置，但不包括谁可以登录",
         "imports": "从 Jellystat、Streamystats 和 Tautulli 导入历史",
-        "backups": "创建备份"
+        "backups": "创建备份",
+        "plugin": "同样的内容，附带插件设置中的季节"
       },
       "template": {
         "calendar": "日历",
@@ -2569,7 +2604,8 @@
       "what": {
         "sonarr": "剧集：什么时候播出，以及正在下载什么",
         "radarr": "电影：什么时候上映，以及正在下载什么",
-        "seerr": "请求：谁请求了什么（Seerr、Jellyseerr 或 Overseerr）"
+        "seerr": "请求：谁请求了什么（Seerr、Jellyseerr 或 Overseerr）",
+        "tmdb": "热门：本周流行的内容，用于推荐（The Movie Database）"
       },
       "like": "{service}，例如 {example}",
       "http_only": "地址必须以 http:// 或 https:// 开头",
@@ -2589,6 +2625,7 @@
       "answers_as": "{url} 有响应，但它是 {app}，不是 {service}",
       "answers_as_other": "{url} 有响应，但它是别的服务，不是 {service}",
       "not_seerr": "{url} 的响应不像 Seerr",
+      "not_tmdb": "{url} 的应答不像 TMDB",
       "unknown_kind": "未知的服务类型 `{kind}`",
       "say_kind": "请指定服务的类型",
       "enter_address": "请输入 {service} 的地址",
@@ -3329,6 +3366,95 @@
       "in_progress_n": "在看 · {count}",
       "finished_n": "已看完 · {count}",
       "all": "全部"
+    },
+    "for_you": {
+      "hide_seen": "隐藏我看过的",
+      "why_aria": "{title} 匹配度 {n}%：为什么？",
+      "why_head": "为什么匹配度为 {n}%",
+      "why_intro_films": "对你来说，{title} 的得分高于你没看过的电影中的 {n}%。以下是影响最大的因素。",
+      "why_intro_shows": "对你来说，{title} 的得分高于你没开始看的剧集中的 {n}%。以下是影响最大的因素。",
+      "why_for": "加分项",
+      "why_against": "减分项",
+      "why_watched_films": {
+        "other": "你看过 {count} 部有这一点的电影，例如 {examples}。"
+      },
+      "why_watched_shows": {
+        "other": "你看过 {count} 部有这一点的剧集，例如 {examples}。"
+      },
+      "why_watched_none": "你看过的内容里没有这一点；它来自你对其余内容的口味，或你告诉 FinStats 的内容。",
+      "why_seen": "你已经看过这部。",
+      "why_watchlist": "它在你的待看清单上。",
+      "why_rating_good": "在 Jellyfin 上评分较高（{rating}），稍有加分。",
+      "why_rating_low": "在 Jellyfin 上评分较低（{rating}），稍有减分。",
+      "kinds": {
+        "genre": "类型",
+        "actor": "演员",
+        "director": "导演",
+        "studio": "制片公司",
+        "lang": "语言",
+        "decade": "年代",
+        "length": "时长",
+        "tag": "标签",
+        "franchise": "系列"
+      },
+      "mode_label": "精选或最佳匹配",
+      "picks": "精选",
+      "best": "最佳匹配",
+      "best_sub": "你的最高分，最好的在前。每次都是同一份列表。",
+      "show_collections": "显示合集",
+      "show_match": "显示匹配度 %",
+      "match": "匹配度 {n}%",
+      "watched": "已看",
+      "collection_count": {
+        "other": "为你推荐 {count} 部电影"
+      },
+      "collection_sub": {
+        "other": "这个合集中有 {count} 部电影在你的精选中。"
+      },
+      "collection_open": {
+        "other": "{name}：{count} 部电影，打开列表"
+      },
+      "title": "为你推荐",
+      "sub": "根据你看的内容挑选。每次刷新都是新的抽取。",
+      "kind_label": "电影或剧集",
+      "films": "电影",
+      "shows": "剧集",
+      "genre_label": "类型",
+      "any_genre": "所有类型",
+      "refresh": "换一批",
+      "like": "喜欢",
+      "dislike": "不喜欢",
+      "block": "不再推荐",
+      "like_aria": "喜欢 {title}",
+      "dislike_aria": "不喜欢 {title}",
+      "block_aria": "不再推荐 {title}",
+      "block_genre": "不再推荐 {label}",
+      "empty_title": "暂时没有可推荐的",
+      "empty_sub": "媒体库读取完毕且有你没看过的内容后，精选会显示在这里。",
+      "empty_filter_title": "这里什么都不剩了",
+      "empty_filter_sub": "这个类型的内容你都看过或屏蔽了。",
+      "blocked_filter_title": "{label} 不会被推荐",
+      "blocked_filter_sub": "你要求永远不推荐 {label}。撤销后才能在这里看到精选。",
+      "unblock": "重新推荐 {label}",
+      "confirm_head": "不再推荐？",
+      "confirm_title_body": "{title} 将不再推荐给你。你可以随时在“不推荐”中撤销。",
+      "confirm_feature": "{label} 将从你的所有推荐中排除，包括筛选。你可以随时在“不推荐”中撤销。",
+      "confirm_count": {
+        "other": "这会隐藏 {count} 个标题。"
+      },
+      "confirm": "不再推荐",
+      "cancel": "取消",
+      "blocked_head": "不推荐",
+      "blocked_none": "没有。你要求永远不推荐的内容都会列在这里，方便撤销。",
+      "undo": "撤销",
+      "undo_aria": "重新推荐 {label}",
+      "chance_head": "精选是如何抽取的",
+      "chance_sub": "随机程度低会停留在你的最佳匹配上；高则会深入你的列表。惊喜推荐是略微超出你平常所看内容的推荐。",
+      "randomness": "随机程度",
+      "wildcards": "惊喜推荐",
+      "percent": "{n}%",
+      "use_server": "使用服务器的设置（{randomness}，{wildcards}）",
+      "failed": "没有成功：{error}"
     },
     "watchlist": {
       "group": {
@@ -5637,13 +5763,15 @@
     "kind": {
       "sonarr": "剧集：什么时候播出，以及正在下载什么",
       "radarr": "电影：什么时候上映，以及正在下载什么",
-      "seerr": "请求：谁请求了什么（Seerr、Jellyseerr 或 Overseerr）"
+      "seerr": "请求：谁请求了什么（Seerr、Jellyseerr 或 Overseerr）",
+      "tmdb": "热门：本周流行的内容，用于推荐（The Movie Database）"
     },
     "keep_secret": "留空则保留已保存的值。",
     "secret_help": {
       "sonarr": "Sonarr → Settings → General → Security → API Key。",
       "radarr": "Radarr → Settings → General → Security → API Key。",
-      "seerr": "Seerr → Settings → General → API Key。"
+      "seerr": "Seerr → Settings → General → API Key。",
+      "tmdb": "themoviedb.org → Settings → API → API Read Access Token（长的那个，不是 API 密钥）。地址：https://api.themoviedb.org。"
     },
     "unchanged": "未更改",
     "enter_address": "请输入 {service} 的地址，例如 {example}。",

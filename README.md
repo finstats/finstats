@@ -123,7 +123,7 @@ playback workload limits and artifact handling.
 - **Pipeline**: Sonarr, Radarr and Seerr, read-only: what was requested, whether it was watched, and what is coming in.
 - **Every play down to the pause button**, who watches together, where you are in every show, and a watchlist of your own.
 - **Your year in review**, as story cards to share, and a public profile if you want one.
-- **Private by design**: sign in with Jellyfin, nothing leaves your network, and FinStats changes nothing on your server unless an administrator asks it to fetch missing portraits.
+- **Private by design**: sign in with Jellyfin, nothing about you leaves your network (a TMDB connection, if you add one, is asked only what is trending this week), and FinStats changes nothing on your server unless an administrator asks it to fetch missing portraits.
 
 [Everything it does, with screenshots →](https://finstats.no/finstats/features/)
 

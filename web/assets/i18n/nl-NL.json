@@ -107,6 +107,7 @@
     "dashboard": "Dashboard",
     "recap": "Terugblik",
     "my_profile": "Mijn profiel",
+    "for_you": "Voor jou",
     "activity": "Activiteit",
     "together": "Samen",
     "users": "Gebruikers",
@@ -1605,6 +1606,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "Aanbevelingen zijn er voor films (movie) of series (show)",
+      "bad_target": "Er is geen titel of kenmerk met die naam om op te filteren, de voorkeur aan te geven of te blokkeren",
+      "bad_thumb": "Een duim is omhoog (1), omlaag (-1) of geen (0)",
+      "bad_rating": "Een beoordeling gaat van 1 tot 5",
+      "bad_level": "Een voorkeur is dol op (2), leuk (1), niet leuk (-1), vermijden (-2) of geen (0)",
+      "bad_randomness": "Willekeur gaat van 0 tot 100",
+      "bad_wildcards": "Jokers gaan van 0 tot 50 procent",
+      "row_picks_films": "Films voor jou gekozen",
+      "row_picks_shows": "Series voor jou gekozen",
+      "row_newest_films": "Nieuwste films",
+      "row_newest_shows": "Nieuwste series",
+      "row_genre_films": "{genre}: films voor jou",
+      "row_genre_shows": "{genre}: series voor jou",
+      "row_franchise": "Het volgende deel van een filmreeks waar je mee begon",
+      "row_new_films": "Nieuwe films voor jou",
+      "row_new_shows": "Nieuwe series voor jou",
+      "row_best_films": "Films die het best bij je passen",
+      "row_best_shows": "Series die het best bij je passen",
+      "row_trending_films": "Populaire films",
+      "row_trending_shows": "Populaire series",
+      "season_christmas": "Kerst",
+      "season_new_year": "Oudejaarsavond",
+      "season_valentine": "Valentijnsdag",
+      "season_easter": "Paasmisdaad",
+      "season_summer": "Zomer",
+      "season_halloween": "Halloween"
+    },
     "errors": {
       "not_found": "{what} niet gevonden",
       "not_permitted": "Je hebt geen toestemming om {what}. Een Jellyfin-beheerder kan dat toestaan in Instellingen.",
@@ -1732,10 +1761,12 @@
         "requests": "Aanvragen",
         "downloads": "Downloads",
         "watchlist": "Kijklijst",
+        "recommendations": "Aanbevelingen",
         "profile": "Profiel en uiterlijk",
         "notifications": "Meldingen",
         "keys": "API-sleutels",
         "server": "Server",
+        "plugin": "Jellyfin-plug-in",
         "addresses": "Netwerkadressen",
         "security": "Beveiliging",
         "tasks": "Taken",
@@ -1758,10 +1789,12 @@
         "requests": "Wat er in Seerr is aangevraagd, en hoe ver het is",
         "downloads": "Wat er nu wordt gedownload, en wat eerder is gedownload",
         "watchlist": "Je eigen kijklijst",
+        "recommendations": "Wat je wordt aanbevolen, en waarom",
         "profile": "Je eigen uiterlijk en openbare profiel",
         "notifications": "Bestemmingen voor meldingen, en wat ernaartoe is gestuurd",
         "keys": "De lijst met API-sleutels, nooit de sleutels zelf",
         "server": "De Jellyfin-server: apparaten, schijven, logboek en bestandspaden",
+        "plugin": "Ieders rijen voor het startscherm van de plug-in FinStats Recommendations",
         "addresses": "IP-adressen, apparaat-ID's en of er thuis is gekeken, overal waar ze staan",
         "security": "Waarvandaan mensen kijken, en de beveiligingswaarschuwingen",
         "tasks": "De geplande taken, en hoe ze zijn verlopen",
@@ -1777,13 +1810,15 @@
         "library": "Weergaven koppelen aan de titel waar ze bij horen, als Jellyfin die kwijt is",
         "health": "Bevindingen negeren en terughalen",
         "watchlist": "Titels toevoegen en verwijderen, en als gezien markeren",
+        "recommendations": "Duimen, beoordelingen, blokkades en voorkeuren, en hoe willekeurig het is",
         "profile": "Je uiterlijk aanpassen",
         "notifications": "Een test naar een bestemming sturen",
         "security": "Waarschuwingen heropenen en de locatiedatabase downloaden",
         "tasks": "Taken uitvoeren, en aanpassen wanneer ze draaien",
         "settings": "De instellingen van FinStats wijzigen, behalve wie er binnen mag",
         "imports": "Geschiedenis importeren uit Jellystat, Streamystats en Tautulli",
-        "backups": "Een back-up maken"
+        "backups": "Een back-up maken",
+        "plugin": "Hetzelfde, gevraagd met de seizoenen uit de instellingen van de plug-in"
       },
       "template": {
         "calendar": "Agenda",
@@ -2413,7 +2448,8 @@
       "what": {
         "sonarr": "Series: wat wanneer wordt uitgezonden, en wat er downloadt",
         "radarr": "Films: wat wanneer uitkomt, en wat er downloadt",
-        "seerr": "Aanvragen: wie wat heeft gevraagd (Seerr, Jellyseerr of Overseerr)"
+        "seerr": "Aanvragen: wie wat heeft gevraagd (Seerr, Jellyseerr of Overseerr)",
+        "tmdb": "Trending: wat deze week populair is, voor de aanbevelingen (The Movie Database)"
       },
       "like": "{service}, bijvoorbeeld {example}",
       "http_only": "Het adres moet beginnen met http:// of https://",
@@ -2433,6 +2469,7 @@
       "answers_as": "{url} antwoordt, maar als {app}, niet als {service}",
       "answers_as_other": "{url} antwoordt, maar als iets anders, niet als {service}",
       "not_seerr": "{url} antwoordde niet zoals Seerr",
+      "not_tmdb": "{url} antwoordde niet als TMDB",
       "unknown_kind": "Onbekende soort dienst `{kind}`",
       "say_kind": "Geef aan wat voor soort dienst dit is",
       "enter_address": "Vul het adres van {service} in",
@@ -3109,6 +3146,101 @@
       "in_progress_n": "Bezig · {count}",
       "finished_n": "Uitgekeken · {count}",
       "all": "Alle"
+    },
+    "for_you": {
+      "hide_seen": "Verberg wat ik heb gezien",
+      "why_aria": "{n}% match voor {title}: waarom?",
+      "why_head": "Waarom {n}% match",
+      "why_intro_films": "{title} scoort voor jou hoger dan {n}% van de films die je niet hebt gezien. Dit telde het zwaarst.",
+      "why_intro_shows": "{title} scoort voor jou hoger dan {n}% van de series waar je niet aan begonnen bent. Dit telde het zwaarst.",
+      "why_for": "Telt voor",
+      "why_against": "Telt tegen",
+      "why_watched_films": {
+        "one": "Je hebt {count} film hiermee gezien: {examples}.",
+        "other": "Je hebt {count} films hiermee gezien, zoals {examples}."
+      },
+      "why_watched_shows": {
+        "one": "Je hebt {count} serie hiermee gezien: {examples}.",
+        "other": "Je hebt {count} series hiermee gezien, zoals {examples}."
+      },
+      "why_watched_none": "Niets wat je hebt gezien heeft dit; het komt uit je smaak voor de rest, of uit wat je FinStats hebt verteld.",
+      "why_seen": "Je hebt dit gezien.",
+      "why_watchlist": "Het staat op je kijklijst.",
+      "why_rating_good": "Goed beoordeeld op Jellyfin ({rating}), wat er iets bij doet.",
+      "why_rating_low": "Laag beoordeeld op Jellyfin ({rating}), wat er iets af doet.",
+      "kinds": {
+        "genre": "Genre",
+        "actor": "Acteur",
+        "director": "Regisseur",
+        "studio": "Studio",
+        "lang": "Taal",
+        "decade": "Decennium",
+        "length": "Lengte",
+        "tag": "Tag",
+        "franchise": "Filmreeks"
+      },
+      "mode_label": "Keuzes of beste matches",
+      "picks": "Keuzes",
+      "best": "Beste matches",
+      "best_sub": "Je hoogste scores, de beste eerst. Elke keer dezelfde lijst.",
+      "show_collections": "Collecties tonen",
+      "show_match": "Match-% tonen",
+      "match": "{n}% match",
+      "watched": "Gezien",
+      "collection_count": {
+        "one": "{count} film voor jou",
+        "other": "{count} films voor jou"
+      },
+      "collection_sub": {
+        "one": "{count} film uit deze collectie zit bij je keuzes.",
+        "other": "{count} films uit deze collectie zitten bij je keuzes."
+      },
+      "collection_open": {
+        "one": "{name}: {count} film, open de lijst",
+        "other": "{name}: {count} films, open de lijst"
+      },
+      "title": "Voor jou",
+      "sub": "Gekozen uit wat je kijkt. Elke keer verversen is een nieuwe trekking.",
+      "kind_label": "Films of series",
+      "films": "Films",
+      "shows": "Series",
+      "genre_label": "Genre",
+      "any_genre": "Elk genre",
+      "refresh": "Nieuwe keuzes",
+      "like": "Leuk",
+      "dislike": "Niet leuk",
+      "block": "Niet aanbevelen",
+      "like_aria": "{title} leuk vinden",
+      "dislike_aria": "{title} niet leuk vinden",
+      "block_aria": "{title} niet aanbevelen",
+      "block_genre": "{label} niet aanbevelen",
+      "empty_title": "Nog niets om aan te bevelen",
+      "empty_sub": "Keuzes verschijnen hier zodra de bibliotheek is gelezen en er iets is wat je niet hebt gezien.",
+      "empty_filter_title": "Hier is niets meer over",
+      "empty_filter_sub": "Je hebt alles in dit genre gezien of geblokkeerd.",
+      "blocked_filter_title": "{label} wordt niet aanbevolen",
+      "blocked_filter_sub": "Je vroeg om {label} nooit aanbevolen te krijgen. Maak dat ongedaan om hier keuzes te zien.",
+      "unblock": "{label} weer aanbevelen",
+      "confirm_head": "Niet aanbevelen?",
+      "confirm_title_body": "{title} wordt je niet meer aanbevolen. Je kunt dit altijd ongedaan maken onder Niet aanbevolen.",
+      "confirm_feature": "{label} wordt uit al je aanbevelingen gelaten, filters inbegrepen. Je kunt dit altijd ongedaan maken onder Niet aanbevolen.",
+      "confirm_count": {
+        "one": "Dat verbergt {count} titel.",
+        "other": "Dat verbergt {count} titels."
+      },
+      "confirm": "Niet aanbevelen",
+      "cancel": "Annuleren",
+      "blocked_head": "Niet aanbevolen",
+      "blocked_none": "Niets. Alles wat je nooit aanbevolen wilt krijgen, staat hier, om ongedaan te maken.",
+      "undo": "Ongedaan maken",
+      "undo_aria": "{label} weer aanbevelen",
+      "chance_head": "Hoe keuzes worden getrokken",
+      "chance_sub": "Weinig willekeur blijft bij je beste matches; veel willekeur gaat verder je lijst af. Jokers zijn keuzes net buiten wat je meestal kijkt.",
+      "randomness": "Willekeur",
+      "wildcards": "Jokers",
+      "percent": "{n}%",
+      "use_server": "De keuze van de server gebruiken ({randomness}, {wildcards})",
+      "failed": "Dat lukte niet: {error}"
     },
     "watchlist": {
       "group": {
@@ -5237,13 +5369,15 @@
     "kind": {
       "sonarr": "Series: wat wanneer wordt uitgezonden, en wat er downloadt",
       "radarr": "Films: wat wanneer uitkomt, en wat er downloadt",
-      "seerr": "Aanvragen: wie wat heeft gevraagd (Seerr, Jellyseerr of Overseerr)"
+      "seerr": "Aanvragen: wie wat heeft gevraagd (Seerr, Jellyseerr of Overseerr)",
+      "tmdb": "Trending: wat deze week populair is, voor de aanbevelingen (The Movie Database)"
     },
     "keep_secret": "Laat leeg om de opgeslagen waarde te houden.",
     "secret_help": {
       "sonarr": "Sonarr → Settings → General → Security → API Key.",
       "radarr": "Radarr → Settings → General → Security → API Key.",
-      "seerr": "Seerr → Settings → General → API Key."
+      "seerr": "Seerr → Settings → General → API Key.",
+      "tmdb": "themoviedb.org → Instellingen → API → API Read Access Token (de lange, niet de API-sleutel). Adres: https://api.themoviedb.org."
     },
     "unchanged": "Ongewijzigd",
     "enter_address": "Vul het adres van {service} in, zoals {example}.",

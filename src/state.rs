@@ -140,11 +140,16 @@ pub struct Settings {
     pub jellyfin_public_url: String,
     /// The owner's triggers, one list per job (`schedule`). A job missing here runs on its defaults.
     pub schedules: std::collections::BTreeMap<String, Vec<crate::schedule::Trigger>>,
+    /// How far down their list a person's recommendations may reach, 0 (always the top) to 100 (close to an even draw),
+    /// for everybody who has not chosen their own (`recommend::pick::temperature`).
+    pub recommend_randomness: i64,
+    /// What share of a draw of recommendations is a wildcard, in percent, unless a person chose their own.
+    pub recommend_wildcard_pct: i64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { follow_jellyfin_scan: true, allow_user_login: false, default_permissions: vec![], active_interval_s: 1, idle_interval_s: 5, sync_interval_h: 6, merge_window_s: 600, min_play_s: 0, group_window_s: 60, public_ip_lookup: true, home_addresses: vec![], backup_every_d: 7, backup_keep: 5, geoip_download: false, travel_speed_kmh: 900, travel_min_km: 500, public_url: String::new(), public_profiles: false, jellyfin_public_url: String::new(), schedules: Default::default() }
+        Self { follow_jellyfin_scan: true, allow_user_login: false, default_permissions: vec![], active_interval_s: 1, idle_interval_s: 5, sync_interval_h: 6, merge_window_s: 600, min_play_s: 0, group_window_s: 60, public_ip_lookup: true, home_addresses: vec![], backup_every_d: 7, backup_keep: 5, geoip_download: false, travel_speed_kmh: 900, travel_min_km: 500, public_url: String::new(), public_profiles: false, jellyfin_public_url: String::new(), schedules: Default::default(), recommend_randomness: 35, recommend_wildcard_pct: 10 }
     }
 }
 

@@ -83,6 +83,8 @@ pub enum Group {
     Backups,
     Audit,
     Access,
+    Recommendations,
+    Plugin,
 }
 
 /// What its maker must hold for a key to be given a permission.
@@ -104,12 +106,12 @@ const ADMIN: Need = Need { admin: true, ..FREE };
 const ADMIN_OF_ALL: Need = Need { admin: true, everyone: true, ..FREE };
 
 impl Group {
-    pub const ALL: [Group; 24] = [
+    pub const ALL: [Group; 26] = [
         Group::NowPlaying, Group::Activity, Group::Statistics, Group::Recap,
         Group::Library, Group::Health,
         Group::Upcoming, Group::Calendar, Group::Requests, Group::Downloads,
-        Group::Watchlist, Group::Profile, Group::Notifications, Group::Keys,
-        Group::Server, Group::Addresses, Group::Security, Group::Tasks,
+        Group::Watchlist, Group::Recommendations, Group::Profile, Group::Notifications, Group::Keys,
+        Group::Server, Group::Plugin, Group::Addresses, Group::Security, Group::Tasks,
         Group::Settings, Group::Imports, Group::Connections, Group::Backups, Group::Audit, Group::Access,
     ];
 
@@ -139,6 +141,8 @@ impl Group {
             Group::Backups => "backups",
             Group::Audit => "audit",
             Group::Access => "access",
+            Group::Recommendations => "recommendations",
+            Group::Plugin => "plugin",
         }
     }
 
@@ -147,8 +151,8 @@ impl Group {
             Group::NowPlaying | Group::Activity | Group::Statistics | Group::Recap => Area::Watching,
             Group::Library | Group::Health => Area::Library,
             Group::Upcoming | Group::Calendar | Group::Requests | Group::Downloads => Area::Pipeline,
-            Group::Watchlist | Group::Profile | Group::Notifications | Group::Keys => Area::Yours,
-            Group::Server | Group::Addresses | Group::Security | Group::Tasks => Area::Server,
+            Group::Watchlist | Group::Recommendations | Group::Profile | Group::Notifications | Group::Keys => Area::Yours,
+            Group::Server | Group::Plugin | Group::Addresses | Group::Security | Group::Tasks => Area::Server,
             Group::Settings | Group::Imports | Group::Connections | Group::Backups | Group::Audit | Group::Access => Area::Administration,
         }
     }
@@ -160,7 +164,10 @@ impl Group {
         Some(match (self, level) {
             (Group::NowPlaying | Group::Activity | Group::Statistics | Group::Recap | Group::Library, Read) => FREE,
             (Group::Upcoming | Group::Calendar | Group::Requests | Group::Keys, Read) => FREE,
-            (Group::Watchlist | Group::Profile, _) => FREE,
+            (Group::Watchlist | Group::Recommendations | Group::Profile, _) => FREE,
+            // Everybody's picks at once, for the Jellyfin plugin to show each person their own. The plugin posts its
+            // settings' seasons with the question, so what its key needs is edit.
+            (Group::Plugin, _) => ADMIN_OF_ALL,
             (Group::Downloads, Read) => Need { perms: Perms { see_downloads: true, ..NOTHING }, ..FREE },
             (Group::Notifications, _) => Need { perms: Perms { notify: true, ..NOTHING }, ..FREE },
             (Group::Activity, Edit) => MANAGE,
@@ -437,6 +444,20 @@ pub const ROUTES: &[Route] = &[
     r("POST", "/me/watchlist", edit(Group::Watchlist), "Put a title on your watchlist"),
     r("DELETE", "/me/watchlist/{id}", edit(Group::Watchlist), "Take a title off your watchlist"),
     r("POST", "/me/seen", edit(Group::Watchlist), "Mark a title as seen, or not"),
+    r("GET", "/me/recommendations", read(Group::Recommendations), "Films and shows you might like, a new draw each time"),
+    r("POST", "/me/recommendations/opened", edit(Group::Recommendations), "Say that you opened a title you were shown"),
+    r("GET", "/me/recommendations/why/{item_id}", read(Group::Recommendations), "Why a title is a match for you"),
+    r("GET", "/me/recommendations/feedback/{item_id}", read(Group::Recommendations), "Your thumb and rating for a title"),
+    r("PUT", "/me/recommendations/feedback/{item_id}", edit(Group::Recommendations), "Give a title a thumb or a rating"),
+    r("GET", "/me/recommendations/blocks", read(Group::Recommendations), "What you asked never to be recommended"),
+    r("POST", "/me/recommendations/blocks", edit(Group::Recommendations), "Never recommend a title or a feature"),
+    r("DELETE", "/me/recommendations/blocks", edit(Group::Recommendations), "Undo a block"),
+    r("GET", "/me/recommendations/blocks/preview", read(Group::Recommendations), "What a block would hide"),
+    r("GET", "/me/recommendations/preferences", read(Group::Recommendations), "The features you love, like, dislike or avoid"),
+    r("PUT", "/me/recommendations/preferences", edit(Group::Recommendations), "Love, like, dislike or avoid a feature"),
+    r("GET", "/me/recommendations/settings", read(Group::Recommendations), "How random your recommendations are"),
+    r("PUT", "/me/recommendations/settings", edit(Group::Recommendations), "Change how random they are"),
+    r("GET", "/me/recommendations/features", read(Group::Recommendations), "The genres, people and more there are to prefer"),
     r("GET", "/me/appearance", read(Group::Profile), "Your look"),
     r("PUT", "/me/appearance", edit(Group::Profile), "Change your look"),
     r("PUT", "/me/welcomed", edit(Group::Profile), "Say that you have had the welcome"),
@@ -459,6 +480,8 @@ pub const ROUTES: &[Route] = &[
     r("DELETE", "/keys/templates/{id}", Takes::Session, "Remove one of your templates"),
     // Server
     r("GET", "/server", read(Group::Server), "The Jellyfin server, its devices and plugins"),
+    r("GET", "/plugin/home", read(Group::Plugin), "Everybody's rows for the Jellyfin plugin's home screen"),
+    r("POST", "/plugin/home", edit(Group::Plugin), "The same, with the seasons of the plugin's settings"),
     r("GET", "/server/capacity", read(Group::Server), "Disks, and how many streams at once"),
     r("GET", "/jellyfin/jobs", read(Group::Server), "What Jellyfin is doing now"),
     r("GET", "/events", read(Group::Server), "The server log"),

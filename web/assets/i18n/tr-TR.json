@@ -107,6 +107,7 @@
     "dashboard": "Pano",
     "recap": "Yıl özeti",
     "my_profile": "Profilim",
+    "for_you": "Sana özel",
     "activity": "Etkinlik",
     "together": "Birlikte",
     "users": "Kullanıcılar",
@@ -1605,6 +1606,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "Öneriler filmler (movie) veya diziler (show) içindir",
+      "bad_target": "Bu adla filtrelenecek, tercih edilecek veya engellenecek bir başlık ya da özellik yok",
+      "bad_thumb": "Başparmak yukarı (1), aşağı (-1) veya yok (0) olur",
+      "bad_rating": "Bir puan 1 ile 5 arasındadır",
+      "bad_level": "Bir tercih çok sev (2), sev (1), sevme (-1), kaçın (-2) veya yok (0) olur",
+      "bad_randomness": "Rastgelelik 0 ile 100 arasındadır",
+      "bad_wildcards": "Jokerler yüzde 0 ile 50 arasındadır",
+      "row_picks_films": "Senin için seçilen filmler",
+      "row_picks_shows": "Senin için seçilen diziler",
+      "row_newest_films": "En yeni filmler",
+      "row_newest_shows": "En yeni diziler",
+      "row_genre_films": "{genre}: senin için filmler",
+      "row_genre_shows": "{genre}: senin için diziler",
+      "row_franchise": "Başladığın bir serinin sıradaki filmi",
+      "row_new_films": "Senin için yeni filmler",
+      "row_new_shows": "Senin için yeni diziler",
+      "row_best_films": "Sana en uygun filmler",
+      "row_best_shows": "Sana en uygun diziler",
+      "row_trending_films": "Popüler filmler",
+      "row_trending_shows": "Popüler diziler",
+      "season_christmas": "Noel",
+      "season_new_year": "Yılbaşı gecesi",
+      "season_valentine": "Sevgililer Günü",
+      "season_easter": "Paskalya polisiyesi",
+      "season_summer": "Yaz",
+      "season_halloween": "Cadılar Bayramı"
+    },
     "errors": {
       "not_found": "{what} bulunamadı",
       "not_permitted": "{what} için izniniz yok. Bir Jellyfin yöneticisi bunu Ayarlar’dan verebilir.",
@@ -1732,10 +1761,12 @@
         "requests": "İstekler",
         "downloads": "İndirmeler",
         "watchlist": "İzleme listesi",
+        "recommendations": "Öneriler",
         "profile": "Profil ve görünüm",
         "notifications": "Bildirimler",
         "keys": "API anahtarları",
         "server": "Sunucu",
+        "plugin": "Jellyfin eklentisi",
         "addresses": "Ağ adresleri",
         "security": "Güvenlik",
         "tasks": "Görevler",
@@ -1758,10 +1789,12 @@
         "requests": "Seerr'de istenenler ve hangi aşamada oldukları",
         "downloads": "Şu anda indirilenler ve daha önce indirilmiş olanlar",
         "watchlist": "Kendi izleme listeniz",
+        "recommendations": "Sana ne öneriliyor, ve neden",
         "profile": "Kendi görünümünüz ve herkese açık profiliniz",
         "notifications": "Bildirim alıcıları ve onlara gönderilenler",
         "keys": "API anahtarlarının listesi, asla anahtarların kendisi değil",
         "server": "Jellyfin sunucusu: cihazlar, diskler, günlük ve dosya yolları",
+        "plugin": "FinStats Recommendations eklentisinin ana ekranı için herkesin satırları",
         "addresses": "IP adresleri, cihaz kimlikleri ve evde izlenip izlenmediği, gösterildikleri her yerde",
         "security": "İnsanların nereden izlediği ve güvenlik uyarıları",
         "tasks": "Zamanlanmış görevler ve nasıl sonuçlandıkları",
@@ -1777,13 +1810,15 @@
         "library": "Jellyfin izini kaybettiğinde oynatmaları ait oldukları yapıma bağlama",
         "health": "Bulguları yok sayma ve geri getirme",
         "watchlist": "Yapım ekleme, çıkarma ve izlendi olarak işaretleme",
+        "recommendations": "Beğeniler, puanlar, engellemeler ve tercihler, ve ne kadar rastgele olduğu",
         "profile": "Görünümünüzü değiştirme",
         "notifications": "Bir alıcıya deneme gönderme",
         "security": "Uyarıları yeniden açma ve konum veritabanını indirme",
         "tasks": "Görevleri çalıştırma ve ne zaman çalışacaklarını değiştirme",
         "settings": "Kimlerin girebileceği dışında FinStats ayarlarını değiştirme",
         "imports": "Jellystat, Streamystats ve Tautulli'den geçmiş içe aktarma",
-        "backups": "Yedek alma"
+        "backups": "Yedek alma",
+        "plugin": "Aynısı, eklenti ayarlarındaki sezonlarla istenerek"
       },
       "template": {
         "calendar": "Takvim",
@@ -2413,7 +2448,8 @@
       "what": {
         "sonarr": "Diziler: ne zaman ne yayınlanıyor ve neler indiriliyor",
         "radarr": "Filmler: ne zaman ne çıkıyor ve neler indiriliyor",
-        "seerr": "İstekler: kim ne istedi (Seerr, Jellyseerr ya da Overseerr)"
+        "seerr": "İstekler: kim ne istedi (Seerr, Jellyseerr ya da Overseerr)",
+        "tmdb": "Trendler: bu hafta popüler olanlar, öneriler için (The Movie Database)"
       },
       "like": "{service}, örneğin {example}",
       "http_only": "Adres http:// ya da https:// ile başlamalı",
@@ -2433,6 +2469,7 @@
       "answers_as": "{url} yanıt veriyor ama {service} olarak değil, {app} olarak",
       "answers_as_other": "{url} yanıt veriyor ama {service} olarak değil, başka bir şey olarak",
       "not_seerr": "{url}, Seerr gibi yanıt vermedi",
+      "not_tmdb": "{url} TMDB gibi yanıt vermedi",
       "unknown_kind": "Bilinmeyen hizmet türü `{kind}`",
       "say_kind": "Bunun hangi tür hizmet olduğunu belirtin",
       "enter_address": "{service} adresini girin",
@@ -3109,6 +3146,101 @@
       "in_progress_n": "Devam eden · {count}",
       "finished_n": "Biten · {count}",
       "all": "Tümü"
+    },
+    "for_you": {
+      "hide_seen": "İzlediklerimi gizle",
+      "why_aria": "{title} için %{n} eşleşme: neden?",
+      "why_head": "Neden %{n} eşleşme",
+      "why_intro_films": "{title}, izlemediğin filmlerin %{n} kadarından senin için daha yüksek puan alıyor. En çok bunlar sayıldı.",
+      "why_intro_shows": "{title}, başlamadığın dizilerin %{n} kadarından senin için daha yüksek puan alıyor. En çok bunlar sayıldı.",
+      "why_for": "Lehine sayılır",
+      "why_against": "Aleyhine sayılır",
+      "why_watched_films": {
+        "one": "Bununla {count} film izledin: {examples}.",
+        "other": "Bununla {count} film izledin, örneğin {examples}."
+      },
+      "why_watched_shows": {
+        "one": "Bununla {count} dizi izledin: {examples}.",
+        "other": "Bununla {count} dizi izledin, örneğin {examples}."
+      },
+      "why_watched_none": "İzlediğin hiçbir şeyde bu yok; geri kalanındaki zevkinden ya da FinStats'e söylediklerinden geliyor.",
+      "why_seen": "Bunu izledin.",
+      "why_watchlist": "İzleme listende.",
+      "why_rating_good": "Jellyfin'de iyi puanlı ({rating}), bu biraz ekliyor.",
+      "why_rating_low": "Jellyfin'de düşük puanlı ({rating}), bu biraz düşürüyor.",
+      "kinds": {
+        "genre": "Tür",
+        "actor": "Oyuncu",
+        "director": "Yönetmen",
+        "studio": "Stüdyo",
+        "lang": "Dil",
+        "decade": "On yıl",
+        "length": "Uzunluk",
+        "tag": "Etiket",
+        "franchise": "Seri"
+      },
+      "mode_label": "Seçimler veya en iyi eşleşmeler",
+      "picks": "Seçimler",
+      "best": "En iyi eşleşmeler",
+      "best_sub": "En yüksek puanların, en iyiler önce. Her seferinde aynı liste.",
+      "show_collections": "Koleksiyonları göster",
+      "show_match": "Eşleşme %'sini göster",
+      "match": "%{n} eşleşme",
+      "watched": "İzlendi",
+      "collection_count": {
+        "one": "Senin için {count} film",
+        "other": "Senin için {count} film"
+      },
+      "collection_sub": {
+        "one": "Bu koleksiyondan {count} film seçimlerin arasında.",
+        "other": "Bu koleksiyondan {count} film seçimlerin arasında."
+      },
+      "collection_open": {
+        "one": "{name}: {count} film, listeyi aç",
+        "other": "{name}: {count} film, listeyi aç"
+      },
+      "title": "Sana özel",
+      "sub": "İzlediklerinden seçildi. Her yenileme yeni bir çekiliş.",
+      "kind_label": "Filmler veya diziler",
+      "films": "Filmler",
+      "shows": "Diziler",
+      "genre_label": "Tür",
+      "any_genre": "Her tür",
+      "refresh": "Yeni seçimler",
+      "like": "Beğen",
+      "dislike": "Beğenme",
+      "block": "Önerme",
+      "like_aria": "{title} beğen",
+      "dislike_aria": "{title} beğenme",
+      "block_aria": "{title} önerme",
+      "block_genre": "{label} önerme",
+      "empty_title": "Henüz önerilecek bir şey yok",
+      "empty_sub": "Kütüphane okunduğunda ve izlemediğin bir şey olduğunda seçimler burada görünür.",
+      "empty_filter_title": "Burada bir şey kalmadı",
+      "empty_filter_sub": "Bu türdeki her şeyi izledin ya da engelledin.",
+      "blocked_filter_title": "{label} önerilmiyor",
+      "blocked_filter_sub": "{label} sana hiç önerilmesin istedin. Burada seçim görmek için bunu geri al.",
+      "unblock": "{label} yeniden öner",
+      "confirm_head": "Önerilmesin mi?",
+      "confirm_title_body": "{title} sana bir daha önerilmeyecek. Bunu istediğin zaman Önerilmeyenler altında geri alabilirsin.",
+      "confirm_feature": "{label} filtreler dahil tüm önerilerinin dışında bırakılacak. Bunu istediğin zaman Önerilmeyenler altında geri alabilirsin.",
+      "confirm_count": {
+        "one": "Bu {count} başlığı gizler.",
+        "other": "Bu {count} başlığı gizler."
+      },
+      "confirm": "Önerme",
+      "cancel": "İptal",
+      "blocked_head": "Önerilmeyenler",
+      "blocked_none": "Hiçbir şey. Hiç önerilmemesini istediğin her şey burada, geri almak için listelenir.",
+      "undo": "Geri al",
+      "undo_aria": "{label} yeniden öner",
+      "chance_head": "Seçimler nasıl çekiliyor",
+      "chance_sub": "Düşük rastgelelik en iyi eşleşmelerinde kalır; yüksek olan listende daha aşağı iner. Jokerler, genelde izlediklerinin biraz dışında kalan seçimlerdir.",
+      "randomness": "Rastgelelik",
+      "wildcards": "Jokerler",
+      "percent": "%{n}",
+      "use_server": "Sunucunun seçimini kullan ({randomness}, {wildcards})",
+      "failed": "Olmadı: {error}"
     },
     "watchlist": {
       "group": {
@@ -5237,13 +5369,15 @@
     "kind": {
       "sonarr": "Diziler: ne zaman ne yayınlanıyor ve neler indiriliyor",
       "radarr": "Filmler: ne zaman ne çıkıyor ve neler indiriliyor",
-      "seerr": "İstekler: kim ne istedi (Seerr, Jellyseerr ya da Overseerr)"
+      "seerr": "İstekler: kim ne istedi (Seerr, Jellyseerr ya da Overseerr)",
+      "tmdb": "Trendler: bu hafta popüler olanlar, öneriler için (The Movie Database)"
     },
     "keep_secret": "Kayıtlı olanı korumak için boş bırakın.",
     "secret_help": {
       "sonarr": "Sonarr → Settings → General → Security → API Key.",
       "radarr": "Radarr → Settings → General → Security → API Key.",
-      "seerr": "Seerr → Settings → General → API Key."
+      "seerr": "Seerr → Settings → General → API Key.",
+      "tmdb": "themoviedb.org → Ayarlar → API → API Read Access Token (uzun olan, API anahtarı değil). Adres: https://api.themoviedb.org."
     },
     "unchanged": "Değişmedi",
     "enter_address": "{service} adresini girin, örneğin {example}.",

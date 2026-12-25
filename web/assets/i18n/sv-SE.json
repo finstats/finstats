@@ -107,6 +107,7 @@
     "dashboard": "Översikt",
     "recap": "Återblick",
     "my_profile": "Min profil",
+    "for_you": "För dig",
     "activity": "Aktivitet",
     "together": "Tillsammans",
     "users": "Användare",
@@ -1605,6 +1606,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "Rekommendationer finns för filmer (movie) eller serier (show)",
+      "bad_target": "Det finns ingen titel eller egenskap med det namnet att filtrera på, föredra eller blockera",
+      "bad_thumb": "En tumme är upp (1), ner (-1) eller ingen (0)",
+      "bad_rating": "Ett betyg är från 1 till 5",
+      "bad_level": "En preferens är älskar (2), gillar (1), ogillar (-1), undvik (-2) eller ingen (0)",
+      "bad_randomness": "Slumpen går från 0 till 100",
+      "bad_wildcards": "Jokrar går från 0 till 50 procent",
+      "row_picks_films": "Filmer utvalda åt dig",
+      "row_picks_shows": "Serier utvalda åt dig",
+      "row_newest_films": "Nyaste filmerna",
+      "row_newest_shows": "Nyaste serierna",
+      "row_genre_films": "{genre}: filmer för dig",
+      "row_genre_shows": "{genre}: serier för dig",
+      "row_franchise": "Nästa i en filmserie du har börjat på",
+      "row_new_films": "Nya filmer för dig",
+      "row_new_shows": "Nya serier för dig",
+      "row_best_films": "Filmerna som passar dig bäst",
+      "row_best_shows": "Serierna som passar dig bäst",
+      "row_trending_films": "Populära filmer just nu",
+      "row_trending_shows": "Populära serier just nu",
+      "season_christmas": "Jul",
+      "season_new_year": "Nyårsafton",
+      "season_valentine": "Alla hjärtans dag",
+      "season_easter": "Påskdeckare",
+      "season_summer": "Sommar",
+      "season_halloween": "Halloween"
+    },
     "errors": {
       "not_found": "{what} hittades inte",
       "not_permitted": "Du har inte behörighet att {what}. En administratör i Jellyfin kan ge dig det under Inställningar.",
@@ -1732,10 +1761,12 @@
         "requests": "Önskemål",
         "downloads": "Nedladdningar",
         "watchlist": "Min lista",
+        "recommendations": "Rekommendationer",
         "profile": "Profil och utseende",
         "notifications": "Aviseringar",
         "keys": "API-nycklar",
         "server": "Server",
+        "plugin": "Jellyfin-tillägg",
         "addresses": "Nätverksadresser",
         "security": "Säkerhet",
         "tasks": "Uppgifter",
@@ -1758,10 +1789,12 @@
         "requests": "Det som har önskats i Seerr, och hur långt det har kommit",
         "downloads": "Det som laddas ned nu, och det som har laddats ned tidigare",
         "watchlist": "Din egen lista",
+        "recommendations": "Vad som rekommenderas dig, och varför",
         "profile": "Ditt eget utseende och din offentliga profil",
         "notifications": "Mottagare av aviseringar, och vad som har skickats till dem",
         "keys": "Listan över API-nycklar, aldrig själva nycklarna",
         "server": "Jellyfin-servern: enheter, diskar, logg och filsökvägar",
+        "plugin": "Allas rader till startskärmen i tillägget FinStats Recommendations",
         "addresses": "IP-adresser, enhets-id:n och om något spelades hemma, överallt där de visas",
         "security": "Var folk tittar ifrån, och säkerhetsvarningarna",
         "tasks": "De schemalagda uppgifterna, och hur de gick",
@@ -1777,13 +1810,15 @@
         "library": "Knyta uppspelningar till den titel de hör till, när Jellyfin har tappat bort den",
         "health": "Avfärda fynd, och hämta tillbaka dem",
         "watchlist": "Lägga till och ta bort titlar, och markera dem som sedda",
+        "recommendations": "Tummar, betyg, blockeringar och preferenser, och hur slumpmässigt det är",
         "profile": "Ändra ditt utseende",
         "notifications": "Skicka ett test till en mottagare",
         "security": "Öppna varningar igen, och ladda ned platsdatabasen",
         "tasks": "Köra uppgifter, och ändra när de körs",
         "settings": "Ändra inställningarna i FinStats, utom vilka som släpps in",
         "imports": "Importera historik från Jellystat, Streamystats och Tautulli",
-        "backups": "Göra en säkerhetskopia"
+        "backups": "Göra en säkerhetskopia",
+        "plugin": "Samma sak, frågad med årstiderna från tilläggets inställningar"
       },
       "template": {
         "calendar": "Kalender",
@@ -2413,7 +2448,8 @@
       "what": {
         "sonarr": "Serier: vad som sänds när, och vad som laddas ner",
         "radarr": "Filmer: vad som släpps när, och vad som laddas ner",
-        "seerr": "Önskemål: vem som önskade vad (Seerr, Jellyseerr eller Overseerr)"
+        "seerr": "Önskemål: vem som önskade vad (Seerr, Jellyseerr eller Overseerr)",
+        "tmdb": "Trender: vad som är populärt den här veckan, för rekommendationerna (The Movie Database)"
       },
       "like": "{service}, till exempel {example}",
       "http_only": "Adressen måste börja med http:// eller https://",
@@ -2433,6 +2469,7 @@
       "answers_as": "{url} svarar, men som {app}, inte som {service}",
       "answers_as_other": "{url} svarar, men som något annat, inte som {service}",
       "not_seerr": "{url} svarade inte som Seerr",
+      "not_tmdb": "{url} svarade inte som TMDB",
       "unknown_kind": "Okänd typ av tjänst `{kind}`",
       "say_kind": "Ange vilken typ av tjänst det här är",
       "enter_address": "Ange adressen till {service}",
@@ -3109,6 +3146,101 @@
       "in_progress_n": "Pågående · {count}",
       "finished_n": "Färdigsedda · {count}",
       "all": "Alla"
+    },
+    "for_you": {
+      "hide_seen": "Dölj det jag har sett",
+      "why_aria": "{n} % matchning för {title}: varför?",
+      "why_head": "Varför {n} % matchning",
+      "why_intro_films": "{title} får högre poäng för dig än {n} % av filmerna du inte har sett. Det här räknades mest.",
+      "why_intro_shows": "{title} får högre poäng för dig än {n} % av serierna du inte har börjat på. Det här räknades mest.",
+      "why_for": "Talar för",
+      "why_against": "Talar emot",
+      "why_watched_films": {
+        "one": "Du har sett {count} film med detta: {examples}.",
+        "other": "Du har sett {count} filmer med detta, som {examples}."
+      },
+      "why_watched_shows": {
+        "one": "Du har sett {count} serie med detta: {examples}.",
+        "other": "Du har sett {count} serier med detta, som {examples}."
+      },
+      "why_watched_none": "Inget du har sett har det; det kommer från din smak i resten, eller från vad du har sagt till FinStats.",
+      "why_seen": "Du har sett den här.",
+      "why_watchlist": "Den finns på din bevakningslista.",
+      "why_rating_good": "Högt betyg på Jellyfin ({rating}), vilket lägger till lite.",
+      "why_rating_low": "Lågt betyg på Jellyfin ({rating}), vilket drar av lite.",
+      "kinds": {
+        "genre": "Genre",
+        "actor": "Skådespelare",
+        "director": "Regissör",
+        "studio": "Studio",
+        "lang": "Språk",
+        "decade": "Årtionde",
+        "length": "Längd",
+        "tag": "Tagg",
+        "franchise": "Filmserie"
+      },
+      "mode_label": "Urval eller bästa matchningar",
+      "picks": "Urval",
+      "best": "Bästa matchningar",
+      "best_sub": "Dina högsta poäng, de bästa först. Samma lista varje gång.",
+      "show_collections": "Visa samlingar",
+      "show_match": "Visa matchning %",
+      "match": "{n} % matchning",
+      "watched": "Sett",
+      "collection_count": {
+        "one": "{count} film för dig",
+        "other": "{count} filmer för dig"
+      },
+      "collection_sub": {
+        "one": "{count} film i den här samlingen finns bland ditt urval.",
+        "other": "{count} filmer i den här samlingen finns bland ditt urval."
+      },
+      "collection_open": {
+        "one": "{name}: {count} film, öppna listan",
+        "other": "{name}: {count} filmer, öppna listan"
+      },
+      "title": "För dig",
+      "sub": "Utvalt från det du tittar på. Varje uppdatering är en ny dragning.",
+      "kind_label": "Filmer eller serier",
+      "films": "Filmer",
+      "shows": "Serier",
+      "genre_label": "Genre",
+      "any_genre": "Alla genrer",
+      "refresh": "Nytt urval",
+      "like": "Gilla",
+      "dislike": "Ogilla",
+      "block": "Rekommendera inte",
+      "like_aria": "Gilla {title}",
+      "dislike_aria": "Ogilla {title}",
+      "block_aria": "Rekommendera inte {title}",
+      "block_genre": "Rekommendera inte {label}",
+      "empty_title": "Inget att rekommendera än",
+      "empty_sub": "Urvalet visas här när biblioteket har lästs in och det finns något du inte har sett.",
+      "empty_filter_title": "Inget kvar här",
+      "empty_filter_sub": "Du har sett eller blockerat allt i den här genren.",
+      "blocked_filter_title": "{label} rekommenderas inte",
+      "blocked_filter_sub": "Du bad om att aldrig få {label} rekommenderat. Ångra det för att se ett urval här.",
+      "unblock": "Rekommendera {label} igen",
+      "confirm_head": "Rekommendera inte?",
+      "confirm_title_body": "{title} rekommenderas inte för dig igen. Du kan ångra det när som helst under Rekommenderas inte.",
+      "confirm_feature": "{label} lämnas utanför alla dina rekommendationer, filtren också. Du kan ångra det när som helst under Rekommenderas inte.",
+      "confirm_count": {
+        "one": "Det döljer {count} titel.",
+        "other": "Det döljer {count} titlar."
+      },
+      "confirm": "Rekommendera inte",
+      "cancel": "Avbryt",
+      "blocked_head": "Rekommenderas inte",
+      "blocked_none": "Inget. Allt du ber om att aldrig få rekommenderat listas här, så att det kan ångras.",
+      "undo": "Ångra",
+      "undo_aria": "Rekommendera {label} igen",
+      "chance_head": "Hur urvalet dras",
+      "chance_sub": "Låg slump håller sig till dina bästa matchningar; hög når längre ner i din lista. Jokrar är förslag lite utanför det du brukar titta på.",
+      "randomness": "Slump",
+      "wildcards": "Jokrar",
+      "percent": "{n} %",
+      "use_server": "Använd serverns val ({randomness}, {wildcards})",
+      "failed": "Det fungerade inte: {error}"
     },
     "watchlist": {
       "group": {
@@ -5237,13 +5369,15 @@
     "kind": {
       "sonarr": "Serier: vad som sänds när, och vad som laddas ner",
       "radarr": "Filmer: vad som släpps när, och vad som laddas ner",
-      "seerr": "Önskemål: vem som önskade vad (Seerr, Jellyseerr eller Overseerr)"
+      "seerr": "Önskemål: vem som önskade vad (Seerr, Jellyseerr eller Overseerr)",
+      "tmdb": "Trender: vad som är populärt den här veckan, för rekommendationerna (The Movie Database)"
     },
     "keep_secret": "Lämna tomt för att behålla den sparade.",
     "secret_help": {
       "sonarr": "I Sonarr: Settings → General → Security → API Key.",
       "radarr": "I Radarr: Settings → General → Security → API Key.",
-      "seerr": "I Seerr: Settings → General → API Key."
+      "seerr": "I Seerr: Settings → General → API Key.",
+      "tmdb": "themoviedb.org → Inställningar → API → API Read Access Token (den långa, inte API-nyckeln). Adress: https://api.themoviedb.org."
     },
     "unchanged": "Oförändrad",
     "enter_address": "Ange adressen till {service}, till exempel {example}.",

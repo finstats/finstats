@@ -107,6 +107,7 @@
     "dashboard": "Panoramica",
     "recap": "Riepilogo",
     "my_profile": "Il mio profilo",
+    "for_you": "Per te",
     "activity": "Attività",
     "together": "Insieme",
     "users": "Utenti",
@@ -1605,6 +1606,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "I consigli sono per film (movie) o serie (show)",
+      "bad_target": "Non c’è nessun titolo o caratteristica con quel nome su cui filtrare, da preferire o da bloccare",
+      "bad_thumb": "Un pollice è su (1), giù (-1) o nessuno (0)",
+      "bad_rating": "Un voto va da 1 a 5",
+      "bad_level": "Una preferenza è adoro (2), mi piace (1), non mi piace (-1), evita (-2) o nessuna (0)",
+      "bad_randomness": "La casualità va da 0 a 100",
+      "bad_wildcards": "I jolly vanno da 0 a 50 per cento",
+      "row_picks_films": "Film scelti per te",
+      "row_picks_shows": "Serie scelte per te",
+      "row_newest_films": "Film più recenti",
+      "row_newest_shows": "Serie più recenti",
+      "row_genre_films": "{genre}: film per te",
+      "row_genre_shows": "{genre}: serie per te",
+      "row_franchise": "Il prossimo di una saga che hai iniziato",
+      "row_new_films": "Nuovi film per te",
+      "row_new_shows": "Nuove serie per te",
+      "row_best_films": "I film più adatti a te",
+      "row_best_shows": "Le serie più adatte a te",
+      "row_trending_films": "Film di tendenza",
+      "row_trending_shows": "Serie di tendenza",
+      "season_christmas": "Natale",
+      "season_new_year": "Capodanno",
+      "season_valentine": "San Valentino",
+      "season_easter": "Gialli di Pasqua",
+      "season_summer": "Estate",
+      "season_halloween": "Halloween"
+    },
     "errors": {
       "not_found": "{what}: non trovato",
       "not_permitted": "Non hai il permesso di {what}. Un amministratore di Jellyfin può concederlo nelle Impostazioni.",
@@ -1732,10 +1761,12 @@
         "requests": "Richieste",
         "downloads": "Download",
         "watchlist": "La mia lista",
+        "recommendations": "Consigli",
         "profile": "Profilo e aspetto",
         "notifications": "Notifiche",
         "keys": "Chiavi API",
         "server": "Server",
+        "plugin": "Plugin di Jellyfin",
         "addresses": "Indirizzi di rete",
         "security": "Sicurezza",
         "tasks": "Operazioni",
@@ -1758,10 +1789,12 @@
         "requests": "Quello che è stato richiesto in Seerr, e a che punto è",
         "downloads": "Quello che si sta scaricando adesso, e quello scaricato prima",
         "watchlist": "La tua lista",
+        "recommendations": "Cosa ti viene consigliato, e perché",
         "profile": "Il tuo aspetto e il tuo profilo pubblico",
         "notifications": "Le destinazioni delle notifiche, e cosa è stato inviato",
         "keys": "L'elenco delle chiavi API, mai le chiavi stesse",
         "server": "Il server Jellyfin: dispositivi, dischi, registro e percorsi dei file",
+        "plugin": "Le righe di tutti per la schermata iniziale del plugin FinStats Recommendations",
         "addresses": "Indirizzi IP, ID dei dispositivi e se si guardava da casa, ovunque siano mostrati",
         "security": "Da dove guardano le persone, e gli avvisi di sicurezza",
         "tasks": "Le operazioni pianificate, e com'è andata",
@@ -1777,13 +1810,15 @@
         "library": "Collegare le riproduzioni al titolo a cui appartengono, quando Jellyfin lo ha perso di vista",
         "health": "Ignorare le segnalazioni e ripristinarle",
         "watchlist": "Aggiungere e togliere titoli, e segnarli come visti",
+        "recommendations": "Pollici, voti, blocchi e preferenze, e quanto è casuale",
         "profile": "Cambiare il tuo aspetto",
         "notifications": "Inviare una prova a una destinazione",
         "security": "Riaprire gli avvisi e scaricare il database delle posizioni",
         "tasks": "Eseguire le operazioni e cambiare quando vengono eseguite",
         "settings": "Cambiare le impostazioni di FinStats, tranne chi può entrare",
         "imports": "Importare la cronologia da Jellystat, Streamystats e Tautulli",
-        "backups": "Creare un backup"
+        "backups": "Creare un backup",
+        "plugin": "Lo stesso, chiesto con le stagioni delle impostazioni del plugin"
       },
       "template": {
         "calendar": "Calendario",
@@ -2413,7 +2448,8 @@
       "what": {
         "sonarr": "Serie: cosa va in onda e quando, e cosa si sta scaricando",
         "radarr": "Film: cosa esce e quando, e cosa si sta scaricando",
-        "seerr": "Richieste: chi ha chiesto cosa (Seerr, Jellyseerr o Overseerr)"
+        "seerr": "Richieste: chi ha chiesto cosa (Seerr, Jellyseerr o Overseerr)",
+        "tmdb": "Tendenze: cosa è popolare questa settimana, per i consigli (The Movie Database)"
       },
       "like": "{service}, ad esempio {example}",
       "http_only": "L’indirizzo deve iniziare con http:// o https://",
@@ -2433,6 +2469,7 @@
       "answers_as": "{url} risponde, ma come {app}, non come {service}",
       "answers_as_other": "{url} risponde, ma come qualcos’altro, non come {service}",
       "not_seerr": "{url} non ha risposto come Seerr",
+      "not_tmdb": "{url} non ha risposto come TMDB",
       "unknown_kind": "Tipo di servizio sconosciuto `{kind}`",
       "say_kind": "Indica di che tipo di servizio si tratta",
       "enter_address": "Inserisci l’indirizzo di {service}",
@@ -3109,6 +3146,101 @@
       "in_progress_n": "In corso · {count}",
       "finished_n": "Finite · {count}",
       "all": "Tutte"
+    },
+    "for_you": {
+      "hide_seen": "Nascondi ciò che ho visto",
+      "why_aria": "{n}% di affinità per {title}: perché?",
+      "why_head": "Perché il {n}% di affinità",
+      "why_intro_films": "{title} ottiene per te un punteggio più alto del {n}% dei film che non hai visto. Ecco cosa ha contato di più.",
+      "why_intro_shows": "{title} ottiene per te un punteggio più alto del {n}% delle serie che non hai iniziato. Ecco cosa ha contato di più.",
+      "why_for": "Conta a favore",
+      "why_against": "Conta contro",
+      "why_watched_films": {
+        "one": "Hai visto {count} film con questo: {examples}.",
+        "other": "Hai visto {count} film con questo, come {examples}."
+      },
+      "why_watched_shows": {
+        "one": "Hai visto {count} serie con questo: {examples}.",
+        "other": "Hai visto {count} serie con questo, come {examples}."
+      },
+      "why_watched_none": "Niente di ciò che hai visto ce l’ha; viene dai tuoi gusti per il resto, o da ciò che hai detto a FinStats.",
+      "why_seen": "L’hai già visto.",
+      "why_watchlist": "È nella tua lista da guardare.",
+      "why_rating_good": "Valutato bene su Jellyfin ({rating}), il che aggiunge un po’.",
+      "why_rating_low": "Valutato male su Jellyfin ({rating}), il che toglie un po’.",
+      "kinds": {
+        "genre": "Genere",
+        "actor": "Attore",
+        "director": "Regia",
+        "studio": "Studio",
+        "lang": "Lingua",
+        "decade": "Decennio",
+        "length": "Durata",
+        "tag": "Tag",
+        "franchise": "Saga"
+      },
+      "mode_label": "Scelte o migliori affinità",
+      "picks": "Scelte",
+      "best": "Migliori affinità",
+      "best_sub": "I tuoi punteggi più alti, i migliori per primi. Ogni volta la stessa lista.",
+      "show_collections": "Mostra collezioni",
+      "show_match": "Mostra % di affinità",
+      "match": "{n}% di affinità",
+      "watched": "Visto",
+      "collection_count": {
+        "one": "{count} film per te",
+        "other": "{count} film per te"
+      },
+      "collection_sub": {
+        "one": "{count} film di questa collezione è tra le tue scelte.",
+        "other": "{count} film di questa collezione sono tra le tue scelte."
+      },
+      "collection_open": {
+        "one": "{name}: {count} film, apri l’elenco",
+        "other": "{name}: {count} film, apri l’elenco"
+      },
+      "title": "Per te",
+      "sub": "Scelto da ciò che guardi. Ogni aggiornamento è una nuova estrazione.",
+      "kind_label": "Film o serie",
+      "films": "Film",
+      "shows": "Serie",
+      "genre_label": "Genere",
+      "any_genre": "Qualsiasi genere",
+      "refresh": "Nuove scelte",
+      "like": "Mi piace",
+      "dislike": "Non mi piace",
+      "block": "Non consigliare",
+      "like_aria": "Mi piace {title}",
+      "dislike_aria": "Non mi piace {title}",
+      "block_aria": "Non consigliare {title}",
+      "block_genre": "Non consigliare {label}",
+      "empty_title": "Ancora niente da consigliare",
+      "empty_sub": "Le scelte compaiono qui quando la libreria è stata letta e c’è qualcosa che non hai visto.",
+      "empty_filter_title": "Qui non è rimasto niente",
+      "empty_filter_sub": "Hai visto o bloccato tutto in questo genere.",
+      "blocked_filter_title": "{label} non viene consigliato",
+      "blocked_filter_sub": "Hai chiesto che {label} non ti venga mai consigliato. Annullalo per vedere delle scelte qui.",
+      "unblock": "Consiglia di nuovo {label}",
+      "confirm_head": "Non consigliare?",
+      "confirm_title_body": "{title} non ti verrà più consigliato. Puoi annullarlo in qualsiasi momento in Non consigliati.",
+      "confirm_feature": "{label} verrà escluso da tutti i tuoi consigli, filtri compresi. Puoi annullarlo in qualsiasi momento in Non consigliati.",
+      "confirm_count": {
+        "one": "Questo nasconde {count} titolo.",
+        "other": "Questo nasconde {count} titoli."
+      },
+      "confirm": "Non consigliare",
+      "cancel": "Annulla",
+      "blocked_head": "Non consigliati",
+      "blocked_none": "Niente. Tutto ciò che chiedi di non consigliarti mai è elencato qui, per annullarlo.",
+      "undo": "Annulla",
+      "undo_aria": "Consiglia di nuovo {label}",
+      "chance_head": "Come vengono estratte le scelte",
+      "chance_sub": "Poca casualità resta sulle tue migliori affinità; molta scende più in basso nella tua lista. I jolly sono scelte un po’ fuori da ciò che guardi di solito.",
+      "randomness": "Casualità",
+      "wildcards": "Jolly",
+      "percent": "{n}%",
+      "use_server": "Usa la scelta del server ({randomness}, {wildcards})",
+      "failed": "Non ha funzionato: {error}"
     },
     "watchlist": {
       "group": {
@@ -5237,13 +5369,15 @@
     "kind": {
       "sonarr": "Serie: cosa va in onda e quando, e cosa si sta scaricando",
       "radarr": "Film: cosa esce e quando, e cosa si sta scaricando",
-      "seerr": "Richieste: chi ha chiesto cosa (Seerr, Jellyseerr o Overseerr)"
+      "seerr": "Richieste: chi ha chiesto cosa (Seerr, Jellyseerr o Overseerr)",
+      "tmdb": "Tendenze: cosa è popolare questa settimana, per i consigli (The Movie Database)"
     },
     "keep_secret": "Lascia vuoto per mantenere quella salvata.",
     "secret_help": {
       "sonarr": "Sonarr → Settings → General → Security → API Key.",
       "radarr": "Radarr → Settings → General → Security → API Key.",
-      "seerr": "Seerr → Settings → General → API Key."
+      "seerr": "Seerr → Settings → General → API Key.",
+      "tmdb": "themoviedb.org → Impostazioni → API → API Read Access Token (quello lungo, non la chiave API). Indirizzo: https://api.themoviedb.org."
     },
     "unchanged": "Invariata",
     "enter_address": "Inserisci l’indirizzo di {service}, ad esempio {example}.",

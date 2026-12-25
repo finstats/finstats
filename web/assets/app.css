@@ -1727,6 +1727,58 @@ a.wl-poster:hover .fui-poster, a.wl-poster:focus-visible .fui-poster { outline: 
 
 /* The toggle, wherever a film or a show is offered. Pressed, the bookmark fills in the accent. */
 .wl { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+/* For you (pages/foryou.js): the watchlist's cards, with a row of actions under each. */
+.fy-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 18px; }
+.fy-spacer { flex: 1; }
+.fy-genre { min-width: 180px; }
+.fy-acts { display: flex; gap: 2px; margin-top: 4px; }
+.fy-act { color: var(--text-faint); }
+.fy-act:hover { color: var(--text); }
+.fy-act.is-on { color: var(--accent-hi); }
+.fy-act.is-on .icon path { fill: currentColor; }
+.fy-blocked, .fy-chance { margin-top: 32px; max-width: 640px; }
+.fy-blocked-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fy-blocked-list > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-soft); }
+.fy-blocked-label { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.fy-muted { font-size: 12.5px; color: var(--text-muted); margin: 0 0 12px; }
+.fy-chance .fui-slider { margin-bottom: 14px; }
+.fy-options { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin: -6px 0 18px; }
+.fy-option { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); cursor: pointer; }
+.fy-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.fy-match { font-family: var(--mono); color: var(--accent-hi); }
+.fy-match-btn { display: inline-flex; align-items: center; gap: 4px; border: 0; cursor: pointer; }
+.fy-match-btn:hover, .fy-match-btn:focus-visible { outline: 1px solid var(--accent); }
+.fy-why p { margin: 0 0 12px; line-height: 1.45; }
+.fy-why-group { margin: 14px 0 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); }
+.fy-why-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.fy-why-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.fy-why-label { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.fy-why-kind { font-size: 12px; color: var(--text-faint); white-space: nowrap; }
+.fy-why-bar { display: block; height: 5px; margin: 5px 0 4px; border-radius: 3px; background: var(--border-soft); overflow: hidden; }
+.fy-why-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.fy-why-row.is-against .fy-why-bar > span { background: var(--text-faint); }
+.fy-why .fy-why-sub { margin: 0; font-size: 12.5px; color: var(--text-muted); }
+.fy-why-extra { margin: 16px 0 0; padding-left: 18px; font-size: 13px; color: var(--text-muted); }
+.fy-set-poster { position: relative; display: block; padding: 0; border: 0; background: none; cursor: pointer; text-align: start; }
+/* A collection is a stack: two edges behind its poster say there is more than one. */
+.fy-set-poster::before, .fy-set-poster::after { content: ''; position: absolute; inset: 0; border-radius: 6px; background: var(--border-soft); z-index: -1; }
+.fy-set-poster::before { transform: translate(6px, -6px); opacity: .55; }
+.fy-set-poster::after { transform: translate(3px, -3px); opacity: .8; }
+.fy-set { isolation: isolate; }
+.fy-set-poster:hover .fui-poster, .fy-set-poster:focus-visible .fui-poster { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fy-set-count { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font: 600 11.5px var(--mono); color: var(--text); background: color-mix(in srgb, var(--bg-2) 88%, transparent); }
+.fy-set-name { padding: 0; border: 0; background: none; cursor: pointer; text-align: start; font-family: inherit; }
+.fy-set-list { margin-top: 8px; }
+.fy-confirm p { margin: 0 0 10px; line-height: 1.45; }
+.fy-confirm-count { color: var(--text-muted); font-size: 13px; }
+.fy-confirm-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+@media (max-width: 640px) {
+  .fy-card .fy-acts { grid-column: 3; grid-row: 1 / span 3; flex-direction: column; margin-top: 0; }
+  .wl-card > .fy-tags { grid-column: 2; }
+  .fy-genre { min-width: 0; flex: 1 1 140px; }
+  .fy-genre .fui-combobox, .fy-genre .fui-combobox__button { width: 100%; }
+  .fy-spacer { display: none; }
+}
 .wl-toggle[hidden] { display: none; }
 .wl-toggle.is-on { color: var(--accent-hi); }
 .wl-toggle.is-on .icon path { fill: currentColor; }

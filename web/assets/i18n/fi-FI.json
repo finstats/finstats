@@ -107,6 +107,7 @@
     "dashboard": "Yleiskatsaus",
     "recap": "Vuosikatsaus",
     "my_profile": "Oma profiili",
+    "for_you": "Sinulle",
     "activity": "Toiminta",
     "together": "Yhdessä",
     "users": "Käyttäjät",
@@ -1605,6 +1606,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "Suosituksia on elokuville (movie) tai sarjoille (show)",
+      "bad_target": "Sen nimistä nimikettä tai piirrettä ei ole, jolla voisi suodattaa, jota voisi suosia tai estää",
+      "bad_thumb": "Peukku on ylös (1), alas (-1) tai ei mitään (0)",
+      "bad_rating": "Arvio on 1–5",
+      "bad_level": "Mieltymys on rakastan (2), pidän (1), en pidä (-1), vältä (-2) tai ei mitään (0)",
+      "bad_randomness": "Satunnaisuus on 0–100",
+      "bad_wildcards": "Jokerit ovat 0–50 prosenttia",
+      "row_picks_films": "Sinulle valitut elokuvat",
+      "row_picks_shows": "Sinulle valitut sarjat",
+      "row_newest_films": "Uusimmat elokuvat",
+      "row_newest_shows": "Uusimmat sarjat",
+      "row_genre_films": "{genre}: elokuvia sinulle",
+      "row_genre_shows": "{genre}: sarjoja sinulle",
+      "row_franchise": "Seuraava aloittamassasi elokuvasarjassa",
+      "row_new_films": "Uudet elokuvat sinulle",
+      "row_new_shows": "Uudet sarjat sinulle",
+      "row_best_films": "Sinulle parhaiten sopivat elokuvat",
+      "row_best_shows": "Sinulle parhaiten sopivat sarjat",
+      "row_trending_films": "Suositut elokuvat nyt",
+      "row_trending_shows": "Suositut sarjat nyt",
+      "season_christmas": "Joulu",
+      "season_new_year": "Uudenvuodenaatto",
+      "season_valentine": "Ystävänpäivä",
+      "season_easter": "Pääsiäisdekkari",
+      "season_summer": "Kesä",
+      "season_halloween": "Halloween"
+    },
     "errors": {
       "not_found": "Ei löytynyt: {what}",
       "not_permitted": "Sinulla ei ole oikeutta tähän ({what}). Jellyfinin ylläpitäjä voi myöntää sen asetuksissa.",
@@ -1732,10 +1761,12 @@
         "requests": "Pyynnöt",
         "downloads": "Lataukset",
         "watchlist": "Katselulista",
+        "recommendations": "Suositukset",
         "profile": "Profiili ja ulkoasu",
         "notifications": "Ilmoitukset",
         "keys": "API-avaimet",
         "server": "Palvelin",
+        "plugin": "Jellyfin-liitännäinen",
         "addresses": "Verkko-osoitteet",
         "security": "Tietoturva",
         "tasks": "Tehtävät",
@@ -1758,10 +1789,12 @@
         "requests": "Mitä Seerrissä on pyydetty ja miten pitkällä se on",
         "downloads": "Mitä ladataan nyt ja mitä on ladattu aiemmin",
         "watchlist": "Oma katselulistasi",
+        "recommendations": "Mitä sinulle suositellaan, ja miksi",
         "profile": "Oma ulkoasusi ja julkinen profiilisi",
         "notifications": "Ilmoitusten vastaanottajat ja mitä niille on lähetetty",
         "keys": "API-avainten luettelo, ei koskaan itse avaimia",
         "server": "Jellyfin-palvelin: laitteet, levyt, loki ja tiedostopolut",
+        "plugin": "Kaikkien rivit FinStats Recommendations -liitännäisen aloitusnäyttöön",
         "addresses": "IP-osoitteet, laitetunnukset ja se, katsottiinko kotona, kaikkialla missä ne näkyvät",
         "security": "Mistä ihmiset katsovat, ja tietoturvahälytykset",
         "tasks": "Ajastetut tehtävät ja miten ne sujuivat",
@@ -1777,13 +1810,15 @@
         "library": "Liittää toistot nimikkeeseen, johon ne kuuluvat, kun Jellyfin on kadottanut sen",
         "health": "Hylätä havaintoja ja palauttaa niitä",
         "watchlist": "Lisätä ja poistaa nimikkeitä ja merkitä niitä katsotuiksi",
+        "recommendations": "Peukut, arviot, estot ja mieltymykset, ja kuinka satunnaista se on",
         "profile": "Muuttaa ulkoasuasi",
         "notifications": "Lähettää testin vastaanottajalle",
         "security": "Avata hälytyksiä uudelleen ja ladata sijaintitietokannan",
         "tasks": "Suorittaa tehtäviä ja muuttaa niiden ajastusta",
         "settings": "Muuttaa FinStatsin asetuksia, paitsi ketkä pääsevät sisään",
         "imports": "Tuoda historiaa Jellystatista, Streamystatsista ja Tautullista",
-        "backups": "Tehdä varmuuskopion"
+        "backups": "Tehdä varmuuskopion",
+        "plugin": "Sama, kysyttynä liitännäisen asetusten sesongeilla"
       },
       "template": {
         "calendar": "Kalenteri",
@@ -2413,7 +2448,8 @@
       "what": {
         "sonarr": "Sarjat: mitä esitetään milloin ja mitä ladataan",
         "radarr": "Elokuvat: mitä julkaistaan milloin ja mitä ladataan",
-        "seerr": "Pyynnöt: kuka pyysi mitä (Seerr, Jellyseerr tai Overseerr)"
+        "seerr": "Pyynnöt: kuka pyysi mitä (Seerr, Jellyseerr tai Overseerr)",
+        "tmdb": "Trendit: mikä on suosittua tällä viikolla, suosituksia varten (The Movie Database)"
       },
       "like": "{service}, esimerkiksi {example}",
       "http_only": "Osoitteen on alettava http:// tai https://",
@@ -2433,6 +2469,7 @@
       "answers_as": "{url} vastaa, mutta sovelluksena {app} eikä sovelluksena {service}",
       "answers_as_other": "{url} vastaa, mutta jonakin muuna kuin {service}",
       "not_seerr": "{url} ei vastannut kuten Seerr",
+      "not_tmdb": "{url} ei vastannut kuin TMDB",
       "unknown_kind": "Tuntematon palvelun tyyppi `{kind}`",
       "say_kind": "Kerro, minkä tyyppinen palvelu tämä on",
       "enter_address": "Anna osoite: {service}",
@@ -3109,6 +3146,101 @@
       "in_progress_n": "Kesken · {count}",
       "finished_n": "Katsottu loppuun · {count}",
       "all": "Kaikki"
+    },
+    "for_you": {
+      "hide_seen": "Piilota se, minkä olen katsonut",
+      "why_aria": "{n} %:n osuvuus: {title}, miksi?",
+      "why_head": "Miksi {n} %:n osuvuus",
+      "why_intro_films": "{title} saa sinulle korkeammat pisteet kuin {n} % elokuvista, joita et ole katsonut. Tämä painoi eniten.",
+      "why_intro_shows": "{title} saa sinulle korkeammat pisteet kuin {n} % sarjoista, joita et ole aloittanut. Tämä painoi eniten.",
+      "why_for": "Puoltaa",
+      "why_against": "Vastustaa",
+      "why_watched_films": {
+        "one": "Olet katsonut {count} elokuvan, jossa on tämä: {examples}.",
+        "other": "Olet katsonut {count} elokuvaa, joissa on tämä, kuten {examples}."
+      },
+      "why_watched_shows": {
+        "one": "Olet katsonut {count} sarjan, jossa on tämä: {examples}.",
+        "other": "Olet katsonut {count} sarjaa, joissa on tämä, kuten {examples}."
+      },
+      "why_watched_none": "Missään katsomassasi ei ole tätä; se tulee mausi muusta tai siitä, mitä olet kertonut FinStatsille.",
+      "why_seen": "Olet katsonut tämän.",
+      "why_watchlist": "Se on katselulistallasi.",
+      "why_rating_good": "Hyvin arvioitu Jellyfinissä ({rating}), mikä lisää vähän.",
+      "why_rating_low": "Huonosti arvioitu Jellyfinissä ({rating}), mikä vähentää vähän.",
+      "kinds": {
+        "genre": "Lajityyppi",
+        "actor": "Näyttelijä",
+        "director": "Ohjaaja",
+        "studio": "Studio",
+        "lang": "Kieli",
+        "decade": "Vuosikymmen",
+        "length": "Pituus",
+        "tag": "Tunniste",
+        "franchise": "Sarja"
+      },
+      "mode_label": "Poiminnat tai parhaat osumat",
+      "picks": "Poiminnat",
+      "best": "Parhaat osumat",
+      "best_sub": "Korkeimmat pisteesi, parhaat ensin. Joka kerta sama lista.",
+      "show_collections": "Näytä kokoelmat",
+      "show_match": "Näytä osuvuus %",
+      "match": "{n} %:n osuvuus",
+      "watched": "Katsottu",
+      "collection_count": {
+        "one": "{count} elokuva sinulle",
+        "other": "{count} elokuvaa sinulle"
+      },
+      "collection_sub": {
+        "one": "{count} tämän kokoelman elokuva on poimintojesi joukossa.",
+        "other": "{count} tämän kokoelman elokuvaa on poimintojesi joukossa."
+      },
+      "collection_open": {
+        "one": "{name}: {count} elokuva, avaa lista",
+        "other": "{name}: {count} elokuvaa, avaa lista"
+      },
+      "title": "Sinulle",
+      "sub": "Poimittu siitä, mitä katsot. Jokainen päivitys on uusi arvonta.",
+      "kind_label": "Elokuvat tai sarjat",
+      "films": "Elokuvat",
+      "shows": "Sarjat",
+      "genre_label": "Lajityyppi",
+      "any_genre": "Mikä tahansa lajityyppi",
+      "refresh": "Uudet poiminnat",
+      "like": "Tykkää",
+      "dislike": "En tykkää",
+      "block": "Älä suosittele",
+      "like_aria": "Tykkää: {title}",
+      "dislike_aria": "En tykkää: {title}",
+      "block_aria": "Älä suosittele: {title}",
+      "block_genre": "Älä suosittele: {label}",
+      "empty_title": "Ei vielä mitään suositeltavaa",
+      "empty_sub": "Poiminnat näkyvät tässä, kun kirjasto on luettu ja jotain on katsomatta.",
+      "empty_filter_title": "Täällä ei ole enää mitään",
+      "empty_filter_sub": "Olet katsonut tai estänyt kaiken tästä lajityypistä.",
+      "blocked_filter_title": "{label} ei ole suositeltu",
+      "blocked_filter_sub": "Pyysit, ettei sinulle koskaan suositella tätä: {label}. Peru se nähdäksesi poimintoja tässä.",
+      "unblock": "Suosittele taas: {label}",
+      "confirm_head": "Älä suosittele?",
+      "confirm_title_body": "{title} ei enää tule suosituksiisi. Voit perua tämän milloin tahansa kohdassa Ei suositella.",
+      "confirm_feature": "{label} jätetään pois kaikista suosituksistasi, myös suodattimista. Voit perua tämän milloin tahansa kohdassa Ei suositella.",
+      "confirm_count": {
+        "one": "Se piilottaa {count} nimikkeen.",
+        "other": "Se piilottaa {count} nimikettä."
+      },
+      "confirm": "Älä suosittele",
+      "cancel": "Peruuta",
+      "blocked_head": "Ei suositella",
+      "blocked_none": "Ei mitään. Kaikki, mitä pyydät olemaan suosittelematta, on tässä, peruttavana.",
+      "undo": "Peru",
+      "undo_aria": "Suosittele taas: {label}",
+      "chance_head": "Miten poiminnat arvotaan",
+      "chance_sub": "Vähäinen satunnaisuus pysyy parhaissa osumissasi; suuri ulottuu listallasi pidemmälle. Jokerit ovat poimintoja vähän tavallisen katselusi ulkopuolelta.",
+      "randomness": "Satunnaisuus",
+      "wildcards": "Jokerit",
+      "percent": "{n} %",
+      "use_server": "Käytä palvelimen valintaa ({randomness}, {wildcards})",
+      "failed": "Se ei onnistunut: {error}"
     },
     "watchlist": {
       "group": {
@@ -5237,13 +5369,15 @@
     "kind": {
       "sonarr": "Sarjat: mitä esitetään milloin ja mitä ladataan",
       "radarr": "Elokuvat: mitä julkaistaan milloin ja mitä ladataan",
-      "seerr": "Pyynnöt: kuka pyysi mitä (Seerr, Jellyseerr tai Overseerr)"
+      "seerr": "Pyynnöt: kuka pyysi mitä (Seerr, Jellyseerr tai Overseerr)",
+      "tmdb": "Trendit: mikä on suosittua tällä viikolla, suosituksia varten (The Movie Database)"
     },
     "keep_secret": "Jätä tyhjäksi, niin tallennettu säilyy.",
     "secret_help": {
       "sonarr": "Sonarr → Settings → General → Security → API Key.",
       "radarr": "Radarr → Settings → General → Security → API Key.",
-      "seerr": "Seerr → Settings → General → API Key."
+      "seerr": "Seerr → Settings → General → API Key.",
+      "tmdb": "themoviedb.org → Asetukset → API → API Read Access Token (pitkä, ei API-avain). Osoite: https://api.themoviedb.org."
     },
     "unchanged": "Ennallaan",
     "enter_address": "Anna osoite ({service}), esimerkiksi {example}.",

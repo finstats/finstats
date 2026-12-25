@@ -26,6 +26,7 @@ export function navItems(): NavItem[] {
     { href: '/', label: t('nav.dashboard'), icon: 'home', group: you, primary: true },
     { href: '/recap', label: t('nav.recap'), icon: 'recap', group: you },
     { href: profile, label: t('nav.my_profile'), icon: 'user', group: you, primary: true },
+    { href: '/for-you', label: t('nav.for_you'), icon: 'compass', group: you },
     { href: '/activity', label: t('nav.activity'), icon: 'activity', group: watching, primary: true },
     { href: '/together', label: t('nav.together'), icon: 'together', group: watching },
     can('see_everyone') && { href: '/users', label: t('nav.users'), icon: 'users', group: library, not: profile },

@@ -107,6 +107,7 @@
     "dashboard": "डैशबोर्ड",
     "recap": "रीकैप",
     "my_profile": "मेरी प्रोफ़ाइल",
+    "for_you": "आपके लिए",
     "activity": "गतिविधि",
     "together": "साथ में",
     "users": "उपयोगकर्ता",
@@ -1605,6 +1606,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "सुझाव फ़िल्मों (movie) या शो (show) के लिए होते हैं",
+      "bad_target": "इस नाम का कोई शीर्षक या विशेषता नहीं है जिस पर फ़िल्टर किया जाए, जिसे पसंद किया जाए या रोका जाए",
+      "bad_thumb": "अंगूठा ऊपर (1), नीचे (-1) या कोई नहीं (0) होता है",
+      "bad_rating": "रेटिंग 1 से 5 तक होती है",
+      "bad_level": "प्राथमिकता है बहुत पसंद (2), पसंद (1), नापसंद (-1), बचें (-2) या कोई नहीं (0)",
+      "bad_randomness": "यादृच्छिकता 0 से 100 तक होती है",
+      "bad_wildcards": "वाइल्डकार्ड 0 से 50 प्रतिशत तक होते हैं",
+      "row_picks_films": "आपके लिए चुनी गई फ़िल्में",
+      "row_picks_shows": "आपके लिए चुने गए शो",
+      "row_newest_films": "सबसे नई फ़िल्में",
+      "row_newest_shows": "सबसे नए शो",
+      "row_genre_films": "{genre}: आपके लिए फ़िल्में",
+      "row_genre_shows": "{genre}: आपके लिए शो",
+      "row_franchise": "आपकी शुरू की गई फ़िल्म शृंखला में अगली",
+      "row_new_films": "आपके लिए नई फ़िल्में",
+      "row_new_shows": "आपके लिए नए शो",
+      "row_best_films": "आपसे सबसे ज़्यादा मेल खाती फ़िल्में",
+      "row_best_shows": "आपसे सबसे ज़्यादा मेल खाते शो",
+      "row_trending_films": "ट्रेंडिंग फ़िल्में",
+      "row_trending_shows": "ट्रेंडिंग शो",
+      "season_christmas": "क्रिसमस",
+      "season_new_year": "नए साल की पूर्व संध्या",
+      "season_valentine": "वैलेंटाइन डे",
+      "season_easter": "ईस्टर क्राइम",
+      "season_summer": "गर्मियाँ",
+      "season_halloween": "हैलोवीन"
+    },
     "errors": {
       "not_found": "{what} नहीं मिला",
       "not_permitted": "आपको {what} की अनुमति नहीं है। Jellyfin एडमिनिस्ट्रेटर सेटिंग्स में यह अनुमति दे सकते हैं।",
@@ -1732,10 +1761,12 @@
         "requests": "अनुरोध",
         "downloads": "डाउनलोड",
         "watchlist": "वॉचलिस्ट",
+        "recommendations": "सुझाव",
         "profile": "प्रोफ़ाइल और रूप",
         "notifications": "सूचनाएँ",
         "keys": "API कुंजियाँ",
         "server": "सर्वर",
+        "plugin": "Jellyfin प्लगइन",
         "addresses": "नेटवर्क पते",
         "security": "सुरक्षा",
         "tasks": "कार्य",
@@ -1758,10 +1789,12 @@
         "requests": "Seerr में क्या माँगा गया है और वह कहाँ तक पहुँचा",
         "downloads": "अभी क्या डाउनलोड हो रहा है और पहले क्या डाउनलोड हुआ",
         "watchlist": "आपकी अपनी वॉचलिस्ट",
+        "recommendations": "आपको क्या सुझाया जाता है, और क्यों",
         "profile": "आपका अपना रूप और सार्वजनिक प्रोफ़ाइल",
         "notifications": "सूचना पाने वाले और उन्हें क्या भेजा गया",
         "keys": "API कुंजियों की सूची, कुंजियाँ कभी नहीं",
         "server": "Jellyfin सर्वर: उसके डिवाइस, डिस्क, लॉग और फ़ाइल पथ",
+        "plugin": "FinStats Recommendations प्लगइन की होम स्क्रीन के लिए सबकी पंक्तियाँ",
         "addresses": "IP पते, डिवाइस ID और क्या घर पर देखा गया, जहाँ भी वे दिखाए जाते हैं",
         "security": "लोग कहाँ से देखते हैं, और सुरक्षा चेतावनियाँ",
         "tasks": "निर्धारित कार्य और वे कैसे रहे",
@@ -1777,13 +1810,15 @@
         "library": "जब Jellyfin किसी शीर्षक को खो दे, तो प्ले को उनके सही शीर्षक से जोड़ना",
         "health": "मिली समस्याओं को ख़ारिज करना और वापस लाना",
         "watchlist": "शीर्षक जोड़ना, हटाना और देखा हुआ चिह्नित करना",
+        "recommendations": "पसंद-नापसंद, रेटिंग, रोक और प्राथमिकताएँ, और यह कितना यादृच्छिक है",
         "profile": "अपना रूप बदलना",
         "notifications": "किसी पाने वाले को परीक्षण भेजना",
         "security": "चेतावनियाँ फिर से खोलना और स्थान डेटाबेस डाउनलोड करना",
         "tasks": "कार्य चलाना और उनका समय बदलना",
         "settings": "FinStats की सेटिंग्स बदलना, सिवाय इसके कि कौन अंदर आ सकता है",
         "imports": "Jellystat, Streamystats और Tautulli से इतिहास इम्पोर्ट करना",
-        "backups": "बैकअप बनाना"
+        "backups": "बैकअप बनाना",
+        "plugin": "वही, प्लगइन की सेटिंग्स के मौसमों के साथ माँगा गया"
       },
       "template": {
         "calendar": "कैलेंडर",
@@ -2413,7 +2448,8 @@
       "what": {
         "sonarr": "सीरीज़: क्या कब प्रसारित होगा, और क्या डाउनलोड हो रहा है",
         "radarr": "फ़िल्में: क्या कब रिलीज़ होगा, और क्या डाउनलोड हो रहा है",
-        "seerr": "अनुरोध: किसने क्या माँगा (Seerr, Jellyseerr या Overseerr)"
+        "seerr": "अनुरोध: किसने क्या माँगा (Seerr, Jellyseerr या Overseerr)",
+        "tmdb": "ट्रेंडिंग: इस हफ़्ते क्या लोकप्रिय है, सुझावों के लिए (The Movie Database)"
       },
       "like": "{service}, जैसे {example}",
       "http_only": "पता http:// या https:// से शुरू होना चाहिए",
@@ -2433,6 +2469,7 @@
       "answers_as": "{url} जवाब देता है, पर {service} की तरह नहीं, {app} की तरह",
       "answers_as_other": "{url} जवाब देता है, पर {service} की तरह नहीं, किसी और चीज़ की तरह",
       "not_seerr": "{url} ने Seerr की तरह जवाब नहीं दिया",
+      "not_tmdb": "{url} ने TMDB की तरह जवाब नहीं दिया",
       "unknown_kind": "अज्ञात तरह की सेवा `{kind}`",
       "say_kind": "बताएँ कि यह किस तरह की सेवा है",
       "enter_address": "{service} का पता डालें",
@@ -3109,6 +3146,101 @@
       "in_progress_n": "जारी · {count}",
       "finished_n": "पूरे · {count}",
       "all": "सभी"
+    },
+    "for_you": {
+      "hide_seen": "जो मैंने देखा है उसे छिपाएँ",
+      "why_aria": "{title} के लिए {n}% मेल: क्यों?",
+      "why_head": "{n}% मेल क्यों",
+      "why_intro_films": "{title} आपके लिए उन {n}% फ़िल्मों से ऊँचा आता है जो आपने नहीं देखीं। सबसे ज़्यादा यही गिना गया।",
+      "why_intro_shows": "{title} आपके लिए उन {n}% शो से ऊँचा आता है जो आपने शुरू नहीं किए। सबसे ज़्यादा यही गिना गया।",
+      "why_for": "पक्ष में",
+      "why_against": "विपक्ष में",
+      "why_watched_films": {
+        "one": "आपने इसके साथ {count} फ़िल्म देखी: {examples}।",
+        "other": "आपने इसके साथ {count} फ़िल्में देखीं, जैसे {examples}।"
+      },
+      "why_watched_shows": {
+        "one": "आपने इसके साथ {count} शो देखा: {examples}।",
+        "other": "आपने इसके साथ {count} शो देखे, जैसे {examples}।"
+      },
+      "why_watched_none": "आपने जो देखा उसमें यह नहीं है; यह बाकी में आपकी पसंद से, या आपने FinStats को जो बताया उससे आता है।",
+      "why_seen": "आप इसे देख चुके हैं।",
+      "why_watchlist": "यह आपकी वॉचलिस्ट में है।",
+      "why_rating_good": "Jellyfin पर अच्छी रेटिंग ({rating}), जो थोड़ा जोड़ती है।",
+      "why_rating_low": "Jellyfin पर कम रेटिंग ({rating}), जो थोड़ा घटाती है।",
+      "kinds": {
+        "genre": "शैली",
+        "actor": "अभिनेता",
+        "director": "निर्देशक",
+        "studio": "स्टूडियो",
+        "lang": "भाषा",
+        "decade": "दशक",
+        "length": "अवधि",
+        "tag": "टैग",
+        "franchise": "फ़्रैंचाइज़ी"
+      },
+      "mode_label": "चुनिंदा या सबसे अच्छे मेल",
+      "picks": "चुनिंदा",
+      "best": "सबसे अच्छे मेल",
+      "best_sub": "आपके सबसे ऊँचे अंक, सबसे अच्छे पहले। हर बार वही सूची।",
+      "show_collections": "संग्रह दिखाएँ",
+      "show_match": "मेल % दिखाएँ",
+      "match": "{n}% मेल",
+      "watched": "देखा गया",
+      "collection_count": {
+        "one": "आपके लिए {count} फ़िल्म",
+        "other": "आपके लिए {count} फ़िल्में"
+      },
+      "collection_sub": {
+        "one": "इस संग्रह की {count} फ़िल्म आपके चुनिंदा में है।",
+        "other": "इस संग्रह की {count} फ़िल्में आपके चुनिंदा में हैं।"
+      },
+      "collection_open": {
+        "one": "{name}: {count} फ़िल्म, सूची खोलें",
+        "other": "{name}: {count} फ़िल्में, सूची खोलें"
+      },
+      "title": "आपके लिए",
+      "sub": "आप जो देखते हैं उसमें से चुना गया। हर रीफ़्रेश एक नया ड्रॉ है।",
+      "kind_label": "फ़िल्में या शो",
+      "films": "फ़िल्में",
+      "shows": "शो",
+      "genre_label": "शैली",
+      "any_genre": "कोई भी शैली",
+      "refresh": "नए चुनिंदा",
+      "like": "पसंद",
+      "dislike": "नापसंद",
+      "block": "सुझाव न दें",
+      "like_aria": "{title} पसंद करें",
+      "dislike_aria": "{title} नापसंद करें",
+      "block_aria": "{title} का सुझाव न दें",
+      "block_genre": "{label} का सुझाव न दें",
+      "empty_title": "अभी सुझाने को कुछ नहीं",
+      "empty_sub": "लाइब्रेरी पढ़ ली जाने और कुछ ऐसा होने पर जो आपने नहीं देखा, चुनिंदा यहाँ दिखेंगे।",
+      "empty_filter_title": "यहाँ कुछ नहीं बचा",
+      "empty_filter_sub": "आपने इस शैली में सब कुछ देख लिया है या रोक दिया है।",
+      "blocked_filter_title": "{label} का सुझाव नहीं दिया जाता",
+      "blocked_filter_sub": "आपने कहा था कि {label} का कभी सुझाव न दिया जाए। यहाँ चुनिंदा देखने के लिए इसे पूर्ववत करें।",
+      "unblock": "{label} का फिर से सुझाव दें",
+      "confirm_head": "सुझाव न दें?",
+      "confirm_title_body": "{title} का आपको फिर सुझाव नहीं दिया जाएगा। आप इसे कभी भी 'सुझाया नहीं गया' में पूर्ववत कर सकते हैं।",
+      "confirm_feature": "{label} को आपके सभी सुझावों से, फ़िल्टर समेत, बाहर रखा जाएगा। आप इसे कभी भी 'सुझाया नहीं गया' में पूर्ववत कर सकते हैं।",
+      "confirm_count": {
+        "one": "इससे {count} शीर्षक छिपता है।",
+        "other": "इससे {count} शीर्षक छिपते हैं।"
+      },
+      "confirm": "सुझाव न दें",
+      "cancel": "रद्द करें",
+      "blocked_head": "सुझाया नहीं गया",
+      "blocked_none": "कुछ नहीं। आप जिसका कभी सुझाव न देने को कहते हैं, वह यहाँ दिखता है, पूर्ववत करने के लिए।",
+      "undo": "पूर्ववत करें",
+      "undo_aria": "{label} का फिर से सुझाव दें",
+      "chance_head": "चुनिंदा कैसे निकाले जाते हैं",
+      "chance_sub": "कम यादृच्छिकता आपके सबसे अच्छे मेल पर टिकी रहती है; ज़्यादा आपकी सूची में और नीचे तक जाती है। वाइल्डकार्ड ऐसे सुझाव हैं जो आपके आम देखे जाने वाले से थोड़ा अलग हैं।",
+      "randomness": "यादृच्छिकता",
+      "wildcards": "वाइल्डकार्ड",
+      "percent": "{n}%",
+      "use_server": "सर्वर का चुनाव इस्तेमाल करें ({randomness}, {wildcards})",
+      "failed": "यह काम नहीं किया: {error}"
     },
     "watchlist": {
       "group": {
@@ -5237,13 +5369,15 @@
     "kind": {
       "sonarr": "सीरीज़: क्या कब प्रसारित होगा, और क्या डाउनलोड हो रहा है",
       "radarr": "फ़िल्में: क्या कब रिलीज़ होगा, और क्या डाउनलोड हो रहा है",
-      "seerr": "अनुरोध: किसने क्या माँगा (Seerr, Jellyseerr या Overseerr)"
+      "seerr": "अनुरोध: किसने क्या माँगा (Seerr, Jellyseerr या Overseerr)",
+      "tmdb": "ट्रेंडिंग: इस हफ़्ते क्या लोकप्रिय है, सुझावों के लिए (The Movie Database)"
     },
     "keep_secret": "सहेजी हुई रखने के लिए खाली छोड़ें।",
     "secret_help": {
       "sonarr": "Sonarr → Settings → General → Security → API Key.",
       "radarr": "Radarr → Settings → General → Security → API Key.",
-      "seerr": "Seerr → Settings → General → API Key."
+      "seerr": "Seerr → Settings → General → API Key.",
+      "tmdb": "themoviedb.org → Settings → API → API Read Access Token (लंबा वाला, API कुंजी नहीं)। पता: https://api.themoviedb.org."
     },
     "unchanged": "बिना बदलाव",
     "enter_address": "{service} का पता डालें, जैसे {example}।",

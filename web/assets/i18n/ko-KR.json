@@ -147,6 +147,7 @@
     "dashboard": "대시보드",
     "recap": "연간 결산",
     "my_profile": "내 프로필",
+    "for_you": "나를 위한 추천",
     "activity": "활동",
     "together": "함께 보기",
     "users": "사용자",
@@ -1691,6 +1692,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "추천은 영화(movie)나 시리즈(show)에 대한 것입니다",
+      "bad_target": "그 이름으로 거르거나, 선호하거나, 차단할 제목이나 특징이 없습니다",
+      "bad_thumb": "엄지는 위(1), 아래(-1), 없음(0) 중 하나입니다",
+      "bad_rating": "평점은 1부터 5까지입니다",
+      "bad_level": "선호는 아주 좋아함(2), 좋아함(1), 싫어함(-1), 피함(-2), 없음(0) 중 하나입니다",
+      "bad_randomness": "무작위성은 0부터 100까지입니다",
+      "bad_wildcards": "와일드카드는 0부터 50퍼센트까지입니다",
+      "row_picks_films": "회원님을 위해 고른 영화",
+      "row_picks_shows": "회원님을 위해 고른 시리즈",
+      "row_newest_films": "최신 영화",
+      "row_newest_shows": "최신 시리즈",
+      "row_genre_films": "{genre}: 회원님을 위한 영화",
+      "row_genre_shows": "{genre}: 회원님을 위한 시리즈",
+      "row_franchise": "시작한 시리즈의 다음 작품",
+      "row_new_films": "회원님을 위한 새 영화",
+      "row_new_shows": "회원님을 위한 새 시리즈",
+      "row_best_films": "회원님과 가장 잘 맞는 영화",
+      "row_best_shows": "회원님과 가장 잘 맞는 시리즈",
+      "row_trending_films": "인기 영화",
+      "row_trending_shows": "인기 시리즈",
+      "season_christmas": "크리스마스",
+      "season_new_year": "새해 전야",
+      "season_valentine": "밸런타인데이",
+      "season_easter": "부활절 미스터리",
+      "season_summer": "여름",
+      "season_halloween": "핼러윈"
+    },
     "errors": {
       "not_found": "찾을 수 없음: {what}",
       "not_permitted": "다음 권한이 없습니다: {what}. Jellyfin 관리자가 설정에서 부여할 수 있습니다.",
@@ -1826,10 +1855,12 @@
         "requests": "요청",
         "downloads": "다운로드",
         "watchlist": "찜 목록",
+        "recommendations": "추천",
         "profile": "프로필과 모양",
         "notifications": "알림",
         "keys": "API 키",
         "server": "서버",
+        "plugin": "Jellyfin 플러그인",
         "addresses": "네트워크 주소",
         "security": "보안",
         "tasks": "작업",
@@ -1852,10 +1883,12 @@
         "requests": "Seerr에서 요청된 것과 진행 상황",
         "downloads": "지금 다운로드 중인 것과 이전에 다운로드한 것",
         "watchlist": "내 찜 목록",
+        "recommendations": "나에게 추천되는 것과 그 이유",
         "profile": "내 모양과 공개 프로필",
         "notifications": "알림 수신처와 그곳으로 보낸 내용",
         "keys": "API 키 목록(키 자체는 포함되지 않음)",
         "server": "Jellyfin 서버: 기기, 디스크, 로그, 파일 경로",
+        "plugin": "FinStats Recommendations 플러그인 홈 화면에 쓰이는 모두의 줄",
         "addresses": "표시되는 모든 곳의 IP 주소, 기기 ID, 집에서 재생했는지 여부",
         "security": "사람들이 시청하는 위치와 보안 경고",
         "tasks": "예약된 작업과 그 결과",
@@ -1871,13 +1904,15 @@
         "library": "Jellyfin이 놓친 작품의 재생 기록을 올바른 작품에 연결하기",
         "health": "발견 항목을 무시하고 되돌리기",
         "watchlist": "작품을 추가·삭제하고 시청함으로 표시하기",
+        "recommendations": "좋아요, 평점, 차단과 선호, 그리고 얼마나 무작위인지",
         "profile": "내 모양 바꾸기",
         "notifications": "수신처에 테스트 보내기",
         "security": "경고를 다시 열고 위치 데이터베이스 다운로드하기",
         "tasks": "작업을 실행하고 실행 시간 바꾸기",
         "settings": "누가 들어올 수 있는지를 제외한 FinStats 설정 바꾸기",
         "imports": "Jellystat, Streamystats, Tautulli에서 기록 가져오기",
-        "backups": "백업 만들기"
+        "backups": "백업 만들기",
+        "plugin": "같은 것을, 플러그인 설정의 시즌과 함께 요청"
       },
       "template": {
         "calendar": "캘린더",
@@ -2569,7 +2604,8 @@
       "what": {
         "sonarr": "시리즈: 언제 무엇이 방영되는지, 무엇을 다운로드 중인지",
         "radarr": "영화: 언제 무엇이 출시되는지, 무엇을 다운로드 중인지",
-        "seerr": "요청: 누가 무엇을 요청했는지 (Seerr, Jellyseerr, Overseerr)"
+        "seerr": "요청: 누가 무엇을 요청했는지 (Seerr, Jellyseerr, Overseerr)",
+        "tmdb": "트렌드: 이번 주 인기작, 추천용 (The Movie Database)"
       },
       "like": "{service}, 예: {example}",
       "http_only": "주소는 http:// 또는 https://로 시작해야 합니다",
@@ -2589,6 +2625,7 @@
       "answers_as": "{url}에서 응답은 오지만 {service} 대신 {app}입니다",
       "answers_as_other": "{url}에서 응답은 오지만 {service} 서비스가 아닙니다",
       "not_seerr": "{url}의 응답이 Seerr 형식이 아닙니다",
+      "not_tmdb": "{url}이(가) TMDB처럼 응답하지 않았습니다",
       "unknown_kind": "알 수 없는 서비스 종류 `{kind}`",
       "say_kind": "어떤 종류의 서비스인지 지정하세요",
       "enter_address": "{service} 주소를 입력하세요",
@@ -3329,6 +3366,95 @@
       "in_progress_n": "보는 중 · {count}",
       "finished_n": "완료 · {count}",
       "all": "전체"
+    },
+    "for_you": {
+      "hide_seen": "본 것 숨기기",
+      "why_aria": "{title} 일치도 {n}%: 왜?",
+      "why_head": "일치도 {n}%인 이유",
+      "why_intro_films": "{title}은(는) 아직 보지 않은 영화의 {n}%보다 높은 점수입니다. 가장 크게 작용한 것은 이것입니다.",
+      "why_intro_shows": "{title}은(는) 아직 시작하지 않은 시리즈의 {n}%보다 높은 점수입니다. 가장 크게 작용한 것은 이것입니다.",
+      "why_for": "긍정 요인",
+      "why_against": "부정 요인",
+      "why_watched_films": {
+        "other": "이것이 있는 영화를 {count}편 봤습니다. 예: {examples}."
+      },
+      "why_watched_shows": {
+        "other": "이것이 있는 시리즈를 {count}편 봤습니다. 예: {examples}."
+      },
+      "why_watched_none": "본 것 중에는 이것이 없습니다. 나머지에 대한 취향이나 FinStats에 알려 준 것에서 나옵니다.",
+      "why_seen": "이미 본 작품입니다.",
+      "why_watchlist": "워치리스트에 있습니다.",
+      "why_rating_good": "Jellyfin 평점이 높아({rating}) 조금 더해집니다.",
+      "why_rating_low": "Jellyfin 평점이 낮아({rating}) 조금 빠집니다.",
+      "kinds": {
+        "genre": "장르",
+        "actor": "배우",
+        "director": "감독",
+        "studio": "스튜디오",
+        "lang": "언어",
+        "decade": "연대",
+        "length": "길이",
+        "tag": "태그",
+        "franchise": "프랜차이즈"
+      },
+      "mode_label": "추천 뽑기 또는 최고 일치",
+      "picks": "추천 뽑기",
+      "best": "최고 일치",
+      "best_sub": "가장 높은 점수부터. 매번 같은 목록입니다.",
+      "show_collections": "컬렉션 표시",
+      "show_match": "일치도 % 표시",
+      "match": "일치도 {n}%",
+      "watched": "시청함",
+      "collection_count": {
+        "other": "나를 위한 영화 {count}편"
+      },
+      "collection_sub": {
+        "other": "이 컬렉션의 영화 {count}편이 추천에 있습니다."
+      },
+      "collection_open": {
+        "other": "{name}: 영화 {count}편, 목록 열기"
+      },
+      "title": "나를 위한 추천",
+      "sub": "내가 보는 것에서 골랐습니다. 새로 고칠 때마다 새로 뽑습니다.",
+      "kind_label": "영화 또는 시리즈",
+      "films": "영화",
+      "shows": "시리즈",
+      "genre_label": "장르",
+      "any_genre": "모든 장르",
+      "refresh": "새로 뽑기",
+      "like": "좋아요",
+      "dislike": "싫어요",
+      "block": "추천하지 않기",
+      "like_aria": "{title} 좋아요",
+      "dislike_aria": "{title} 싫어요",
+      "block_aria": "{title} 추천하지 않기",
+      "block_genre": "{label} 추천하지 않기",
+      "empty_title": "아직 추천할 것이 없습니다",
+      "empty_sub": "라이브러리를 읽고 아직 보지 않은 것이 있으면 여기에 추천이 나타납니다.",
+      "empty_filter_title": "여기에는 남은 것이 없습니다",
+      "empty_filter_sub": "이 장르의 모든 것을 봤거나 차단했습니다.",
+      "blocked_filter_title": "{label}은(는) 추천하지 않습니다",
+      "blocked_filter_sub": "{label}을(를) 절대 추천하지 말라고 요청했습니다. 여기서 추천을 보려면 취소하세요.",
+      "unblock": "{label} 다시 추천하기",
+      "confirm_head": "추천하지 않을까요?",
+      "confirm_title_body": "{title}은(는) 더 이상 추천되지 않습니다. 언제든 '추천하지 않음'에서 취소할 수 있습니다.",
+      "confirm_feature": "{label}은(는) 필터를 포함한 모든 추천에서 빠집니다. 언제든 '추천하지 않음'에서 취소할 수 있습니다.",
+      "confirm_count": {
+        "other": "이렇게 하면 제목 {count}개가 숨겨집니다."
+      },
+      "confirm": "추천하지 않기",
+      "cancel": "취소",
+      "blocked_head": "추천하지 않음",
+      "blocked_none": "없음. 절대 추천하지 말라고 한 것은 모두 여기에 표시되어 취소할 수 있습니다.",
+      "undo": "실행 취소",
+      "undo_aria": "{label} 다시 추천하기",
+      "chance_head": "추천을 뽑는 방법",
+      "chance_sub": "무작위성이 낮으면 최고 일치에 머물고, 높으면 목록 아래쪽까지 갑니다. 와일드카드는 평소 보는 것에서 조금 벗어난 추천입니다.",
+      "randomness": "무작위성",
+      "wildcards": "와일드카드",
+      "percent": "{n}%",
+      "use_server": "서버 설정 사용 ({randomness}, {wildcards})",
+      "failed": "실패했습니다: {error}"
     },
     "watchlist": {
       "group": {
@@ -5637,13 +5763,15 @@
     "kind": {
       "sonarr": "시리즈: 언제 무엇이 방영되는지, 무엇을 다운로드 중인지",
       "radarr": "영화: 언제 무엇이 출시되는지, 무엇을 다운로드 중인지",
-      "seerr": "요청: 누가 무엇을 요청했는지 (Seerr, Jellyseerr, Overseerr)"
+      "seerr": "요청: 누가 무엇을 요청했는지 (Seerr, Jellyseerr, Overseerr)",
+      "tmdb": "트렌드: 이번 주 인기작, 추천용 (The Movie Database)"
     },
     "keep_secret": "비워 두면 저장된 값을 유지합니다.",
     "secret_help": {
       "sonarr": "Sonarr → Settings → General → Security → API Key에서 확인할 수 있습니다.",
       "radarr": "Radarr → Settings → General → Security → API Key에서 확인할 수 있습니다.",
-      "seerr": "Seerr → Settings → General → API Key에서 확인할 수 있습니다."
+      "seerr": "Seerr → Settings → General → API Key에서 확인할 수 있습니다.",
+      "tmdb": "themoviedb.org → Settings → API → API Read Access Token (API 키가 아닌 긴 것). 주소: https://api.themoviedb.org."
     },
     "unchanged": "변경 없음",
     "enter_address": "{service} 주소를 입력하세요. 예: {example}",

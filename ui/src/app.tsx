@@ -18,6 +18,7 @@ import { LoginPage, SetupPage } from '@/pages/auth';
 import { ChangelogPage, prefetchChangelog } from '@/pages/changelog';
 import { DashboardPage, prefetchDashboard } from '@/pages/dashboard';
 import { EventsPage } from '@/pages/events';
+import { ForYouPage } from '@/pages/foryou';
 import { ItemPage, prefetchItem } from '@/pages/item';
 import { LibrariesPage, LibraryPage, LibraryTitlesPage, prefetchLibraries, prefetchLibrary, prefetchLibraryTitles } from '@/pages/libraries';
 import { LicensesPage, prefetchLicenses } from '@/pages/licenses';
@@ -47,6 +48,8 @@ route('/users', UsersPage, { perm: 'see_everyone', prefetch: prefetchUsers });
 route('/users/:id', UserPage, { prefetch: prefetchUser });
 route('/users/:id/timeline', TimelinePage, { prefetch: prefetchTimeline });
 route('/users/:id/watchlist', WatchlistPage, { prefetch: prefetchWatchlist });
+// A new draw on every visit: nothing to prefetch.
+route('/for-you', ForYouPage);
 route('/libraries', LibrariesPage, { prefetch: prefetchLibraries });
 route('/libraries/:id', LibraryPage, { prefetch: prefetchLibrary });
 route('/libraries/:id/titles', LibraryTitlesPage, { prefetch: prefetchLibraryTitles });

@@ -49,6 +49,7 @@ mod profile;
 mod public;
 mod quick_connect;
 mod recap;
+mod recommend;
 mod recap_play;
 mod recent;
 mod relink;
@@ -95,6 +96,9 @@ USAGE:
                                         Merge a FinStats backup's history into the database, then exit;
                                         --with-settings also brings back its settings and permissions, never wider than here
     finstats relink                     Re-attach history to renamed items now, then exit (also runs after every sync)
+    finstats recommend-eval [--search N]
+                                        Backtest the recommendations against the history and print how they did;
+                                        --search tries N variations of the engine's numbers and prints the best
     finstats --version
 
 ENVIRONMENT:
@@ -158,6 +162,8 @@ enum Command {
     /// The file, and whether the settings and permissions come back too.
     Restore(PathBuf, bool),
     Relink,
+    /// The recommendations' backtest, and how many variations of its numbers to try.
+    RecommendEval(usize),
 }
 
 fn command(args: &[String]) -> Result<Command> {
@@ -181,6 +187,11 @@ fn command(args: &[String]) -> Result<Command> {
             }
         }
         Some("relink") => Command::Relink,
+        Some("recommend-eval") => match &args[1..] {
+            [] => Command::RecommendEval(0),
+            [flag, n] if flag.as_str() == "--search" => Command::RecommendEval(n.parse().with_context(|| "usage: finstats recommend-eval [--search N]")?),
+            _ => bail!("usage: finstats recommend-eval [--search N]"),
+        },
         Some(other) => bail!("unknown command `{other}`\n\n{USAGE}"),
     })
 }
@@ -271,6 +282,22 @@ fn main() -> Result<()> {
                 "Re-linked {} title plays and {} episode plays; cleaned {} names; removed {} plays that had become duplicates",
                 r.titles, r.episodes, r.names_cleaned, r.duplicates_removed
             );
+            return Ok(());
+        }
+        Command::RecommendEval(trials) => {
+            let snap = recommend::build::read(&*db.conn()?)?;
+            let now = db::now();
+            print!("{}", recommend::eval::print(&recommend::eval::backtest(&snap, &recommend::build::Params::default(), now)));
+            if trials > 0 {
+                let tried = recommend::eval::search(&snap, trials, now);
+                println!("\nBest of {} (mean place over both domains, lower is better):", tried.len());
+                for (q, p) in tried.iter().take(5) {
+                    println!("  {q:.4}  {p:?}");
+                }
+                if let Some((_, best)) = tried.first() {
+                    print!("\nThe best, in full:\n{}", recommend::eval::print(&recommend::eval::backtest(&snap, best, now)));
+                }
+            }
             return Ok(());
         }
     }
@@ -405,6 +432,7 @@ async fn serve(db_path: PathBuf, data_dir: PathBuf) -> Result<()> {
     keep("notifications", &app, notify::run, AGAIN_AFTER);
     keep("scheduler", &app, sync::scheduler, AGAIN_AFTER);
     keep("Jellyfin jobs", &app, jobs::run, AGAIN_AFTER);
+    keep("recommendations", &app, recommend::run, AGAIN_AFTER);
     keep("image cache", &app, api::prune_image_cache, AGAIN_AFTER);
 
     match app.config.read().unwrap().as_ref() {

@@ -14,7 +14,7 @@ Contents:
 - Jellyfin: Jellyfin client · Library reads · Scheduling · Jellyfin's jobs · Pictures · Track languages
 - Plays: Collector · Live channel · Play rows · Imports · Jellystat import · Streamystats import · Tautulli import ·
   Duplicate rule · Relink · Locate
-- Answers: Stats layer · Library access · Playback insights · Groups · Search · Profiles · Watchlist · Timeline · Browse ·
+- Answers: Stats layer · Library access · Playback insights · Groups · Search · Profiles · Watchlist · Recommendations · Timeline · Browse ·
   Recently added · Recap · Library health · Capacity
 - People: Auth · API permissions · Permissions · Audit · Public profiles
 - Network: Local and remote · Security
@@ -1073,6 +1073,122 @@ Learned from real exports; also documented at the top of `import.rs`.
 12. **An entry learns only what its owner may see** (`add`, `find_title`, `resolve`): a hidden copy is neither found nor
     weighed. `visible_items` is read after the library, so `check_arrivals` runs `resolve` once more.
 
+## Recommendations (`recommend/`, `/api/me/recommendations*`)
+
+1. **A person's own and nobody else's**: every endpoint acts on the caller and takes no `user_id`; no permission, not even
+   a Jellyfin administrator's, reads another person's recommendations, thumbs, blocks or preferences (as "Watchlist" 1).
+   What is drawn is narrowed by library access like every other title list, through any copy the person may open.
+2. **Films and shows are two domains and never share a list** (owner's decision, 2026-12-16): one taste, base rate and set
+   of weights each. Themes carry over (genres, language fully; cast, decade less), formats never (studio, director,
+   length), and only where the domain's own taste is unsure (`build::tastes`, `Params::cross`).
+3. **A show is one title, never its episodes** (owner's decision): its strength comes from the share of episodes seen,
+   the pace, catching up and where it was put down, and it weighs at most 2.5 films however long it is
+   (`signals::show`). Recommended are only shows not started; continuing one is Jellyfin's job.
+4. **Nothing overrides anything** (owner's decision): a thumb, a rating, Jellyfin's favourite, the watchlist and a
+   preference each add to the strength or the affinity, within bounds; behaviour stays in the sum (rewatched three times
+   and disliked is still positive).
+5. **Seen is `playback::SEEN_AT`** (80 %, the app's one rule). Below it, **where** they stopped counts on a curve
+   (`signals::stop_signal`): about nothing at 5 % (no time), the strongest no at 60 to 79 % (owner's decision). An
+   unfinished viewing counts nothing for 14 days and half until 30; plays within 7 days are one viewing resumed; trying
+   twice and never finishing counts 1.5 times. A stop worked out from a length (Jellystat keeps no position) counts 0.6 of a
+   measured one.
+6. **Never choosing a genre is a mild no; dropping it a strong one**: seeking (choosing a feature more or less than the
+   library holds it) counts against only for genre, decade and length, at half weight and at most one step
+   (`taste::NOT_CHOSEN`); never having seen an actor, a studio or a language says nothing.
+7. **The current taste never makes somebody forget the long one**: a 45-day horizon counts at most `alpha_max` (0.35),
+   and only as much as there is recent watching to go on.
+8. **The only hard filter is "Do not recommend"** (owner's decision): on a title or any feature, shown with what it hides
+   first, undone at any time from the blocks list. It applies at draw time, so scores are kept and an undo needs no
+   rebuild; a blocked title also counts as a weak no for its features (`s = -0.2`) until undone. "Avoid" as a preference
+   is a heavy penalty, not a filter. A filter on a blocked feature answers `feature_blocked` instead of an empty list
+   that says nothing.
+9. **Points are bounded per kind** (`score::score`): a weighted mean of affinities with a pull to the strongest, times the
+   kind's weight, so a long cast or many genres cannot win by number, and the most a title can score is the sum of its
+   kinds' weights (the later confidence percentage is that ratio).
+10. **A draw computes nothing and is new each time** (owner's decision): Gumbel top-k over standard scores at the
+   person's temperature (`pick::temperature`, server default 35, theirs if set), a wildcard share (server default 10 %)
+   from further down that is mostly unwatched features, nothing they clearly dislike and well rated, at most half of a
+   draw sharing a genre and at most two of one franchise (a Jellyfin collection, else `serve::family`, the first real
+   word of the name), both given up only when nothing else is left to show. Three or more of one collection among the
+   best matches are one card (`type` `BoxSet`) that lists them (owner's decision, 2026-12-17): four sequels shown at
+   once are one choice shown four times. "Show collections" turned off (`collections=0`) gives the films one by one,
+   still at most two of a collection in a draw.
+11. **Fatigue is about today, not forever** (owner's decision): shown and not opened tires a title for about a day; only
+   being passed over on many separate days lowers it longer, and that fades in weeks (`pick::fatigue`). Opening it
+   resets it. Fatigue never touches the stored scores.
+12. **The page is `/for-you`, for the person signed in** (under "You" in the menu): films and shows as a switch, never one
+   list; a genre filter, "Hide what I've watched" (on unless turned off, kept in the browser; off, what they watched is
+   drawn too, marked Watched, owner's decision 2026-12-17), "New picks" (a new draw), like and dislike, "Do not recommend" on a title or on the filtered
+   genre with what it hides said first, the blocks listed to undo, and the person's own randomness and wildcard share
+   beside the server's. Points are shown only as "Show match %" (off unless turned on, owner's decision
+   2026-12-17), and the reasons only when that match is clicked (`/why/{item_id}`, `serve::why`, owner's decision
+   2026-12-17): the features stored with the score as `because`, each said with how many other titles of the domain the
+   person watched have it and the best liked of them, plus Jellyfin's rating and the watchlist; never the raw points.
+   `match` is the share of what the person has not watched in that domain that a title beats
+   (`serve::match_pcts`), so the best unwatched match is 100 % and the number stays put whatever the switches show. Raw
+   points mean nothing to a person; a rank among their own list does. A second tab, "Best matches" (`best=1`), lists
+   the highest scores in order with no chance, fatigue, wildcards or genre and franchise caps, and is not remembered as
+   shown, so reading it does not tire the draws. Jellyfin's parental rating and tags hide
+   titles at the draw, through `Access` like every list, and never in the scores (owner's decision: kept for later).
+13. **What people told the engine travels; the rest is rebuilt**: `rec_feedback`, `rec_blocks`, `rec_preferences` and
+   `rec_settings` are in `backup::TABLES` (a choice already here stands); scores, features and impressions are derived.
+14. **The numbers are the backtest's** (`finstats recommend-eval`): on the owner's history (35 hidden titles,
+   2026-12-17) the engine put next-watched films at a mean place of 0.20 (popularity 0.47, rating 0.55) and shows at
+   0.41 (0.65, 0.70); `--search` agreed on seeking at 1.6 and cross 0.4, which are the defaults. Tune again as history
+   grows, and never on fewer than a few dozen hidden titles.
+15. **Tags and franchises are features; cast and director weigh less** (owner's decisions, 2026-12-17). Jellyfin's tags
+   (mostly TMDB's keywords, read with the library) are a kind of their own once filtered (`features::tags`: no stingers
+   or other noise, not a genre again, on at least 3 titles and at most 15 % of a domain), weighed lightly (0.4) and by
+   their mean only, over at least 20 tags' worth (`score::TAG_FLOOR`), so a thinly tagged title cannot win on two lucky
+   tags. A franchise is a Jellyfin collection or the name less its number or subtitle (`features::franchise`: "Iron Man
+   3" is "Iron Man"), counted once two titles share it (weight 1.0): liking the first two of a series is a reason for
+   the third, collection or not. Cast and director went from 1.2 to 0.8 (shows' cast 0.8 to 0.6). On the owner's
+   history with today's played marks, before and after: films 0.234 and 0.240 mean place (top 50: 12 % both; widened to
+   67 hidden titles, 11.9 % to 14.9 %), shows 0.412 to 0.392 (top 10: 13 % to 20 %). Tags alone measured slightly worse
+   at every weight tried; they stay light for what they say about a title (and to filter, block and explain by), not
+   for the backtest.
+16. **The Jellyfin plugin gets everybody's picks** (owner's decisions, 2026-12-17; `export.rs`, `GET /api/plugin/home`).
+   The plugin (`finstats-recommendations`, its own repository) shows each person their picks as rows on the web
+   client's home screen. Jellyfin's own rows, "Latest" included, stay what they are in every app: the owner tried the
+   picks in place of "Latest" and wanted the newest additions back. The plugin fetches everybody's rows in one request
+   every few minutes and answers from its copy, so a home screen never waits on FinStats and keeps working when FinStats
+   is down. This is the one place anybody but the person reads their picks: only with a Jellyfin administrator's key,
+   and only titles (never the reasons), which the plugin shows to that person alone. Per person: picked for you (films,
+   shows: three draws of 20 each, shown in turn), new in the last 30 days, the newest releases (by premiere date, not
+   by match), up to 5 favourite genres of each domain (the genres of what they watched, by weight), next in a franchise
+   they started, best matches; a row of fewer than 3 is left out. FinStats sends every row; the plugin's settings say
+   which show and in what order, Jellyfin's own "Recently Added" rows among them. None of it is remembered as shown: most draws are never seen; what
+   FinStats' own page showed still tires them. Row titles are in the language of `Accept-Language`, which the plugin
+   sets to the Jellyfin server's.
+17. **Trending and seasons** (owner's decisions, 2026-12-22; `trending.rs`, `export.rs`, `POST /api/plugin/home`).
+   *Trending* is TMDB's list of the week, asked of a TMDB connection (Settings → Connections, its read access token as
+   a bearer header, never in the URL) or, with none, of a connected Seerr, which asks TMDB itself. The question carries
+   nothing about the library or its people; the answer is TMDB ids, matched to the library here (`item_external`), in
+   TMDB's order and never by match, unwatched only. Kept in memory, asked at most every 6 hours, and only when the
+   plugin fetches its rows; a failure keeps the old list and waits half an hour. The list is kept for the connection it
+   came from: TMDB connected after the plugin asked Seerr is asked at once, not hours later. IMDb has no API to ask. *Seasons*
+   (Christmas, Halloween, ...) live in the plugin's settings, where the owner picks their dates, genres and tags: the
+   plugin sends them all with its request and shows a season's row only between its dates, by its own server's
+   calendar (Easter can follow Easter). A title is in season with any of its genres or tags (any copy, case ignored),
+   best match first; a season may bring back what they watched, since a Christmas film is seen again every year, and
+   may be films, shows or both in turn.
+18. **Row titles in each person's language** (owner's decision, 2026-12-22; `export::titled`). Every row carries its
+   title in all the languages FinStats speaks (`titles`, by tag) besides the request's (`title`), and the plugin shows
+   each person the one their Jellyfin web client speaks, so one sync serves a server whose people read different
+   languages. A season keeps the title its owner wrote, in that one language; a season the plugin comes with, still
+   under its own name (Christmas), is translated like the rest (`server.recommend.season_<key>`). The languages nobody
+   here checks got the row titles too, since a row title in English is the one thing that would stand out on an
+   otherwise translated home screen.
+19. **On 2.5.0's ground** (2026-12-23). The recommendations were written before ids carried their server and are one
+   migration after it (48), so a database gets them on top of 2.5.0's update and never before it. Their tables keep
+   ids as everything does (`1:c41d77aa…`), and so do the features that name somebody (`actor:1:…`); they are in
+   `servers::ID_COLUMNS` and `PARTS`, and the update passes over a table not made yet, since one made later is born
+   with its servers. An id somebody asks about is read at the edge (`ids::asked`, in `http.rs`, `title:` targets too);
+   the plugin gets Jellyfin's own (`ids::bare`), since it runs inside that server. A key reaches the person's own with
+   `recommendations:read` or `edit`, like the watchlist, and the plugin's with `plugin:read`, or `plugin:edit` for the
+   `POST` that carries its seasons: a Jellyfin administrator's alone, over everybody's data, and nothing else, so the
+   key in the plugin's settings opens nothing else of FinStats.
+
 ## Timeline (`timeline.rs`, `/users/:id/timeline`)
 
 1. One person's plays, newest first, folded by the pure `fold()`: plays that follow each other with the same key (series +
@@ -1654,7 +1770,8 @@ Written by hand, without an SDK, against `modelcontextprotocol.io/specification/
 
 ## Pipeline (`services.rs`, `arr.rs`, `seerr.rs`, `downloads.rs`, `pipeline.rs`, `/pipeline`)
 
-1. Connections (Sonarr, Radarr, Seerr; several of a kind) live in `services`, secrets and all, and are `JellyfinAdmin`-only.
+1. Connections (Sonarr, Radarr, Seerr, and TMDB for the recommendations' trending rows; several of a kind) live in
+   `services`, secrets and all, and are `JellyfinAdmin`-only. TMDB's read access token travels as a bearer header.
 2. **Download clients are deliberately not connected**: Sonarr and Radarr already talk to them and report a torrent and a
    usenet download the same way, so FinStats reads their queues: three APIs to keep up with instead of six, and nothing
    for the owner to set up twice. What that gives up is ratio and peers; the speed is worked out from what moved between

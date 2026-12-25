@@ -120,7 +120,22 @@ const QUERIES: &[(&str, &[Field])] = &[
     ("/library/missing/{id}/candidates", &[WORDS]),
     ("/library/health", &[LIBRARY]),
     ("/library/health/findings", &[q("kind", Kind::Text, "One kind of finding"), LIBRARY, q("dismissed", Kind::OneOf(&["1"]), "1 for the dismissed ones"), SORT, DIR, PAGE]),
+    ("/me/recommendations", &[
+        q("kind", Kind::OneOf(&["movie", "show"]), "Films or shows; required"),
+        q("count", Kind::Number, "How many, 1 to 50"),
+        q("feature", Kind::Text, "Only titles with this feature, such as genre:action"),
+        q("seen", Kind::OneOf(&["1"]), "1 for what they watched too"),
+        q("collections", Kind::OneOf(&["0"]), "0 for each film on its own, never a collection"),
+        q("best", Kind::OneOf(&["1"]), "1 for the best matches in order, not a draw"),
+    ]),
+    ("/me/recommendations/blocks/preview", &[TARGET]),
+    ("/me/recommendations/features", &[
+        q("kind", Kind::OneOf(&["movie", "show"]), "Of films or of shows"),
+        q("of", Kind::Text, "One kind of feature, such as genre"),
+        WORDS,
+    ]),
 ];
+const TARGET: Field = q("target", Kind::Text, "A title (title:<id>) or a feature (genre:horror)");
 const UPCOMING: [Field; 3] = [q("days", Kind::Number, "How far ahead, 1 to 90 days"), q("user_id", Kind::Text, "Whose shows count as followed"), q("mine", Kind::Flag, "Only what that person follows")];
 
 /// A key as it is made and changed.
@@ -157,6 +172,12 @@ const BODIES: &[(&str, &str, &[Field])] = &[
     ("POST", "/library/health/dismiss", &[FINDING, q("note", Kind::Text, "Why")]),
     ("POST", "/library/health/undismiss", &[FINDING]),
     ("PUT", "/backups/{name}", IN_TRASH),
+    ("POST", "/me/recommendations/opened", &[must("item_id", Kind::Text, "The title they opened")]),
+    ("PUT", "/me/recommendations/feedback/{item_id}", &[must("thumb", Kind::Number, "1 up, -1 down, 0 none"), q("rating", Kind::Number, "1 to 5; nothing is none")]),
+    ("POST", "/me/recommendations/blocks", &[must("target", Kind::Text, "A title (title:<id>) or a feature (genre:horror)")]),
+    ("PUT", "/me/recommendations/preferences", &[must("feature", Kind::Text, "Such as genre:drama"), must("level", Kind::Number, "2 love, 1 like, -1 dislike, -2 avoid, 0 forgets")]),
+    ("PUT", "/me/recommendations/settings", &[q("randomness", Kind::Number, "0 to 100; nothing is the server's"), q("wildcard_pct", Kind::Number, "0 to 50; nothing is the server's")]),
+    ("POST", "/plugin/home", &[q("seasons", Kind::Objects, "The seasons of the plugin's settings: key, title, genres, tags, watched, kinds")]),
 ];
 /// Writes that take a file as it is.
 const UPLOADS: [&str; 4] = ["/import/jellystat", "/import/streamystats", "/import/tautulli", "/backups/restore"];
@@ -296,7 +317,7 @@ mod tests {
 
     /// What the handler of a route reads, found where the router names it: `Query<X>` or `Json<X>` in its signature.
     fn read_by(method: &str, path: &str, wrapper: &str) -> Option<BTreeSet<String>> {
-        let source = |module: &str| std::fs::read_to_string(format!("{}/src/{module}.rs", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let source = |module: &str| std::fs::read_to_string(format!("{}/src/{}.rs", env!("CARGO_MANIFEST_DIR"), module.replace("::", "/"))).unwrap();
         let api = source("api");
         let mut handler = None;
         for line in api.lines().filter(|l| l.trim().starts_with(&format!(".route(\"{path}\","))) {
@@ -306,7 +327,7 @@ mod tests {
             }
         }
         let handler = handler?;
-        let (module, name) = handler.split_once("::").unwrap_or(("api", &handler));
+        let (module, name) = handler.rsplit_once("::").unwrap_or(("api", &handler));
         let src = source(module);
         let at = src.find(&format!("async fn {name}(")).unwrap_or_else(|| panic!("{handler}"));
         let signature = &src[at..at + src[at..].find('{').unwrap()];

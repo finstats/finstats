@@ -147,6 +147,7 @@
     "dashboard": "控制台",
     "recap": "年度回顧",
     "my_profile": "我的個人檔案",
+    "for_you": "為你推薦",
     "activity": "活動",
     "together": "一起看",
     "users": "使用者",
@@ -1691,6 +1692,34 @@
     }
   },
   "server": {
+    "recommend": {
+      "bad_kind": "推薦針對電影（movie）或影集（show）",
+      "bad_target": "沒有這個名稱的標題或特徵可供篩選、偏好或封鎖",
+      "bad_thumb": "讚為讚（1）、倒讚（-1）或無（0）",
+      "bad_rating": "評分為 1 到 5",
+      "bad_level": "偏好為最愛（2）、喜歡（1）、不喜歡（-1）、避開（-2）或無（0）",
+      "bad_randomness": "隨機程度為 0 到 100",
+      "bad_wildcards": "驚喜推薦為 0 到 50%",
+      "row_picks_films": "為你挑選的電影",
+      "row_picks_shows": "為你挑選的影集",
+      "row_newest_films": "最新電影",
+      "row_newest_shows": "最新影集",
+      "row_genre_films": "為你推薦的{genre}電影",
+      "row_genre_shows": "為你推薦的{genre}影集",
+      "row_franchise": "你已開始的系列的下一部",
+      "row_new_films": "為你推薦的新電影",
+      "row_new_shows": "為你推薦的新影集",
+      "row_best_films": "最適合你的電影",
+      "row_best_shows": "最適合你的影集",
+      "row_trending_films": "熱門電影",
+      "row_trending_shows": "熱門影集",
+      "season_christmas": "聖誕節",
+      "season_new_year": "跨年夜",
+      "season_valentine": "情人節",
+      "season_easter": "復活節推理",
+      "season_summer": "夏日",
+      "season_halloween": "萬聖節"
+    },
     "errors": {
       "not_found": "找不到{what}",
       "not_permitted": "你沒有權限{what}。Jellyfin 管理員可以在設定中授予。",
@@ -1826,10 +1855,12 @@
         "requests": "請求",
         "downloads": "下載",
         "watchlist": "待看清單",
+        "recommendations": "推薦",
         "profile": "個人資料與外觀",
         "notifications": "通知",
         "keys": "API 金鑰",
         "server": "伺服器",
+        "plugin": "Jellyfin 外掛",
         "addresses": "網路位址",
         "security": "安全性",
         "tasks": "工作",
@@ -1852,10 +1883,12 @@
         "requests": "Seerr 中的請求及其進度",
         "downloads": "正在下載的內容，以及先前下載過的內容",
         "watchlist": "你自己的待看清單",
+        "recommendations": "為你推薦什麼，以及原因",
         "profile": "你自己的外觀和公開個人資料",
         "notifications": "通知目的地，以及已傳送給它們的內容",
         "keys": "API 金鑰清單，絕不包含金鑰本身",
         "server": "Jellyfin 伺服器：裝置、磁碟、記錄和檔案路徑",
+        "plugin": "FinStats Recommendations 外掛主畫面上所有人的列",
         "addresses": "IP 位址、裝置 ID 以及是否在家播放，凡顯示之處皆包含",
         "security": "人們從哪裡觀看，以及安全性警示",
         "tasks": "排程工作及其執行結果",
@@ -1871,13 +1904,15 @@
         "library": "當 Jellyfin 遺失某個作品時，將播放紀錄連結到正確的作品",
         "health": "忽略檢查結果，以及還原",
         "watchlist": "新增和移除作品，並標記為已看",
+        "recommendations": "讚與倒讚、評分、封鎖與偏好，以及隨機程度",
         "profile": "變更你的外觀",
         "notifications": "傳送測試到目的地",
         "security": "重新開啟警示，以及下載位置資料庫",
         "tasks": "執行工作，並變更執行時間",
         "settings": "變更 FinStats 的設定，但不包括誰可以登入",
         "imports": "從 Jellystat、Streamystats 和 Tautulli 匯入紀錄",
-        "backups": "建立備份"
+        "backups": "建立備份",
+        "plugin": "同樣的內容，附帶外掛設定中的季節"
       },
       "template": {
         "calendar": "行事曆",
@@ -2569,7 +2604,8 @@
       "what": {
         "sonarr": "影集：什麼時候播出，以及正在下載什麼",
         "radarr": "電影：什麼時候上映，以及正在下載什麼",
-        "seerr": "請求：誰請求了什麼（Seerr、Jellyseerr 或 Overseerr）"
+        "seerr": "請求：誰請求了什麼（Seerr、Jellyseerr 或 Overseerr）",
+        "tmdb": "熱門：本週流行的內容，用於推薦（The Movie Database）"
       },
       "like": "{service}，例如 {example}",
       "http_only": "位址必須以 http:// 或 https:// 開頭",
@@ -2589,6 +2625,7 @@
       "answers_as": "{url} 有回應，但它是 {app}，不是 {service}",
       "answers_as_other": "{url} 有回應，但它是別的東西，不是 {service}",
       "not_seerr": "{url} 的回應不像 Seerr",
+      "not_tmdb": "{url} 的回應不像 TMDB",
       "unknown_kind": "未知的服務類型 `{kind}`",
       "say_kind": "請指定這是哪種服務",
       "enter_address": "請輸入 {service} 的位址",
@@ -3329,6 +3366,95 @@
       "in_progress_n": "進行中 · {count}",
       "finished_n": "已看完 · {count}",
       "all": "全部"
+    },
+    "for_you": {
+      "hide_seen": "隱藏我看過的",
+      "why_aria": "{title} 相符度 {n}%：為什麼？",
+      "why_head": "為什麼相符度為 {n}%",
+      "why_intro_films": "對你來說，{title} 的分數高於你沒看過的電影中的 {n}%。以下是影響最大的因素。",
+      "why_intro_shows": "對你來說，{title} 的分數高於你沒開始看的影集中的 {n}%。以下是影響最大的因素。",
+      "why_for": "加分項",
+      "why_against": "減分項",
+      "why_watched_films": {
+        "other": "你看過 {count} 部有這一點的電影，例如 {examples}。"
+      },
+      "why_watched_shows": {
+        "other": "你看過 {count} 部有這一點的影集，例如 {examples}。"
+      },
+      "why_watched_none": "你看過的內容裡沒有這一點；它來自你對其餘內容的口味，或你告訴 FinStats 的內容。",
+      "why_seen": "你已經看過這部。",
+      "why_watchlist": "它在你的待看清單上。",
+      "why_rating_good": "在 Jellyfin 上評分較高（{rating}），稍有加分。",
+      "why_rating_low": "在 Jellyfin 上評分較低（{rating}），稍有減分。",
+      "kinds": {
+        "genre": "類型",
+        "actor": "演員",
+        "director": "導演",
+        "studio": "製片公司",
+        "lang": "語言",
+        "decade": "年代",
+        "length": "片長",
+        "tag": "標籤",
+        "franchise": "系列"
+      },
+      "mode_label": "精選或最佳相符",
+      "picks": "精選",
+      "best": "最佳相符",
+      "best_sub": "你的最高分，最好的在前。每次都是同一份清單。",
+      "show_collections": "顯示合集",
+      "show_match": "顯示相符度 %",
+      "match": "相符度 {n}%",
+      "watched": "已看",
+      "collection_count": {
+        "other": "為你推薦 {count} 部電影"
+      },
+      "collection_sub": {
+        "other": "這個合集中有 {count} 部電影在你的精選中。"
+      },
+      "collection_open": {
+        "other": "{name}：{count} 部電影，開啟清單"
+      },
+      "title": "為你推薦",
+      "sub": "根據你看的內容挑選。每次重新整理都是新的抽選。",
+      "kind_label": "電影或影集",
+      "films": "電影",
+      "shows": "影集",
+      "genre_label": "類型",
+      "any_genre": "所有類型",
+      "refresh": "換一批",
+      "like": "喜歡",
+      "dislike": "不喜歡",
+      "block": "不再推薦",
+      "like_aria": "喜歡 {title}",
+      "dislike_aria": "不喜歡 {title}",
+      "block_aria": "不再推薦 {title}",
+      "block_genre": "不再推薦 {label}",
+      "empty_title": "暫時沒有可推薦的",
+      "empty_sub": "媒體庫讀取完畢且有你沒看過的內容後，精選會顯示在這裡。",
+      "empty_filter_title": "這裡什麼都不剩了",
+      "empty_filter_sub": "這個類型的內容你都看過或封鎖了。",
+      "blocked_filter_title": "{label} 不會被推薦",
+      "blocked_filter_sub": "你要求永遠不推薦 {label}。復原後才能在這裡看到精選。",
+      "unblock": "重新推薦 {label}",
+      "confirm_head": "不再推薦？",
+      "confirm_title_body": "{title} 將不再推薦給你。你可以隨時在「不推薦」中復原。",
+      "confirm_feature": "{label} 將從你的所有推薦中排除，包括篩選。你可以隨時在「不推薦」中復原。",
+      "confirm_count": {
+        "other": "這會隱藏 {count} 個標題。"
+      },
+      "confirm": "不再推薦",
+      "cancel": "取消",
+      "blocked_head": "不推薦",
+      "blocked_none": "沒有。你要求永遠不推薦的內容都會列在這裡，方便復原。",
+      "undo": "復原",
+      "undo_aria": "重新推薦 {label}",
+      "chance_head": "精選是如何抽選的",
+      "chance_sub": "隨機程度低會停留在你的最佳相符上；高則會深入你的清單。驚喜推薦是略微超出你平常所看內容的推薦。",
+      "randomness": "隨機程度",
+      "wildcards": "驚喜推薦",
+      "percent": "{n}%",
+      "use_server": "使用伺服器的設定（{randomness}，{wildcards}）",
+      "failed": "沒有成功：{error}"
     },
     "watchlist": {
       "group": {
@@ -5637,13 +5763,15 @@
     "kind": {
       "sonarr": "影集：什麼時候播出，以及正在下載什麼",
       "radarr": "電影：什麼時候上映，以及正在下載什麼",
-      "seerr": "請求：誰請求了什麼（Seerr、Jellyseerr 或 Overseerr）"
+      "seerr": "請求：誰請求了什麼（Seerr、Jellyseerr 或 Overseerr）",
+      "tmdb": "熱門：本週流行的內容，用於推薦（The Movie Database）"
     },
     "keep_secret": "留空則保留已儲存的值。",
     "secret_help": {
       "sonarr": "Sonarr → Settings → General → Security → API Key。",
       "radarr": "Radarr → Settings → General → Security → API Key。",
-      "seerr": "Seerr → Settings → General → API Key。"
+      "seerr": "Seerr → Settings → General → API Key。",
+      "tmdb": "themoviedb.org → Settings → API → API Read Access Token（長的那個，不是 API 金鑰）。位址：https://api.themoviedb.org。"
     },
     "unchanged": "未變更",
     "enter_address": "請輸入 {service} 的位址，例如 {example}。",
